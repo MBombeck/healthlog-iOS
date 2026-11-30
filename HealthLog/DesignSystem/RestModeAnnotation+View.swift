@@ -71,8 +71,7 @@ struct RestModeAnnotationPill: View {
                 .foregroundStyle(HLText.tertiary)
                 .accessibilityHidden(true)
             Text("illness.restMode.caption")
-                .font(.hlCaption)
-                .foregroundStyle(HLText.secondary)
+                .hlText(.rowSubtitle)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }

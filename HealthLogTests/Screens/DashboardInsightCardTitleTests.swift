@@ -2,7 +2,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// **#115 B6 — the dashboard insight card no longer claims an assistant.**
+/// **The dashboard insight card no longer claims an assistant.**
 ///
 /// Since server v1.39 `GET /api/insights/cards` answers `provider: "rules"`:
 /// the cards are rule-based. The tile still said "Assistant insight" beside a
@@ -15,9 +15,8 @@ struct DashboardInsightCardTitleTests {
         .deletingLastPathComponent()
         .deletingLastPathComponent()
 
-    @Test("the card uses a neutral symbol and title")
+    @Test("the card uses a neutral title (and, since 28 Nov 2026, no symbol at all)")
     func neutralSymbolAndTitle() {
-        #expect(HighlightInsightCard.symbolName != "sparkles")
         #expect(!HighlightInsightCard.title.localizedCaseInsensitiveContains("assistant"))
         #expect(!HighlightInsightCard.title.localizedCaseInsensitiveContains("assistent"))
     }

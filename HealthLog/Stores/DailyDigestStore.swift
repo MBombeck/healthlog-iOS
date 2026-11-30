@@ -15,12 +15,22 @@ import Observation
 ///     absent digest (404 / gated off) → render NOTHING (the tile strip below
 ///     carries the first-run empty state);
 ///   - `.error(err)` — first load failed with no cached digest → a retry card.
+///   - `.morning(morning, digest)` — server 1.50 (#203): a server that lists
+///     `daily.morning` answered both reads; the morning read stands in the
+///     hero's place; the digest gives the score ring beside the sentence and
+///     the rows of "To do today". Without the key, or when the
+///     morning read is refused, the four states above are exactly as before.
 /// A background-refresh failure never blanks a good hero: the last-good digest
 /// stays until a fresh success replaces it.
 @MainActor
 @Observable
 public final class DailyDigestStore {
     public private(set) var digest: DailyDigest?
+    /// Server 1.50 (#203): the morning read, when the server offers it.
+    /// Shown only together with a digest (its score ring stands beside the
+    /// sentence, its facts and rail fill the third card, "To do today");
+    /// without one Home stays on the digest's own read.
+    public private(set) var morning: DailyMorning?
     public private(set) var isLoading: Bool = false
     public private(set) var hasLoadedOnce: Bool = false
     public private(set) var error: HLError?
@@ -30,8 +40,71 @@ public final class DailyDigestStore {
 
     private let repo: DailyDigestRepository
 
-    public init(repo: DailyDigestRepository) {
+    /// M2 (bughunt 6): the profile zone whose midnight retires a digest. The
+    /// shared box mirrors the server profile's zone.
+    public var profileTimeZoneProvider: @Sendable () -> TimeZone = { ProfileTimeZoneBox.shared.current }
+    /// The clock for ``refreshIfStale(minimumInterval:)``.
+    public var now: @Sendable () -> Date = { Date() }
+    /// The profile day the visible digest was read on.
+    private var loadedDayKey: String?
+    /// When the last successful read landed.
+    private var lastLoadedAt: Date?
+    /// A capability change arrived while a read was in flight.
+    private var reloadAfterFlight = false
+
+    /// Server 1.50 (#203): the asks taken off the card before the server
+    /// confirmed it, by `itemKey`. A row leaves the moment its action is
+    /// tapped and comes back when the write fails.
+    public private(set) var heldAskKeys: Set<String> = []
+    /// The held asks whose write went through: the next read that starts
+    /// after it hands them back to the server's list.
+    @ObservationIgnored private var settledAskKeys: Set<String> = []
+    /// An ask led somewhere else; Home reads again when it is back.
+    @ObservationIgnored private var askWasOpened = false
+
+    /// Whether the server lists ``ServerFeatureKey/dailyMorning`` (the
+    /// remembered `/api/version` keys). Against 1.49 the morning is never
+    /// asked for and Home is exactly as before.
+    public var morningOffered: @Sendable () -> Bool = { ServerFeatureKeys.isOpen(.dailyMorning) }
+
+    /// Rows of "To do today" put off on this device ("Später"), by row
+    /// identity, with the moment each comes back. Held over a restart in the
+    /// user defaults (``toDoHoldsKey``) and cleared at sign-out.
+    public private(set) var toDoHolds: [String: Date] = [:]
+    @ObservationIgnored private let defaults: UserDefaults
+
+    /// Where ``toDoHolds`` are kept.
+    public nonisolated static let toDoHoldsKey = "hl.today.toDoHolds"
+
+    public init(repo: DailyDigestRepository, defaults: UserDefaults = .standard) {
         self.repo = repo
+        self.defaults = defaults
+        toDoHolds = Self.readHolds(defaults)
+    }
+
+    private func dayKey() -> String {
+        MedicationDayKey.string(for: now(), timeZone: profileTimeZoneProvider())
+    }
+
+    /// M2: the hero used to load exactly once per process, so an app that
+    /// stayed in memory overnight showed yesterday's sentence, score and hints.
+    /// On a day change in the profile zone yesterday's digest is dropped (the
+    /// skeleton shows, never yesterday's text); otherwise a read older than
+    /// `minimumInterval` is renewed in place. Called on a return to the
+    /// foreground and from the hero's `.task`.
+    public func refreshIfStale(minimumInterval: TimeInterval = 5 * 60) async {
+        if let loadedDayKey, loadedDayKey != dayKey() {
+            digest = nil
+            morning = nil
+            hasLoadedOnce = false
+            heldAskKeys = []
+            settledAskKeys = []
+            await load()
+            return
+        }
+        let aged = lastLoadedAt.map { now().timeIntervalSince($0) >= minimumInterval } ?? true
+        guard digest == nil || aged else { return }
+        await load()
     }
 
     /// The four hero states (see type doc). Not `Equatable` — the view switches
@@ -39,12 +112,18 @@ public final class DailyDigestStore {
     public enum Presentation {
         case loading
         case data(DailyDigest)
+        /// Server 1.50: the morning read with the digest whose ring and rows
+        /// it shows.
+        case morning(DailyMorning, DailyDigest)
         case hidden
         case error(HLError)
     }
 
     public var presentation: Presentation {
         if let digest {
+            // The morning always has a sentence, so it stands even where the
+            // digest alone would be the calm degrade.
+            if let morning { return .morning(morning, digest) }
             return digest.isEmptyDegrade ? .hidden : .data(digest)
         }
         if !hasLoadedOnce, isLoading { return .loading }
@@ -61,19 +140,73 @@ public final class DailyDigestStore {
     /// clears to the hidden state; on error the last-good digest is preserved.
     public func load() async {
         if isLoading { return }
+        await loadOnce()
+        // Server features read while the read above was in flight (sign-in):
+        // it asked with the old ones, so it goes once more.
+        while reloadAfterFlight {
+            reloadAfterFlight = false
+            await loadOnce()
+        }
+    }
+
+    /// The server's features changed (read after a sign-in, a server or
+    /// account change, or a stale foreground): the morning may be offered now
+    /// (or no longer). Reads again, and when a read is in flight, once more
+    /// right after it, since that one asked with the old features.
+    public func reloadAfterCapabilityChange() async {
+        guard isLoading else {
+            await load()
+            return
+        }
+        reloadAfterFlight = true
+    }
+
+    private func loadOnce() async {
         isLoading = true
         defer {
             isLoading = false
             hasLoadedOnce = true
         }
+        // The two reads run side by side, as on the web's server render.
+        async let morningRead = readMorning()
+        // Only a read that starts after a write can show what it changed.
+        let settled = settledAskKeys
         do {
             let result = try await repo.fetch()
             digest = result
+            heldAskKeys.subtract(settled)
+            settledAskKeys.subtract(settled)
             error = nil
+            loadedDayKey = dayKey()
+            lastLoadedAt = now()
         } catch let err as HLError {
             error = err
         } catch {
             self.error = .unknown(String(describing: error))
+        }
+        switch await morningRead {
+        case let .read(read): morning = read
+        case .closed: morning = nil
+        // A failed read keeps the last good morning, like the digest.
+        case .failed: break
+        }
+    }
+
+    /// What one morning read gave.
+    private enum MorningRead {
+        /// The server answered: the morning, or `nil` when it refused the route.
+        case read(DailyMorning?)
+        /// The server does not offer the morning.
+        case closed
+        case failed
+    }
+
+    private func readMorning() async -> MorningRead {
+        guard morningOffered() else { return .closed }
+        do {
+            return try await .read(repo.fetchMorning())
+        } catch {
+            return .failed
         }
     }
 
@@ -105,12 +238,82 @@ public final class DailyDigestStore {
         await runCoachAction { try await self.repo.coachCheckinLetGo(planId: planId) }
     }
 
+    /// Replaces the holds and writes them through.
+    func setToDoHolds(_ holds: [String: Date]) {
+        toDoHolds = holds
+        if holds.isEmpty {
+            defaults.removeObject(forKey: Self.toDoHoldsKey)
+        } else {
+            defaults.set(holds.mapValues(\.timeIntervalSince1970), forKey: Self.toDoHoldsKey)
+        }
+    }
+
     public func clearOnLogout() {
+        toDoHolds = [:]
+        defaults.removeObject(forKey: Self.toDoHoldsKey)
         digest = nil
+        morning = nil
         error = nil
         isLoading = false
         hasLoadedOnce = false
         coachActionInFlight = false
+        loadedDayKey = nil
+        lastLoadedAt = nil
+        heldAskKeys = []
+        settledAskKeys = []
+        askWasOpened = false
+    }
+
+    // MARK: - Asks (server 1.50, #203)
+
+    /// The asks as the server delivered them, in its order, without the rows
+    /// an action just took off the card. Never sorted, folded or added to.
+    public var shownAsks: [DailyAsk] {
+        guard let asks = digest?.asks, !asks.isEmpty else { return [] }
+        return heldAskKeys.isEmpty ? asks : asks.filter { !heldAskKeys.contains($0.itemKey) }
+    }
+
+    /// Runs the write of an ask's action. The row leaves at once; when
+    /// `write` reports a failure it comes back and nothing is read. After a
+    /// success the digest is read again and the server's list stands.
+    @discardableResult
+    public func settleAsk(itemKey: String, write: () async -> Bool) async -> Bool {
+        heldAskKeys.insert(itemKey)
+        guard await write() else {
+            heldAskKeys.remove(itemKey)
+            return false
+        }
+        settledAskKeys.insert(itemKey)
+        await reloadAfterCapabilityChange()
+        return true
+    }
+
+    /// `ask.later:<dismissKey>`: the ask set aside for the rest of the local
+    /// day through the dismiss ledger (`POST /api/daily/digest/dismiss`).
+    @discardableResult
+    public func askLater(itemKey: String, dismissKey: String) async -> Bool {
+        await settleAsk(itemKey: itemKey) {
+            do {
+                try await self.repo.dismiss(itemKey: dismissKey)
+                return true
+            } catch {
+                return false
+            }
+        }
+    }
+
+    /// An ask's action led to another page or sheet: the digest is read
+    /// again once Home is back (``reloadIfAskWasOpened()``).
+    public func noteAskOpened() {
+        askWasOpened = true
+    }
+
+    /// Reads the digest again after an ask was opened; nothing otherwise, so
+    /// a plain return to Home sends no request.
+    public func reloadIfAskWasOpened() async {
+        guard askWasOpened else { return }
+        askWasOpened = false
+        await reloadAfterCapabilityChange()
     }
 
     // MARK: - Private
@@ -146,7 +349,9 @@ private extension DailyDigest {
             lead: deliversLead ? .delivered(resolvedLead) : .absent,
             signalLine: deliversSignalLine ? .delivered(signalLine) : .absent,
             today: today,
-            restMode: restMode
+            restMode: restMode,
+            languages: languages,
+            asks: asks
         )
     }
 }

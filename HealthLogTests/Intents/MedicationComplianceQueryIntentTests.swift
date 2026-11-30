@@ -3,7 +3,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// **v0.8.4 WWIDGET-3** — coverage for the compliance READ intent.
+/// Coverage for the compliance READ intent.
 ///
 /// Two layers:
 ///   - ``ComplianceQueryCopy/resource(scheduled:taken:)`` — the pure
@@ -108,6 +108,41 @@ struct MedicationComplianceQueryIntentTests {
 
         _ = try await MedicationComplianceQueryIntent().perform()
         #expect(await api.sentPaths == ["/api/medications/intake"])
+    }
+
+    @Test("H2: a snapshot from yesterday evening is not today's answer; the server is asked")
+    func yesterdaysSnapshotGoesToServer() async throws {
+        let (api, _) = try installOverride(signedIn: true, apiBehaviour: .succeed)
+        defer { teardown() }
+
+        let yesterday = try #require(Calendar.current.date(byAdding: .day, value: -1, to: .now))
+        let store = makeStore()
+        try store.write(
+            WidgetSnapshot(
+                nextDose: nil,
+                compliance: WidgetSnapshot.ComplianceSummary(scheduled: 3, taken: 3),
+                generatedAt: yesterday
+            )
+        )
+        MedicationComplianceQueryIntent.snapshotStoreOverride = store
+
+        _ = try await MedicationComplianceQueryIntent().perform()
+        #expect(await api.sentPaths == ["/api/medications/intake"])
+        #expect(MedicationComplianceQueryIntent.todaysSnapshot(store.read(), now: .now) == nil)
+    }
+
+    @Test("H2: the fast-path rule, Friday 21:00 against Saturday 08:00 and same-day")
+    func todaysSnapshotRule() throws {
+        let friday = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 21)))
+        let saturday = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 21, hour: 8)))
+        let snapshot = WidgetSnapshot(
+            nextDose: nil,
+            compliance: WidgetSnapshot.ComplianceSummary(scheduled: 3, taken: 3),
+            generatedAt: friday
+        )
+        #expect(MedicationComplianceQueryIntent.todaysSnapshot(snapshot, now: saturday) == nil)
+        #expect(MedicationComplianceQueryIntent.todaysSnapshot(snapshot, now: friday.addingTimeInterval(3600)) != nil)
+        #expect(MedicationComplianceQueryIntent.todaysSnapshot(nil, now: saturday) == nil)
     }
 
     @Test("Server unreachable + no snapshot surfaces the soft unavailable line")

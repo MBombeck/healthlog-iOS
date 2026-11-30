@@ -36,9 +36,9 @@ struct SideEffectsLogbookStoreTests {
         let now = Date.now
         let earlier = try #require(Calendar.current.date(byAdding: .day, value: -1, to: now))
         await store.log(loggedAt: earlier, kind: .nausea, severity: 1, note: nil)
-        await store.log(loggedAt: now, kind: .fatigue, severity: 2, note: nil)
+        await store.log(loggedAt: now, kind: .lowEnergy, severity: 2, note: nil)
         #expect(store.entries.count == 2)
-        #expect(store.entries[0].kind == .fatigue)
+        #expect(store.entries[0].kind == .lowEnergy)
         #expect(store.entries[1].kind == .nausea)
     }
 
@@ -51,17 +51,17 @@ struct SideEffectsLogbookStoreTests {
             await store.log(loggedAt: .now, kind: .nausea, severity: 1, note: nil)
         }
         // fatigue ×1 severe = weight 3 but only 1 row — tied weight
-        await store.log(loggedAt: .now, kind: .fatigue, severity: 3, note: nil)
+        await store.log(loggedAt: .now, kind: .lowEnergy, severity: 3, note: nil)
         let summary = store.summaryByKind
         #expect(summary.count == 2)
         // Both have weight 3; ordering is unspecified for ties, but both
         // kinds must surface and counts must match.
         let kinds = Set(summary.map(\.kind))
-        #expect(kinds == [.nausea, .fatigue])
+        #expect(kinds == [.nausea, .lowEnergy])
         let nausea = try #require(summary.first { $0.kind == .nausea })
         #expect(nausea.count == 3)
         #expect(nausea.weight == 3)
-        let fatigue = try #require(summary.first { $0.kind == .fatigue })
+        let fatigue = try #require(summary.first { $0.kind == .lowEnergy })
         #expect(fatigue.count == 1)
         #expect(fatigue.weight == 3)
     }
@@ -78,10 +78,10 @@ struct SideEffectsLogbookStoreTests {
         let today = try #require(calendar.date(bySettingHour: 12, minute: 0, second: 0, of: Date.now))
         let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: today))
         await store.log(loggedAt: yesterday, kind: .nausea, severity: 1, note: nil)
-        await store.log(loggedAt: today, kind: .fatigue, severity: 1, note: nil)
+        await store.log(loggedAt: today, kind: .lowEnergy, severity: 1, note: nil)
         await store.log(
             loggedAt: today.addingTimeInterval(-3600),
-            kind: .headache,
+            kind: .dizziness,
             severity: 1,
             note: nil
         )
@@ -89,8 +89,8 @@ struct SideEffectsLogbookStoreTests {
         #expect(groups.count == 2)
         #expect(calendar.isDate(groups[0].day, inSameDayAs: today))
         #expect(groups[0].rows.count == 2)
-        #expect(groups[0].rows[0].kind == .fatigue)
-        #expect(groups[0].rows[1].kind == .headache)
+        #expect(groups[0].rows[0].kind == .lowEnergy)
+        #expect(groups[0].rows[1].kind == .dizziness)
         #expect(calendar.isDate(groups[1].day, inSameDayAs: yesterday))
         #expect(groups[1].rows.count == 1)
     }
@@ -110,15 +110,17 @@ struct SideEffectsLogbookStoreTests {
         let repo = try makeRepo()
         let store = SideEffectsLogbookStore(medicationID: medID, repo: repo)
         await store.log(loggedAt: .now, kind: .nausea, severity: 99, note: nil)
-        #expect(store.entries.first?.severity == 3)
+        #expect(store.entries.first?.severity == 5)
     }
 
     @Test("Severity tone helper maps to badge tones")
     func severityToneHelper() {
         #expect(SideEffectsLogbookSection.severityTone(weight: 0, count: 0) == .neutral)
+        // Five steps: from "significant" (3) a warning, from "severe" (4) red.
         #expect(SideEffectsLogbookSection.severityTone(weight: 3, count: 3) == .neutral) // avg 1.0
-        #expect(SideEffectsLogbookSection.severityTone(weight: 6, count: 3) == .warning) // avg 2.0
-        #expect(SideEffectsLogbookSection.severityTone(weight: 9, count: 3) == .critical) // avg 3.0
+        #expect(SideEffectsLogbookSection.severityTone(weight: 6, count: 3) == .neutral) // avg 2.0
+        #expect(SideEffectsLogbookSection.severityTone(weight: 9, count: 3) == .warning) // avg 3.0
+        #expect(SideEffectsLogbookSection.severityTone(weight: 12, count: 3) == .critical) // avg 4.0
     }
 
     @Test("Window filter excludes rows outside the loaded sinceDays")
@@ -128,12 +130,12 @@ struct SideEffectsLogbookStoreTests {
         let now = Date.now
         let oldDate = try #require(Calendar.current.date(byAdding: .day, value: -30, to: now))
         await store.log(loggedAt: oldDate, kind: .nausea, severity: 1, note: nil)
-        await store.log(loggedAt: now, kind: .fatigue, severity: 1, note: nil)
+        await store.log(loggedAt: now, kind: .lowEnergy, severity: 1, note: nil)
         // `log` populates `entries` directly with sort-by-loggedAt — both
         // rows surface in the in-memory state right after insert. But
         // explicit `load()` re-applies the 7-day window.
         await store.load()
         #expect(store.entries.count == 1)
-        #expect(store.entries.first?.kind == .fatigue)
+        #expect(store.entries.first?.kind == .lowEnergy)
     }
 }

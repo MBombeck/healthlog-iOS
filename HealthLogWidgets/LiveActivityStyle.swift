@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// **v0.8.4 WWIDGET-1 — extension-local copy.**
+/// **Extension-local copy.**
 ///
 /// The Live-Activity / widget colour palette lives in the shared
 /// `LiveActivityTokens.swift` (`LAColor`), compiled into both the app and
@@ -12,7 +12,7 @@ import SwiftUI
 /// own `Localizable.xcstrings` (EN + DE) so no hardcoded UI strings ship.
 enum LAStrings {
     static var taken: LocalizedStringKey {
-        "la.med.action.taken"
+        "med.dose.action.take"
     }
 
     /// **v0.10 Walkthrough-2 LA2** — the relabel on the armed (pending-confirm)
@@ -29,7 +29,7 @@ enum LAStrings {
     }
 
     static var takenConfirmation: LocalizedStringKey {
-        "la.med.status.taken"
+        "med.dose.state.taken"
     }
 
     static var snoozed: LocalizedStringKey {
@@ -48,17 +48,6 @@ enum LAStrings {
         )
     }
 
-    /// "Genommen um HH:mm" — the in-place confirmation line shown once the
-    /// dose is recorded (`v0.10 W-LiveActivity-POLISH`). Honours the user's
-    /// `timeFormat` preference (`W-B187`).
-    static func takenAt(_ date: Date, timeFormatRaw: String) -> String {
-        let time = (HLTimeFormat(rawValue: timeFormatRaw) ?? .auto).formatTime(date)
-        return String(
-            format: String(localized: "la.med.taken_at", defaultValue: "Taken at %@"),
-            time
-        )
-    }
-
     /// VoiceOver hint for the "Genommen" button — "Erfasst <Name> als
     /// eingenommen".
     static func takenHint(_ medicationName: String) -> String {
@@ -68,19 +57,11 @@ enum LAStrings {
         )
     }
 
-    /// VoiceOver label for the pending countdown — "Fällig in 4 Minuten" /
-    /// "Überfällig seit 4 Minuten" — since raw `Text(timerInterval:)` is
-    /// announced poorly.
-    static func countdownAccessibilityLabel(target: Date, now: Date = .now) -> String {
-        let overdue = now > target
-        let interval = abs(target.timeIntervalSince(now))
-        let spoken = Duration.seconds(interval).formatted(
-            .units(allowed: [.hours, .minutes], width: .wide, maximumUnitCount: 2)
-        )
-        let template = overdue
-            ? String(localized: "la.med.a11y.overdue", defaultValue: "Overdue by %@")
-            : String(localized: "la.med.a11y.due_in", defaultValue: "Due in %@")
-        return String(format: template, spoken)
+    /// VoiceOver label for the clock: the due time. A Live Activity renders
+    /// only on an update, so "due in 4 minutes" was read out long after it
+    /// stopped being true; the due time stays right on both sides of it.
+    static func clockAccessibilityLabel(_ clock: DoseActivityClock, timeFormatRaw: String) -> String {
+        dueAt(clock.target, timeFormatRaw: timeFormatRaw)
     }
 
     /// Confirmation accessibility label — "Genommen".
@@ -88,13 +69,29 @@ enum LAStrings {
         "la.med.a11y.taken"
     }
 
-    /// Short label next to the pending countdown — "verbleibend".
-    static var remainingShort: LocalizedStringKey {
-        "la.med.remaining_short"
+    /// Under the clock, true before and after the due time ("to due time").
+    static var aroundDueShort: LocalizedStringKey {
+        "la.med.around_due_short"
+    }
+
+    /// #190 5.4 — what a stale Activity says: the shown state may be out of date.
+    static var checkStatus: LocalizedStringKey {
+        "la.med.check_status"
     }
 
     /// Short label next to the overdue (red) countdown — "überfällig".
     static var overdueShort: LocalizedStringKey {
         "la.med.overdue_short"
+    }
+
+    /// **The caption under the clock**, for both Activities. It reads nothing
+    /// from the time of the render (``DoseActivityClock``).
+    static func clockCaption(_ caption: DoseActivityClock.Caption) -> LocalizedStringKey {
+        switch caption {
+        case .aroundDue: aroundDueShort
+        case .due: "la.relay.status.due"
+        case .overdue: overdueShort
+        case .snoozed: snoozed
+        }
     }
 }

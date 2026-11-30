@@ -26,8 +26,7 @@ struct SleepSourceDiscrepancyNote: View {
                 } icon: {
                     Image(systemName: "exclamationmark.triangle")
                 }
-                .font(.hlCaption)
-                .foregroundStyle(HLText.secondary)
+                .hlText(.rowSubtitle)
                 .labelStyle(.titleAndIcon)
                 Text(Self.detail(discrepancy))
                     .font(.hlCaption2)
@@ -51,7 +50,7 @@ struct SleepSourceDiscrepancyNote: View {
             let name = if let deviceType = bucket.deviceType, !deviceType.isEmpty {
                 deviceType
             } else {
-                SourcePriorityRow.displayLabel(forSource: bucket.source)
+                SourcePriorityRow.localizedLabel(forSource: bucket.source)
             }
             return "\(name) \(SleepDurationFormat.hoursMinutes(bucket.asleepMinutes))"
         }.joined(separator: ", ")

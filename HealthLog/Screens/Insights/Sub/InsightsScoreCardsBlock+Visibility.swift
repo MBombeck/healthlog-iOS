@@ -1,6 +1,6 @@
 import SwiftUI
 
-// v0141 — per-card show/hide support for the Insights-overview wellness score
+// Per-card show/hide support for the Insights-overview wellness score
 // cards. Split out of `InsightsScoreCardsBlock.swift` to keep that file under
 // the 600-line file-length budget (project file-length discipline).
 //
@@ -15,7 +15,7 @@ extension InsightsScoreCardsBlock {
     /// day" section, not a hideable value ring). Drives the "Score cards" toggle
     /// list on `SettingsInsightsCustomizationScreen`.
     nonisolated static var hideableCardOrder: [String] {
-        ringScoreOrder + [gaugeID, vascularID, hrvBalanceID]
+        ringScoreOrder + [gaugeID, vascularID, hrvBalanceID] + estimateIDs
     }
 
     /// True when a hideable card id would actually render for this
@@ -34,7 +34,7 @@ extension InsightsScoreCardsBlock {
     }
 }
 
-// MARK: - Parity Build 4 · 4.3 — one source of truth per card
+// MARK: - One source of truth per card
 
 /// Resolves WHICH wellness score cards the Insights overview renders, and in
 /// what order, from the two inputs that each own a disjoint slice of the
@@ -45,7 +45,10 @@ extension InsightsScoreCardsBlock {
 /// is a device-local `@AppStorage` hidden-set (invisible to web). Three ids —
 /// READINESS / SLEEP_SCORE / RECOVERY_SCORE — exist in BOTH, so before this
 /// resolver a card could be "shown" by one and "hidden" by the other with no
-/// defined winner. Now each id has exactly one owner:
+/// defined winner. Now each id has exactly one owner. Since server 1.50
+/// READINESS and SLEEP_SCORE stand fixed at the head of the page and are no
+/// longer in this catalogue, so the selection governs RECOVERY_SCORE here
+/// (it keeps ordering the Today rings as before):
 ///
 /// - ids in ``ScoreRingID`` → governed by the SERVER selection (and reachable
 ///   from web);
@@ -94,18 +97,21 @@ enum InsightsScoreCardResolution {
 
 // MARK: - Per-card hide affordance
 
-/// v0141 — attaches a long-press "Hide card" context menu to a wellness score
+/// Attaches a long-press "Hide card" context menu to a wellness score
 /// tile. Renders nothing extra for a tile with no hideable id (the cycle tile),
 /// so a plain `.modifier(_:)` call site stays uniform. The tap gesture (open the
 /// detail sheet) is untouched — only the long-press adds the hide action.
 struct HideScoreCardMenu: ViewModifier {
     let id: String?
-    let store: WellnessCardVisibilityStore
+    /// `nil` on a host without the hide list: the tile then has no menu.
+    let store: WellnessCardVisibilityStore?
 
     func body(content: Content) -> some View {
-        if let id {
+        if let id, let store {
             content.contextMenu {
-                Button(role: .destructive) {
+                // Hiding deletes nothing; the customisation screen brings
+                // the card back, so the item is not a destructive one.
+                Button {
                     store.hide(id)
                 } label: {
                     Label(String(localized: "Hide card"), systemImage: "eye.slash")

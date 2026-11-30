@@ -179,25 +179,13 @@ struct MoodStoreUndoWiringTests {
         #expect(coordinator.current?.message == String(localized: "undo.mood.removed"))
         #expect(store.entries.isEmpty)
 
-        // Stub `log` to echo a freshly-allocated server entry so the undo
-        // closure's re-post lands successfully.
-        let restored = MoodEntry(
-            id: "mood-2",
-            recordedAt: entry.recordedAt,
-            // Audit B-4 — the fixture entry carries a named level, so the score
-            // is present; the `?? 3` only keeps the type non-optional.
-            score: entry.score ?? 3,
-            tags: entry.tags,
-            note: entry.note
-        )
-        await api.setHandler { _ in restored }
+        // A landed delete is undone by the server's restore route, so the
+        // entry comes back as it was: same id, same time.
+        await api.setHandler { _ in MoodRepository.RestoreResponse(restored: 1) }
         await coordinator.performUndo()
         #expect(coordinator.current == nil)
         #expect(coordinator.lastDismissReason == .undone)
-        // After the re-post the store carries the freshly-allocated row
-        // (new id) — the snapshot's original id is gone, but the data is
-        // back, matching the brief's documented trade-off.
-        #expect(store.entries.contains { $0.id == "mood-2" })
-        #expect(!store.entries.contains { $0.id == "mood-1" })
+        #expect(store.entries.map(\.id) == ["mood-1"])
+        #expect(store.entries.first?.recordedAt == entry.recordedAt)
     }
 }

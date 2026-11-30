@@ -1,0 +1,1075 @@
+{
+  "_doc": "Every heading key of the app, by where it stands, and the few accepted cuts. HeadingFitTests sets each heading in its face (HLHeadingKind) at the narrowest window (320 pt) and xxxLarge in de, en, nl, ko and es and fails when it would not fit one line: a heading stands on one line (HLHeadingLine, #204). Shorten the copy (the glossary terms are the short forms); list a cut under `accepted` only when no shorter form exists, with the reason, per language. An accepted cut that fits again fails, so the list cannot outlive its cause. `headings` is written by scripts/l10n/heading-keys.py --write from the code; the script without arguments checks that the list is whole.",
+  "windowWidth": 320,
+  "typeSize": "xxxLarge",
+  "headings": {
+    "tabTitle": [
+      "Active energy",
+      "Autonomic charge",
+      "Bleeding after menopause",
+      "Blood glucose",
+      "Blood ketones",
+      "Blood pressure",
+      "Body Battery",
+      "Body fat",
+      "Body temperature",
+      "Bone mass",
+      "Breathing disturbances",
+      "Cardio load",
+      "Day strain",
+      "Energy expenditure",
+      "Exercise minutes",
+      "FEV1",
+      "Falls",
+      "Fat mass",
+      "Fat-free mass",
+      "Flights climbed",
+      "Forced vital capacity",
+      "GAD-7 score",
+      "Grip strength",
+      "Indoor CO₂",
+      "Indoor temperature",
+      "Inhaler usage",
+      "Insights",
+      "Measurements",
+      "Medications",
+      "Menopausal state",
+      "Mood",
+      "Muscle mass",
+      "Oxygen saturation",
+      "PHQ-9 score",
+      "Pain",
+      "Pulse",
+      "Pulse-wave velocity",
+      "Recovery",
+      "Resilience",
+      "Resting energy",
+      "Resting heart rate",
+      "Rowing distance",
+      "Rowing speed",
+      "Running power",
+      "Running speed",
+      "Sleep",
+      "Sleep consistency",
+      "Sleep disturbances",
+      "Sleep efficiency",
+      "Sleep performance",
+      "Sleep score",
+      "Stair descent speed",
+      "Stand hours",
+      "Standing minutes",
+      "State of mind",
+      "Step length",
+      "Steps",
+      "Stress level",
+      "Training readiness",
+      "Unknown metric",
+      "Vascular age",
+      "Visceral fat",
+      "Walking asymmetry",
+      "Walking steadiness",
+      "Weight",
+      "Workout strain",
+      "Workouts",
+      "cycle.home.title",
+      "documents.list.title",
+      "illness.journal.navTitle",
+      "illness.journal.title",
+      "imaging.title",
+      "insights.ecg.title",
+      "labs.list.title",
+      "measurements.shortTypeAcuteTrainingLoad",
+      "measurements.shortTypeAfibBurden",
+      "measurements.shortTypeAudioExposureEnv",
+      "measurements.shortTypeAudioExposureEvent",
+      "measurements.shortTypeAudioExposureHeadphone",
+      "measurements.shortTypeAverageHeartRate",
+      "measurements.shortTypeBodyMassIndex",
+      "measurements.shortTypeBodyTemperatureDeviation",
+      "measurements.shortTypeBreathingDisturbanceEvent",
+      "measurements.shortTypeCardioRecovery",
+      "measurements.shortTypeCyclingDistance",
+      "measurements.shortTypeEstimatedWorkoutEffortScore",
+      "measurements.shortTypeHeartRateVariability",
+      "measurements.shortTypeHighHeartRateEvent",
+      "measurements.shortTypeHrvRmssd",
+      "measurements.shortTypeHypertensionEvent",
+      "measurements.shortTypeIndoorHumidity",
+      "measurements.shortTypeInsulinDelivery",
+      "measurements.shortTypeIrregularRhythmNotification",
+      "measurements.shortTypeLeanBodyMass",
+      "measurements.shortTypeLowCardioFitnessEvent",
+      "measurements.shortTypeLowHeartRateEvent",
+      "measurements.shortTypeMaxHeartRate",
+      "measurements.shortTypeMindfulMinutes",
+      "measurements.shortTypePeakExpiratoryFlow",
+      "measurements.shortTypePhysicalEffort",
+      "measurements.shortTypeRespiratoryRate",
+      "measurements.shortTypeRunningGroundContactTime",
+      "measurements.shortTypeRunningStrideLength",
+      "measurements.shortTypeRunningVerticalOscillation",
+      "measurements.shortTypeSciScore",
+      "measurements.shortTypeSixMinuteWalkDistance",
+      "measurements.shortTypeSkinTemperature",
+      "measurements.shortTypeSleepNeed",
+      "measurements.shortTypeStairAscentSpeed",
+      "measurements.shortTypeTimeInDaylight",
+      "measurements.shortTypeTotalBodyWater",
+      "measurements.shortTypeWaistCircumference",
+      "measurements.shortTypeWaistToHeight",
+      "measurements.shortTypeWalkingDoubleSupport",
+      "measurements.shortTypeWalkingHeartRateAverage",
+      "measurements.shortTypeWalkingRunningDistance",
+      "measurements.shortTypeWalkingSpeed",
+      "measurements.shortTypeWalkingSteadinessEvent",
+      "measurements.shortTypeWho5Score",
+      "measurements.shortTypeWorkoutEffortScore",
+      "measurements.shortTypeWristTemperature",
+      "measurements.typeStrainScore",
+      "measurements.typeStressScore",
+      "measurements.typeVo2Max",
+      "more.mentalWellbeing.title",
+      "reminders.manage.title",
+      "seizures.title",
+      "sources.hub.title"
+    ],
+    "areaHeader": [
+      "About",
+      "Compliance",
+      "Device health notifications",
+      "Estimated drug level",
+      "History",
+      "Injektionsstelle",
+      "Last measurement",
+      "Measurement",
+      "Mood calendar",
+      "Mood today",
+      "Notes",
+      "Pen stock",
+      "Progress",
+      "Recent entries",
+      "Relationships",
+      "Side effects",
+      "Signals of the day",
+      "Source",
+      "Supply",
+      "Trend",
+      "Vitals",
+      "What shapes your mood",
+      "Your health scores",
+      "biomarker.detail.assessment",
+      "biomarker.detail.lastMeasurement",
+      "biomarker.detail.latestValues",
+      "coach.cadenceSuggestion.title",
+      "customMetric.detail.lastValue",
+      "customMetric.detail.recentValues",
+      "cycle.bbt.title",
+      "cycle.calendar.title",
+      "cycle.explain.title",
+      "cycle.history.title",
+      "cycle.insights.headline.title",
+      "cycle.insights.symptoms.title",
+      "cycle.insights.tile.heading",
+      "cycle.insights.title",
+      "cycle.insights.vitals.title",
+      "cycle.prediction.title",
+      "cycle.stats.title",
+      "cycle.upcoming.title",
+      "documents.detail.section.details",
+      "documents.detail.summary.aiTitle",
+      "glp1.add.section.label",
+      "glp1.titration.section.label",
+      "illness.correlation.title",
+      "illness.daylog.timeline.title",
+      "imaging.form.conclusion",
+      "imaging.form.documents",
+      "insights.bpTimeOfDay.title",
+      "insights.metric.assessment.title",
+      "insights.overview.dailyBriefing.title",
+      "insights.overview.review.title",
+      "insights.scores.heading",
+      "labs.detail.background",
+      "med.compliance.section.header",
+      "med.inventory.section.header",
+      "med.wirkung.title",
+      "mentalHealth.choosePrompt",
+      "mood.patterns.title",
+      "nutrients.detail.section.history",
+      "nutrients.detail.section.personalTarget",
+      "nutrients.detail.section.reference",
+      "nutrients.detail.section.today",
+      "nutrients.energyBalance.section.days",
+      "seizures.rescue.title",
+      "series.heading",
+      "series.sessionsHeading",
+      "sleep.composition.section",
+      "sleep.hypnogram.section",
+      "sleep.naps.section",
+      "sleep.rhythm.section"
+    ],
+    "groupHeader": [
+      "Context",
+      "Dose (mg)",
+      "Effective from",
+      "Filters",
+      "General",
+      "Hidden",
+      "Identity",
+      "Note",
+      "Overview sections",
+      "Patient identity",
+      "Photo",
+      "Pinned",
+      "Procured",
+      "Properties",
+      "Score cards",
+      "Severity",
+      "Units",
+      "Value",
+      "What",
+      "What the coach is made for",
+      "When",
+      "aboutMe.body.title",
+      "allergies.add.section.about",
+      "allergies.add.section.note",
+      "allergies.add.section.onset",
+      "allergies.add.section.reaction",
+      "anamnesis.history.title",
+      "biomarker.catalog.hidden.section",
+      "customMetric.editor.analysis",
+      "customMetric.editor.display",
+      "customMetric.editor.identity",
+      "customMetric.editor.target",
+      "customMetric.entry.measuredAt.section",
+      "customMetric.entry.note.section",
+      "customMetric.entry.value.section",
+      "cycle.capture.cervix.header",
+      "cycle.capture.fertility.header",
+      "cycle.capture.flow.header",
+      "cycle.capture.intimacy.header",
+      "cycle.capture.note.header",
+      "cycle.capture.period.header",
+      "cycle.capture.symptoms.category.custom",
+      "cycle.capture.tests.header",
+      "cycle.settings.goal.header",
+      "cycle.settings.priors.header",
+      "cycle.settings.privacy.header",
+      "cycle.settings.secondarySymptom.header",
+      "documents.managed.header",
+      "documents.upload.quotaAlmostFull",
+      "environment.coverage.section",
+      "environment.home.section",
+      "environment.movement.section",
+      "environment.travel.section",
+      "familyHistory.add.section.about",
+      "familyHistory.add.section.note",
+      "familyHistory.add.section.onset",
+      "illness.journal.section.active",
+      "illness.journal.section.resolved",
+      "imaging.examsHeading",
+      "imaging.form.documents",
+      "labs.analyte.none",
+      "measurement.form.recordedAt.section",
+      "med.edit.delivery.section",
+      "med.edit.trackIntake.section",
+      "med.inventory.container.pen",
+      "med.layout.order.section.header",
+      "med.lifecycle.section",
+      "med.schedule.cadence.section",
+      "med.schedule.course.section",
+      "med.schedule.times.header",
+      "med.wirkung.adherence.title",
+      "medications.composition.edit.rowsHeader",
+      "medications.composition.label.title",
+      "medications.section.active.title",
+      "meds.quick.asneeded.header",
+      "meds.quick.later.header",
+      "nutrients.energyBalance.title",
+      "nutrients.list.section.today",
+      "nutrients.water.section",
+      "profile.formats.header",
+      "reminders.create.label.header",
+      "reminders.create.location.label",
+      "reminders.create.rrule.custom",
+      "seizures.list.title",
+      "seizures.quick.title",
+      "seizures.summary.title",
+      "seizures.types.archived",
+      "sessions.section.browser",
+      "settings.appearance.insightsTabs.section",
+      "settings.passkeys.registered",
+      "settings.passkeys.web.title",
+      "symptoms.field.note",
+      "visit.next.notable.title",
+      "visit.next.title"
+    ],
+    "cardTitle": [
+      "Notifications from your server",
+      "sources.sheet.referencesTitle"
+    ],
+    "cardLabel": [
+      "Detected medication",
+      "Injektionsstelle",
+      "Suggestions",
+      "illness.correlation.recoveryGap.title",
+      "illness.correlation.redFlags.title",
+      "illness.detail.note",
+      "life.auditC.history",
+      "med.courses.title",
+      "med.inventory.editor.lifecycle.label",
+      "med.inventory.editor.type.label",
+      "medication.titration.plan.title",
+      "medications.composition.title",
+      "mentalHealth.crisis.resourcesTitle",
+      "mentalHealth.result.totalLabel",
+      "mood.ratedFactors.title",
+      "seizures.sheet.note",
+      "sources.sheet.referencesTitle"
+    ],
+    "navTitle": [
+      "API tokens",
+      "About",
+      "Access headers",
+      "Account",
+      "Advanced diagnostics",
+      "All values",
+      "Appearance",
+      "Apple Health",
+      "Ask the coach",
+      "Assistant",
+      "Backdate entry",
+      "Change server",
+      "Coach",
+      "Customize tab strip",
+      "Delete account",
+      "Devices",
+      "Edit",
+      "Edit Profile",
+      "Enable assistant insights",
+      "Export",
+      "External AI",
+      "Health Score",
+      "Health score",
+      "History",
+      "Injection sites",
+      "Injektionsstelle",
+      "Integrations",
+      "Log pen",
+      "MCP connector",
+      "Measurement",
+      "Modules",
+      "New connector token",
+      "Nightscout",
+      "Notifications",
+      "Notifications from your server",
+      "Past conversations",
+      "Photograph medication",
+      "Privacy & Security",
+      "Score rings",
+      "Server",
+      "Settings",
+      "Share link ready",
+      "Share with clinician",
+      "Siri & Shortcuts",
+      "Source priority",
+      "Use your own AI key",
+      "WHOOP",
+      "What the assistant knows",
+      "Withings",
+      "Your new token",
+      "aboutMe.title",
+      "achievements.title",
+      "allergies.list.title",
+      "anamnesis.title",
+      "biomarker.catalog.title",
+      "capture.picker.title",
+      "coach.questions.answer.title",
+      "coachContext.title",
+      "customMetric.list.title",
+      "customMetric.values.title",
+      "cycle.capture.title",
+      "cycle.settings.title",
+      "dashboard.intakesSheet.title",
+      "disclaimer.ack.nav.title",
+      "documents.chat.title",
+      "documents.detail.conditionsSheetTitle",
+      "documents.linkPicker.title",
+      "documents.pageUpload",
+      "documents.trash.title",
+      "environment.list.title",
+      "familyHistory.list.title",
+      "glp1.sideEffect.sheet.title",
+      "health.permissions.title",
+      "illness.add.title",
+      "illness.daylog.title",
+      "illness.edit.title",
+      "illness.insights.title",
+      "illness.optIn.title",
+      "imaging.form.pick",
+      "import.title",
+      "insights.ecg.title",
+      "insights.scoreDetail.method",
+      "labs.add.sheetTitle",
+      "labs.edit.title",
+      "labs.merge.title",
+      "life.title",
+      "med.add.title",
+      "med.courses.edit.title",
+      "med.dose.form.title",
+      "med.layout.customize.title",
+      "med.phases.title",
+      "medications.composition.edit.title",
+      "meds.quick.confirm.title",
+      "meds.quick.title",
+      "mood.tags.manage.title",
+      "nutrients.energyBalance.title",
+      "nutrients.list.title",
+      "nutrients.target.editor.title",
+      "onboarding.mfa.navTitle",
+      "onboarding.registration.navTitle",
+      "pushRelay.liveActivity.question.title",
+      "resetData.navTitle",
+      "seizures.rescue.add",
+      "seizures.rule.title",
+      "seizures.types.title",
+      "series.createTitle",
+      "sessions.title",
+      "settings.about.licenses",
+      "settings.appearance.insightsTabs",
+      "settings.applehealth_import.title",
+      "settings.hkdiag.skipped_list_title",
+      "settings.hkdiag.title",
+      "settings.passkeys.title",
+      "settings.security.password.title",
+      "settings.security.title",
+      "settings.security.twoFactor.disable.sheetTitle",
+      "settings.security.twoFactor.enable.sheetTitle",
+      "settings.security.twoFactor.recovery.sheetTitle",
+      "settings.security.twoFactor.securityKeys.remove",
+      "settings.security.twoFactor.securityKeys.rename",
+      "settings.security.twoFactor.stepUp.prompt",
+      "settings.security.twoFactor.title",
+      "settings.support.title",
+      "sharing.unified.title",
+      "sleep.hypnogram.title",
+      "symptoms.add",
+      "timeline.title"
+    ]
+  },
+  "accepted": [
+    {
+      "kind": "areaHeader",
+      "key": "Device health notifications",
+      "languages": [
+        "de",
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared wording (insights.rhythmEvents.sectionTitle)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "Privacy & Security",
+      "languages": [
+        "de"
+      ],
+      "reason": "The system's own name of this settings area (Datenschutz & Sicherheit)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "anamnesis.title",
+      "languages": [
+        "nl"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "navTitle",
+      "key": "customMetric.list.title",
+      "languages": [
+        "es"
+      ],
+      "reason": "web parity, shared wording (customMetrics.sectionTitle)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "documents.linkPicker.title",
+      "languages": [
+        "de"
+      ],
+      "reason": "web parity, shared wording (documents.linkPicker.title)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "documents.trash.title",
+      "languages": [
+        "es"
+      ],
+      "reason": "web parity, shared wording (documents.trash.title)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "familyHistory.list.title",
+      "languages": [
+        "es"
+      ],
+      "reason": "web parity, shared wording (doctorReport.familyHistoryTitle)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "illness.insights.title",
+      "languages": [
+        "es"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "navTitle",
+      "key": "labs.merge.title",
+      "languages": [
+        "de",
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared wording (labs.merge.title)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "med.phases.title",
+      "languages": [
+        "de",
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared wording (medications.phaseConfig)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "seizures.rescue.add",
+      "languages": [
+        "de",
+        "es"
+      ],
+      "reason": "web parity, shared wording (seizures.rescue.add)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "seizures.rule.title",
+      "languages": [
+        "es"
+      ],
+      "reason": "web parity, shared wording (seizures.rule.title)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "series.createTitle",
+      "languages": [
+        "de",
+        "es"
+      ],
+      "reason": "web parity, shared wording (treatmentSeries.createTitle)"
+    },
+    {
+      "kind": "navTitle",
+      "key": "settings.security.twoFactor.disable.sheetTitle",
+      "languages": [
+        "de",
+        "nl",
+        "es"
+      ],
+      "reason": "Web wording of two-factor sign-in (auth.mfa.*, Wiederherstellungscode); the app keeps the same terms"
+    },
+    {
+      "kind": "navTitle",
+      "key": "settings.security.twoFactor.enable.sheetTitle",
+      "languages": [
+        "es"
+      ],
+      "reason": "Web wording of two-factor sign-in (auth.mfa.*, Wiederherstellungscode); the app keeps the same terms"
+    },
+    {
+      "kind": "navTitle",
+      "key": "settings.security.twoFactor.recovery.sheetTitle",
+      "languages": [
+        "de",
+        "es"
+      ],
+      "reason": "Web wording of two-factor sign-in (auth.mfa.*, Wiederherstellungscode); the app keeps the same terms"
+    },
+    {
+      "kind": "navTitle",
+      "key": "settings.security.twoFactor.title",
+      "languages": [
+        "de",
+        "en",
+        "es"
+      ],
+      "reason": "web parity, shared wording (auth.mfa.title)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Bleeding after menopause",
+      "languages": [
+        "de",
+        "en",
+        "nl",
+        "es"
+      ],
+      "reason": "Medical finding, read-only from Apple Health; a shortened name would be ambiguous"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Body temperature",
+      "languages": [
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Breathing disturbances",
+      "languages": [
+        "de",
+        "en",
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Energy expenditure",
+      "languages": [
+        "en"
+      ],
+      "reason": "Barely over at 320 pt and xxxLarge only; every shorter form loses the metric's meaning"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Exercise minutes",
+      "languages": [
+        "es"
+      ],
+      "reason": "Barely over at 320 pt and xxxLarge only; every shorter form loses the metric's meaning"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Flights climbed",
+      "languages": [
+        "nl"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Forced vital capacity",
+      "languages": [
+        "de",
+        "en",
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Indoor temperature",
+      "languages": [
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Menopausal state",
+      "languages": [
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Oxygen saturation",
+      "languages": [
+        "de",
+        "es"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Pulse-wave velocity",
+      "languages": [
+        "de",
+        "en",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Resting heart rate",
+      "languages": [
+        "es"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Rowing speed",
+      "languages": [
+        "de"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Running speed",
+      "languages": [
+        "de",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Sleep consistency",
+      "languages": [
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Sleep disturbances",
+      "languages": [
+        "de",
+        "es"
+      ],
+      "reason": "Sleep family in es keeps 'del sueño'; without it the name is ambiguous in metric lists"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Sleep efficiency",
+      "languages": [
+        "es"
+      ],
+      "reason": "Sleep family in es keeps 'del sueño'; without it the name is ambiguous in metric lists"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Sleep performance",
+      "languages": [
+        "es"
+      ],
+      "reason": "Sleep family in es keeps 'del sueño'; without it the name is ambiguous in metric lists"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Sleep score",
+      "languages": [
+        "es"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Stair descent speed",
+      "languages": [
+        "en",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Step length",
+      "languages": [
+        "en",
+        "es"
+      ],
+      "reason": "Shared metric name (web glossary, HealthLog#1559), binding for app and web; no short form agreed (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Training readiness",
+      "languages": [
+        "de",
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Unknown metric",
+      "languages": [
+        "nl",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Walking asymmetry",
+      "languages": [
+        "en",
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Walking steadiness",
+      "languages": [
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Workout strain",
+      "languages": [
+        "es"
+      ],
+      "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "labs.list.title",
+      "languages": [
+        "es"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeAudioExposureEvent",
+      "languages": [
+        "nl",
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeAudioExposureHeadphone",
+      "languages": [
+        "en",
+        "nl",
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeBodyTemperatureDeviation",
+      "languages": [
+        "de",
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeBreathingDisturbanceEvent",
+      "languages": [
+        "en"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeEstimatedWorkoutEffortScore",
+      "languages": [
+        "de",
+        "nl"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeHighHeartRateEvent",
+      "languages": [
+        "en",
+        "nl"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeHypertensionEvent",
+      "languages": [
+        "de",
+        "nl",
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeInsulinDelivery",
+      "languages": [
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeIrregularRhythmNotification",
+      "languages": [
+        "de"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeLowCardioFitnessEvent",
+      "languages": [
+        "de",
+        "es",
+        "nl"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeMaxHeartRate",
+      "languages": [
+        "en"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeRunningGroundContactTime",
+      "languages": [
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeRunningStrideLength",
+      "languages": [
+        "nl"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeSixMinuteWalkDistance",
+      "languages": [
+        "de",
+        "en",
+        "nl",
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeStairAscentSpeed",
+      "languages": [
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWalkingHeartRateAverage",
+      "languages": [
+        "de",
+        "en"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWalkingRunningDistance",
+      "languages": [
+        "de",
+        "nl",
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWalkingSpeed",
+      "languages": [
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWalkingSteadinessEvent",
+      "languages": [
+        "de",
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWho5Score",
+      "languages": [
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWorkoutEffortScore",
+      "languages": [
+        "nl",
+        "es"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.typeStrainScore",
+      "languages": [
+        "es"
+      ],
+      "reason": "Shared metric name (web glossary, HealthLog#1559), binding for app and web; no short form agreed (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.typeStressScore",
+      "languages": [
+        "es"
+      ],
+      "reason": "Shared metric name (web glossary, HealthLog#1559), binding for app and web; no short form agreed (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "more.mentalWellbeing.title",
+      "languages": [
+        "de"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "sources.hub.title",
+      "languages": [
+        "de"
+      ],
+      "reason": "App's own title without a web counterpart; the short form 'Quellen' lost the meaning"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeLowHeartRateEvent",
+      "languages": [
+        "de",
+        "nl"
+      ],
+      "reason": "server glossary short form, binding (HealthLog#1562), keeps the notification word; no shorter form"
+    }
+  ]
+}

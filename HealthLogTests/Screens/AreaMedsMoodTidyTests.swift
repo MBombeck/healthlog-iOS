@@ -14,10 +14,14 @@ import Testing
 struct AreaMedsMoodTidyTests {
     // MARK: - Medication detail
 
-    @Test("The adherence section is absent for a record and without a schedule, present otherwise")
+    /// Server answers to the 1.50 pack: without a schedule in HealthLog the
+    /// section stays and says "not applicable", the web's state; only a
+    /// record has no section.
+    @Test("The adherence section is absent for a record, present otherwise")
     func complianceSectionHidesWithoutAdherence() {
         #expect(!ComplianceKPISection.hasContent(.notTracked))
-        #expect(!ComplianceKPISection.hasContent(.notApplicable))
+        #expect(ComplianceKPISection.hasContent(.notApplicable))
+        #expect(!ComplianceKPISection.discloses(.notApplicable))
         #expect(ComplianceKPISection.hasContent(.pending))
         #expect(ComplianceKPISection.hasContent(.unavailable))
         #expect(ComplianceKPISection.hasContent(.server(.init(rate: 80, taken: 24, expected: 30))))

@@ -245,15 +245,24 @@ struct APIClientModuleDisabledTests {
 
 @Suite("ModuleKey — surface mapping (#30)", .mockURLSession)
 struct ModuleKeySurfaceMappingTests {
-    @Test("sleep / glucose own their dashboard metric kinds")
+    @Test("sleep / glucose / recovery / mood own their dashboard metric kinds, as on the web")
     func metricOwningModules() {
-        #expect(ModuleKey.sleep.dashboardMetricKinds == [.sleep])
-        #expect(ModuleKey.glucose.dashboardMetricKinds == [.glucose])
+        #expect(ModuleKey.sleep.dashboardMetricKinds == [.sleep, .breathingDisturbances])
+        #expect(ModuleKey.glucose.dashboardMetricKinds == [.glucose, .bloodKetones, .insulinDelivery])
+        #expect(ModuleKey.recovery.dashboardMetricKinds == [
+            .cardioRecovery, .sixMinuteWalk, .stairAscentSpeed, .stairDescentSpeed, .hrvRMSSD
+        ])
+        #expect(ModuleKey.mood.dashboardMetricKinds == [.mood])
+        // Core kinds belong to no module; the resting heart rate can stand
+        // in the pulse slot and stays out too.
+        for key in ModuleKey.allCases {
+            #expect(key.dashboardMetricKinds.isDisjoint(with: [.weight, .bloodPressure, .pulse, .restingHeartRate]))
+        }
     }
 
     @Test("Non-metric modules own no dashboard kinds")
     func nonMetricModules() {
-        for key in ModuleKey.allCases where key != .sleep && key != .glucose {
+        for key in ModuleKey.allCases where ![.sleep, .glucose, .recovery, .mood].contains(key) {
             #expect(key.dashboardMetricKinds.isEmpty, "\(key) should own no metric kinds")
         }
         // Explicitly assert the two new keys map to no metric tile.
@@ -308,7 +317,7 @@ struct ModulesPatchDTOEncodingTests {
 struct SettingsModulesOfferedSetTests {
     @Test("Offered set excludes the delegated cycle/coach keys")
     func excludesNonToggleable() {
-        // Build 2 / 2.6: `medications` graduated from the always-on CORE set to a
+        // `medications` graduated from the always-on CORE set to a
         // real toggle (server v1.18.1 D3), so it now BELONGS in the offered set.
         // Only cycle + coach stay out — the server 422s a direct PATCH for those;
         // they are driven by their own prefs endpoints.
@@ -323,11 +332,14 @@ struct SettingsModulesOfferedSetTests {
         #expect(SettingsModulesScreen.offeredKeys.contains(.illness))
     }
 
-    @Test("Offered set == every user-toggleable key")
+    @Test("Offered set == every user-toggleable key the app has a surface for")
     func matchesUserToggleable() {
         let offered = Set(SettingsModulesScreen.offeredKeys)
-        let expected = Set(ModuleKey.allCases.filter(\.isUserToggleable))
+        // `vaccinations` is toggleable on the server but has no screen in the
+        // app yet (design contract D24); its switch stays on the web.
+        let expected = Set(ModuleKey.allCases.filter(\.isUserToggleable)).subtracting(ModuleKey.withoutAppSurface)
         #expect(offered == expected)
+        #expect(ModuleKey.withoutAppSurface == [.vaccinations])
         // Sanity: the toggleable set is the non-delegated, non-core keys.
         for key in offered {
             #expect(key.isUserToggleable)
@@ -346,7 +358,7 @@ struct ModuleGateSetEnabledTests {
         // also reject these keys (verified via isUserToggleable contract).
         #expect(ModuleKey.cycle.isUserToggleable == false)
         #expect(ModuleKey.coach.isUserToggleable == false)
-        // Build 2 / 2.6: medications graduated CORE → real toggle server-side
+        // Medications graduated CORE → real toggle server-side
         // (registry D3 / web v1.18.1). It is offered like any other key now.
         #expect(ModuleKey.medications.isUserToggleable == true)
         #expect(ModuleKey.illness.isUserToggleable == true)

@@ -111,4 +111,19 @@ for catalog in HealthLog/Resources/Localizable.xcstrings HealthLogWidgets/Resour
   python3 scripts/xcstrings-add.py "$tmp/empty.json" --catalog "$tmp/rt.xcstrings" --languages "$tmp/de-en.json" >/dev/null
   cmp -s "$catalog" "$tmp/rt.xcstrings" || { echo "round trip changed $catalog"; exit 1; }
 done
+# structured values: plural forms replace a plain string only with --replace-structured
+cat > "$tmp/plural.json" <<'EOF'
+{ "a.existing": {"de": {"variations": {"plural": {"one": {"stringUnit": {"state": "translated", "value": "%lld Wert"}},
+  "other": {"stringUnit": {"state": "translated", "value": "%lld Werte"}}}}}} }
+EOF
+cp "$tmp/cat.xcstrings" "$tmp/before"; python3 scripts/xcstrings-add.py "$tmp/plural.json" --catalog "$tmp/cat.xcstrings" --languages "$tmp/de-en.json"; cmp -s "$tmp/before" "$tmp/cat.xcstrings" || { echo "structured value replaced without the flag"; exit 1; }
+python3 scripts/xcstrings-add.py "$tmp/plural.json" --catalog "$tmp/cat.xcstrings" --languages "$tmp/de-en.json" --replace-structured
+python3 - "$tmp/cat.xcstrings" <<'EOF'
+import json,sys
+d=json.load(open(sys.argv[1]))
+de=d["strings"]["a.existing"]["localizations"]["de"]
+assert de["variations"]["plural"]["one"]["stringUnit"]["value"]=="%lld Wert", de
+assert d["strings"]["a.existing"]["localizations"]["en"]["stringUnit"]["value"]=="Old"
+print("ok structured")
+EOF
 echo "test-xcstrings-add: PASS"

@@ -18,29 +18,30 @@ struct MedicationSupplyEditorSheet: View {
     /// `nil` → register a new container; non-nil → correct an existing one.
     let item: MedicationInventoryItemDTO?
 
-    /// Register intent.
-    let onRegister: (MedicationInventoryCreate) async -> Void
+    /// Register intent. Each intent answers the refusal, or `nil` when the
+    /// write went out or waits in the outbox (M3: they used to answer
+    /// nothing, the host swallowed the error and closed the sheet).
+    let onRegister: (MedicationInventoryCreate) async -> HLError?
     /// Correct intent (absolute remaining + flags).
-    let onUpdate: (MedicationInventoryPatch) async -> Void
+    let onUpdate: (MedicationInventoryPatch) async -> HLError?
     /// Delete intent.
-    let onDelete: () async -> Void
-    let onDismiss: () -> Void
+    let onDelete: () async -> HLError?
 
     @State private var containerType: MedicationContainerType = .other
-    @State private var unitsText: String = ""
+    /// The unit count; `nil` while the field holds nothing usable.
+    @State private var units: Double?
+    @State private var unitsState: HLNumberEntry.State = .empty
     @State private var hasExpiry = false
     @State private var expiry: Date = .now
     @State private var isBusy = false
-    @State private var confirmingDelete = false
-    /// FORM-1 (Audit v0162) — drives the discard-confirmation dialog.
-    @State private var showDiscardConfirm = false
-    /// FORM-2 (Audit v0162) — initial focus onto the units field.
-    @FocusState private var unitsFocused: Bool
+    /// The server's refusal of the last write; the sheet stays open with it.
+    @State private var writeError: HLError?
+    @State private var writeErrorTick = 0
 
-    /// FORM-1 — baselines captured at init so a swipe-down only guards on a real
+    /// Baselines captured at init so a swipe-down only guards on a real
     /// change (register: the create defaults; correct: the item's values).
     private let initialContainerType: MedicationContainerType
-    private let initialUnitsText: String
+    private let initialUnits: Double?
     private let initialHasExpiry: Bool
     private let initialExpiry: Date
 
@@ -48,10 +49,10 @@ struct MedicationSupplyEditorSheet: View {
         item != nil
     }
 
-    /// FORM-1 — any field diverges from its initial baseline.
+    /// Any field diverges from its initial baseline.
     private var isDirty: Bool {
         containerType != initialContainerType
-            || unitsText != initialUnitsText
+            || units != initialUnits
             || hasExpiry != initialHasExpiry
             || (hasExpiry && expiry != initialExpiry)
     }
@@ -59,106 +60,84 @@ struct MedicationSupplyEditorSheet: View {
     init(
         medication: Medication,
         item: MedicationInventoryItemDTO?,
-        onRegister: @escaping (MedicationInventoryCreate) async -> Void,
-        onUpdate: @escaping (MedicationInventoryPatch) async -> Void,
-        onDelete: @escaping () async -> Void,
-        onDismiss: @escaping () -> Void
+        onRegister: @escaping (MedicationInventoryCreate) async -> HLError?,
+        onUpdate: @escaping (MedicationInventoryPatch) async -> HLError?,
+        onDelete: @escaping () async -> HLError?
     ) {
         self.medication = medication
         self.item = item
         self.onRegister = onRegister
         self.onUpdate = onUpdate
         self.onDelete = onDelete
-        self.onDismiss = onDismiss
         if let item {
             let seededType = item.containerType ?? .other
-            let seededUnits = Self.unitString(item.unitsRemaining)
+            let seededUnits = item.unitsRemaining.flatMap(InventorySanity.validUnits)
             let seededHasExpiry = item.printedExpiry != nil
             let seededExpiry = item.printedExpiry ?? .now
             _containerType = State(initialValue: seededType)
-            _unitsText = State(initialValue: seededUnits)
+            _units = State(initialValue: seededUnits)
             _hasExpiry = State(initialValue: seededHasExpiry)
             _expiry = State(initialValue: seededExpiry)
             initialContainerType = seededType
-            initialUnitsText = seededUnits
+            initialUnits = seededUnits
             initialHasExpiry = seededHasExpiry
             initialExpiry = seededExpiry
         } else {
             // Register mode — the create defaults are the dirty baseline.
             initialContainerType = .other
-            initialUnitsText = ""
+            initialUnits = nil
             initialHasExpiry = false
             initialExpiry = .now
         }
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: HLSpace.lg) {
-                    summaryCard
-                    typeCard
-                    unitsCard
-                    expiryCard
-                    if isEditing { lifecycleCard }
-                    primaryButton
-                    if isEditing { deleteButton }
+        HLSheetScaffold(
+            isEditing ? "med.inventory.editor.title.edit" : "med.inventory.editor.title.add",
+            size: .standard,
+            action: isEditing
+                ? .save(isEnabled: Self.canSave(units: units) && !isBusy) { await commit() }
+                : .add(isEnabled: Self.canSave(units: units) && !isBusy) { await commit() },
+            isDirty: isDirty
+        ) {
+            HLPage {
+                summaryCard
+                if let writeError {
+                    HLFormErrorText(writeError.userFacingDescription)
+                        .accessibilityIdentifier("med.inventory.editor.error")
                 }
-                .padding(.horizontal, HLSpace.lg)
-                .padding(.top, HLSpace.lg)
-                .padding(.bottom, HLSpace.xl)
-            }
-            .hlScreenBackground()
-            .navigationTitle(Text(isEditing
-                    ? "med.inventory.editor.title.edit"
-                    : "med.inventory.editor.title.add"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "meds.quick.cancel")) {
-                        if isDirty { showDiscardConfirm = true } else { onDismiss() }
-                    }
+                typeCard
+                unitsCard
+                expiryCard
+                if isEditing {
+                    lifecycleCard
+                    // Deleting a container is not undoable: it asks first.
+                    HLDeleteButton(
+                        "med.inventory.editor.delete.cta",
+                        form: .page,
+                        action: .confirmed(title: "med.inventory.editor.delete.confirm.title") {
+                            isBusy = true
+                            await report(onDelete())
+                            isBusy = false
+                        }
+                    )
+                    .disabled(isBusy)
+                    .accessibilityIdentifier("med.inventory.editor.delete")
                 }
-            }
-            // FORM-2 — seed focus onto the units field once the sheet settles.
-            .task {
-                try? await Task.sleep(for: HLSheet.focusDelay)
-                unitsFocused = true
             }
         }
-        .hlSheetPresentation(.standard)
-        .presentationBackground(HLColor.surface)
-        // FORM-1 — guard against a swipe-down discarding unsaved edits; keep the
-        // existing in-flight lock via `isBusy`.
-        .hlDiscardGuard(isDirty: isDirty, isSaving: isBusy, isPresented: $showDiscardConfirm) {
-            onDismiss()
-        }
-        .hlConfirmDestructive(
-            Text("med.inventory.editor.delete.confirm.title"),
-            isPresented: $confirmingDelete,
-            confirm: Text(String(localized: "med.inventory.editor.delete.confirm.cta")),
-            cancel: Text(String(localized: "meds.quick.cancel")),
-            action: {
-                Task {
-                    isBusy = true
-                    await onDelete()
-                    isBusy = false
-                }
-            }
-        )
+        .sensoryFeedback(.error, trigger: writeErrorTick)
     }
 
     private var summaryCard: some View {
         HStack(spacing: HLSpace.xs) {
             Image(systemName: "shippingbox")
-                .font(.hlCaption)
-                .foregroundStyle(HLText.tertiary)
+                .hlText(.footnote)
                 .accessibilityHidden(true)
             Text(medication.dose.isEmpty
                 ? medication.name
                 : "\(medication.name), \(medication.dose)")
-                .font(.hlSubhead)
-                .foregroundStyle(HLText.secondary)
+                .hlText(.factLabel)
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -167,20 +146,19 @@ struct MedicationSupplyEditorSheet: View {
     private var typeCard: some View {
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
-                HLSectionLabel("med.inventory.editor.type.label")
-                if let unnameable = Self.unnameableTypeLabel(for: item?.containerType) {
-                    Label(unnameable, systemImage: MedicationContainerType.unknown.glyph)
+                HLCardLabel("med.inventory.editor.type.label")
+                if let fixedType = Self.fixedType(editing: item) {
+                    Label(fixedType.localizedLabel, systemImage: fixedType.glyph)
                         .font(.hlBody)
                         .foregroundStyle(HLText.secondary)
-                        .accessibilityIdentifier("med.inventory.editor.type.unnameable")
+                        .accessibilityIdentifier("med.inventory.editor.type.fixed")
                 } else {
-                    Picker(
-                        String(localized: "med.inventory.editor.type.label"),
-                        selection: $containerType
-                    ) {
+                    Picker(selection: $containerType) {
                         ForEach(MedicationContainerType.serverCases) { type in
                             Label(type.localizedLabel, systemImage: type.glyph).tag(type)
                         }
+                    } label: {
+                        HLRowTitle("med.inventory.editor.type.label")
                     }
                     .pickerStyle(.menu)
                     .tint(HLText.secondary)
@@ -190,45 +168,51 @@ struct MedicationSupplyEditorSheet: View {
         }
     }
 
-    /// **Audit B-4 (fix round 1) — the container form the card has to STATE,
-    /// because it cannot offer it.**
+    /// **Issue #40 — the container form is fixed once registered.**
     ///
-    /// The picker enumerates ``MedicationContainerType/serverCases``, which
-    /// deliberately excludes the decode-only sentinel, so a menu picker seeded
-    /// with a form this build cannot name had no tag matching its selection and
-    /// rendered a BLANK current value: the one screen where the sentinel's new
-    /// label would help was the one screen that hid it.
+    /// The server's `PATCH` body (`UpdateMedicationInventoryItemRequest`) has
+    /// no `containerType` field, so ``MedicationInventoryPatch`` carries none
+    /// either. A picker in correct-mode therefore changed nothing but the
+    /// sheet's own state: the person picked Bottle, saved, and the row came
+    /// back as Blister. Correct-mode states the stored form instead of
+    /// offering one it cannot save.
     ///
-    /// Answering with the label instead of a control costs nothing here — the
-    /// edit branch sends ``MedicationInventoryPatch``, which carries no
-    /// `containerType` at all, so the picker in correct-mode was already
-    /// decorative. Register-mode starts at ``MedicationContainerType/other`` and
-    /// can only be moved through `serverCases`, so it never reaches this arm.
+    /// Also covers Audit B-4: a form this build cannot name (the decode-only
+    /// sentinel) is stated as "Unknown form" rather than a blank menu. A row
+    /// without a form (a ≤v1.16.9 payload) is `OTHER` server-side.
     ///
-    /// `nil` — the picker renders the seeded form itself — for every nameable
-    /// form and for a row that carries none (a ≤v1.16.9 payload).
-    nonisolated static func unnameableTypeLabel(for type: MedicationContainerType?) -> String? {
-        type == .unknown ? MedicationContainerType.unknown.localizedLabel : nil
+    /// `nil` in register-mode, where the picker feeds the `POST` body.
+    nonisolated static func fixedType(editing item: MedicationInventoryItemDTO?) -> MedicationContainerType? {
+        guard let item else { return nil }
+        return item.containerType ?? .other
     }
 
+    /// A new container holds at least one unit, a correction may reach
+    /// zero; neither goes past the cap. Outside the range the field says so
+    /// and saving waits.
+    nonisolated static func unitsRange(isEditing: Bool) -> ClosedRange<Double> {
+        (isEditing ? 0 : 1) ... Double(medicationInventoryUnitsCap)
+    }
+
+    /// Saving needs a unit count the field took.
+    nonisolated static func canSave(units: Double?) -> Bool {
+        units != nil
+    }
+
+    /// The count of units, never of doses. Saving waits for a valid number.
     private var unitsCard: some View {
         HLCard {
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                HLSectionLabel(isEditing
+            HLNumberField(
+                isEditing
                     ? "med.inventory.editor.units.remaining.label"
-                    : "med.inventory.editor.units.total.label")
-                TextField(
-                    String(localized: "med.inventory.editor.units.placeholder"),
-                    text: $unitsText
-                )
-                .keyboardType(.decimalPad)
-                .focused($unitsFocused)
-                .font(.hlBody)
-                .foregroundStyle(HLText.primary)
-                .accessibilityIdentifier("med.inventory.editor.units")
-                // 1.4 B2 — "units, not doses" is in the placeholder now
-                // ("z. B. 30 Tabletten").
-            }
+                    : "med.inventory.editor.units.total.label",
+                value: $units,
+                state: $unitsState,
+                unit: .plain,
+                range: Self.unitsRange(isEditing: isEditing),
+                fractionDigits: 0 ... 2
+            )
+            .accessibilityIdentifier("med.inventory.editor.units")
         }
     }
 
@@ -236,29 +220,27 @@ struct MedicationSupplyEditorSheet: View {
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 Toggle(isOn: $hasExpiry) {
-                    Text("med.inventory.editor.expiry.toggle")
-                        .font(.hlSubhead)
-                        .foregroundStyle(HLText.primary)
+                    HLRowTitle("med.inventory.editor.expiry.toggle")
                 }
                 .tint(HLText.secondary)
                 if hasExpiry {
                     DatePicker(
-                        String(localized: "med.inventory.editor.expiry.label"),
                         selection: $expiry,
                         displayedComponents: .date
-                    )
+                    ) {
+                        HLRowTitle("med.inventory.editor.expiry.label")
+                    }
                     .font(.hlSubhead)
                 }
                 // **B2 (server v1.33.0)** — state the rule that actually applies to
                 // THIS container form. Pen / ampoule run the 30-days-after-opening
                 // clock alongside the printed date. Copy only — the server
-                // computes `expiresAt`. 1.4 B2: every other form expires on the
+                // computes `expiresAt`. Every other form expires on the
                 // printed date alone, which the date picker already says, so the
                 // line appears only for the first-use clock.
                 if containerType.usesFirstUseExpiryClock {
                     Text(verbatim: containerType.localizedExpiryRule)
-                        .font(.hlCaption)
-                        .foregroundStyle(HLText.tertiary)
+                        .hlText(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("med.inventory.editor.expiry.rule")
                 }
@@ -271,125 +253,120 @@ struct MedicationSupplyEditorSheet: View {
     private var lifecycleCard: some View {
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.md) {
-                HLSectionLabel("med.inventory.editor.lifecycle.label")
+                HLCardLabel("med.inventory.editor.lifecycle.label")
                 if item?.firstUseAt == nil {
-                    Button {
-                        Task {
-                            isBusy = true
-                            await onUpdate(MedicationInventoryPatch(markAsFirstUseAt: .set(.now)))
-                            isBusy = false
-                        }
-                    } label: {
-                        Label("med.inventory.editor.firstuse.cta", systemImage: "play.circle")
-                            .font(.hlSubhead)
-                            .foregroundStyle(HLText.secondary)
+                    HLLinkButton("med.inventory.editor.firstuse.cta", systemImage: "play.circle", alignment: .leading) {
+                        update(MedicationInventoryPatch(markAsFirstUseAt: .set(.now)))
                     }
-                    .buttonStyle(.plain)
                     .disabled(isBusy)
                 } else {
-                    // A7 — the server accepts an explicit `null` on
+                    // The server accepts an explicit `null` on
                     // `markAsFirstUseAt` to DELETE the first-use date, so a
                     // mis-tapped "als geöffnet markieren" is now undoable.
-                    Button {
-                        Task {
-                            isBusy = true
-                            await onUpdate(MedicationInventoryPatch(markAsFirstUseAt: .clear))
-                            isBusy = false
-                        }
-                    } label: {
-                        Label("med.inventory.editor.firstuse.clear.cta", systemImage: "arrow.uturn.backward.circle")
-                            .font(.hlSubhead)
-                            .foregroundStyle(HLText.secondary)
+                    HLLinkButton(
+                        "med.inventory.editor.firstuse.clear.cta",
+                        systemImage: "arrow.uturn.backward.circle",
+                        alignment: .leading
+                    ) {
+                        update(MedicationInventoryPatch(markAsFirstUseAt: .clear))
                     }
-                    .buttonStyle(.plain)
                     .disabled(isBusy)
                     .accessibilityIdentifier("med.inventory.editor.firstuse.clear")
                 }
-                Button {
-                    Task {
-                        isBusy = true
-                        await onUpdate(MedicationInventoryPatch(markAsUsedUp: true))
-                        isBusy = false
-                    }
-                } label: {
-                    Label("med.inventory.editor.usedup.cta", systemImage: "checkmark.circle")
-                        .font(.hlSubhead)
-                        .foregroundStyle(HLText.secondary)
+                HLLinkButton("med.inventory.editor.usedup.cta", systemImage: "checkmark.circle", alignment: .leading) {
+                    update(MedicationInventoryPatch(markAsUsedUp: true))
                 }
-                .buttonStyle(.plain)
                 .disabled(isBusy)
             }
         }
     }
 
-    private var primaryButton: some View {
-        HLButton(
-            String(localized: isEditing
-                ? "med.inventory.editor.save.cta"
-                : "med.inventory.editor.add.cta"),
-            icon: "checkmark.circle.fill",
-            variant: .restrained
-        ) {
-            Task { await commit() }
+    /// Runs one lifecycle patch with the sheet busy while it is out.
+    private func update(_ patch: MedicationInventoryPatch) {
+        Task {
+            isBusy = true
+            await report(onUpdate(patch))
+            isBusy = false
         }
-        .disabled(isBusy || parsedUnits == nil)
-        .accessibilityIdentifier("med.inventory.editor.commit")
     }
 
-    private var deleteButton: some View {
-        HLButton(
-            String(localized: "med.inventory.editor.delete.cta"),
-            variant: .destructive,
-            size: .regular
-        ) {
-            confirmingDelete = true
+    /// Shows a refusal (with the error haptic) or clears the last one.
+    private func report(_ error: HLError?) {
+        writeError = error
+        if error != nil { writeErrorTick &+= 1 }
+    }
+
+    /// **M3 — what a supply write tells the sheet.** `nil` when it landed,
+    /// and also when it was queued (a retriable error the outbox keeps and
+    /// replays: the change is not lost, so the sheet may close). Any other
+    /// error is the server's refusal (422, 403 on a managed profile, a
+    /// definitive 5xx) and comes back to stand in the sheet.
+    static func writeOutcome(_ write: () async throws -> Void) async -> HLError? {
+        do {
+            try await write()
+            return nil
+        } catch let error as HLError {
+            return error.shouldPersistToOutbox ? nil : error
+        } catch {
+            return .unknown(String(describing: error))
         }
-        .disabled(isBusy)
-        .accessibilityIdentifier("med.inventory.editor.delete")
     }
 
-    /// Parsed + clamped unit count, or nil when the field is empty / invalid.
-    private var parsedUnits: Double? {
-        guard let value = LocaleDecimalParser.parse(unitsText), value >= 0 else { return nil }
-        let upper = isEditing ? Double(medicationInventoryUnitsCap) : Double(medicationInventoryUnitsCap)
-        return min(value, upper)
+    /// **M3, second half — a correction names only what changed.** The
+    /// remaining count went out on every save, so changing just the expiry
+    /// wrote back the count the sheet opened with and undid an intake booked
+    /// since. `nil` when nothing changed at all (no write).
+    nonisolated static func correctionPatch(
+        units: Double,
+        initialUnits: Double?,
+        hasExpiry: Bool,
+        expiry: Date,
+        initialHasExpiry: Bool,
+        initialExpiry: Date
+    ) -> MedicationInventoryPatch? {
+        let expiryField: RecordPatchField<Date> = if hasExpiry {
+            !initialHasExpiry || expiry != initialExpiry ? .set(expiry) : .unchanged
+        } else {
+            // Turning the expiry off on a container that had one is an
+            // explicit clear (JSON `null`); an omitted key would keep it.
+            initialHasExpiry ? .clear : .unchanged
+        }
+        let unitsField: Double? = units != initialUnits ? units : nil
+        if case .unchanged = expiryField, unitsField == nil { return nil }
+        return MedicationInventoryPatch(printedExpiry: expiryField, unitsRemaining: unitsField)
     }
 
-    private func commit() async {
-        guard let units = parsedUnits else { return }
+    /// Hands the input to the host; the sheet closes once it went out and
+    /// stays open with the server's answer when it was refused.
+    private func commit() async -> Bool {
+        guard let units else { return false }
         isBusy = true
         defer { isBusy = false }
-        let expiryValue = hasExpiry ? expiry : nil
+        let error: HLError?
         if isEditing {
-            // M-1: when the user turns the expiry toggle OFF on a container that
-            // had one, send an explicit clear (JSON `null`) so the server actually
-            // removes it. Omitting the key means "unchanged" and the old expiry
-            // would survive — hence the tri-state `RecordPatchField`, not an
-            // `Optional` that collapses both intents into `nil`.
-            let mustClearExpiry = !hasExpiry && item?.printedExpiry != nil
-            let expiryField: RecordPatchField<Date> = if let expiryValue {
-                .set(expiryValue)
-            } else if mustClearExpiry {
-                .clear
-            } else {
-                .unchanged
-            }
-            await onUpdate(MedicationInventoryPatch(
-                printedExpiry: expiryField,
-                unitsRemaining: units
-            ))
+            guard let patch = Self.correctionPatch(
+                units: units,
+                initialUnits: initialUnits,
+                hasExpiry: hasExpiry,
+                expiry: expiry,
+                initialHasExpiry: initialHasExpiry,
+                initialExpiry: initialExpiry
+            ) else { return true }
+            error = await onUpdate(patch)
         } else {
-            await onRegister(MedicationInventoryCreate(
-                unitsTotal: max(1, units),
+            error = await onRegister(MedicationInventoryCreate(
+                unitsTotal: units,
                 containerType: containerType,
-                printedExpiry: expiryValue,
+                printedExpiry: hasExpiry ? expiry : nil,
                 purchasedAt: nil,
                 notes: nil
             ))
         }
+        report(error)
+        return error == nil
     }
 
-    /// `Double?` overload — an UNKNOWN (`nil`) remaining count (#31) seeds an
+    /// `Double?` overload — an UNKNOWN (`nil`) remaining count seeds an
     /// EMPTY field, exactly like a corrupt one: the user types the real count
     /// rather than inheriting a fabricated `0`.
     nonisolated static func unitString(_ value: Double?) -> String {
@@ -398,7 +375,7 @@ struct MedicationSupplyEditorSheet: View {
     }
 
     nonisolated static func unitString(_ value: Double) -> String {
-        // **W-INVENTORY — editable-field pre-fill.** A corrupt remaining count
+        // **Editable-field pre-fill.** A corrupt remaining count
         // must never seed the field with a non-finite / negative / absurd value.
         // Unlike a read-only readout we cannot show "—" in a numeric field, so a
         // corrupt value seeds an EMPTY field (the user types the real count) —
@@ -407,6 +384,6 @@ struct MedicationSupplyEditorSheet: View {
         if safe.truncatingRemainder(dividingBy: 1) == 0 {
             return String(Int(safe))
         }
-        return safe.formatted(.number.precision(.fractionLength(0 ... 2)))
+        return HLValueFormat.number(safe, fractionDigits: 0 ... 2)
     }
 }

@@ -54,10 +54,10 @@ extension QASweepScreenshotsTest {
             shot("\(prefix)-detail-end\(size)")
         }
         scrollUpToTop()
-        let edit = app.navigationBars.buttons.matching(
-            NSPredicate(format: "label == %@ OR label == %@", "Edit", "Bearbeiten")
-        ).firstMatch
-        guard tap(edit, "Edit button on detail") else { return }
+        guard app.openMedicationEditFromDetail() else {
+            note("not found: Edit in the detail's menu")
+            return
+        }
         settle(2)
         for _ in 0 ..< 2 where app.keyboards.firstMatch.exists {
             app.typeText("\n")

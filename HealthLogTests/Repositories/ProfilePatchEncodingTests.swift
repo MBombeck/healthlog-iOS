@@ -51,7 +51,7 @@ struct ProfilePatchEncodingTests {
 
     @Test("displayName .none omits the key entirely")
     func displayNameAbsent() throws {
-        // CU-17 / #71 — canonical server spelling is uppercase; the encoder is
+        // Canonical server spelling is uppercase; the encoder is
         // a verbatim pass-through, so the fixture uses the real literal.
         let json = try encode(ProfilePatch(gender: .some("MALE")))
         #expect(!json.keys.contains("displayName"))
@@ -70,12 +70,11 @@ struct ProfilePatchEncodingTests {
         #expect(json["heightCm"] is NSNull)
     }
 
-    @Test("dateOfBirth round-trips as ISO-8601 string")
+    @Test("dateOfBirth goes out as the picked day's YYYY-MM-DD")
     func dobRoundTrips() throws {
-        let date = try #require(ISO8601DateFormatter().date(from: "1990-05-15T00:00:00Z"))
+        let date = try #require(Calendar.current.date(from: DateComponents(year: 1990, month: 5, day: 15, hour: 12)))
         let json = try encode(ProfilePatch(dateOfBirth: .some(date)))
-        let value = json["dateOfBirth"] as? String
-        #expect(value?.hasPrefix("1990-05-15") == true)
+        #expect(json["dateOfBirth"] as? String == "1990-05-15")
     }
 
     @Test("Multi-field patch encodes all dirty keys, omits clean keys")

@@ -54,14 +54,14 @@ struct NotificationEventPriorityTests {
     @Test("Localization helper produces non-empty title for every priority key")
     func localizationCoverage() {
         let keys = [
-            "DAILY_BRIEFING", "STREAK_REMINDER", "MEDICATION_REMINDER",
+            "DAILY_BRIEFING", "MEDICATION_REMINDER",
             "ACHIEVEMENT_UNLOCKED", "PERSONAL_RECORD", "INSIGHT_READY",
             "MEASUREMENT_ANOMALY", "COMPLIANCE_LOW", "WITHINGS_SYNC_FAILED",
             "SYSTEM_ALERT"
         ]
         for k in keys {
             let title = NotificationEventLocalization.title(for: k)
-            #expect(!title.isEmpty, "missing title for \(k)")
+            #expect(title?.isEmpty == false, "missing title for \(k)")
         }
     }
 }

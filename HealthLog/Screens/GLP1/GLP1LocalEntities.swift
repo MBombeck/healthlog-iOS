@@ -3,7 +3,7 @@ import SwiftData
 
 // Local-only SwiftData entities for the GLP-1 detail stack.
 //
-// **Scope (v0.5.x):** these entries live **on-device only**. The server
+// **Scope:** these entries live **on-device only**. The server
 // already authoritatively serves the *aggregate* views that overlap (dose
 // changes via `Glp1DetailsDTO.doseChanges`, pen-inventory totals via
 // `Glp1InventoryDTO`, and the per-intake injection-site via
@@ -53,9 +53,10 @@ public final class TitrationStepEntry {
     public var note: String?
     /// Wall-clock creation timestamp.
     public var createdAt: Date
-    /// Future server-sync marker. Always `nil` in v0.5.x.
+    /// #169 upload marker: the server step's id once uploaded, `nil` while
+    /// the step waits (every row a 1.7 build wrote).
     public var serverID: String?
-    /// Future server-sync marker. Always `nil` in v0.5.x.
+    /// #169: when the upload was confirmed.
     public var syncedAt: Date?
 
     public init(
@@ -83,8 +84,11 @@ public final class TitrationStepEntry {
 
 /// GI / systemic side-effects journal entry. One row per logging event
 /// (the UI logs per-day, not per-intake — the per-intake granularity
-/// surfaces later only if the operator asks). `kind` is server-stable
-/// canonical raw; `severity` is 0–3 (none / mild / moderate / severe).
+/// surfaces later only if the operator asks). `kind` is the raw of
+/// `SideEffectKind`; `severity` is the server's 1 to 5 scale for a row whose
+/// raw is a taxonomy entry, and the old 0 to 3 slider for a row written
+/// before M10 (`SideEffectKind.isLegacyRaw`), read through
+/// `SideEffectEntrySnapshot.likertSeverity`.
 @Model
 public final class SideEffectEntry {
     @Attribute(.unique) public var id: String
@@ -96,8 +100,8 @@ public final class SideEffectEntry {
     /// the schema forward-compatible with future kinds without a
     /// migration (mirrors `OutboxOperation.kindRaw` pattern).
     public var kindRaw: String
-    /// 0–3 severity slider. 0 = none, 1 = mild, 2 = moderate,
-    /// 3 = severe. Validated at the service boundary.
+    /// 1 to 5 (server Likert), or 0 to 3 on a pre-M10 row. Validated at the
+    /// service boundary.
     public var severity: Int
     /// Optional free-text journal note. Capped at 512 chars at insert.
     public var note: String?
@@ -120,118 +124,11 @@ public final class SideEffectEntry {
         self.medicationID = medicationID
         self.loggedAt = loggedAt
         self.kindRaw = kindRaw
-        self.severity = max(0, min(3, severity))
+        self.severity = max(0, min(5, severity))
         self.note = note
         self.createdAt = createdAt
         self.serverID = serverID
         self.syncedAt = syncedAt
-    }
-}
-
-/// Canonical side-effect kinds for the GLP-1 logbook. Closed enum keeps
-/// the picker UX bounded; user-defined / "other" lives in `note`. Raw
-/// strings are stable and server-bound when the future side-effect
-/// endpoint lands.
-public enum SideEffectKind: String, CaseIterable, Sendable, Hashable {
-    case nausea
-    case vomiting
-    case constipation
-    case diarrhea
-    case fatigue
-    case appetiteLoss = "appetite_loss"
-    case injectionSiteReaction = "injection_site_reaction"
-    case headache
-    /// **Audit B-4 — sentinel for a server taxonomy entry this build cannot
-    /// map.** The server's side-effect taxonomy has 21 entries and grows; the
-    /// hydration path used to answer an unmapped one with `?? .nausea`, so a
-    /// row the person had logged as some other symptom read back, in a
-    /// medication logbook, as a specific reported SYMPTOM they never named.
-    /// This case reports the absence instead. It is never offered in the
-    /// picker and has no ``serverEntry``, so it can never be written.
-    case unknown = "__unknown__"
-
-    /// Audit B-4 — the kinds the picker may offer: `allCases` minus the
-    /// hydrate-only ``unknown`` sentinel.
-    public static var pickerCases: [SideEffectKind] {
-        allCases.filter { $0 != .unknown }
-    }
-
-    /// v0.12 SP3 — maps the closed iOS picker kind onto the server's
-    /// authoritative side-effect `entry` taxonomy
-    /// (`src/lib/medications/side-effects/taxonomy.ts`, 21 entries). The
-    /// server derives `category` from this entry, so iOS sends only the entry.
-    /// `headache` has no exact server entry — it rides under the nearest
-    /// cognitive signal (`DIZZINESS`) so it still round-trips rather than
-    /// being silently dropped; the free-text note preserves the literal label.
-    ///
-    /// **Audit B-4 — `nil` for ``unknown``, and that is the write gate.** The
-    /// `POST` body is built from this property, so an optional here is what
-    /// makes the compiler refuse to invent a taxonomy entry.
-    public var serverEntry: String? {
-        switch self {
-        case .nausea: "NAUSEA"
-        case .vomiting: "VOMITING"
-        case .constipation: "CONSTIPATION"
-        case .diarrhea: "DIARRHEA"
-        case .fatigue: "LOW_ENERGY"
-        case .appetiteLoss: "ANOREXIA"
-        case .injectionSiteReaction: "INJECTION_REDNESS"
-        case .headache: "DIZZINESS"
-        case .unknown: nil
-        }
-    }
-
-    /// Inverse of `serverEntry` for hydrating server rows back into the iOS
-    /// picker model.
-    ///
-    /// **Audit B-4 — an unmapped entry resolves to ``unknown``, never to `nil`
-    /// and never to a named symptom.** The one caller coalesced the old `nil`
-    /// with `?? .nausea`; returning a non-optional sentinel removes the place
-    /// that coalescing could live.
-    public static func from(serverEntry: String) -> SideEffectKind {
-        switch serverEntry {
-        case "NAUSEA": .nausea
-        case "VOMITING": .vomiting
-        case "CONSTIPATION": .constipation
-        case "DIARRHEA": .diarrhea
-        case "LOW_ENERGY", "ELECTROLYTE_FATIGUE": .fatigue
-        case "ANOREXIA": .appetiteLoss
-        case "INJECTION_REDNESS", "INJECTION_SWELLING", "INJECTION_BRUISING", "INJECTION_INDURATION":
-            .injectionSiteReaction
-        case "DIZZINESS": .headache
-        default: unknownEntry(serverEntry)
-        }
-    }
-
-    /// Audit B-4 — notes the first sighting of an unmapped taxonomy entry and
-    /// answers the sentinel. Split out so the `switch` above stays a table.
-    private static func unknownEntry(_ raw: String) -> SideEffectKind {
-        UnknownServerEnumLog.noteFirstSighting(
-            of: raw, vocabulary: "side-effect entry", consequence: "row kept, reported as no particular symptom"
-        )
-        return .unknown
-    }
-}
-
-/// v0.12 SP3 — severity mapping between the iOS 0–3 logbook slider and the
-/// server's 1–5 Likert scale (`createSideEffectSchema`, min 1 max 5).
-public enum SideEffectSeverityBridge {
-    /// 0–3 (iOS) → 1–5 (server). 0/1→1 (mild), 2→3 (moderate), 3→5 (severe).
-    public static func toServer(_ local: Int) -> Int {
-        switch max(0, min(3, local)) {
-        case 0, 1: 1
-        case 2: 3
-        default: 5
-        }
-    }
-
-    /// 1–5 (server) → 0–3 (iOS) for hydration.
-    public static func toLocal(_ server: Int) -> Int {
-        switch max(1, min(5, server)) {
-        case 1: 1
-        case 2, 3: 2
-        default: 3
-        }
     }
 }
 
@@ -339,7 +236,7 @@ public final class InjectionSiteEntry {
 }
 
 // `InjectionSite` (+ `InjectionSiteEffectiveSet`) moved to
-// `Models/InjectionSite.swift` (v0.11) so the plattform-free Core /
+// `Models/InjectionSite.swift` so the plattform-free Core /
 // widget-extension targets can reference it from the medications repo +
 // wire bodies. The SwiftData entities here keep using it unchanged.
 

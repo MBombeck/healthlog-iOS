@@ -101,8 +101,9 @@ struct ServerContractV142DecodeTests {
         #expect(state.moduleAccess?["timeline"] == .disabled)
         #expect(state.moduleAccess?.count == 20)
         #expect(state.ai != nil, "coachReasoning and features beside it cost nothing")
-        // `timeline` is not a module this build offers: no toggle appears for it.
-        #expect(ModuleKey(rawValue: "timeline") == nil)
+        // `timeline` is a known module since the 1.50 registry sync; its
+        // toggle shows only when the server names it.
+        #expect(ModuleKey(rawValue: "timeline") == .timeline)
     }
 
     // MARK: - GET /api/environment (EnvironmentOverview)

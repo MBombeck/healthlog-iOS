@@ -41,6 +41,10 @@ public final class CorrelationsDiscoveryStore {
     /// yet loaded. The honest footer ("X Paare geprüft") reads `pairsTested`.
     public private(set) var response: CorrelationDiscoveryResponse?
     public private(set) var isLoading: Bool = false
+    /// N10 (bughunt 6): the read failed (429, 500, a decode error) and there
+    /// is nothing to show. The block says so with a retry instead of hiding
+    /// as if there were no relationships. A gated surface is not a failure.
+    public private(set) var loadFailed = false
     /// Set when a relevance statement could NOT be saved. The optimistic change
     /// has already been rolled back at that point — this is what tells the
     /// person so, rather than leaving a lie on screen.
@@ -74,8 +78,9 @@ public final class CorrelationsDiscoveryStore {
 
     // MARK: - Reading
 
-    /// The discovered pairs the block actually renders, strongest association
-    /// first (`|r|` descending) so the most notable relationship leads.
+    /// The discovered pairs the block actually renders, in the server's order
+    /// (M5): it ranks by the sample-size-shrunk r, so a deep pair leads a thin
+    /// one with a higher raw `r`. Re-sorting by raw `|r|` undid that.
     ///
     /// Pairs the person marked as not relevant are filtered OUT here — the
     /// server does not filter them on this route, so the client must.
@@ -84,7 +89,7 @@ public final class CorrelationsDiscoveryStore {
     }
 
     /// The pairs the person marked as not relevant, kept reachable so the
-    /// statement stays reversible. Same strongest-first ordering.
+    /// statement stays reversible. Same server order.
     public var dismissedPairs: [DiscoveredCorrelation] {
         sortedByStrength(all.filter(\.isDismissed))
     }
@@ -101,7 +106,7 @@ public final class CorrelationsDiscoveryStore {
     }
 
     private func sortedByStrength(_ pairs: [DiscoveredCorrelation]) -> [DiscoveredCorrelation] {
-        pairs.sorted { abs($0.r) > abs($1.r) }
+        pairs
     }
 
     // MARK: - Loading
@@ -109,19 +114,31 @@ public final class CorrelationsDiscoveryStore {
     public func load() async {
         isLoading = true
         defer { isLoading = false }
-        await apply((try? repo.fetch()) ?? response)
+        do {
+            try await apply(repo.fetch() ?? response)
+            loadFailed = false
+        } catch {
+            loadFailed = response == nil
+        }
     }
 
     public func refresh() async {
         // A refresh must reflect a surface that turned OFF (gated) too, so it
-        // clears to the fresh result rather than keeping a stale snapshot.
+        // clears to the fresh result rather than keeping a stale snapshot. A
+        // failed read is not "turned off": it keeps what is shown (N10).
         isLoading = true
         defer { isLoading = false }
-        await apply(try? repo.fetch())
+        do {
+            try await apply(repo.fetch())
+            loadFailed = false
+        } catch {
+            loadFailed = response == nil
+        }
     }
 
     public func clearOnLogout() {
         response = nil
+        loadFailed = false
         actionError = nil
         pendingIDs = []
         dismissedThisSession = []

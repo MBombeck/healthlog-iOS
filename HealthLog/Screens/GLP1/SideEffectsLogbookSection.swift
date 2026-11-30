@@ -8,70 +8,53 @@ import SwiftUI
 /// chip is purely a quantitative read-out of what the user has logged.
 public struct SideEffectsLogbookSection: View {
     @State private var store: SideEffectsLogbookStore
-    @State private var showingAdd: Bool = false
-    /// 1.4 B2 — with nothing logged the section is one row in the GLP-1
+    /// Opens the add sheet. The sheet lives on `GLP1DetailStack`, which stays
+    /// on screen when this section swaps between its add row and its full form.
+    private let onAdd: () -> Void
+    /// The entry waiting for the delete confirmation.
+    /// With nothing logged the section is one row in the GLP-1
     /// stack's shared "add" card (``GLP1DetailStack``).
     private let showsAddRowOnly: Bool
 
-    public init(store: SideEffectsLogbookStore, showsAddRowOnly: Bool = false) {
+    public init(store: SideEffectsLogbookStore, showsAddRowOnly: Bool = false, onAdd: @escaping () -> Void) {
         _store = State(initialValue: store)
+        self.onAdd = onAdd
         self.showsAddRowOnly = showsAddRowOnly
     }
 
     public var body: some View {
         Group {
             if showsAddRowOnly {
-                GLP1AddRow(title: "Log side effect", systemImage: "list.bullet.rectangle") { showingAdd = true }
+                GLP1AddRow(title: "Log side effect", systemImage: "list.bullet.rectangle", identifier: "glp1.add.sideEffect") { onAdd() }
             } else {
-                VStack(alignment: .leading, spacing: HLSpace.sm) {
+                // The page's gap, so the header keeps its own room.
+                VStack(alignment: .leading, spacing: HLLayout.cardGap) {
                     header
                     content
                 }
             }
         }
-        .sheet(isPresented: $showingAdd) {
-            SideEffectLogSheet { loggedAt, kind, severity, note in
-                Task {
-                    await store.log(
-                        loggedAt: loggedAt,
-                        kind: kind,
-                        severity: severity,
-                        note: note
-                    )
-                }
-            }
-            .hlSheetPresentation(.form)
-        }
-        .task {
-            await store.load()
-        }
+        // Each row's delete asks first; the question hangs here, not on the menu.
+        .hlDeleteConfirmation()
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline) {
-            // T2-4: section label Withings rhythm.
-            HLSectionLabel("Side effects")
-            Spacer()
-            Button {
-                showingAdd = true
-            } label: {
-                Label(
-                    String(localized: "Add entry"),
-                    systemImage: "plus.circle.fill"
-                )
-                .labelStyle(.iconOnly)
-                .font(.hlTitle3)
-                .foregroundStyle(.tint)
-            }
-            .accessibilityLabel(Text(String(localized: "Log side effect")))
-        }
+        HLSectionHeader("Side effects", rank: .area)
     }
 
     private var content: some View {
         VStack(alignment: .leading, spacing: HLSpace.md) {
             summaryChips
+            // Logging comes first in the logbook, as a row with the plus in
+            // front (Z18); the days follow.
+            HLCard(layout: .rows) {
+                HLSettingsActionRow(title: "Log side effect", presents: .create) { onAdd() }
+                    .accessibilityIdentifier("glp1.sideEffect.add")
+            }
             logbookList
         }
+        // The day headers keep their room above and below in this stack.
+        .hlContainerGap(HLSpace.md)
     }
 
     private var summaryChips: some View {
@@ -92,82 +75,25 @@ public struct SideEffectsLogbookSection: View {
         }
     }
 
+    /// One header per day and the day's entries as rows of one card.
     private var logbookList: some View {
-        HLCard {
-            VStack(spacing: 0) {
-                let groups = store.entriesByDay
-                ForEach(Array(groups.enumerated()), id: \.element.day) { _, group in
-                    DayBlock(day: group.day, rows: group.rows) { id in
-                        Task { await store.delete(id: id) }
-                    }
+        ForEach(store.entriesByDay, id: \.day) { group in
+            HLSectionHeader(verbatim: Self.dayLabel(group.day))
+            HLCard(layout: .rows) {
+                ForEach(group.rows, id: \.id) { row in
+                    LogRow(row: row, delete: deleteAction(id: row.id))
                 }
             }
         }
     }
 
-    static func kindLabel(_ kind: SideEffectKind) -> String {
-        switch kind {
-        case .nausea: String(localized: "Nausea")
-        case .vomiting: String(localized: "Vomiting")
-        case .constipation: String(localized: "Constipation")
-        case .diarrhea: String(localized: "Diarrhea")
-        case .fatigue: String(localized: "Fatigue")
-        case .appetiteLoss: String(localized: "Appetite loss")
-        case .injectionSiteReaction: String(localized: "Reaction at injection site")
-        case .headache: String(localized: "Headache")
-        case .unknown: String(localized: "glp1.sideEffect.kind.unknown")
+    private func deleteAction(id: String) -> HLDeleteAction {
+        .confirmed(title: "Delete entry?", message: "The history entry will be removed. This action cannot be undone.") {
+            await store.delete(id: id)
         }
     }
 
-    /// Tone for the summary chip. Quantitative-only ("more rows / higher
-    /// weighted severity = redder"), no clinical interpretation.
-    static func severityTone(weight: Int, count: Int) -> HLBadge.Tone {
-        // weight is sum of severity-bucket (≥1 per row). Average ≥ 2.0
-        // skews to warning, ≥ 2.5 to critical, else neutral.
-        guard count > 0 else { return .neutral }
-        let average = Double(weight) / Double(count)
-        if average >= 2.5 { return .critical }
-        if average >= 2.0 { return .warning }
-        return .neutral
-    }
-
-    static func severityLabel(_ severity: Int) -> String {
-        switch severity {
-        case 1: String(localized: "Mild")
-        case 2: String(localized: "Moderate")
-        case 3: String(localized: "Severe")
-        default: String(localized: "—")
-        }
-    }
-}
-
-// MARK: - Day block
-
-private struct DayBlock: View {
-    let day: Date
-    let rows: [SideEffectEntrySnapshot]
-    let onDelete: (String) -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: HLSpace.xs) {
-            Text(dayLabel)
-                .font(.hlCaption)
-                .foregroundStyle(HLText.tertiary)
-                .padding(.top, HLSpace.sm)
-            ForEach(Array(rows.enumerated()), id: \.element.id) { idx, row in
-                LogRow(row: row, onDelete: { onDelete(row.id) })
-                if idx < rows.count - 1 {
-                    Divider().background(HLColor.separator)
-                }
-            }
-        }
-    }
-
-    private var dayLabel: String {
-        // W-PERF-SWR (High) — dropped a per-access `RelativeDateTimeFormatter()`
-        // allocation here: it was configured but never used (`dayLabel` returns
-        // localized "Today"/"Yesterday" or an absolute `day.formatted(...)`), so
-        // the alloc was dead weight on every row access. Output is unchanged.
+    static func dayLabel(_ day: Date) -> String {
         if Calendar.current.isDateInToday(day) {
             return String(localized: "Today")
         }
@@ -176,45 +102,101 @@ private struct DayBlock: View {
         }
         return HLDateFormat.date(day, style: .abbreviated)
     }
+
+    /// The web's entry names (`medications.sideEffects.entries.*`).
+    static func kindLabel(_ kind: SideEffectKind) -> String {
+        guard let key = kindLabelKeys[kind] else { return String(localized: "glp1.sideEffect.kind.unknown") }
+        return String(localized: key)
+    }
+
+    private static let kindLabelKeys: [SideEffectKind: String.LocalizationValue] = [
+        .nausea: "glp1.sideEffect.entry.nausea",
+        .vomiting: "glp1.sideEffect.entry.vomiting",
+        .diarrhea: "glp1.sideEffect.entry.diarrhea",
+        .constipation: "glp1.sideEffect.entry.constipation",
+        .abdominalPain: "glp1.sideEffect.entry.abdominalPain",
+        .hypoglycemiaSymptoms: "glp1.sideEffect.entry.hypoglycemiaSymptoms",
+        .dehydration: "glp1.sideEffect.entry.dehydration",
+        .anorexia: "glp1.sideEffect.entry.anorexia",
+        .electrolyteFatigue: "glp1.sideEffect.entry.electrolyteFatigue",
+        .injectionRedness: "glp1.sideEffect.entry.injectionRedness",
+        .injectionSwelling: "glp1.sideEffect.entry.injectionSwelling",
+        .injectionBruising: "glp1.sideEffect.entry.injectionBruising",
+        .injectionInduration: "glp1.sideEffect.entry.injectionInduration",
+        .brainFog: "glp1.sideEffect.entry.brainFog",
+        .dizziness: "glp1.sideEffect.entry.dizziness",
+        .headache: "glp1.sideEffect.entry.headache",
+        .lowMood: "glp1.sideEffect.entry.lowMood",
+        .lowEnergy: "glp1.sideEffect.entry.lowEnergy",
+        .earlySatiety: "glp1.sideEffect.entry.earlySatiety",
+        .gastroparesisLike: "glp1.sideEffect.entry.gastroparesisLike",
+        .dysgeusia: "glp1.sideEffect.entry.dysgeusia",
+        .gallbladderDiscomfort: "glp1.sideEffect.entry.gallbladderDiscomfort"
+    ]
+
+    /// The web's category names (`medications.sideEffects.categories.*`).
+    static func categoryLabel(_ category: SideEffectKind.Category) -> String {
+        switch category {
+        case .gastrointestinal: String(localized: "glp1.sideEffect.category.gi")
+        case .metabolic: String(localized: "glp1.sideEffect.category.metabolic")
+        case .injectionSite: String(localized: "glp1.sideEffect.category.injectionSite")
+        case .cognitive: String(localized: "glp1.sideEffect.category.cognitive")
+        case .glp1Specific: String(localized: "glp1.sideEffect.category.glp1Specific")
+        }
+    }
+
+    /// Tone for the summary chip, from the average on the 1 to 5 scale.
+    /// Quantitative only ("higher weighted severity = redder"), no clinical
+    /// interpretation: from "significant" on a warning, from "severe" on red.
+    static func severityTone(weight: Int, count: Int) -> HLBadge.Tone {
+        guard count > 0 else { return .neutral }
+        let average = Double(weight) / Double(count)
+        if average >= 4 { return .critical }
+        if average >= 3 { return .warning }
+        return .neutral
+    }
+
+    /// The severity (1 to 5) as the row's status; an unknown grade shows none.
+    static func severityStatus(_ severity: Int) -> HLRowStatus? {
+        let tone: HLBadge.Tone
+        switch severity {
+        case 4, 5: tone = .critical
+        case 3: tone = .warning
+        case 1, 2: tone = .info
+        default: return nil
+        }
+        return HLRowStatus(severityLabel(severity), tone: tone)
+    }
+
+    /// The web's five steps (`medications.sideEffects.severity.*`).
+    static func severityLabel(_ severity: Int) -> String {
+        switch severity {
+        case 1: String(localized: "glp1.sideEffect.severity.mild")
+        case 2: String(localized: "glp1.sideEffect.severity.moderate")
+        case 3: String(localized: "glp1.sideEffect.severity.significant")
+        case 4: String(localized: "glp1.sideEffect.severity.severe")
+        case 5: String(localized: "glp1.sideEffect.severity.verySevere")
+        default: String(localized: "—")
+        }
+    }
 }
+
+// MARK: - Row
 
 private struct LogRow: View {
     let row: SideEffectEntrySnapshot
-    let onDelete: () -> Void
+    let delete: HLDeleteAction
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: HLSpace.md) {
-            VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                HStack(spacing: HLSpace.xs) {
-                    Text(label)
-                        .font(.hlHeadline)
-                        .foregroundStyle(HLText.primary)
-                    severityChip
-                }
-                if let note = row.note, !note.isEmpty {
-                    Text(note)
-                        .font(.hlSubhead)
-                        .foregroundStyle(HLText.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Text(row.loggedAt.formatted(date: .omitted, time: .shortened))
-                    .font(.hlCaption)
-                    .foregroundStyle(HLText.tertiary)
-                    .monospacedDigit()
-            }
-            Spacer()
-            Menu {
-                Button(role: .destructive, action: onDelete) {
-                    Label(String(localized: "Delete"), systemImage: "trash")
-                }
-            } label: {
-                Image(systemName: "ellipsis.circle")
-                    .foregroundStyle(HLText.secondary)
-            }
-            .accessibilityLabel(Text(String(localized: "Entry actions")))
-        }
-        .padding(.vertical, HLSpace.sm)
-        .accessibilityElement(children: .combine)
+        HLRow(
+            title: Text(verbatim: label),
+            detail: HLRowDetail.text([
+                HLTimeFormat.time(row.loggedAt),
+                row.note?.replacingOccurrences(of: "\n", with: " ")
+            ]),
+            status: SideEffectsLogbookSection.severityStatus(row.likertSeverity)
+        )
+        .glp1RowActions(delete: delete)
     }
 
     private var label: String {
@@ -223,80 +205,122 @@ private struct LogRow: View {
         }
         return String(localized: "Unknown")
     }
-
-    @ViewBuilder
-    private var severityChip: some View {
-        let tone: HLBadge.Tone = switch row.severity {
-        case 3: .critical
-        case 2: .warning
-        case 1: .info
-        default: .neutral
-        }
-        HLBadge(SideEffectsLogbookSection.severityLabel(row.severity), tone: tone)
-    }
 }
 
 // MARK: - Log sheet
 
 struct SideEffectLogSheet: View {
-    let onSave: (Date, SideEffectKind, Int, String?) -> Void
+    /// Saves the entry; `nil` means saved, otherwise the sheet stays open and
+    /// shows the failure.
+    let onSave: (Date, SideEffectKind, Int, String?) async -> HLError?
 
-    @Environment(\.dismiss) private var dismiss
-    @State private var loggedAt: Date = .now
+    @State private var loggedAt: Date
     @State private var kind: SideEffectKind = .nausea
     @State private var severity: Double = 1
     @State private var note: String = ""
+    @State private var saveGate = FormSaveGate()
+    /// The last `/api/version` keys: ``SideEffectKind/headache`` is offered
+    /// only while the server lists `medication.side-effect-headache`.
+    /// Observed through ``ObservedDefaultsString``, not `@AppStorage`: the
+    /// dotted key ran the sheet on every write to the user defaults.
+    private var featureKeys: String? {
+        ServerFeatureKeys.observed.value
+    }
+
+    private let openedAt: Date
+
+    init(onSave: @escaping (Date, SideEffectKind, Int, String?) async -> HLError?) {
+        self.onSave = onSave
+        let now = Date.now
+        openedAt = now
+        _loggedAt = State(initialValue: now)
+    }
+
+    private var isDirty: Bool {
+        !Calendar.current.isDate(loggedAt, equalTo: openedAt, toGranularity: .minute)
+            || kind != .nausea
+            || Int(severity) != 1
+            || !note.isEmpty
+    }
 
     var body: some View {
-        NavigationStack {
+        HLSheetScaffold(
+            "glp1.sideEffect.sheet.title",
+            action: .add { await save() },
+            isDirty: isDirty,
+            confirmIdentifier: "glp1.sheet.save"
+        ) {
             Form {
-                Section(String(localized: "When")) {
+                Section {
                     DatePicker(
-                        String(localized: "Date"),
                         selection: $loggedAt,
                         displayedComponents: [.date, .hourAndMinute]
-                    )
-                }
-                Section(String(localized: "What")) {
-                    Picker(String(localized: "Type"), selection: $kind) {
-                        ForEach(SideEffectKind.pickerCases, id: \.self) { kind in
-                            Text(SideEffectsLogbookSection.kindLabel(kind)).tag(kind)
-                        }
+                    ) {
+                        HLRowTitle("Date")
                     }
+                } header: {
+                    HLSectionHeader("When")
                 }
-                Section(String(localized: "Severity")) {
+                .hlFormRowSurface()
+                Section {
+                    Picker(selection: $kind) {
+                        // The web's five groups, each with its entries.
+                        ForEach(SideEffectKind.Category.allCases, id: \.self) { category in
+                            Section(SideEffectsLogbookSection.categoryLabel(category)) {
+                                ForEach(
+                                    category.pickerKinds(
+                                        headacheOffered: ServerFeatureKeys.isOpen(.sideEffectHeadache, in: featureKeys)
+                                    ),
+                                    id: \.self
+                                ) { kind in
+                                    Text(SideEffectsLogbookSection.kindLabel(kind)).tag(kind)
+                                }
+                            }
+                        }
+                    } label: {
+                        HLRowTitle("Type")
+                    }
+                } header: {
+                    HLSectionHeader("What")
+                }
+                .hlFormRowSurface()
+                Section {
                     VStack(alignment: .leading, spacing: HLSpace.xs) {
                         Slider(
                             value: $severity,
-                            in: 1 ... 3,
+                            in: 1 ... 5,
                             step: 1
                         )
                         Text(SideEffectsLogbookSection.severityLabel(Int(severity)))
-                            .font(.hlCaption)
-                            .foregroundStyle(HLText.secondary)
+                            .hlText(.rowSubtitle)
                     }
+                } header: {
+                    HLSectionHeader("Severity")
                 }
-                Section(String(localized: "Note")) {
+                .hlFormRowSurface()
+                Section {
                     TextField(String(localized: "Optional"), text: $note, axis: .vertical)
                         .lineLimit(3 ... 6)
+                } header: {
+                    HLSectionHeader("Note")
+                }
+                .hlFormRowSurface()
+                if let error = saveGate.error {
+                    Section { HLFormErrorText(error.userFacingDescription) }
+                        .hlFormRowSurface()
                 }
             }
-            // 1.4 B4 — its own key: between "Abbrechen" and "Speichern" the
+            .hlPageMargins()
+            // Its own key: between "Abbrechen" and "Speichern" the
             // German "Nebenwirkung erfassen" was cut.
-            .navigationTitle(String(localized: "glp1.sideEffect.sheet.title"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Save")) {
-                        let cleaned = note.trimmingCharacters(in: .whitespacesAndNewlines)
-                        onSave(loggedAt, kind, Int(severity), cleaned.isEmpty ? nil : cleaned)
-                        dismiss()
-                    }
-                }
-            }
+        }
+    }
+
+    /// `true` once the entry went out and the sheet may close.
+    private func save() async -> Bool {
+        let cleaned = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        return await saveGate.submit {
+            await onSave(loggedAt, kind, Int(severity), cleaned.isEmpty ? nil : cleaned)
         }
     }
 }

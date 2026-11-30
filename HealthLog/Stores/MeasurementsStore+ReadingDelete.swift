@@ -45,11 +45,52 @@ struct MeasurementDeletePlan {
     }
 }
 
-/// Whether the delete reached the server. Read by the undo, which may fire
-/// while the request is still in flight.
+/// Where the delete ended up. Read by the undo, which may fire while the
+/// request is still in flight and then waits for its answer: what it has to
+/// undo depends on it.
 @MainActor
 final class MeasurementDeleteOutcome {
-    var landed = false
+    enum State: Equatable {
+        case pending
+        /// The server deleted the row.
+        case landed
+        /// Waits in the outbox.
+        case queued
+        /// Refused or not stored: the row is back in the list already.
+        case failed
+    }
+
+    private(set) var state = State.pending
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    var landed: Bool {
+        state == .landed
+    }
+
+    func settle(_ next: State) {
+        guard state == .pending else { return }
+        state = next
+        let resumed = waiters
+        waiters = []
+        for waiter in resumed {
+            waiter.resume()
+        }
+    }
+
+    func settled() async {
+        guard state == .pending else { return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+}
+
+extension MeasurementDeletePlan {
+    /// The ids the delete named on the wire; the restore names the same.
+    var wireIDs: [String] {
+        switch wire {
+        case let .single(id): [id]
+        case let .bulk(ids): ids
+        }
+    }
 }
 
 @MainActor
@@ -69,11 +110,9 @@ public extension MeasurementsStore {
         }
     }
 
-    /// `true` when the paired server deletes and restores a whole reading from
-    /// one id. Standalone mode has no server and deletes its mirror row by row.
+    /// `true` when the server deletes and restores a whole reading from one id.
     internal var serverTakesWholeReading: Bool {
-        if isStandalone?() == true { return false }
-        return KnownServerVersion.isAtLeast(
+        KnownServerVersion.isAtLeast(
             BloodPressureReadingDelete.minimumServerVersion,
             defaults: serverVersionDefaults
         )

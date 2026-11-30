@@ -6,20 +6,22 @@ import Foundation
 /// `cycle.disabled` (403) surface so a non-enabled account renders the disabled
 /// state instead of a hard error.
 ///
-/// Everything here stays dormant behind `FeatureFlag.cycleTracking` (the store +
-/// gate above it never call into the repo while the flag is off). No UI yet.
+/// The store and gate above it call into the repo only for a user
+/// ``CycleGate/isCycleTrackingAvailable`` admits.
 public actor CycleRepository {
     /// Module-internal so the split-out `CycleRepository+StartChanges` can send.
     let api: APIClientProtocol
     private let outbox: OutboxQueue
     private let encoder: JSONEncoder
     private let swr: SWRCoordinator?
-    /// #115 B6 — told when a queued period boundary reached the server, so the
+    /// Told when a queued period boundary reached the server, so the
     /// cycle screen refetches (the boundary can move, absorb or restore a start).
     private var onBoundaryReplayed: (@Sendable () async -> Void)?
     /// A boundary replayed before the sink was attached (a background drain
     /// that beat the composition root) — flushed on attach, never lost.
     private var boundaryReplayedBeforeSink = false
+    /// The calendar windows this session read, so a purge drops them all.
+    private var fetchedCalendarWindows: Set<CycleCalendarWindow> = []
 
     public init(
         api: APIClientProtocol,
@@ -51,6 +53,7 @@ public actor CycleRepository {
     /// so a new day is a structural cache-miss (a prior-day "today" highlight can
     /// never carry across midnight).
     public func calendar(from: String, to: String, dayAnchor: String) async throws -> CycleCalendarResponse {
+        fetchedCalendarWindows.insert(CycleCalendarWindow(from: from, to: to, dayAnchor: dayAnchor))
         let api = api
         @Sendable func networkFetch() async throws -> CycleCalendarResponse {
             let req: APIRequest<CycleCalendarResponse> = .get(
@@ -158,7 +161,7 @@ public actor CycleRepository {
     @discardableResult
     public func logDayLog(_ write: CycleDayLogWrite) async throws -> CycleDayLogDTO {
         let idempotencyKey = IdempotencyKey()
-        do {
+        return try await writeAhead(.logCycleDayLog, OutboxQueue.Payloads.LogCycleDayLog(write: write), idempotencyKey) { [self] in
             let req: APIRequest<CycleDayLogDTO> = try .post(
                 "/api/cycle/day-logs",
                 body: write,
@@ -167,68 +170,30 @@ public actor CycleRepository {
             let result = try await api.send(req)
             await invalidateTimeline()
             return result
-        } catch let err as HLError where err.shouldPersistToOutbox {
-            try await enqueue(.logCycleDayLog, OutboxQueue.Payloads.LogCycleDayLog(write: write), idempotencyKey)
-            throw err
         }
     }
 
     /// Tri-state edit path. PATCH accepts explicit nulls while POST does not.
     /// Retriable failures preserve that exact PATCH shape in the Outbox.
-    @discardableResult
-    public func updateDayLog(id: String, patch: CycleDayLogPatch) async throws -> CycleDayLogDTO {
-        try await updateDayLogReportingStarts(id: id, patch: patch).dayLog
-    }
-
-    /// ``updateDayLog(id:patch:)`` with what the server reports beyond the row
-    /// (#137, v1.43): the cycle starts the edit gave back (`restored`).
+    /// Returns the row with what the server reports beyond it (#137, v1.43):
+    /// the cycle starts the edit gave back (`restored`).
     public func updateDayLogReportingStarts(id: String, patch: CycleDayLogPatch) async throws -> CycleDayLogPatchResult {
         let idempotencyKey = IdempotencyKey()
-        do {
-            return try await patchDayLog(id: id, patch: patch, idempotencyKey: idempotencyKey)
-        } catch let err as HLError where err.shouldPersistToOutbox {
-            try await enqueue(
-                .updateCycleDayLog,
-                OutboxQueue.Payloads.UpdateCycleDayLog(id: id, patch: patch),
-                idempotencyKey
-            )
-            throw err
+        return try await writeAhead(
+            .updateCycleDayLog,
+            OutboxQueue.Payloads.UpdateCycleDayLog(id: id, patch: patch),
+            idempotencyKey
+        ) { [self] in
+            try await patchDayLog(id: id, patch: patch, idempotencyKey: idempotencyKey)
         }
-    }
-
-    /// `DELETE /api/cycle/day-logs/{id}` (soft). On retriable failure enqueue.
-    /// #137 — returns what the delete changed (v1.43); ``CycleDeleteOutcome/unchanged``
-    /// on an older server's 204.
-    @discardableResult
-    public func deleteDayLog(id: String) async throws -> CycleDeleteOutcome {
-        let idempotencyKey = IdempotencyKey()
-        do {
-            let outcome = try await deleteDayLogRequest(id: id, idempotencyKey: idempotencyKey)
-            await invalidateTimeline()
-            return outcome
-        } catch let err as HLError where err.shouldPersistToOutbox {
-            try await enqueue(.deleteCycleDayLog, OutboxQueue.Payloads.DeleteCycleDayLog(id: id), idempotencyKey)
-            throw err
-        }
-    }
-
-    /// `DELETE /api/cycle/cycles/{id}` (soft). 204 with no body, also for a
-    /// cycle that is already deleted (v1.39). #137 — asks for the outcome with
-    /// `Prefer: return=representation` (v1.43 answers 200 with the starts the
-    /// delete gave back); 200 and 204 are both a successful delete.
-    @discardableResult
-    public func deleteCycle(id: String) async throws -> CycleDeleteOutcome {
-        let outcome = try await deleteReportingStarts("/api/cycle/cycles/\(id)", idempotencyKey: IdempotencyKey())
-        await invalidateTimeline()
-        return outcome
     }
 
     /// One-tap `POST /api/cycle/period`. On retriable failure enqueue.
-    /// #137 — returns the answer's `absorbed` start (v1.43; `nil` before).
+    /// Returns the answer's `absorbed` start (v1.43; `nil` before).
     @discardableResult
     public func period(_ request: CyclePeriodRequest) async throws -> CyclePeriodOutcome {
         let idempotencyKey = IdempotencyKey()
-        do {
+        return try await writeAhead(.cyclePeriod, OutboxQueue.Payloads.CyclePeriod(request: request), idempotencyKey) { [self] in
             let req: APIRequest<CyclePeriodOutcome> = try .post(
                 "/api/cycle/period",
                 body: request,
@@ -237,9 +202,6 @@ public actor CycleRepository {
             let outcome = try await api.send(req)
             await invalidateTimeline()
             return outcome
-        } catch let err as HLError where err.shouldPersistToOutbox {
-            try await enqueue(.cyclePeriod, OutboxQueue.Payloads.CyclePeriod(request: request), idempotencyKey)
-            throw err
         }
     }
 
@@ -292,7 +254,7 @@ public actor CycleRepository {
         await swr?.invalidate([.cycleInsights])
     }
 
-    // MARK: - The stored verdict (Z1 / #72)
+    // MARK: - The stored verdict
 
     /// Persist the last server-resolved verdict so an offline start can show the
     /// last known assessment WITH its date instead of computing a fresh one on a
@@ -319,9 +281,12 @@ public actor CycleRepository {
     public func purgeAll() async throws -> CyclePurgeResponse {
         let req: APIRequest<CyclePurgeResponse> = .delete("/api/cycle/all")
         let response = try await api.send(req)
-        let window = CycleCalendarWindow.default
-        await swr?.invalidate([
-            .cycleCalendar(from: window.from, to: window.to, day: window.dayAnchor),
+        // Every window read in this session (M14 pages to older months), not
+        // only today's default one.
+        let windows = fetchedCalendarWindows.union([CycleCalendarWindow.default])
+        fetchedCalendarWindows = []
+        let calendarKeys: [CacheKey] = windows.map { .cycleCalendar(from: $0.from, to: $0.to, day: $0.dayAnchor) }
+        await swr?.invalidate(calendarKeys + [
             .cycleCycles(limit: 24),
             .cycleProfile,
             .cycleCustomSymptoms,
@@ -355,22 +320,40 @@ public actor CycleRepository {
         // Drain through the bulk endpoint (single entry) — the externalId UPSERT
         // makes a doubly-delivered replay idempotent server-side.
         let response = try await bulk([write], idempotencyKey: IdempotencyKey(raw: idempotencyKey))
-        // #115 / 0.3 — HTTP 200 is not storage. The route answers a failed
+        // HTTP 200 is not storage. The route answers a failed
         // write with `skipped` + `upsert_failed` | `constraint` (day-logs/bulk
         // at v1.39.0); draining the row then lost a day whose HealthKit anchor
-        // had already moved. Only a stored row, or the one verdict a retry can
-        // never change, lets the row go.
+        // had already moved. Only a stored row, or a verdict a retry can
+        // never change (`finalSkipReasons`), lets the row go. Up to build 321
+        // `deleted_in_healthlog` was not one of them, and such a row stayed in
+        // the outbox for good; it leaves with its next replay.
         guard let result = response.entries.first(where: { $0.index == 0 }) else {
             throw HLError.network(.other("cycle day-log replay: no per-entry result"))
         }
-        if result.status == .skipped, result.reason != Self.unstableExternalIdReason {
+        if result.status == .skipped, !Self.isFinalSkip(reason: result.reason) {
             throw HLError.network(.other("cycle day-log replay not stored: \(result.reason ?? "no reason")"))
         }
     }
 
-    /// The one cycle bulk skip a retry cannot change: the `externalId` is not
+    /// A cycle bulk skip a retry cannot change: the `externalId` is not
     /// stable enough to dedupe on (`UNSTABLE_EXTERNAL_ID_REASON`).
     static let unstableExternalIdReason = "unstable_external_id"
+
+    /// Server 1.49.0: the person deleted this Apple Health day
+    /// (`cycle-hk:<day>`) in HealthLog. The re-post is refused for as long as
+    /// the tombstone lives.
+    static let deletedInHealthLogReason = "deleted_in_healthlog"
+
+    /// Every skip of `day-logs/bulk` the server calls final. Such a row is
+    /// done: the sweep passes it and the replay lets its outbox row go. The
+    /// write failures (`upsert_failed`, `constraint`), a reason this build
+    /// does not know and a skip without a reason are not among them and are
+    /// sent again.
+    static let finalSkipReasons: Set<String> = [unstableExternalIdReason, deletedInHealthLogReason]
+
+    static func isFinalSkip(reason: String?) -> Bool {
+        reason.map(finalSkipReasons.contains) ?? false
+    }
 
     @discardableResult
     public func replayUpdateDayLog(id: String, patch: CycleDayLogPatch, idempotencyKey: String) async throws -> CycleDayLogDTO {
@@ -388,7 +371,7 @@ public actor CycleRepository {
             idempotencyKey: IdempotencyKey(raw: idempotencyKey)
         )
         _ = try await api.send(req)
-        // #115 B6 — the live path refreshes the calendar after a boundary; the
+        // The live path refreshes the calendar after a boundary; the
         // replay did not, so an offline start or end stayed invisible (or the
         // optimistic guess stayed on screen) until the next manual refresh.
         await invalidateTimeline()
@@ -448,10 +431,10 @@ public actor CycleRepository {
         return outcome
     }
 
-    /// **Phase 07 / plan 07-06 — the durable landing place for an imported
+    /// **The durable landing place for an imported
     /// day-log the server did not terminally accept.**
     ///
-    /// Two things separate it from the private `enqueue` above, and both are the
+    /// Two things separate it from the private `writeAhead` helper below, and both are the
     /// point. It is **owner-bound**: the row is stamped with, and validated
     /// against, the account the importer was admitted for, so a write captured
     /// under A can never be replayed under B. And it **throws when the durable
@@ -475,12 +458,18 @@ public actor CycleRepository {
         )
     }
 
-    private func enqueue(_ kind: OutboxQueue.Operation.Kind, _ payload: some Encodable & Sendable, _ key: IdempotencyKey) async throws {
+    /// Stores the write before it is sent and removes it once it has landed
+    /// (``OutboxQueue/writeAhead(_:now:send:)``). A send that fails with no
+    /// stored copy behind it surfaces as `HLError.notPersisted`, so the caller
+    /// rolls back instead of reporting the write as queued.
+    private func writeAhead<Result: Sendable>(
+        _ kind: OutboxQueue.Operation.Kind,
+        _ payload: some Encodable & Sendable,
+        _ key: IdempotencyKey,
+        send: @Sendable () async throws -> Result
+    ) async throws -> Result {
         let data = try encoder.encode(payload)
-        do {
-            try await outbox.enqueue(.init(kind: kind, payload: data, idempotencyKey: key.raw))
-        } catch {
-            HLLog.outbox.error("Outbox enqueue failed: \(LogSanitizer.redact(String(describing: error)))")
-        }
+        let op = OutboxQueue.Operation(kind: kind, payload: data, idempotencyKey: key.raw)
+        return try await outbox.writeAhead(op, send: send)
     }
 }

@@ -47,35 +47,18 @@ extension NotificationsScreen {
     }
 
     func visibleEvents(
-        for channel: NotificationChannel,
+        for _: NotificationChannel,
         payload: NotificationPreferencesPayload
     ) -> [String] {
-        // Order by UX priority (Daily Briefing → Meds → System).
-        // Unknown types fall back to alphabetical to keep the list stable
-        // when the server invents a new eventType the client doesn't know yet.
-        // (v0.5.0+ R1: streak rank was removed alongside the dashboard
-        // streak feature.)
-        payload.eventTypes
-            // MEDICATION_INTAKE_SYNC is APNs-only plumbing by construction — a
-            // silent background push that keeps a user's own iOS devices coherent
-            // (`lib/notifications/types.ts`). It has no meaning on Telegram / ntfy
-            // / Webhook / Email, so it never appears in their matrices; the server
-            // wouldn't fan it out to them either.
-            .filter { !(Self.apnsOnlyEvents.contains($0) && channel.type != "APNS") }
-            .sorted { lhs, rhs in
-                let lp = NotificationEventPriority.rank(of: lhs)
-                let rp = NotificationEventPriority.rank(of: rhs)
-                if lp == rp { return lhs < rhs }
-                return lp < rp
-            }
+        // Order by UX priority, grouped by topic (medications, measurements,
+        // cycle, security, system). Codes this build cannot name and the
+        // silent intake-sync plumbing never get a switch, on any channel
+        // (`NotificationEventLocalization.listed`).
+        NotificationEventLocalization.listed(payload.eventTypes)
     }
 
-    /// Events that only make sense on the native APNs channel (silent
-    /// cross-device sync plumbing) and are hidden from the relay channels' rows.
-    private static let apnsOnlyEvents: Set<String> = ["MEDICATION_INTAKE_SYNC"]
-
     func lastDeliveryLine(for channel: NotificationChannel) -> String? {
-        // v0.5.5.1 — operator feedback: the previous
+        // Operator feedback: the previous
         // `RelativeDateTimeFormatter(dateTimeStyle: .named)` rendered
         // "vor 1 Stunde" / "vor 5 Sekunden", crowding the row. Channel
         // status now uses the compact helper which yields "vor 5min",
@@ -90,7 +73,7 @@ extension NotificationsScreen {
         return String(localized: "No delivery yet")
     }
 
-    /// REG-12 (v0.5.6): when the server flagged the channel as
+    /// When the server flagged the channel as
     /// auto-disabled (hard reject) or paused (transient backoff),
     /// surface the upstream's stable reason code so the operator can
     /// tell *why* the channel stopped working. Reason strings come
@@ -183,15 +166,19 @@ extension NotificationsScreen {
             container?.wireMoodReminderHourChanges(on: created)
             store = created
         }
-        // v0.14.2 FW7 — ntfy + Telegram channel settings store. Server-first,
+        // Ntfy + Telegram channel settings store. Server-first,
         // built off the same pinned `APIClient`.
         if servicesStore == nil, let api = container?.api {
             servicesStore = NotificationServicesStore(repo: NotificationServicesRepository(api: api))
         }
+        if emailStore == nil, let api = container?.api {
+            emailStore = EmailChannelStore(repo: EmailChannelRepository(api: api))
+        }
         await refreshSystemStatus()
         await store?.load()
         await servicesStore?.load()
-        // v0.5.4.3 HP5 — the screen renders the mood-reminder toggle off
+        await emailStore?.load()
+        // The screen renders the mood-reminder toggle off
         // the SettingsStore.profile snapshot. Deep-links into this
         // screen (notification → settings/notifications) skip the
         // parent SettingsScreen .task so the profile may not be hot —

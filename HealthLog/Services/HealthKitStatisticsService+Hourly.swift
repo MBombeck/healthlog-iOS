@@ -3,7 +3,7 @@ import Foundation
 #if canImport(HealthKit)
     import HealthKit
 
-    /// **X4 (1.3, #138 / #77)** — the hourly read behind the same-time
+    /// The hourly read behind the same-time
     /// baseline. The same statistics machinery as the day totals, with one-hour
     /// intervals anchored on the start of the day in the account's zone (the
     /// one ``dayAnchorCalendar`` reads), so every bucket starts on a whole local
@@ -15,6 +15,14 @@ import Foundation
 
         func hourlyRows(from: Date, through: Date) async -> HealthKitHourlyStatsRead {
             let calendar = dayAnchorCalendar
+            // Before the sheet: no query, and no hour counts as read.
+            guard readPermitted() else {
+                return HealthKitHourlyStatsRead(
+                    rows: [],
+                    failedTypes: HealthKitHourlyStatRow.configs.count,
+                    timeZoneIdentifier: calendar.timeZone.identifier
+                )
+            }
             let anchor = calendar.startOfDay(for: from)
             // Through the end of `through`'s hour: the hour in progress is
             // included and overwritten by the next sweep as it fills.

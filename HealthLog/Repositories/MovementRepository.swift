@@ -1,6 +1,6 @@
 import Foundation
 
-/// **1.5 MOVE (#133)** — the reads behind the "Unterwegs" section of the
+/// The reads behind the "Unterwegs" section of the
 /// environment screen and the Dawarich row in Settings › Integrations.
 ///
 /// A thin read-only `actor` like ``EnvironmentRepository``: no outbox, no disk
@@ -23,9 +23,13 @@ public actor MovementRepository {
 
     /// `GET /api/day/{date}`, of which only `movement` is decoded. `nil` when
     /// the server sends no block for the day.
+    /// N17 (bughunt 6): a missing key throws ``MovementBlockAbsent``; a
+    /// `null` block is a day without movement.
     public func movement(on day: String) async throws -> DayMovement? {
         let req: APIRequest<DayMovementPayload> = .get("/api/day/\(day)")
-        return try await api.send(req).movement
+        let payload = try await api.send(req)
+        guard payload.blockPresent else { throw MovementBlockAbsent() }
+        return payload.movement
     }
 
     /// The `dawarich` entry of `GET /api/integrations/status`, or `nil` when

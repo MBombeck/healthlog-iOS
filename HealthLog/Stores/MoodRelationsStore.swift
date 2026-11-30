@@ -18,9 +18,7 @@ import Observation
 /// region collapses to the calm "not enough data yet" empty state — never a
 /// fabricated correlation, never an error box.
 ///
-/// **Server-derived.** Pure server compute, no on-device fallback — the call
-/// site additionally gates on `BackendAvailability.canShowCloudInsights` so the
-/// region hides in standalone / no-server.
+/// **Server-derived.** Pure server compute, no on-device fallback.
 @MainActor
 @Observable
 public final class MoodRelationsStore {
@@ -58,12 +56,14 @@ public final class MoodRelationsStore {
         response?.betterDays ?? []
     }
 
-    /// v0.14.8 — the RATED-factor × metric crosstab rows (`factorCrosstab`,
+    /// The RATED-factor × metric crosstab rows (`factorCrosstab`,
     /// server v1.14.0), most-significant first (smallest adjusted q-value). The
     /// server already FDR-filters the family, so every row here cleared the gate;
     /// we only re-order for the lead-with-the-strongest read.
     public var factorCrosstab: [FactorMetricCrosstabRow] {
-        (response?.factorCrosstab ?? []).sorted { $0.qValue < $1.qValue }
+        // N11 (bughunt 6): a relationship marked not relevant stays out, as
+        // it does on the web.
+        (response?.factorCrosstab ?? []).filter { $0.dismissed != true }.sorted { $0.qValue < $1.qValue }
     }
 
     /// Whether the rated-factor × metric card has any row to render.
@@ -94,9 +94,21 @@ public final class MoodRelationsStore {
             hasSettledOnce = true
         }
         // Keep the last good snapshot on a transient failure (graceful
-        // degradation) rather than blanking the cards.
-        response = await (try? repo.fetch()) ?? response
+        // degradation) rather than blanking the cards. N10: with nothing to
+        // keep, the failure is said, not shown as an empty region.
+        do {
+            response = try await repo.fetch()
+            loadFailed = false
+        } catch HLError.moduleDisabled {
+            // The mood module is off: nothing to show, nothing failed.
+            loadFailed = false
+        } catch {
+            loadFailed = response == nil
+        }
     }
+
+    /// N10 (bughunt 6): the read failed and there is nothing to show.
+    public private(set) var loadFailed = false
 
     public func refresh() async {
         await load()
@@ -104,11 +116,12 @@ public final class MoodRelationsStore {
 
     public func clearOnLogout() {
         response = nil
+        loadFailed = false
         hasSettledOnce = false
         stabilityByDays = [:]
     }
 
-    // MARK: - #126 P2 — stability for the chosen period
+    // MARK: - Stability for the chosen period
 
     /// The server's stability per period, as answered for `?days=`.
     public private(set) var stabilityByDays: [Int: MoodRelationsResponse] = [:]

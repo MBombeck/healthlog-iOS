@@ -74,14 +74,22 @@ public final class InjectionSitePrefsStore {
             excluded = confirmed
             lastFetchedAt = .now
         } catch let err as HLError {
-            error = err
             // A durably-enqueued PATCH (retriable OR transient-refresh 401)
-            // keeps the optimistic deny-list; only a dropped write rolls back.
-            if !err.shouldPersistToOutbox { excluded = previous }
+            // keeps the optimistic deny-list and is no failure to report (Z7);
+            // only a dropped write rolls back and says so.
+            if !err.shouldPersistToOutbox {
+                error = err
+                excluded = previous
+            }
         } catch {
             self.error = .unknown(String(describing: error))
             excluded = previous
         }
+    }
+
+    /// The person acknowledged the failure note.
+    public func clearError() {
+        error = nil
     }
 
     /// The effective allowed set for a medication, given its per-med
@@ -90,7 +98,7 @@ public final class InjectionSitePrefsStore {
         InjectionSiteEffectiveSet.effective(allowed: allowed, globalExcluded: excluded)
     }
 
-    /// v0.14.8 W3 (AUDIT-SECURITY-B175 M-1) — drop the previous user's
+    /// Drop the previous user's
     /// deny-list on logout (it reveals injection-therapy use) and reset the
     /// TTL so the next user's first read always fetches fresh.
     public func clearOnLogout() {

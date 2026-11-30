@@ -41,8 +41,8 @@ struct ModuleKeyRegistryDriftTests {
     func fixtureSizePinned() {
         // Guards the failure mode where someone "fixes" a drift failure by
         // deleting fixture rows rather than adding the enum case.
-        #expect(ModuleKeyServerRegistryFixture.allKeys.count == 18)
-        #expect(ModuleKey.allCases.count == 18)
+        #expect(ModuleKeyServerRegistryFixture.allKeys.count == 22)
+        #expect(ModuleKey.allCases.count == 22)
     }
 
     @Test("Every server key round-trips through ModuleKey.from(wireKey:)")
@@ -87,7 +87,69 @@ struct ModuleKeyRegistryDriftTests {
     func onlyDelegatedWithheld() {
         let offered = Set(SettingsModulesScreen.offeredKeys.map(\.wireKey))
         let withheld = ModuleKeyServerRegistryFixture.allKeys.subtracting(offered)
-        #expect(withheld == ["cycle", "coach"], "only DELEGATED keys may be withheld")
+        // `vaccinations` has no screen in the app yet (design contract D24):
+        // its switch stays on the web until it has one.
+        #expect(withheld == ["cycle", "coach", "vaccinations"], "only DELEGATED keys and the web-only module may be withheld")
+    }
+
+    @Test("The three keys of server 1.38 to 1.48 exist: vaccinations, timeline, seizures")
+    func laterServerKeysExist() {
+        #expect(ModuleKey.from(wireKey: "vaccinations") == .vaccinations)
+        #expect(ModuleKey.from(wireKey: "timeline") == .timeline)
+        #expect(ModuleKey.from(wireKey: "seizures") == .seizures)
+        #expect(Set(ModuleKey.optIn.map(\.wireKey)) == ModuleKeyServerRegistryFixture.optInKeys)
+        #expect(ModuleKey.withoutAppSurface == [.vaccinations])
+        #expect(SeizuresModule.wireKey == "seizures")
+        for key in [ModuleKey.vaccinations, .timeline, .seizures] {
+            #expect(key.isUserToggleable)
+            #expect(key.dashboardMetricKinds.isEmpty)
+            #expect(ModuleGate(modules: [key.wireKey: false]).isEnabled(key) == false)
+            #expect(ModuleGate(modules: [key.wireKey: true]).isEnabled(key))
+        }
+    }
+
+    @Test("Server 1.50 imaging: default-on, toggle only when the map names it, surface also needs records.imaging")
+    func imagingKey() {
+        #expect(ModuleKey.from(wireKey: "imaging") == .imaging)
+        #expect(!ModuleKey.optIn.contains(.imaging), "default-on, like the server registry")
+        #expect(ModuleKey.imaging.isUserToggleable)
+        #expect(ModuleKey.imaging.dashboardMetricKinds.isEmpty)
+        #expect(ModuleGate(modules: [:]).isEnabled(.imaging), "an absent key is on")
+        #expect(ModuleGate(modules: ["imaging": false]).isEnabled(.imaging) == false)
+        #expect(!SettingsModulesScreen.offeredKeys(modules: ["mood": true]).contains(.imaging), "a pre-1.50 map has no toggle")
+        #expect(SettingsModulesScreen.offeredKeys(modules: ["imaging": true]).contains(.imaging))
+        let keys = "records.imaging"
+        #expect(ImagingModule.isAvailable(modules: [:], featureKeys: keys))
+        #expect(ImagingModule.isAvailable(modules: ["imaging": true], featureKeys: keys))
+        #expect(!ImagingModule.isAvailable(modules: ["imaging": false], featureKeys: keys), "module off: no surface")
+        #expect(!ImagingModule.isAvailable(modules: ["imaging": true], featureKeys: nil), "no feature key: no surface")
+        #expect(!ImagingModule.isAvailable(modules: ["imaging": true], featureKeys: "workouts.list-vocabulary"))
+    }
+
+    @Test("An opt-in module an older server does not name gets no toggle; a named one does")
+    func optInTogglesFollowTheMap() {
+        let old = SettingsModulesScreen.offeredKeys(modules: ["mood": true])
+        #expect(!old.contains(.timeline))
+        #expect(!old.contains(.seizures))
+        #expect(old.contains(.mood))
+        #expect(old.contains(.mcp), "the earlier opt-in keys stay offered as before")
+        #expect(!SettingsModulesScreen.offeredKeys(modules: nil).contains(.timeline))
+        let current = SettingsModulesScreen.offeredKeys(modules: ["timeline": false, "seizures": true])
+        #expect(current.contains(.timeline))
+        #expect(current.contains(.seizures))
+        #expect(!current.contains(.vaccinations))
+    }
+
+    @Test("A key this build does not know is dropped without harm")
+    func unknownKeysAreDropped() {
+        #expect(ModuleKey.from(wireKey: "teleportation") == nil)
+        let gate = ModuleGate(modules: ["teleportation": false, "mood": false, "sleep": true])
+        #expect(gate.isEnabled(.mood) == false)
+        #expect(gate.isEnabled(.sleep))
+        #expect(gate.isEnabled(.labs), "an absent default-on key stays on")
+        #expect(gate.isEnabled(wireKey: "teleportation") == false)
+        // Only the known key that is off takes its kinds away.
+        #expect(gate.dashboardDisabledMetricKinds() == ModuleKey.mood.dashboardMetricKinds)
     }
 
     @Test("Every offered toggle has a distinct title and subtitle")
@@ -97,7 +159,7 @@ struct ModuleKeyRegistryDriftTests {
         // so no Set. Pairwise comparison over ~18 modules is free and still
         // catches the real risk: a copy-pasted row that kept its neighbour's copy.
         //
-        // UI-Standard R2/R6 (U5): `displaySubtitle` is now optional — a row
+        // UI-Standard R2/R6: `displaySubtitle` is now optional — a row
         // whose title already carries the whole statement has none. `nil` is
         // therefore not a duplicate; only two rows sharing the SAME copy are.
         var titles: [LocalizedStringKey] = []
@@ -158,14 +220,19 @@ enum ModuleKeyServerRegistryFixture {
         "mcp",
         "inboundDocuments",
         "mentalHealth",
-        "nutrients"
+        "nutrients",
+        "vaccinations",
+        "timeline",
+        "seizures",
+        // Server 1.50.0 (#1679): imaging exams, default-on.
+        "imaging"
     ]
 
     static let allKeys: Set<String> = Set(orderedKeys)
 
     /// Keys the server marks `optIn: true` — shipped OFF until the user turns
     /// them on. Everything else in the registry is default-ON.
-    static let optInKeys: Set<String> = ["mcp", "nutrients"]
+    static let optInKeys: Set<String> = ["mcp", "nutrients", "timeline", "seizures"]
 
     /// Keys whose state is owned by another resolver; a PATCH naming one is
     /// `422 modules.invalid`.

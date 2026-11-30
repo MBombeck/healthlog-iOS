@@ -1,6 +1,6 @@
 import Foundation
 
-// The create bodies, the catalog match and (LAB-OCR) the server-read mapping of
+// The create bodies, the catalog match and the server-read mapping of
 // the lab-report scan, split out of `LabScanStore.swift` (type body length).
 
 extension LabScanStore {
@@ -68,16 +68,37 @@ extension LabScanStore {
 
     /// The report date a server read found, when it is a real day that is not
     /// in the future. `YYYY-MM-DD` or a full ISO instant.
-    static func reportDate(_ raw: String?, notAfter bound: Date) -> Date? {
+    ///
+    /// A stated day (a bare key, or an instant on a UTC midnight or noon
+    /// anchor) becomes noon of that day in `calendar` (``CalendarDate``), so
+    /// the day-only picker shows it, and ``takenAtWire(_:dateOnly:calendar:)``
+    /// sends it, as the report names it in every zone. Read as an instant, the
+    /// UTC midnight of a bare key was the evening before west of UTC. Today's
+    /// report is clamped to `bound`, never refused for its noon.
+    static func reportDate(_ raw: String?, notAfter bound: Date, calendar: Calendar = .current) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
         let full = ISO8601DateFormatter()
-        let day = ISO8601DateFormatter()
-        day.formatOptions = [.withFullDate]
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        guard let date = full.date(from: raw) ?? fractional.date(from: raw) ?? day.date(from: String(raw.prefix(10))),
-              date <= bound else { return nil }
-        return date
+        let date: Date
+        if let instant = full.date(from: raw) ?? fractional.date(from: raw) {
+            date = CalendarDate.isAnchor(instant) ? CalendarDate.localDay(ofStored: instant, calendar: calendar) : instant
+        } else if let day = CalendarDate.localDay(String(raw.prefix(10)), calendar: calendar) {
+            date = day
+        } else {
+            return nil
+        }
+        guard calendar.startOfDay(for: date) <= bound else { return nil }
+        return min(date, bound)
+    }
+
+    /// The sample day of the batch as it goes on the wire, for `POST
+    /// /api/labs` and the OCR commit rows. With `records.date-only-input`
+    /// (server 1.50.0) the picked day's `YYYY-MM-DD`: the picker shows a day
+    /// only, and the server allows today in the profile's zone. Without the
+    /// key the picked instant as before.
+    static func takenAtWire(_ takenAt: Date, dateOnly: Bool = DateOnlyInput.isOpen(), calendar: Calendar = .current) -> String {
+        dateOnly ? CalendarDate.key(forPicked: takenAt, calendar: calendar) : ISO8601DateFormatter().string(from: takenAt)
     }
 
     /// The commit requests for a batch, at most 400 rows each.
@@ -92,7 +113,10 @@ extension LabScanStore {
     /// One confirmed row for `POST /api/labs/ocr/commit`. A numeric reading
     /// carries its unit: the one typed, the unity `"1"` only when the person
     /// switched "No unit" on, else (linked rows) the marker's own. A linked
-    /// row names its marker and leaves the range to the catalog.
+    /// row names its marker AND carries the window the report printed: the
+    /// server stores it on the reading and grades against it first
+    /// (`labs/ocr/commit/route.ts`, Bughunt 3 M7), converting it with the
+    /// value when the marker keeps another unit.
     static func commitRow(for row: LabScanRow, takenAt: String) -> LabsOCRCommitRequest.Row {
         let analyte = row.analyte.trimmingCharacters(in: .whitespaces)
         switch row.resultType {
@@ -102,9 +126,9 @@ extension LabScanStore {
                 value: LocaleDecimalParser.parse(row.value),
                 valueText: nil,
                 unit: LabUnit.wire(typed: row.unit, noUnit: row.noUnit) ?? (row.isLinked ? row.markerUnit : nil),
-                referenceLow: row.isLinked ? nil : LocaleDecimalParser.parse(row.referenceLow),
-                referenceHigh: row.isLinked ? nil : LocaleDecimalParser.parse(row.referenceHigh),
-                referenceText: row.isLinked ? nil : row.referenceText,
+                referenceLow: LocaleDecimalParser.parse(row.referenceLow),
+                referenceHigh: LocaleDecimalParser.parse(row.referenceHigh),
+                referenceText: row.referenceText,
                 takenAt: takenAt,
                 biomarkerId: row.biomarkerId
             )
@@ -116,7 +140,7 @@ extension LabScanStore {
                 unit: nil,
                 referenceLow: nil,
                 referenceHigh: nil,
-                referenceText: row.isLinked ? nil : row.referenceText,
+                referenceText: row.referenceText,
                 takenAt: takenAt,
                 biomarkerId: row.biomarkerId
             )
@@ -138,7 +162,7 @@ extension LabScanStore {
 }
 
 extension LabScanRow {
-    /// LAB-OCR — one row a server read proposed. The same rules as a row read
+    /// One row a server read proposed. The same rules as a row read
     /// on the device: a bare "1" is not the person saying "no unit" (field
     /// empty, row flagged), weak fields and repeats are flagged, never dropped.
     init(server proposed: LabsOCRRow, biomarkerId: String?) {

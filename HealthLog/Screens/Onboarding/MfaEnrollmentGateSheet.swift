@@ -2,7 +2,7 @@ import SwiftUI
 
 /// The seam between this gate and the actual TOTP-enrolment flow.
 ///
-/// **Coordination note (parity Build 2).** A sibling agent is building
+/// **Coordination note.** A sibling agent is building
 /// `SettingsSecurityScreen`, which will own the native TOTP enrolment
 /// (QR/secret → confirm code → recovery codes). At the time this gate was
 /// written that screen did not exist in the tree, so the gate must not
@@ -22,7 +22,13 @@ enum MfaEnrollmentDestination {
     /// The destination in force. Kept as a single computed entry point so the
     /// swap to the native flow is one edit in one place.
     static func current(baseURL: URL) -> MfaEnrollmentDestination {
-        .web(baseURL.appendingPathComponent("/settings/security"))
+        .web(securitySettingsURL(baseURL: baseURL))
+    }
+
+    /// The server's security settings, where a second factor is added. Also
+    /// the target of the sign-in refusal and the grace notice (Befund 6).
+    static func securitySettingsURL(baseURL: URL) -> URL {
+        baseURL.appendingPathComponent("/settings/security")
     }
 }
 
@@ -39,13 +45,26 @@ enum MfaEnrollmentDestination {
 /// sign-out button, and so does this. The gate is not swipe-dismissible (that
 /// would defeat it), but signing out is always one tap away — the same contract,
 /// and the reason this is a gate rather than a trap.
+///
+/// **Server 1.50: held, not signed out.** When the server refuses the session
+/// until a factor exists, the token and every queued write stay. The gate
+/// re-checks once when the app returns to the foreground and when the person
+/// taps "Erneut prüfen"; the app then carries on without a new sign-in.
 struct MfaEnrollmentGateSheet: View {
     let destination: MfaEnrollmentDestination
+    /// The deadline that has passed, when the server named it.
+    var requiredSince: Date?
+    var isRechecking = false
+    /// The last re-check the person asked for found no factor yet.
+    var recheckFoundNoFactor = false
+    /// One re-check; `true` when the person asked for it.
+    var onRecheck: ((Bool) async -> Void)?
     let onSignOut: () async -> Void
 
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var scenePhase
 
-    /// 08-09 — the escape is one tap away, and it is now one *answered* tap.
+    /// The escape is one tap away, and it is now one *answered* tap.
     /// Signing out of the gate drops the session exactly as it always did; what
     /// changed is that the button no longer does it on contact. This is the
     /// surface where a mis-tap costs the most, because the user is here because
@@ -64,13 +83,17 @@ struct MfaEnrollmentGateSheet: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .background(HLColor.background)
-        .hlScrollEdgeSoft()
         // The gate must not be swipeable away — that is the whole point.
         .interactiveDismissDisabled(true)
-        // 08-09 — the shared destructive confirmation. `onSignOut` is unchanged
+        // The shared destructive confirmation. `onSignOut` is unchanged
         // and still the only cleanup path; it is now reached from an answer.
         .hlLogoutConfirmation($logoutConfirmation) {
             await onSignOut()
+        }
+        // Back from the browser: one look whether the factor is there now.
+        .onChange(of: scenePhase) { _, newPhase in
+            guard newPhase == .active, let onRecheck else { return }
+            Task { await onRecheck(false) }
         }
     }
 
@@ -93,6 +116,12 @@ struct MfaEnrollmentGateSheet: View {
                 .font(.hlBody)
                 .foregroundStyle(HLText.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+            if let requiredSince {
+                Text("mfaEnroll.requiredSince \(HLDateFormat.date(requiredSince, style: .long))")
+                    .font(.hlBody)
+                    .foregroundStyle(HLText.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             // Says where the requirement comes from. Without this the demand
             // reads as an app defect rather than an operator policy.
             Text("mfaEnroll.policyNote")
@@ -105,10 +134,9 @@ struct MfaEnrollmentGateSheet: View {
     private var actions: some View {
         VStack(spacing: HLSpace.sm) {
             HLButton(
-                String(localized: "mfaEnroll.enrollButton"),
-                icon: enrollButtonIcon,
-                variant: .primary,
-                size: .compact
+                "mfaEnroll.enrollButton",
+                systemImage: enrollButtonIcon,
+                variant: .primary
             ) {
                 switch destination {
                 case let .web(url):
@@ -120,32 +148,66 @@ struct MfaEnrollmentGateSheet: View {
             // Only shown for the web hand-off: it sets the expectation that the
             // gate lifts on return rather than instantly.
             if case .web = destination {
-                Text("mfaEnroll.web.returnHint")
-                    .font(.hlCaption)
-                    .foregroundStyle(HLText.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                Group {
+                    if onRecheck == nil {
+                        Text("mfaEnroll.web.returnHint")
+                    } else {
+                        Text("mfaEnroll.web.returnHint.recheck")
+                    }
+                }
+                .font(.hlCaption)
+                .foregroundStyle(HLText.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if let onRecheck {
+                HLButton(
+                    "mfaEnroll.recheckButton",
+                    variant: .secondary,
+                    isLoading: isRechecking
+                ) {
+                    Task { await onRecheck(true) }
+                }
+                .disabled(isRechecking)
+                .accessibilityIdentifier(Self.recheckButtonIdentifier)
+
+                if recheckFoundNoFactor, !isRechecking {
+                    Text("mfaEnroll.recheck.notYet")
+                        .font(.hlCaption)
+                        .foregroundStyle(HLText.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
 
             HLButton(
-                String(localized: "mfaEnroll.signOutButton"),
-                variant: .ghost,
-                size: .regular,
+                "mfaEnroll.signOutButton",
+                variant: .secondary,
                 isLoading: logoutConfirmation.isSigningOut
             ) {
                 logoutConfirmation.request()
             }
             .disabled(logoutConfirmation.isSigningOut)
             .accessibilityIdentifier(Self.signOutButtonIdentifier)
+
+            // Befund 6 (server 1.50): after signing out here the app cannot
+            // sign in again until a factor exists. The button says what it costs.
+            Text("mfaEnroll.signOutNote")
+                .font(.hlCaption)
+                .foregroundStyle(HLText.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
     private var enrollButtonIcon: String {
         switch destination {
-        case .web: "safari"
+        case .web: HLRowIndicator.externalSymbol
         }
     }
 
     static let enrollButtonIdentifier = "mfaEnroll.enrollButton"
     static let signOutButtonIdentifier = "mfaEnroll.signOutButton"
+    static let recheckButtonIdentifier = "mfaEnroll.recheckButton"
 }

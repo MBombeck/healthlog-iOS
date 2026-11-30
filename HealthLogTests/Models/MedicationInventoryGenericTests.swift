@@ -181,7 +181,7 @@ struct MedicationInventoryGenericTests {
         #expect(seeded.isEmpty)
     }
 
-    // MARK: - W-INVENTORY — corrupt supply renders "—", never a fake 0 / number
+    // MARK: - Corrupt supply renders "—", never a fake 0 / number
 
     // Supersedes the W-B187 clamp-to-0 doctrine: the operator brief forbids
     // silently guessing 0. A corrupt value is preserved through decode (only a
@@ -418,33 +418,58 @@ struct MedicationInventoryGenericTests {
     }
 }
 
-/// **Audit B-4 (fix round 1) — the supply editor's unnameable container form.**
+/// **Issue #40 and Audit B-4 — the supply editor's container form in
+/// correct-mode.**
 ///
 /// Its own suite rather than a case in the file's main one: that struct already
-/// sits on the `type_body_length` baseline, and this rule belongs to the
-/// sentinel work, not to the C1 wire rename.
-@Suite("Audit B-4 — the supply editor names a form it cannot offer")
-struct MedicationSupplyEditorUnnameableTypeTests {
-    /// **The editor stops hiding the sentinel it can
-    /// finally name.**
-    ///
-    /// `MedicationContainerType.serverCases` — what the type picker enumerates —
-    /// excludes the decode-only sentinel, so a menu picker seeded with it had no
-    /// matching tag and rendered a BLANK current value. Correcting a container
-    /// whose form the server has since renamed was therefore the one screen that
-    /// showed the person nothing at all where a form belongs.
+/// sits on the `type_body_length` baseline.
+@Suite("Issue #40 — the supply editor states a registered container form")
+struct MedicationSupplyEditorContainerTypeTests {
+    private static func item(_ type: MedicationContainerType?) -> MedicationInventoryItemDTO {
+        MedicationInventoryItemDTO(
+            id: "inv-40",
+            userId: "u-1",
+            medicationId: "m-1",
+            state: "ACTIVE",
+            unitsTotal: 30,
+            unitsRemaining: 30,
+            containerType: type
+        )
+    }
+
+    /// The `PATCH` body has no `containerType`, so a picker in correct-mode
+    /// let the person switch Blister to Bottle, save, and see Blister again.
+    @Test("Issue #40: correct-mode states the stored form instead of offering a picker")
+    func correctModeStatesStoredForm() {
+        for type in MedicationContainerType.serverCases {
+            #expect(
+                MedicationSupplyEditorSheet.fixedType(editing: Self.item(type)) == type,
+                "editing a \(type.rawValue) container must not offer a picker the PATCH cannot carry"
+            )
+        }
+        // A ≤v1.16.9 row carries no form: `OTHER` server-side.
+        #expect(MedicationSupplyEditorSheet.fixedType(editing: Self.item(nil)) == .other)
+    }
+
+    /// Audit B-4: a form this build cannot name is stated as such, never a
+    /// blank menu.
     @Test("Audit B-4: an unnameable container form is stated in words, not offered as a menu")
     func unnameableContainerTypeIsNamed() {
-        #expect(
-            MedicationSupplyEditorSheet.unnameableTypeLabel(for: .unknown)
-                == MedicationContainerType.unknown.localizedLabel,
-            "the correct-mode card must say 'Unbekannte Form' where the picker rendered a blank"
-        )
-        // A nameable form keeps its picker; so does a row that carries no form
-        // at all (a ≤v1.16.9 payload, `OTHER` server-side).
-        #expect(MedicationSupplyEditorSheet.unnameableTypeLabel(for: nil) == nil)
-        for type in MedicationContainerType.serverCases {
-            #expect(MedicationSupplyEditorSheet.unnameableTypeLabel(for: type) == nil)
-        }
+        #expect(MedicationSupplyEditorSheet.fixedType(editing: Self.item(.unknown)) == .unknown)
+    }
+
+    /// Register-mode keeps its picker: the `POST` body carries the form.
+    @Test("Register-mode keeps the container picker")
+    func registerModeKeepsPicker() {
+        #expect(MedicationSupplyEditorSheet.fixedType(editing: nil) == nil)
+    }
+
+    /// The wire half of the bug: the patch encodes no form, matching the
+    /// server's `UpdateMedicationInventoryItemRequest`.
+    @Test("Issue #40: the inventory PATCH body carries no containerType")
+    func patchCarriesNoContainerType() throws {
+        let data = try JSONEncoder().encode(MedicationInventoryPatch(unitsRemaining: 12))
+        let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(object["containerType"] == nil)
     }
 }

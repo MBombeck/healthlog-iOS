@@ -3,7 +3,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// #19 — the count line, the end-of-list row and the Insights scroll trigger.
+/// The count line, the end-of-list row and the Insights scroll trigger.
 /// The header used to read "50 workouts" for a user with 730: the page size
 /// dressed up as a total.
 @Suite("#19 Workouts paging — header, footer, trigger")
@@ -41,15 +41,15 @@ struct WorkoutsPagingPresentationTests {
     func catalogValues() throws {
         let catalog = try ParityCatalog.load()
         let expected: [String: (en: String, de: String)] = [
-            "workouts.count.partial %lld %lld": ("%1$lld of %2$lld workouts", "%1$lld von %2$lld Workouts"),
-            "workouts.count.partial.a11y %lld %lld": ("%1$lld of %2$lld workouts loaded", "%1$lld von %2$lld Workouts geladen")
+            "workouts.count.partial %lld %lld": ("%1$lld of %2$lld workouts", "%1$lld von %2$lld Trainings"),
+            "workouts.count.partial.a11y %lld %lld": ("%1$lld of %2$lld workouts loaded", "%1$lld von %2$lld Trainings geladen")
         ]
         for (key, values) in expected {
             let entry = try #require(catalog.strings[key], "missing catalog key \(key)")
             #expect(ParityCatalog.value(entry, language: "en") == values.en)
             #expect(ParityCatalog.value(entry, language: "de") == values.de)
         }
-        // 1.4 B2 — the list's end shows nothing, so `workouts.paging.end` left the catalog.
+        // The list's end shows nothing, so `workouts.paging.end` left the catalog.
         for key in ["workouts.paging.loading", "workouts.paging.failed"] {
             let entry = try #require(catalog.strings[key], "missing catalog key \(key)")
             #expect(ParityCatalog.value(entry, language: "en") != nil)

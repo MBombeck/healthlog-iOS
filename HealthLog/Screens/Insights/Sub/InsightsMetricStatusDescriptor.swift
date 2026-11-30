@@ -1,6 +1,6 @@
 import Foundation
 
-/// v0.14.3 C4 — the **pure builder** that maps the server `comprehensive`
+/// The **pure builder** that maps the server `comprehensive`
 /// digest + targets payload onto the canonical ``InsightsMetricStatusCard.Descriptor``
 /// for ANY ``MetricKind``. Kept view-free so the honest-only contract (each slot
 /// self-suppresses when the server carries no signal) is unit-testable without
@@ -22,7 +22,7 @@ import Foundation
 ///     metric with no target carries none of those → the card degrades to
 ///     value-only, or suppresses entirely when even the value is absent.
 ///
-/// **1.4 B4 — the average is an average.** The card sits under the heading
+/// **The average is an average.** The card sits under the heading
 /// "30 Tage Durchschnitt". It used to fall back to the latest reading when the
 /// digest had no `avg30`, which is every account without a configured AI
 /// provider (the digest is consent-gated) and every type the digest did not
@@ -42,7 +42,10 @@ enum InsightsMetricStatusDescriptor {
     ///     (v0.14.4 D1). `nil`/<2 points → no sparkline. BP keeps its full anatomy
     ///     and ignores this.
     ///   - serverAverage30: the summaries slice's `avg30` for this kind, used
-    ///     when the digest carries none (1.4 B4).
+    ///     when the digest carries none.
+    ///   - nights30: sleep only, the hours of each night of the last 30 days
+    ///     as the series route reconstructs them; `nil` when the drawn window
+    ///     does not cover the 30 days. Checks the server's mean (``sleepAverage``).
     static func build(
         kind: MetricKind,
         digest: ComprehensiveDigest?,
@@ -50,7 +53,8 @@ enum InsightsMetricStatusDescriptor {
         latestValue: Double?,
         sparklineValues: [Double]? = nil,
         units: UnitPreferences = .standard,
-        serverAverage30: Double? = nil
+        serverAverage30: Double? = nil,
+        nights30: [Double]? = nil
     ) -> InsightsMetricStatusCard.Descriptor {
         switch kind {
         case .bloodPressure:
@@ -61,15 +65,40 @@ enum InsightsMetricStatusDescriptor {
             buildGeneric(
                 kind: kind,
                 digest: digest,
-                // #20 — only the row whose band describes THIS kind's series. The
+                // Only the row whose band describes THIS kind's series. The
                 // server `PULSE` row is the resting-pulse band: it may sit on the
                 // resting card, never on the raw pulse card (HealthLog#584).
                 target: target.flatMap { $0.type == MetricChartMath.bandTargetType(for: kind) ? $0 : nil },
                 serverAverage30: serverAverage30,
+                nights30: kind == .sleep ? nights30 : nil,
                 sparklineValues: sparklineValues,
                 units: units
             )
         }
+    }
+
+    // MARK: - Sleep: the mean has to fit the nights
+
+    /// The sleep card's 30-day mean, in hours. The server's mean is taken
+    /// when it fits the nights: a mean of nights lies between the shortest
+    /// and the longest one. Server 1.50 averages `SLEEP_DURATION` per stored
+    /// segment, not per night (the server team's own finding), and beta-day
+    /// showed "16,9 h, viel zu kurz" over nights of 7 min to 5 h 10 min.
+    /// A mean that does not fit is replaced by the mean of the nights
+    /// themselves, one value per night; without nights to check against, a
+    /// value no night can reach (over 24 h) is dropped and any other kept.
+    nonisolated static func sleepAverage(server: Double?, nights: [Double]?) -> Double? {
+        let nights = (nights ?? []).filter { $0.isFinite && $0 > 0 }
+        guard let shortest = nights.min(), let longest = nights.max() else {
+            guard let server, server.isFinite, server >= 0, server <= 24 else { return nil }
+            return server
+        }
+        // Rounding room: the series carries hours to two places.
+        let slack = 0.01
+        if let server, server.isFinite, server >= shortest - slack, server <= longest + slack {
+            return server
+        }
+        return nights.reduce(0, +) / Double(nights.count)
     }
 
     // MARK: - Blood pressure
@@ -81,7 +110,7 @@ enum InsightsMetricStatusDescriptor {
         let sys = digest?.summaries?["BLOOD_PRESSURE_SYS"]?.avg30
         let dia = digest?.summaries?["BLOOD_PRESSURE_DIA"]?.avg30
         let headline: String? = if let sys, let dia {
-            String(format: "%.0f/%.0f", sys, dia)
+            "\(HLValueFormat.number(sys, fractionDigits: 0 ... 0))/\(HLValueFormat.number(dia, fractionDigits: 0 ... 0))"
         } else {
             nil
         }
@@ -145,14 +174,20 @@ enum InsightsMetricStatusDescriptor {
         }
     }
 
-    /// #115 · 1.3 — the band caption states only the band the server sent.
+    /// The band caption states only the band the server sent.
     /// It used to fill a missing edge with an invented 120–129 / 70–79, so an
     /// account whose target the server did not resolve read a band nobody set.
     /// Any missing edge → no caption.
     static func bpTargetBandCaption(_ t: BPTargets) -> String? {
         guard let sysLow = t.sysLow, let sysHigh = t.sysHigh,
               let diaLow = t.diaLow, let diaHigh = t.diaHigh else { return nil }
-        return String(localized: "insights.digest.bp.targetBand \(sysLow) \(sysHigh) \(diaLow) \(diaHigh)")
+        // H1: a custom band may carry a decimal (84.5), whole values stay "85".
+        func mmHg(_ value: Double) -> String {
+            HLValueFormat.number(value, fractionDigits: 0 ... 1)
+        }
+        return String(
+            localized: "insights.digest.bp.targetBand.text \(mmHg(sysLow)) \(mmHg(sysHigh)) \(mmHg(diaLow)) \(mmHg(diaHigh))"
+        )
     }
 
     // MARK: - BMI (WHO)
@@ -167,7 +202,7 @@ enum InsightsMetricStatusDescriptor {
         // be a lie. The honest BMI headline is the server-computed BMI value
         // (`digest.bmi`), falling back to the latest charted BMI reading.
         let value = digest?.bmi ?? latestValue
-        let headline = value.map { $0.formatted(.number.precision(.fractionLength(1))) }
+        let headline = value.map { HLValueFormat.number($0, fractionDigits: 1 ... 1) }
         let classification = digest?.bmiClassification
         return InsightsMetricStatusCard.Descriptor(
             title: kind.displayName,
@@ -189,7 +224,7 @@ enum InsightsMetricStatusDescriptor {
             inTargetWindowLabel: nil,
             // The WHO band hint (e.g. "WHO 18.5 – 24.9") is the BMI Zielband.
             targetBandCaption: classification.map(bmiBandHint),
-            // v0.14.4 D1 — BMI never gets an In-Range bar (no day-share target),
+            // BMI never gets an In-Range bar (no day-share target),
             // so it carries the target-less Verlauf too (operator: "BMI hat keinen
             // Verlauf"). The WHO band caption stays — that is honest reference.
             sparklineValues: sparklineValues,
@@ -241,13 +276,15 @@ enum InsightsMetricStatusDescriptor {
         digest: ComprehensiveDigest?,
         target: InsightsTargetsResponseDTO.TargetItem?,
         serverAverage30: Double?,
+        nights30: [Double]? = nil,
         sparklineValues: [Double]?,
         units: UnitPreferences
     ) -> InsightsMetricStatusCard.Descriptor {
-        // 1.4 B4 — the headline is the server's 30-day mean and nothing else:
+        // The headline is the server's 30-day mean and nothing else:
         // the digest's, else the summaries slice's. No fallback to the latest
-        // reading (see the type doc).
-        let avg30 = kind.availabilitySummaryKey.flatMap { digest?.summaries?[$0]?.avg30 } ?? serverAverage30
+        // reading (see the type doc). Sleep's mean must fit its nights.
+        let server30 = kind.availabilitySummaryKey.flatMap { digest?.summaries?[$0]?.avg30 } ?? serverAverage30
+        let avg30 = kind == .sleep ? sleepAverage(server: server30, nights: nights30) : server30
         let headline = avg30.map { headlineText(kind: kind, avg30: $0, units: units) }
 
         // Chip + Zielband + in-target pct from the TARGETS payload — the only
@@ -256,16 +293,17 @@ enum InsightsMetricStatusDescriptor {
         let chip = classificationChip(from: target)
         let pct = pctInTarget(from: target)
         let band = targetBandCaption(from: target, units: units)
-        // v0.14.4 D1 — when there is NO clinical band/bar (a non-targeted kind such
+        // When there is NO clinical band/bar (a non-targeted kind such
         // as Aktive Energie + the ~25 other no-target kinds), still give the card a
         // **Verlauf** sparkline so it reads like Gewicht/Puls minus the band. We do
         // NOT fabricate a Zielband or an "Im Zielbereich" bar — honest trend only.
         // Targeted kinds (pct/band populated) keep their richer anatomy and skip it.
-        // 1.4 B4 — the line rides with the average: without one there is no
+        // The line rides with the average: without one there is no
         // card to carry it (the chart below draws the same points).
         let trend: [Double]? = (pct == nil && band == nil && headline != nil) ? sparklineValues : nil
         return InsightsMetricStatusCard.Descriptor(
             title: kind.displayName,
+            shortTitle: kind.shortDisplayName,
             guidelineCaption: nil,
             chipLabel: chip?.label,
             chipTone: chip?.tone ?? .neutral,
@@ -283,26 +321,32 @@ enum InsightsMetricStatusDescriptor {
     }
 
     /// The classification chip from the target row's server-emitted category.
-    /// Tone follows the most-recent consistency bucket (the most honest
-    /// "where are we now" signal); neutral when the window is sparse.
-    private static func classificationChip(
+    ///
+    /// N7 (bughunt 6): the tone is the server's own `classification.color`.
+    /// It used to follow the last consistency bucket, so a resting pulse under
+    /// 60 (server: `info`) could read red because the last day sat outside the
+    /// person's band. Band and category are two different statements.
+    static func classificationChip(
         from target: InsightsTargetsResponseDTO.TargetItem?
     ) -> (label: String, tone: HLBadge.Tone)? {
         guard let target,
               let classification = target.classification,
               !classification.category.isEmpty else { return nil }
-        var tone: HLBadge.Tone = .neutral
-        for bucket in target.consistency7d.reversed() {
-            guard let bucket else { continue }
-            switch bucket {
-            case .inBand: tone = .success
-            case .nearBand: tone = .warning
-            case .outBand: tone = .critical
-            case .unknown: tone = .neutral
-            }
-            break
+        return (
+            InsightsTargetStatusLabel.label(for: classification.category),
+            classificationTone(color: classification.color)
+        )
+    }
+
+    /// The server's colour token (`classifications.ts`) as a chip tone. An
+    /// unknown token stays neutral. `destructive` maps to the escalated tone,
+    /// not the alarm tone, which R20 took out of this card's vocabulary.
+    static func classificationTone(color: String) -> HLBadge.Tone {
+        switch color {
+        case "var(--success)": .success
+        case "var(--warning)", "var(--dracula-yellow)", "var(--chart-3)", "var(--destructive)": .warning
+        default: .neutral
         }
-        return (InsightsTargetStatusLabel.label(for: classification.category), tone)
     }
 
     /// The in-target share from the target row's 30-day day-count window.
@@ -319,11 +363,11 @@ enum InsightsMetricStatusDescriptor {
         return Int(share.rounded())
     }
 
-    /// **#115 P2** — the card's headline in the account's unit. The server's
+    /// The card's headline in the account's unit. The server's
     /// 30-day average is canonical SI (glucose too). A kind whose transform
     /// leaves precision open keeps the prior 0…1-dp text.
     private static func headlineText(kind: MetricKind, avg30: Double, units: UnitPreferences) -> String {
-        let identity: (Double) -> String = { $0.formatted(.number.precision(.fractionLength(0 ... 1))) }
+        let identity: (Double) -> String = { HLValueFormat.number($0, fractionDigits: 0 ... 1) }
         guard units.transform(for: kind).rescales else { return identity(avg30) }
         return MetricValueFormatter.account(avg30, kind: kind, units: units, identity: identity)
     }
@@ -348,13 +392,13 @@ enum InsightsMetricStatusDescriptor {
 
     /// Trim a trailing `.0` so whole-number bands read `120` not `120.0`.
     private static func fmt(_ value: Double) -> String {
-        // SWEEP (W-CRASHGUARD) — a finite whole renders as an Int; a non-finite
+        // SWEEP — a finite whole renders as an Int; a non-finite
         // OR out-of-`Int.range` bound (`1e30`, which equals its `.rounded()` and
         // IS finite) falls through to the fractional formatter via the
         // `Int(safeServer:)` nil-on-reject contract — never traps.
         if value == value.rounded(), let whole = Int(safeServer: value) {
             return String(whole)
         }
-        return value.formatted(.number.precision(.fractionLength(1)))
+        return HLValueFormat.number(value, fractionDigits: 1 ... 1)
     }
 }

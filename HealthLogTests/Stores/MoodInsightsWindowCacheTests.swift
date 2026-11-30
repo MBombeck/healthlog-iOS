@@ -91,6 +91,32 @@ struct MoodInsightsWindowCacheTests {
         #expect(year?.value.stabilityWindowDays == 365)
     }
 
+    /// #204: at launch the mood page read the default, the month it
+    /// opens on and the year it then picks, three requests. The year is the
+    /// default answer (the server's window without `?days` is 365), so it
+    /// joins that request.
+    @Test("The year joins the default read: one request per distinct window")
+    func yearJoinsTheDefaultRead() async throws {
+        let seen = WindowQueryLog()
+        MockURLProtocol.install { req in
+            let query = req.url?.query ?? ""
+            seen.append(query)
+            let body = query.contains("days=30")
+                ? Self.body(window: 30, patternID: "month")
+                : Self.body(window: 365, patternID: "year")
+            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+        }
+        let cache = try SWRCache(modelContainer: SWRCache.makeInMemory())
+        let store = MoodRelationsStore(repo: makeRepo(swr: SWRCoordinator(cache: cache, reachability: StubReach())))
+        async let relations: Void = store.load()
+        async let month: Void = store.loadStability(days: 30)
+        async let year: Void = store.loadStability(days: 365)
+        _ = await (relations, month, year)
+        #expect(seen.all.sorted() == ["", "days=30"], "asked \(seen.all)")
+        #expect(store.patterns(forDays: 365)?.map(\.id) == ["year"])
+        #expect(store.patterns(forDays: 30)?.map(\.id) == ["month"])
+    }
+
     @Test("The window keys are distinct and a mood write drops every one of them")
     func keysAndInvalidation() {
         let keys = [CacheKey.moodInsights] + [30, 90, 180, 365].map { CacheKey.moodInsightsWindow(days: $0) }

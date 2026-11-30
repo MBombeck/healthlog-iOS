@@ -36,25 +36,28 @@ struct NotificationsScreen: View {
     /// on reduce-motion (app-wide "ALWAYS reduce-motion-gated" doctrine).
     @Environment(\.accessibilityReduceMotion) var reduceMotion
     @State var store: NotificationsStore?
-    /// v0.14.2 FW7 — per-user notification-channel settings (ntfy + Telegram).
+    /// Per-user notification-channel settings (ntfy + Telegram).
     /// Server-first, gated by `/api/settings/global-services`. Built lazily in
     /// `initializeStore` off the same `container.api` as the APNs store.
     @State var servicesStore: NotificationServicesStore?
+    /// The email channel; its card stands only while the server says SMTP
+    /// is configured.
+    @State var emailStore: EmailChannelStore?
     @State var systemAuthorizationStatus: NotificationsSystemStatus = .unknown
-    /// v0.5.4.3 HP5 — tracks the in-flight mood-reminder toggle PATCH so
+    /// Tracks the in-flight mood-reminder toggle PATCH so
     /// the UI can show a subtle progress glyph while the server confirms.
     @State var moodReminderInFlight: Bool = false
-    /// MED-4 / C3 — in-flight guard while a low-supply threshold PATCH is in
+    /// In-flight guard while a low-supply threshold PATCH is in
     /// flight, so a rapid re-toggle / re-step can't fire overlapping writes.
     @State var lowStockInFlight: Bool = false
-    /// W-B189 (#23) — in-flight guard while the preventive-care reminder opt-in
+    /// In-flight guard while the preventive-care reminder opt-in
     /// PATCH is in flight, so a rapid re-toggle can't fire overlapping writes.
     @State var measurementReminderInFlight: Bool = false
-    /// MED-4 / C3 — the stepper's working value while the alert is on. Seeded
+    /// The stepper's working value while the alert is on. Seeded
     /// from the store's threshold (or the server default 7) on appear, so a
     /// flip-on lands a sensible starting value the user can then tune.
     @State var lowStockDaysSelection: Int = medicationLowStockRunwayDefault
-    /// v0.10.0 W-Mood-B — locally-selected evening reminder hour (0–23). `nil`
+    /// Locally-selected evening reminder hour (0–23). `nil`
     /// until the user picks a time; the picker then falls back to the
     /// store's server-mirrored hour.
     @State var moodReminderHourSelection: Int?
@@ -74,63 +77,54 @@ struct NotificationsScreen: View {
     /// W-B188 (AUDIT-SEC-b187 High) — device-local "hide medication name on
     /// lock screen" opt-out. Seeded from `LockScreenPrivacy` on appear; the
     /// toggle persists via the same helper. Default OFF (real name shown).
-    @State var hideMedicationNameOnLockScreen: Bool = LockScreenPrivacy.hideMedicationName()
-    /// **W-THRESHOLD-NUDGE** — device-local opt-in for the MDR-safe out-of-range
+    @State var hideMedicationNameOnLockScreen: Bool = LockScreenPrivacy.hideMedicationNameSetting()
+    @State var hideNotificationContent: Bool = NotificationContentPrivacy.isOn()
+    /// Device-local opt-in for the MDR-safe out-of-range
     /// nudge. Seeded from `ThresholdNudgePrefStore` on appear; the toggle
     /// persists via the same helper. Default OFF (opt-in).
     @State var outOfRangeNudgeEnabled: Bool = ThresholdNudgePrefStore.isEnabled()
 
     var body: some View {
-        // W1-5 / R5 #2 — converted from a multi-section `List` to the
-        // `HLSettingsPage + HLSettingsCard` rhythm so the Notifications
-        // sub-screen reads identical to every other Settings sub-screen
-        // (Konto, Integrationen etc.). Every preserved row + toggle +
-        // button stays — the envelope changes from `Section{} header{}
-        // footer{}` to `HLSettingsCard(icon:title:footer:)`.
-        HLSettingsPage(title: "Notifications") {
+        // A page of cards like every other settings page.
+        HLPage {
             systemPermissionCard
+            padReminderCard
             channelsCard
             serviceChannelCards
             moodReminderCard
+            snoozeCard
             lowStockCard
             measurementReminderCard
             outOfRangeNudgeCard
             preferencesCards
             lockScreenPrivacyCard
+            PushRelaySettingsCard()
             notificationContentCard
             testPushCard
             systemSettingsCard
-            // v0.14.8 W2-SYNCUX — canonical sync-status footer (same
+            // Canonical sync-status footer (same
             // primitive as Dashboard/Insights, self-suppressing).
             HLSyncStatusFooter(screenLoading: store?.isLoading == true)
         }
         .navigationTitle("Notifications")
-        // SET-V2-C (C-5) — pushed from the Settings hub; sub-screen canon is `.inline`.
+        // Pushed from the Settings hub; sub-screen canon is `.inline`.
         .navigationBarTitleDisplayMode(.inline)
-        // 1.4 B2 — the one (i): the Focus filter (a card of text before) and
+        // The one (i): the Focus filter (a card of text before) and
         // the webhook body formats.
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                HLInfoButton(content: info, accessibilityIdentifier: "notifications.info")
-            }
-        }
+        .hlPageActions([.info(info, identifier: "notifications.info")])
         .task { await initializeStore() }
+        .task { await container?.reminderPlanning.refresh(force: true) }
         .refreshable {
             await store?.load()
             await servicesStore?.load()
+            await emailStore?.load()
         }
         .sensoryFeedback(.success, trigger: testTapCount)
-        .alert(
+        .hlAcknowledgeAlert(
             "Error",
-            isPresented: Binding(
-                get: { store?.error != nil },
-                set: { if !$0 { store?.error = nil } }
-            ),
-            presenting: store?.error
-        ) { _ in
-            Button("OK") { store?.error = nil }
-        } message: { err in
-            // v0.14.1 #3 — never leak raw server text (e.g. a JS TypeError
+            item: Binding(get: { store?.error }, set: { if $0 == nil { store?.error = nil } })
+        ) { err in
+            // Never leak raw server text (e.g. a JS TypeError
             // "x.map is not a function") into the alert. `userFacingDescription`
             // returns a generic "Server error…" for 5xx and only surfaces the
             // server message for 4xx envelopes.
@@ -189,7 +183,7 @@ enum NotificationsSystemStatus: Equatable {
         }
     }
 
-    /// 1.4 B2 — `nil` when the title says it all ("Push aktiv").
+    /// `nil` when the title says it all ("Push aktiv").
     var subtitle: String? {
         switch self {
         case .authorized: nil
@@ -236,7 +230,7 @@ enum NotificationEventLocalization {
         "ACHIEVEMENT_UNLOCKED": "New achievement",
         "MOOD_REMINDER": "Mood reminder",
         "MEASUREMENT_REMINDER": "measurement.reminder.title",
-        // v0153 INV-D L3 — newer server categories (coach + cycle). Without an
+        // Newer server categories (coach + cycle). Without an
         // explicit entry these fell through to the old `default`, which
         // English-title-cased the raw SCREAMING_SNAKE code → "Coach Nudge",
         // "Cycle Period Confirm" leaked into the German build.
@@ -250,13 +244,23 @@ enum NotificationEventLocalization {
         "SCREENING_DUE": "Preventive care due",
         // KONTO (#151, server 1.46.0) — admins only; the server lists the
         // event for admins alone (`eventTypesForRole`).
-        "BACKUP_HEALTH": "notifications.event.backupHealth"
+        "BACKUP_HEALTH": "notifications.event.backupHealth",
+        // Server 1.49: the events the matrix lists by now. Named like the web
+        // matrix (`notifications.event*` in the server's messages).
+        "CYCLE_PERIOD_SOON": "notifications.event.cyclePeriodSoon",
+        "CYCLE_FERTILE_SOON": "notifications.event.cycleFertileSoon",
+        "MEDICATION_LOW_STOCK": "notifications.event.medicationLowStock",
+        "SECURITY_ALERT": "notifications.event.securityAlert",
+        "SHARED_RECORD_INTAKE": "notifications.event.sharedRecordIntake",
+        "SEIZURE_CLUSTER": "notifications.event.seizureCluster",
+        // Server 1.50.0 (#198): a daily source went quiet. Default on.
+        "SYNC_STALLED": "notifications.event.syncStalled"
     ]
 
     /// Server event-code → localized toggle hint (subtitle). Optional: codes
     /// absent here render with no hint.
     ///
-    /// **UI-Standard R1/R2 (U6) — hier steht genau noch ein Hint.** Die Liste
+    /// **UI-Standard R1/R2 — hier steht genau noch ein Hint.** Die Liste
     /// trug 17 Unterzeilen; 13 davon buchstabierten nur ihren eigenen
     /// Zeilentitel nach („Neuer Insight" → „Wenn ein neuer Insight bereit
     /// ist.", „Eisprung" → „Rund um deinen geschätzten Eisprung-Tag.") und
@@ -267,24 +271,48 @@ enum NotificationEventLocalization {
     /// eine harte Uhrzeit („Abends 22:00"), die seit v0.10.0 W-Mood-B nur noch
     /// der Fallback-Default ist — die Uhrzeit stellt der Nutzer im DatePicker
     /// der Stimmungs-Karte ein (R7, Wahrheitspflicht); die Karte dort ist
-    /// zugleich die Heimat der Aussage (R3).
+    /// zugleich die Heimat der Aussage.
     ///
     /// `DAILY_BRIEFING` bleibt, weil „Tägliches Briefing" weder Takt noch
     /// Tageszeit nennt — der Hint trägt Information, die der Titel nicht hat.
     private static let hintByEvent: [String: LocalizedStringResource] = [
         "DAILY_BRIEFING": "1 morning banner with your day.",
-        "BACKUP_HEALTH": "notifications.event.backupHealth.hint"
+        // The title names the kind, not how often: at most once a week.
+        "MEASUREMENT_ANOMALY": "notifications.event.measurementAnomaly.hint",
+        "BACKUP_HEALTH": "notifications.event.backupHealth.hint",
+        // The title says what happens, the hint says who it is about.
+        "SHARED_RECORD_INTAKE": "notifications.event.sharedRecordIntake.hint",
+        "SEIZURE_CLUSTER": "notifications.event.seizureCluster.hint",
+        // The web's description: which sources, and how rarely it comes.
+        "SYNC_STALLED": "notifications.event.syncStalled.hint"
     ]
 
-    static func title(for eventType: String) -> String {
-        // v0153 INV-D L3 hardening — an unknown server code must NOT be
-        // English-title-cased in a non-English build. Fall back to a localized
-        // generic label so a leak is impossible; the raw code is unsuitable as
-        // UI copy.
-        guard let resource = titleByEvent[eventType] else {
-            return String(localized: "Notification")
-        }
+    /// Silent plumbing the server lists with the events but nobody chooses to
+    /// receive: the cross-device intake sync and its record signal.
+    static let internalEvents: Set<String> = ["MEDICATION_INTAKE_SYNC", "MEDICATION_INTAKE_RECORDED"]
+
+    /// The localized title, or `nil` for a code this build cannot name.
+    ///
+    /// The payload carries codes only, no display name. An unknown code is
+    /// left out of the list rather than shown as a generic "Notification":
+    /// a row of nameless switches helps nobody, and the raw code is no copy.
+    static func title(for eventType: String) -> String? {
+        guard !internalEvents.contains(eventType), let resource = titleByEvent[eventType] else { return nil }
         return String(localized: resource)
+    }
+
+    /// The events the matrix shows, in the order of
+    /// ``NotificationEventPriority``: only the ones this build can name,
+    /// never the internal signals. Ties keep a stable alphabetical order.
+    static func listed(_ eventTypes: [String]) -> [String] {
+        eventTypes
+            .filter { title(for: $0) != nil }
+            .sorted { lhs, rhs in
+                let lp = NotificationEventPriority.rank(of: lhs)
+                let rp = NotificationEventPriority.rank(of: rhs)
+                if lp == rp { return lhs < rhs }
+                return lp < rp
+            }
     }
 
     static func hint(for eventType: String) -> String? {
@@ -292,7 +320,7 @@ enum NotificationEventLocalization {
     }
 }
 
-// MARK: - Test-push variants (B3 §3)
+// MARK: - Test-push variants
 
 /// Three test-push shapes the user can fire from the Diagnose menu. Each
 /// variant ships a different copy + `categoryIdentifier` so the user can
@@ -355,23 +383,38 @@ enum TestPushVariant: String, CaseIterable, Identifiable, Hashable {
 /// reminder → milestones → noise → system. Unknown types are bucketed
 /// to the end so a new server eventType never crashes the layout.
 enum NotificationEventPriority {
-    /// Lower rank = higher priority (sorted ascending).
+    /// Lower rank = higher priority (sorted ascending). A table, not a
+    /// switch, for the same cyclomatic budget as the titles above.
     static func rank(of eventType: String) -> Int {
-        switch eventType {
-        case "DAILY_BRIEFING": 10
-        case "MOOD_REMINDER": 20
-        case "MEDICATION_REMINDER": 30
-        case "MEASUREMENT_REMINDER": 35
-        case "ACHIEVEMENT_UNLOCKED", "PERSONAL_RECORD", "PERSONAL_RECORD_ACHIEVED": 40
-        case "INSIGHT_READY": 50
-        case "MEASUREMENT_ANOMALY": 60
-        case "COMPLIANCE_LOW": 70
-        case "WITHINGS_SYNC_FAILED": 80
-        case "SYSTEM_ALERT": 90
-        case "BACKUP_HEALTH": 95
-        default: 1000
-        }
+        rankByEvent[eventType] ?? 1000
     }
+
+    private static let rankByEvent: [String: Int] = [
+        "DAILY_BRIEFING": 10,
+        "MOOD_REMINDER": 20,
+        // Medications
+        "MEDICATION_REMINDER": 30,
+        "MEDICATION_LOW_STOCK": 31,
+        "SHARED_RECORD_INTAKE": 32,
+        // Measurements
+        "MEASUREMENT_REMINDER": 35,
+        // Cycle and diary
+        "CYCLE_PERIOD_SOON": 36, "CYCLE_PERIOD_PREDICTED": 36,
+        "CYCLE_PERIOD_CONFIRM": 37,
+        "CYCLE_FERTILE_SOON": 38, "CYCLE_FERTILE_WINDOW": 38, "CYCLE_OVULATION": 38,
+        "SEIZURE_CLUSTER": 39,
+        "ACHIEVEMENT_UNLOCKED": 40, "PERSONAL_RECORD": 40, "PERSONAL_RECORD_ACHIEVED": 40,
+        "INSIGHT_READY": 50,
+        "COACH_NUDGE": 55,
+        "MEASUREMENT_ANOMALY": 60,
+        "COMPLIANCE_LOW": 70,
+        "WITHINGS_SYNC_FAILED": 80,
+        "SYNC_STALLED": 81,
+        // Security and system
+        "SECURITY_ALERT": 85,
+        "SYSTEM_ALERT": 90,
+        "BACKUP_HEALTH": 95
+    ]
 }
 
 // swiftlint:enable file_length type_body_length

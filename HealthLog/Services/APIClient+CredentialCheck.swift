@@ -17,7 +17,7 @@ extension APIClient {
             || isCredentialCheckRefusal(path: path, body: body)
     }
 
-    /// **B5 (1.4)** — a 401 that refuses a credential the request carried in
+    /// A 401 that refuses a credential the request carried in
     /// its body, not the session that sent it.
     ///
     /// `POST /api/auth/password` answers a wrong current password with 401
@@ -45,8 +45,16 @@ extension APIClient {
         "auth.token.invalid"
     ]
 
+    /// Befund 3: a 401 for a session without a refresh token that names the
+    /// bearer itself (``sessionRefusalCodes``) is final. Nothing can renew
+    /// it, so the session ends instead of failing every request from now on.
+    nonisolated static func isUnrenewableSessionRefusal(refusalCode: String?, hasRefreshToken: Bool) -> Bool {
+        guard !hasRefreshToken, let refusalCode else { return false }
+        return sessionRefusalCodes.contains(refusalCode)
+    }
+
     /// `meta.errorCode`, or the pre-v1.39 top-level `errorCode`, of an error body.
-    private nonisolated static func errorCode(in body: Data) -> String? {
+    nonisolated static func errorCode(in body: Data) -> String? {
         struct Envelope: Decodable {
             struct Meta: Decodable {
                 let errorCode: String?

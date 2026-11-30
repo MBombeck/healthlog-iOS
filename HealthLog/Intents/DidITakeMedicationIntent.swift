@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// **W-B187 QOL-1** — the per-medication READ intent: *"Did I take
+/// The per-medication READ intent: *"Did I take
 /// Lisinopril?"*
 ///
 /// The shipped `MedicationComplianceQueryIntent` answers the *global*
@@ -52,9 +52,20 @@ struct DidITakeMedicationIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await SystemBudget.run { try await performInBudget() }
+    }
+
+    /// The intent's work. It runs in the system's time budget (``SystemBudget``),
+    /// so a write the system cancels stays queued.
+    @MainActor
+    private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
         let deps = IntentDependencies.resolve()
         guard IntentDependencies.isSignedIn(deps) else {
             return .result(dialog: IntentCopy.signInRequired)
+        }
+        // A switched-off module records and answers nothing (``ModuleStateMirror``).
+        guard ModuleStateMirror().isEnabled(.medications) else {
+            return .result(dialog: IntentCopy.moduleOff(.medications))
         }
 
         do {
@@ -70,7 +81,7 @@ struct DidITakeMedicationIntent: AppIntent {
     }
 }
 
-/// **W-B187 QOL-1 — pure, localized copy + verdict logic for the per-med
+/// **Pure, localized copy + verdict logic for the per-med
 /// query.**
 ///
 /// Split out so the (id, today-intakes) → spoken-answer mapping is

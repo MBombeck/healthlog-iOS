@@ -26,7 +26,7 @@ public struct HLCycleRing: View {
     public struct Model: Sendable, Equatable {
         public var cycleLengthDays: Int
         public var dayOfCycle: Int
-        /// **Z1 (#72) — may a position on the ring be claimed at all?** The
+        /// **May a position on the ring be claimed at all?** The
         /// server sends `dayOfCycle: null` in `OVERDUE`: the arcs still draw,
         /// but no marker, bloom or tracer points at a day, because there is no
         /// day to point at. `dayOfCycle` keeps a clamped value only so the
@@ -91,7 +91,7 @@ public struct HLCycleRing: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
-    /// 1.4 B4 — `true` once the motion window has closed (`cycleRingMotionWindow`).
+    /// `true` once the motion window has closed (`cycleRingMotionWindow`).
     @State private var motionAtRest = false
 
     /// Whether anything on the ring may move now: never under Reduce Motion or
@@ -129,7 +129,11 @@ public struct HLCycleRing: View {
     /// inside the full-square glow Canvas on every side, so the halo renders uncut
     /// (the caller frames the ring ~`visibleSide / (1 − 2·0.18)` to keep the drawn
     /// ring at its intended size).
-    private static let haloInsetFraction: CGFloat = 0.18
+    private nonisolated static let haloInsetFraction: CGFloat = 0.18
+
+    /// The drawn ring's share of the frame's side: a caller that wants a ring
+    /// of a given diameter frames the view at `diameter / drawnFraction`.
+    public nonisolated static let drawnFraction: CGFloat = 1 - 2 * haloInsetFraction
 
     // MARK: - Geometry helpers (pure, testable)
 
@@ -201,7 +205,9 @@ public struct HLCycleRing: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(accessibilityLabel))
         .accessibilityValue(Text(accessibilityValue))
-        .cycleRingMotionWindow(atRest: $motionAtRest)
+        // A still ring (the dial in the Insights score row) has no motion
+        // to bring to rest: no timer, no settle that would redraw it.
+        .cycleRingMotionWindow(atRest: $motionAtRest, isOn: motion != .none || glow != .off)
     }
 
     // MARK: - Geometry group (crisp arcs/marker — keeps `.drawingGroup()`)
@@ -231,17 +237,6 @@ public struct HLCycleRing: View {
                     scheme: colorScheme
                 )
             }
-            if model.showsDayMarker {
-                DayMarker(
-                    day: model.dayOfCycle,
-                    cycleLength: model.cycleLengthDays,
-                    side: side,
-                    stroke: stroke,
-                    phase: phase(forDay: model.dayOfCycle),
-                    scheme: colorScheme,
-                    breathing: motion == .breathe && moves
-                )
-            }
         }
         // Keep the drawn ring at the inset `side` size (centred), but GROW the
         // layout bounds to the FULL `canvasSide` square BEFORE rasterising, so
@@ -256,6 +251,25 @@ public struct HLCycleRing: View {
         .frame(width: side, height: side)
         .frame(width: canvasSide, height: canvasSide)
         .drawingGroup()
+        // The day marker stands above the rasterised arcs, outside the
+        // group: its pulse runs every frame for the first seconds, and inside
+        // the group each frame rasterised the whole ring again, while the
+        // page was being pushed and scrolled (Alex, 29 Nov 2026, "die
+        // Zyklus-Karte ruckelt"). Now only the small marker moves.
+        .overlay {
+            if model.showsDayMarker {
+                DayMarker(
+                    day: model.dayOfCycle,
+                    cycleLength: model.cycleLengthDays,
+                    side: side,
+                    stroke: stroke,
+                    phase: phase(forDay: model.dayOfCycle),
+                    scheme: colorScheme,
+                    breathing: motion == .breathe && moves
+                )
+                .frame(width: side, height: side)
+            }
+        }
     }
 
     // MARK: - Glow group (additive bloom + ambient mesh — NO drawingGroup)
@@ -382,19 +396,14 @@ public struct HLCycleRing: View {
     @ViewBuilder
     private func centerContent(side: CGFloat) -> some View {
         let inset = HLRing.derivedStroke(forSide: side) * 2 + HLSpace.lg
+        // The words wrap between each other and never end in "…": a phase
+        // name is read in full or not at all. A word wider than the ring's
+        // middle shrinks on its own line.
         VStack(spacing: HLSpace.xs) {
-            Text(model.centerTitle)
-                .font(.hlMetric(.title))
+            HLWholeWordText(model.centerTitle, font: .hlMetric(.title), alignment: .center)
                 .foregroundStyle(HLText.primary)
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.6)
-                .lineLimit(2)
-            Text(model.centerSubtitle)
-                .font(.hlSubhead)
+            HLWholeWordText(model.centerSubtitle, font: .hlSubhead, alignment: .center)
                 .foregroundStyle(HLText.secondary)
-                .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.7)
-                .lineLimit(2)
         }
         .padding(.horizontal, HLSpace.sm)
         .frame(width: max(0, side - inset * 2))
@@ -564,7 +573,7 @@ private struct DayMarker: View {
             guard breathing else { return }
             withAnimation(.linear(duration: 0)) { pulse = false }
         }
-        // 1.4 B4 — the motion window closed: halt the loop the same way.
+        // The motion window closed: halt the loop the same way.
         .onChange(of: breathing) { _, now in
             if !now { withAnimation(.linear(duration: 0)) { pulse = false } }
         }

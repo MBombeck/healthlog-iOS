@@ -24,7 +24,18 @@ public extension DocumentsStore {
     /// slot keeps the typed reason for the surface that shows it.
     @discardableResult
     func upload(_ draft: DocumentUploadDraft) async -> DocumentWriteOutcome {
-        guard let owner = captureWriteOwner() else { return .failed(.notAuthenticated) }
+        switch await uploadReturningId(draft) {
+        case .success: .completed(succeeded: 1)
+        case let .failure(reason): .failed(reason)
+        }
+    }
+
+    /// ``upload(_:)`` with the id of the document the file now is: the new
+    /// one, the existing one of a same-bytes re-upload, or the one a `409
+    /// duplicateExists` names. A caller that files the document against a
+    /// record (an imaging exam) links that id.
+    func uploadReturningId(_ draft: DocumentUploadDraft) async -> Result<String, DocumentOperationError> {
+        guard let owner = captureWriteOwner() else { return .failure(.notAuthenticated) }
         lastUploadError = nil
         highlightedDocumentId = nil
         uploadingCount += 1
@@ -37,18 +48,22 @@ public extension DocumentsStore {
         }
         do {
             let outcome = try await repository.upload(draft, usage: usage)
-            guard ownsWrite(owner) else { return .failed(.superseded) }
+            guard ownsWrite(owner) else { return .failure(.superseded) }
             if outcome.isDuplicate {
                 highlightedDocumentId = outcome.document.id
             }
             await load()
-            return .completed(succeeded: 1)
+            return .success(outcome.document.id)
+        } catch let duplicate as DocumentUploadDuplicate {
+            guard ownsWrite(owner) else { return .failure(.superseded) }
+            highlightedDocumentId = duplicate.existingId
+            return .success(duplicate.existingId)
         } catch {
-            guard ownsWrite(owner) else { return .failed(.superseded) }
+            guard ownsWrite(owner) else { return .failure(.superseded) }
             let classified = Self.classify(error)
             if classified == .moduleDisabled { applyError(error) }
             lastUploadError = Self.uploadFailure(for: error)
-            return .failed(classified)
+            return .failure(classified)
         }
     }
 
@@ -291,6 +306,18 @@ public extension DocumentsStore {
     func extract(id: String, text: DocumentTextExtractRequest? = nil) async throws -> InboundDocumentDetail {
         guard let sessionLease = captureAuthenticatedSessionLease() else { throw CancellationError() }
         let detail = try await repository.extract(id: id, text: text)
+        try sessionLease.requireCurrent()
+        replaceDocument(detail.document)
+        return detail
+    }
+
+    /// Reads a stored lab report's values by rule, without AI (server 1.50.0),
+    /// staging them for the same review as ``extract(id:text:)``. Throws so
+    /// the detail screen can say the read failed.
+    @discardableResult
+    func readLabValues(id: String) async throws -> InboundDocumentDetail {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { throw CancellationError() }
+        let detail = try await repository.readLabValues(id: id)
         try sessionLease.requireCurrent()
         replaceDocument(detail.document)
         return detail

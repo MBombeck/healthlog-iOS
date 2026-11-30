@@ -19,6 +19,7 @@ public final class InsightsTargetsStore {
     public private(set) var lastLoadedAt: Date?
 
     private let repo: InsightsTargetsRepository
+    @ObservationIgnored private var inFlight: Task<Void, Never>?
 
     public init(repo: InsightsTargetsRepository) {
         self.repo = repo
@@ -32,7 +33,29 @@ public final class InsightsTargetsStore {
         response?.pageSummary
     }
 
+    /// One request for every reader that asks at the same moment. #204:
+    /// the overview and each metric page built beside it asked on their own.
     public func load() async {
+        if let inFlight {
+            await inFlight.value
+            return
+        }
+        let task = Task { await performLoad() }
+        inFlight = task
+        await task.value
+        inFlight = nil
+    }
+
+    /// Loads unless the targets arrived within `maxAge`: the read a page
+    /// makes when its own target is missing from a payload that may be old.
+    /// A metric without a target is missing from a new payload too, and used
+    /// to cost one more request per page.
+    public func loadIfAged(_ maxAge: TimeInterval = LoadFreshness.returnInterval) async {
+        if let lastLoadedAt, Date().timeIntervalSince(lastLoadedAt) < maxAge { return }
+        await load()
+    }
+
+    private func performLoad() async {
         isLoading = true
         error = nil
         defer { isLoading = false }
@@ -47,6 +70,8 @@ public final class InsightsTargetsStore {
     }
 
     public func refresh() async {
+        // After an edit: never the answer of a read that started before it.
+        await inFlight?.value
         await load()
     }
 

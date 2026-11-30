@@ -26,10 +26,11 @@ struct EnvironmentScreen: View {
         HLAsyncListScreen(
             phase: phase,
             refresh: { await reload() },
-            loading: { HLAsyncListSkeletonRows() },
+            loading: { HLAsyncListSkeletonRows().hlFormRowSurface() },
             empty: { EmptyView() },
-            content: { if let store { loadedRows(store: store) } }
+            content: { if let store { loadedRows(store: store).hlFormRowSurface() } }
         )
+        .hlPageMargins()
         .navigationTitle(Text("environment.list.title"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await onAppear() }
@@ -56,7 +57,7 @@ struct EnvironmentScreen: View {
     private func loadedRows(store: EnvironmentStore) -> some View {
         if store.isDisabled {
             Section {
-                // Audit A-7 — the module is off; the server says why (a scoped
+                // The module is off; the server says why (a scoped
                 // sharing grant, the operator's instance switch, the viewer's
                 // own switch). `nil` on a server < v1.38.15 → the neutral copy.
                 FeatureDisabledCard(
@@ -100,58 +101,61 @@ struct EnvironmentScreen: View {
     @ViewBuilder
     private func homeSection(store: EnvironmentStore) -> some View {
         if let home = store.home, store.hasHome {
-            Section(header: Text("environment.home.section")) {
-                VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                    Text(home.label ?? String(localized: "environment.home.unnamed"))
-                        .font(.hlBody)
-                        .foregroundStyle(HLText.primary)
-                    if let since = home.since, let formatted = Self.displayDate(since) {
-                        Text("environment.home.since \(formatted)")
-                            .font(.hlCaption)
-                            .foregroundStyle(HLText.tertiary)
-                    }
-                }
-                .padding(.vertical, HLSpace.xxs)
+            Section {
+                HLRow(
+                    title: Text(home.label ?? String(localized: "environment.home.unnamed")),
+                    detail: home.since.flatMap(Self.displayDate).map { Text("environment.home.since \($0)") }
+                )
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("environment.home")
+            } header: {
+                HLSectionHeader("environment.home.section")
             }
         }
     }
 
     private func coverageSection(store: EnvironmentStore) -> some View {
-        Section(header: Text("environment.coverage.section")) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("environment.coverage.days \(store.context.days)")
-                    .font(.hlBody)
-                    .foregroundStyle(HLText.primary)
-                    .accessibilityIdentifier("environment.coverage.days")
-                Spacer(minLength: HLSpace.sm)
+        Section {
+            // The latest covered day is a date, not a reading, so it takes
+            // the quieter value weight.
+            HLRowLayout(title: Text("environment.coverage.days \(store.context.days)")) {
                 if let latest = store.context.latestDate, let formatted = Self.displayDate(latest) {
-                    Text(formatted)
-                        .font(.hlBody.monospacedDigit())
-                        .foregroundStyle(HLText.secondary)
+                    HLRowValue(formatted, emphasis: .setting)
                 }
             }
-            .padding(.vertical, HLSpace.xxs)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("environment.coverage.days")
+        } header: {
+            HLSectionHeader("environment.coverage.section")
+        } footer: {
+            if let failure = store.lastFetchFailure {
+                Text(Self.fetchFailureText(failure))
+                    .accessibilityIdentifier("environment.coverage.fetchFailed")
+            }
         }
+    }
+
+    /// N16 (bughunt 6): the web's line for a failing background update.
+    static func fetchFailureText(_ failure: EnvironmentFetchFailureDTO) -> String {
+        let when = failure.lastFailedAt.map { HLDateFormat.dateTime($0) } ?? ""
+        return failure.failures > 1
+            ? String(localized: "environment.fetchFailed.many \(failure.failures) \(when)")
+            : String(localized: "environment.fetchFailed.one \(when)")
     }
 
     @ViewBuilder
     private func travelSection(store: EnvironmentStore) -> some View {
         if !store.travel.isEmpty {
-            Section(header: Text("environment.travel.section")) {
+            Section {
                 ForEach(store.travel) { trip in
-                    VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                        Text(trip.label.isEmpty ? String(localized: "environment.home.unnamed") : trip.label)
-                            .font(.hlBody)
-                            .foregroundStyle(HLText.primary)
-                        Text(Self.dateRange(trip.startDate, trip.endDate))
-                            .font(.hlCaption)
-                            .foregroundStyle(HLText.tertiary)
-                    }
-                    .padding(.vertical, HLSpace.xxs)
+                    HLRow(
+                        title: Text(trip.label.isEmpty ? String(localized: "environment.home.unnamed") : trip.label),
+                        detail: Text(Self.dateRange(trip.startDate, trip.endDate))
+                    )
                     .accessibilityElement(children: .combine)
                 }
+            } header: {
+                HLSectionHeader("environment.travel.section")
             }
         }
     }
@@ -162,7 +166,8 @@ struct EnvironmentScreen: View {
     /// string), the LINKS are fixed licence URLs.
     private func attributionSection(store: EnvironmentStore) -> some View {
         Section {} footer: {
-            EnvironmentAttributionView(attribution: store.attribution)
+            // Under the centred empty state the credit is centred too.
+            EnvironmentAttributionView(attribution: store.attribution, centered: !store.hasContent)
                 .accessibilityIdentifier("environment.attribution")
         }
     }
@@ -195,11 +200,11 @@ struct EnvironmentScreen: View {
     /// `nil` only for an empty input, so display is always tolerant.
     static func displayDate(_ raw: String) -> String? {
         guard !raw.isEmpty else { return nil }
-        if let day = dayKeyFormatter.date(from: String(raw.prefix(10))) {
-            return mediumFormatter.string(from: day)
+        if let day = dayKeyDate(raw) {
+            return HLDateFormat.date(day)
         }
         if let instant = ISO8601DateFormatter().date(from: raw) {
-            return mediumFormatter.string(from: instant)
+            return HLDateFormat.date(instant)
         }
         return raw
     }
@@ -211,52 +216,60 @@ struct EnvironmentScreen: View {
         return HLNumberFormat.range(s, e)
     }
 
-    private static let dayKeyFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = TimeZone(identifier: "UTC")
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
-    private static let mediumFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f
-    }()
+    /// M15 (bughunt 6): a `YYYY-MM-DD` key is a calendar day, not an instant.
+    /// It used to be read at UTC midnight and shown in the device zone, so west
+    /// of UTC every day read one day early. Read as midnight in the zone the
+    /// display uses, it stays the same day.
+    static func dayKeyDate(_ raw: String, timeZone: TimeZone = .autoupdatingCurrent) -> Date? {
+        let parts = raw.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard raw.count >= 10, parts.count == 3 else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let components = DateComponents(year: parts[0], month: parts[1], day: parts[2])
+        guard let date = calendar.date(from: components),
+              calendar.component(.day, from: date) == parts[2] else { return nil }
+        return date
+    }
 }
 
 /// The Open-Meteo credit lockup — the CC BY 4.0 obligation made visible + linked.
 /// The credit text is the server-provided (defaulted) string; the links are fixed
 /// licence URLs. Kept as a small dedicated view so the licence surface is a single
 /// reusable unit.
-private struct EnvironmentAttributionView: View {
+struct EnvironmentAttributionView: View {
     let attribution: String
+    /// Centred under a centred empty state; leading under cards.
+    var centered = false
+
+    /// The server sends the credit in English. Its canonical wording is shown
+    /// in the interface language; any other credit stays as served.
+    /// N16: several credit lines (weather, air quality) come one per line.
+    static func credit(for attribution: String) -> String {
+        attribution.split(separator: "\n").map { line in
+            line == EnvironmentOverviewDTO.defaultAttribution
+                ? String(localized: "environment.attribution.credit")
+                : String(line)
+        }.joined(separator: "\n")
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HLSpace.xxs) {
+        VStack(alignment: centered ? .center : .leading, spacing: HLSpace.xxs) {
             if let url = EnvironmentOverviewDTO.attributionURL {
-                Link(destination: url) {
-                    Text(verbatim: attribution)
-                        .font(.hlCaption)
-                        .underline()
-                }
-                .accessibilityIdentifier("environment.attribution.link")
+                HLTextLink(verbatim: Self.credit(for: attribution), destination: url)
+                    .accessibilityIdentifier("environment.attribution.link")
             } else {
-                Text(verbatim: attribution)
-                    .font(.hlCaption)
+                Text(verbatim: Self.credit(for: attribution))
             }
             if let license = EnvironmentOverviewDTO.licenseURL {
-                Link(destination: license) {
-                    Text("environment.attribution.license")
-                        .font(.hlCaption2)
-                        .underline()
-                }
+                HLTextLink("environment.attribution.license", destination: license)
             }
         }
-        .foregroundStyle(HLText.tertiary)
+        // The links take the size of the line around them; secondary ink
+        // like every quiet line, no underline.
+        .font(.hlCaption)
+        .foregroundStyle(HLText.secondary)
+        .multilineTextAlignment(centered ? .center : .leading)
+        .frame(maxWidth: .infinity, alignment: centered ? .center : .leading)
         .padding(.top, HLSpace.xs)
     }
 }

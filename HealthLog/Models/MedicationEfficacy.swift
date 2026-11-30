@@ -1,6 +1,6 @@
 import Foundation
 
-/// v1.28 (GH iOS #45) — the server-authoritative **medication-efficacy**
+/// v1.28 — the server-authoritative **medication-efficacy**
 /// ("Wirkung") payload for `GET /api/medications/{id}/efficacy`.
 ///
 /// **Association-only, server-computed, tolerant-decode.** Every figure — the
@@ -100,6 +100,9 @@ public struct MedicationEfficacyDTO: Decodable, Sendable {
         /// Server v1.46 segmented regression; only its caveat is read
         /// (`MedicationEfficacy+Segmented.swift`). `nil` from an older server.
         public let segmented: Segmented?
+        /// Server v1.50 result sentence (`MedicationEfficacy+Result.swift`).
+        /// `nil` from an older server.
+        public let result: EffectResult?
 
         public var id: String {
             "\(kind):\(key)"

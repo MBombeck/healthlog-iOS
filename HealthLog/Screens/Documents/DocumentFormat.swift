@@ -26,10 +26,16 @@ enum DocumentFormat {
     }
 
     /// Medium localized date for a `YYYY-MM-DD` filing date or an ISO instant.
-    /// Anchors a date-only string at noon UTC so the calendar day never drifts.
-    static func mediumDate(_ raw: String) -> String {
+    /// A filing date is a calendar date and shows as that day in every zone
+    /// (``CalendarDate``); noon UTC in the device zone was the next day from
+    /// UTC+12 on. An instant (the upload time a dateless document falls back
+    /// to) shows on its day in the device zone.
+    static func mediumDate(_ raw: String, calendar: Calendar = .current) -> String {
+        if raw.count == 10 {
+            return HLDateFormat.calendarDate(raw, calendar: calendar)
+        }
         guard let date = parse(raw) else { return raw }
-        return mediumFormatter.string(from: date)
+        return HLDateFormat.instantDate(date, calendar: calendar)
     }
 
     /// The `YYYY-MM-DD` filing-date key for a document (documentDate if set, else
@@ -83,13 +89,6 @@ enum DocumentFormat {
             ?? ISO8601DateFormatter.plain.date(from: raw)
             ?? dayOnlyFormatter.date(from: raw + "T12:00:00Z")
     }
-
-    private static let mediumFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .none
-        return f
-    }()
 
     private nonisolated(unsafe) static let dayOnlyFormatter: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()

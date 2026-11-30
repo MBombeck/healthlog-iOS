@@ -2,7 +2,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// #115 · 1.3 — hard-coded clinical bands are gone. A band is drawn or named
+/// Hard-coded clinical bands are gone. A band is drawn or named
 /// only when the server sent it (BP target caption from `bpTargets` of
 /// `GET /api/insights/comprehensive`); a fixed constant never stands in.
 @Suite("Clinical bands — server-only (#115 1.3)")
@@ -29,6 +29,16 @@ struct ClinicalBandsServerOnlyTests {
             latestValue: nil
         )
         #expect(descriptor.targetBandCaption == nil)
+    }
+
+    @Test("the target caption shows a decimal edge as it was set")
+    func captionKeepsDecimal() throws {
+        let caption = try #require(InsightsMetricStatusDescriptor.bpTargetBandCaption(
+            BPTargets(sysLow: 110, sysHigh: 135, diaLow: 65, diaHigh: 84.5)
+        ))
+        let decimal = HLValueFormat.number(84.5, fractionDigits: 0 ... 1)
+        #expect(caption.contains(decimal))
+        #expect(caption.contains("110"))
     }
 
     @Test("charts draw no hard-coded clinical rule (BP 140/60, pulse 100/60, glucose 70/180 mg/dL, fever, SpO2)")

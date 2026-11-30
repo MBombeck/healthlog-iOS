@@ -29,7 +29,7 @@ struct WellnessTileRenderVerify {
             .padding(HLSpace.lg)
             .background(scheme == .dark ? Color.black : Color(white: 0.96))
             .environment(\.colorScheme, scheme)
-            // v0141 — `InsightsScoreCardsBlock` now reads the per-card hide store
+            // `InsightsScoreCardsBlock` now reads the per-card hide store
             // from the environment; inject a fresh (empty → nothing hidden) one so
             // the render matches the shipping default.
             .environment(WellnessCardVisibilityStore())
@@ -98,7 +98,7 @@ struct WellnessTileRenderVerify {
     /// `CycleScoreRingCard` (which can't be hosted directly — its `CycleStore`
     /// verdict/prediction are `private(set)`).
     ///
-    /// Z1 (#72): this used to call `CycleScreenModel.representativeModel`, the
+    /// This used to call `CycleScreenModel.representativeModel`, the
     /// client-side "your data looks sparse, here is a population backdrop"
     /// substitution. That decision belongs to the server now, so the harness
     /// carries its own literal rather than keeping a shipping code path alive.
@@ -141,7 +141,7 @@ struct WellnessTileRenderVerify {
                 .frame(width: 96, height: 96)
                 Text("Cycle · Luteal")
                     .font(.hlSubhead.weight(.medium))
-                    .foregroundStyle(WellnessRingPalette.label)
+                    .foregroundStyle(Color.white.opacity(0.7))
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, HLSpace.xs)
@@ -172,9 +172,7 @@ struct WellnessTileRenderVerify {
                 center: .center, startRadius: 0, endRadius: radius
             )
             HLScoreRing(
-                fraction: 0.78, value: "78",
-                fillColor: WellnessRingPalette.fill, trackColor: WellnessRingPalette.track,
-                centreValueColor: WellnessRingPalette.value, centreLabelColor: WellnessRingPalette.label,
+                fraction: 0.78, value: "78", tone: .band(.good),
                 accessibilityLabel: "Readiness"
             )
             .frame(width: 96, height: 96)
@@ -192,41 +190,5 @@ struct WellnessTileRenderVerify {
         #expect(
             FileManager.default.fileExists(atPath: outDir.appendingPathComponent("glow-max-dark.png").path)
         )
-    }
-
-    // MARK: - W-B190 — the P9 uniform prism renders (unlike the Metal shader)
-
-    /// Hero-sized + small ring, BOTH with the P9 `prismUniform` effect, side by
-    /// side — the proof the new default renders identically on every tile in the
-    /// `ImageRenderer` / Simulator (the prior P5 Metal `.layerEffect` did not). The
-    /// rings carry `signal: nil` (no cap dot), matching the shipping appearance.
-    @MainActor
-    private func prismUniformProof() -> some View {
-        HStack(spacing: HLSpace.xl) {
-            HLScoreRing(fraction: 0.84, value: "84")
-                .frame(width: 140, height: 140)
-                .insightsRingEffect(.prismUniform, fraction: 0.84, isHero: true)
-            HLScoreRing(fraction: 0.62, value: "62")
-                .frame(width: 96, height: 96)
-                .insightsRingEffect(.prismUniform, fraction: 0.62, isHero: false)
-        }
-        .padding(HLSpace.xl)
-    }
-
-    @Test("the P9 uniform prism renders on hero + small tiles (W-B190 proof)")
-    func renderPrismUniformProof() {
-        let host = prismUniformProof()
-            .frame(width: 393)
-            .padding(HLSpace.lg)
-            .background(Color.black)
-            .environment(\.colorScheme, .dark)
-        let renderer = ImageRenderer(content: host)
-        renderer.scale = 3
-        let image = renderer.uiImage
-        #expect(image != nil, "the pure-SwiftUI P9 prism must render (unlike the Metal P5 shader)")
-        // Write the proof beside the score tiles for the operator. Lands in the
-        // simulator sandbox temp dir; the harness copies it to the repo .planning
-        // dir afterwards (absolute sandbox paths vary per app-install container).
-        write(prismUniformProof().background(Color.black), name: "prism-uniform-verify", scheme: .dark)
     }
 }

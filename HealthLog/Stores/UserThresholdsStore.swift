@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// v0.7.1 W-TARGETS-EDITOR — `@Observable` wrapper over
+/// `@Observable` wrapper over
 /// `UserThresholdsRepository`.
 ///
 /// Drives the personal-target *editor* — the editable `{ min, max }` band per
@@ -22,6 +22,8 @@ public final class UserThresholdsStore {
     public private(set) var effective: [String: ThresholdRange] = [:]
     /// User-set overrides only.
     public private(set) var overrides: [String: ThresholdRange] = [:]
+    /// The server's default band per metric (M2), what a reset returns to.
+    public private(set) var defaults: [String: ThresholdRange] = [:]
     public private(set) var isLoading: Bool = false
     public private(set) var isSaving: Bool = false
     public private(set) var error: HLError?
@@ -41,6 +43,7 @@ public final class UserThresholdsStore {
             let dto = try await repo.fetch()
             effective = dto.effective
             overrides = dto.overrides
+            defaults = dto.defaults
             lastLoadedAt = Date()
         } catch let err as HLError {
             error = err
@@ -56,6 +59,7 @@ public final class UserThresholdsStore {
     public func clearOnLogout() {
         effective = [:]
         overrides = [:]
+        defaults = [:]
         error = nil
         isSaving = false
         lastLoadedAt = nil
@@ -120,6 +124,29 @@ public final class UserThresholdsStore {
         } catch {
             overrides = previousOverrides
             effective = previousEffective
+            self.error = .unknown(String(describing: error))
+            return false
+        }
+    }
+
+    /// **M2 — put a metric back on the server default.** Sends the
+    /// per-metric `DELETE`, takes the echoed overrides and shows the server's
+    /// default band again. Not optimistic: nothing changes before the server
+    /// has removed the override.
+    @discardableResult
+    public func resetThreshold(_ metric: ThresholdMetric) async -> Bool {
+        isSaving = true
+        error = nil
+        defer { isSaving = false }
+        do {
+            let echo = try await repo.reset(metric)
+            overrides = echo.overrides
+            effective[metric.rawValue] = defaults[metric.rawValue]
+            return true
+        } catch let err as HLError {
+            error = err
+            return false
+        } catch {
             self.error = .unknown(String(describing: error))
             return false
         }

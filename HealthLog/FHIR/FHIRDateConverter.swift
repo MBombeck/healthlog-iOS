@@ -1,7 +1,7 @@
 import Foundation
 import ModelsR4
 
-/// A2-L4 — non-throwing FHIR date/time construction from runtime `Date`s.
+/// Non-throwing FHIR date/time construction from runtime `Date`s.
 ///
 /// The FHIR export helpers historically used `try! DateTime(date:timeZone:)` /
 /// `try! Instant(date:timeZone:)`. Those initializers throw via
@@ -36,6 +36,20 @@ enum FHIRDateConverter {
             second: Decimal(c.second ?? 0)
         )
         return DateTime(date: fhirDate, time: fhirTime, timezone: timeZone)
+    }
+
+    /// A FHIR `dateTime` with date precision only (`2026-11-28`), for a
+    /// value that is a calendar date rather than a moment.
+    static func date(_ components: DateComponents) -> DateTime {
+        DateTime(
+            date: FHIRDate(
+                year: components.year ?? 1,
+                month: UInt8(components.month ?? 1),
+                day: UInt8(components.day ?? 1)
+            ),
+            time: nil,
+            timezone: nil
+        )
     }
 
     static func instant(from date: Date, timeZone: TimeZone = .current) -> Instant {

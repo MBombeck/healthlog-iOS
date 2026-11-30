@@ -1,6 +1,6 @@
 import Foundation
 
-/// **v1.35.0 (GH #83) — drives Settings → Health Score.**
+/// **v1.35.0 — drives Settings → Health Score.**
 ///
 /// Holds the server's resolved composition, the person's in-progress selection,
 /// and — when the server refused a selection — the reason it gave, so the
@@ -47,12 +47,17 @@ public final class HealthScoreConfigStore {
     /// pillar the server knows but this build does not still shows up, because
     /// a resolved config that carries it must round-trip unchanged rather than
     /// be silently dropped by a save.
+    ///
+    /// M9: built from the server's own answer (`pillars` + `excludedPillars`),
+    /// so a pillar the server dropped is never offered and never sent. Before
+    /// the first load the build's own catalogue stands in.
     public var offeredPillars: [HealthScorePillar] {
-        var pillars = HealthScorePillar.known
-        guard let config else { return pillars }
-        let extras = (config.pillars + config.excludedPillars)
-            .filter { pillar in !pillars.contains(pillar) }
-        for extra in extras where !pillars.contains(extra) {
+        guard let config else { return HealthScorePillar.known }
+        let served = (config.pillars + config.excludedPillars)
+            .filter { !HealthScorePillar.retired.contains($0) }
+        guard !served.isEmpty else { return HealthScorePillar.known }
+        var pillars = HealthScorePillar.known.filter { served.contains($0) }
+        for extra in served where !pillars.contains(extra) {
             pillars.append(extra)
         }
         return pillars

@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// `@MainActor @Observable` store backing the native environmental-context
-/// display surface (Build 7 Item 7.7). Loads the module overview via
+/// display surface. Loads the module overview via
 /// ``EnvironmentRepository`` (`GET /api/environment`) and holds the in-memory
 /// snapshot: the coarse home, the travel overrides, the observation-coverage
 /// summary, and the licence-mandated Open-Meteo attribution.
@@ -32,6 +32,9 @@ public final class EnvironmentStore {
     /// The licence-mandated Open-Meteo credit. Seeded to the canonical string so
     /// it is present from the first frame; never overwritten with an empty value.
     public private(set) var attribution: String = EnvironmentOverviewDTO.defaultAttribution
+    /// N16 (bughunt 6): the background weather fetch kept failing; the
+    /// overview says so instead of leaving a stale day count to stand alone.
+    public private(set) var lastFetchFailure: EnvironmentFetchFailureDTO?
 
     public private(set) var isLoading = false
     /// True after a `403 module.disabled` — the `environment` module is OFF.
@@ -83,7 +86,12 @@ public final class EnvironmentStore {
             home = overview.home
             travel = overview.travel
             context = overview.context
-            if !overview.attribution.isEmpty {
+            lastFetchFailure = overview.lastFetchFailure
+            // N16: the server's credit lines (weather and air quality) when
+            // sent; the single Open-Meteo credit otherwise.
+            if !overview.attributions.isEmpty {
+                attribution = overview.attributions.joined(separator: "\n")
+            } else if !overview.attribution.isEmpty {
                 attribution = overview.attribution
             }
             isDisabled = false
@@ -117,6 +125,7 @@ extension EnvironmentStore: LogoutClearable {
         travel = []
         context = EnvironmentContextSummaryDTO(days: 0, latestDate: nil, latestFetchedAt: nil)
         attribution = EnvironmentOverviewDTO.defaultAttribution
+        lastFetchFailure = nil
         isLoading = false
         isReloading = false
         isDisabled = false

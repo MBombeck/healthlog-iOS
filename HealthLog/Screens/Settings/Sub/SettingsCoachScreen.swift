@@ -17,10 +17,9 @@ import SwiftUI
 ///    server-side `assistant.coach` flag is off (operator-control
 ///    philosophy, F-1 surface-disabled pattern).
 /// 2. **About me** (moved from `SettingsAIScreen`) — server-backed
-///    `/api/coach/about-me` editor, gated on `backend.hasServer` exactly
-///    as before.
-/// 3. **Hero-restore** (COACH-COIN v0.5.5.7) — unchanged.
-/// 4. **Memory** → `CoachMemoryScreen` (FW5-C) — unchanged.
+///    `/api/coach/about-me` editor.
+/// 3. **Hero-restore** — unchanged.
+/// 4. **Memory** → `CoachMemoryScreen` — unchanged.
 /// 5. **History-clear** (destructive) — unchanged.
 ///
 /// **Confirmation:** destructive operations on chat transcripts get an explicit
@@ -30,12 +29,10 @@ import SwiftUI
 /// confirmation copy says so.
 struct SettingsCoachScreen: View {
     @Environment(\.appContainer) private var appContainer
-    /// COACH-COIN (v0.5.5.7) — drives the "Hero-Karte wiederherstellen" row.
+    /// Drives the "Hero-Karte wiederherstellen" row.
     @Environment(SettingsStore.self) private var settingsStore
-    /// SET-V2-C — gates the About-me card (server-backed editor).
-    @Environment(BackendAvailability.self) private var backend
 
-    /// v0.5.3 C6 — operator-control toggle for the Mini-Coach UI surface
+    /// Operator-control toggle for the Mini-Coach UI surface
     /// (moved from `SettingsAIScreen` in SET-V2-C). Default OFF until the
     /// C6 walkthrough is green; the toggle pushes onboarding-acknowledge
     /// before flipping ON (the sheet handles the onboarding mid-flight,
@@ -45,81 +42,36 @@ struct SettingsCoachScreen: View {
 
     @State private var presentMiniCoachOnboarding = false
 
-    /// Confirmation-alert visibility. Flipped `true` by the "Verlauf
-    /// löschen" row, `false` by either of the alert actions.
-    @State private var showDeleteConfirmation = false
+    /// Why a server switch sprang back. The store puts the old value back when
+    /// the server refuses a write; without this the person only saw the switch
+    /// move twice.
+    @State private var writeError: HLError?
 
     var body: some View {
-        // SET-V2-C — same Observation anchor as `SettingsAIScreen` (Bug 3,
+        // Same Observation anchor as `SettingsAIScreen` (Bug 3,
         // RCA v0.14.8): `aiMode` is computed from UserDefaults + Keychain
         // (neither tracked by Observation), so the toggle-card gate below
         // needs `AIConsentStore.revision` as its tracked dependency to
         // re-evaluate on mode/consent changes.
         // swiftlint:disable:next redundant_discardable_let
         let _ = appContainer?.aiConsentStore.revision
-        HLSettingsPage(title: "Coach") {
-            if isOnDeviceMode {
-                // #115 · 0.2 — the on-device Coach runs only while the server's
-                // `coach` capability allows on-device work.
-                if appContainer?.aiCapabilityGate.allowsOnDevice(.coach) ?? true {
-                    coachToggleCard
-                } else {
-                    // The server's reason (operator, record, module, the
-                    // person's own switch), inside the Coach card.
-                    killSwitchCard
-                }
-            }
-            // Build 9 (9.2) — server-wide coach availability (Decision A / E-3).
-            // In true server mode (not the on-device path) THE one server switch
-            // "Coach aktiviert" = `!disableCoach`; hidden until the value resolves.
-            if backend.hasServer, !isOnDeviceMode,
-               let store = appContainer?.aiCoachSettingsStore, store.coachDisabled != nil
-            {
-                serverCoachToggleCard(store: store)
-            }
-            // #30 — proactive cadence-suggestions opt-in, now server-backed
-            // (`reminderSuggestions.enabled`). Shown when the coach is reachable
-            // (server present + `coach` capability offered) and the value has resolved.
-            if backend.hasServer, appContainer.offersCoach,
-               let store = appContainer?.aiCoachSettingsStore, store.reminderSuggestionsEnabled != nil
-            {
-                cadenceSuggestionsCard(store: store)
-            }
-            if backend.hasServer {
-                aboutMeCard
-            }
-            // 6.6 — server-owned Coach/AI privacy flags. Both are server-first
-            // settings, so the section shows only while a server is reachable;
-            // the values hydrate via the `.task` below.
-            if backend.hasServer, let store = appContainer?.aiCoachSettingsStore {
-                CoachDocumentsAutoAICard(store: store)
-                CoachInsightsPrivacyCard(store: store)
-                CoachWindowCard(store: store) // #126 P2 defaultWindow
-            }
-            // 1.4 B2-c — only while there is a card to bring back; a greyed
-            // row without its footer said nothing.
-            if settingsStore.coachHeroDismissed {
-                heroVisibilityCard
-            }
-            memoryCard
-            if backend.hasServer {
-                conversationsCard
-            }
+        HLPage {
+            // Three cards, each with its heading: the switches, what the
+            // Coach gets to see, and what it keeps.
+            coachCard
+            dataCard
             historyCard
         }
+        .hlErrorBannerOverlay(error: writeError)
         .navigationTitle("Coach")
         .navigationBarTitleDisplayMode(.inline)
-        // 1.4 B2-c — the screen's one (i): what cadence suggestions are and
+        // The screen's one (i): what cadence suggestions are and
         // where conversations are kept, said once instead of under the cards.
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) {
-                HLInfoButton(content: info, accessibilityIdentifier: "settings.coach.info")
-            }
-        }
+        .hlPageActions([.info(info, identifier: "settings.coach.info")])
         // 6.6 — hydrate the Coach/AI privacy flags from the server on appear
-        // (server-first). Skipped in standalone (no store to reach).
+        // (server-first).
         .task {
-            if backend.hasServer, let store = appContainer?.aiCoachSettingsStore {
+            if let store = appContainer?.aiCoachSettingsStore {
                 await store.load()
             }
         }
@@ -131,30 +83,9 @@ struct SettingsCoachScreen: View {
                 .hlSheetPresentation(.form)
             }
         }
-        // R13 — `.alert` für eine destruktive Bestätigung ist verboten; die
-        // Leiter nach Schwere sieht für „Einzelobjekt löschen" den
-        // `confirmationDialog` vor.
-        .hlConfirmDestructive(
-            Text("Clear coach history?"),
-            isPresented: $showDeleteConfirmation,
-            // R19 — die Aussage lebt am Ort der Handlung und nennt ihren
-            // Geltungsbereich: gelöscht wird die lokale Fassung, nicht die
-            // serverseitig gehaltenen Unterhaltungen.
-            message: Text(
-                String(
-                    localized: "This clears the transcript on this iPhone. Conversations kept on your server stay — delete them under “Past conversations”."
-                )
-            ),
-            confirm: Text("Delete"),
-            cancel: Text("Cancel"),
-            onCancel: { showDeleteConfirmation = false },
-            action: {
-                appContainer?.coachConversationStore.reset()
-            }
-        )
     }
 
-    /// SET-V2-C — the on-device gate the toggle had on `SettingsAIScreen`
+    /// The on-device gate the toggle had on `SettingsAIScreen`
     /// (`displayedMode == .onDevice`), replicated semantics: a pending
     /// "Own key" intent displays as `.byoKey` there, so it must suppress
     /// the toggle here too.
@@ -164,52 +95,87 @@ struct SettingsCoachScreen: View {
         return container.aiMode == .onDevice
     }
 
-    /// SET-V2-C — the Mini-Coach on/off card (moved from `SettingsAIScreen`).
-    ///
-    /// R11 — war eine handgebaute Toggle-Zeile in derselben Datei, die daneben
-    /// dreimal `HLSettingsToggleRow` benutzt. Jetzt überall dieselbe Geometrie.
-    ///
-    /// 1.4 B4 — a card with one row has one heading. "Coach" stood over
-    /// "Coach aktivieren", "Rhythmus-Vorschläge" over a switch of the same
-    /// name; on this screen every single-row card is now just its row.
-    private var coachToggleCard: some View {
-        HLSettingsCard {
-            // R15 — der Pauschal-Schwanz („Kein medizinischer Rat.") ist eine
-            // von fünf Coach-Varianten desselben Satzes; sie reduzieren sich
-            // auf die aktive Bestätigungszeile im Coach-Onboarding. Der
-            // informative Vorderteil trägt weiter: er sagt, welche Betriebsart
-            // dieser Schalter einschaltet und dass sie ohne Cloud auskommt.
-            HLSettingsToggleRow(
-                title: "Enable coach",
-                description: "On-device coach — explains your data without the cloud.",
-                isOn: miniCoachBinding,
-                accessibilityID: "settings.coach.enableToggle"
-            )
+    /// The server store once the value it switches has arrived; `nil` hides
+    /// the row, so the device's default is never written up.
+    private var serverToggleStore: AICoachSettingsStore? {
+        guard !isOnDeviceMode, let store = appContainer?.aiCoachSettingsStore, store.coachDisabled != nil else { return nil }
+        return store
+    }
+
+    /// The store for the cadence suggestions: the coach is reachable (server
+    /// present, `coach` capability offered) and the value has resolved.
+    private var cadenceStore: AICoachSettingsStore? {
+        guard appContainer.offersCoach, let store = appContainer?.aiCoachSettingsStore,
+              store.reminderSuggestionsEnabled != nil else { return nil }
+        return store
+    }
+
+    /// The card "Coach": the switch of the mode in use and the cadence
+    /// suggestions. Where the server does not allow the on-device Coach, its
+    /// reason stands in the place of the switch.
+    @ViewBuilder
+    private var coachCard: some View {
+        if isOnDeviceMode, !(appContainer?.aiCapabilityGate.allowsOnDevice(.coach) ?? true) {
+            HLCard("Coach") {
+                VStack(alignment: .leading, spacing: HLLayout.rowSpacing) {
+                    Text(killSwitchText)
+                        .hlText(.factLabel)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("settings.coach.killswitch")
+                    if let cadenceStore {
+                        cadenceSuggestionsRow(store: cadenceStore)
+                    }
+                }
+            }
+        } else if isOnDeviceMode || serverToggleStore != nil || cadenceStore != nil {
+            HLCard("Coach", layout: .rows) {
+                if isOnDeviceMode {
+                    coachToggleRow
+                }
+                if let serverToggleStore {
+                    serverCoachToggleRow(store: serverToggleStore)
+                }
+                if let cadenceStore {
+                    cadenceSuggestionsRow(store: cadenceStore)
+                }
+            }
         }
     }
 
-    /// SET-V2-C — rendered instead of the toggle card when the server-side
+    /// The card "Data for the coach": what the Coach is told and how far it
+    /// reads. The two privacy flags and the reach are the server's, so they
+    /// show only with a server store; the values hydrate in the `.task`.
+    private var dataCard: some View {
+        HLCard("settings.coach.group.data") {
+            VStack(alignment: .leading, spacing: HLLayout.rowSpacing) {
+                aboutMeRow
+                if let store = appContainer?.aiCoachSettingsStore {
+                    CoachDocumentsAutoAIRow(store: store, onWriteFinished: reportWrite)
+                    CoachInsightsPrivacyRow(store: store, onWriteFinished: reportWrite)
+                    CoachWindowRow(store: store, onWriteFinished: reportWrite) // #126 P2 defaultWindow
+                }
+            }
+        }
+    }
+
+    /// The on-device Coach switch (moved from `SettingsAIScreen`). The
+    /// description says which mode it turns on and that it needs no cloud.
+    private var coachToggleRow: some View {
+        HLSettingsToggleRow(
+            title: "Enable coach",
+            description: "On-device coach — explains your data without the cloud.",
+            isOn: miniCoachBinding,
+            accessibilityID: "settings.coach.enableToggle"
+        )
+    }
+
+    /// Shown in the place of the switch when the server-side
     /// `assistant.coach` kill-switch is OFF (moved from `SettingsAIScreen`).
-    /// #115 · 0.2 — the server's reason, one sentence (shared with the Coach sheet).
+    /// The server's reason, one sentence (shared with the Coach sheet).
     private var killSwitchText: String {
         let state = appContainer?.aiCapabilityGate.state(.coach)
             ?? AICapabilityState(available: false, reason: .operatorDisabled, onDeviceAllowed: false)
         return AskCoachSheet.coachRefusalCopy(AIRefusal.implied(by: state, for: .coach))
-    }
-
-    /// 1.4 B2-c — the reason sits in the Coach card it replaces, not as a
-    /// loose caption between cards.
-    private var killSwitchCard: some View {
-        HLSettingsCard(
-            icon: "bubble.left.and.bubble.right",
-            title: "Coach"
-        ) {
-            Text(killSwitchText)
-                .font(.hlSubhead)
-                .foregroundStyle(HLText.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("settings.coach.killswitch")
-        }
     }
 
     /// What the (i) explains: the cadence suggestions (the card keeps the
@@ -218,7 +184,7 @@ struct SettingsCoachScreen: View {
     /// cards. Only the parts this screen can show.
     private var info: HLInfoContent {
         var sections: [HLInfoContent.Section] = []
-        if backend.hasServer, appContainer.offersCoach {
+        if appContainer.offersCoach {
             sections.append(HLInfoContent.Section(
                 title: String(localized: "Cadence suggestions"),
                 paragraphs: [String(localized: "settings.coach.info.cadence")]
@@ -235,107 +201,121 @@ struct SettingsCoachScreen: View {
         )
     }
 
-    /// SET-V2-C — server-parity v1.16 coach self-context editor
+    /// Server-parity v1.16 coach self-context editor
     /// (`/api/coach/about-me`), moved from `SettingsAIScreen`. Server-backed
-    /// (works for every arm that can reach the server Coach), hence the
-    /// `backend.hasServer` gate at the call-site.
-    private var aboutMeCard: some View {
-        HLSettingsCard {
-            HLSettingsActionRow(title: "coachContext.title", presents: .push) {
-                SettingsAboutMeScreen()
-            }
-            .accessibilityIdentifier("settings.coach.aboutMeRow")
+    /// (works for every arm that can reach the server Coach).
+    private var aboutMeRow: some View {
+        HLSettingsActionRow(title: "coachContext.title", presents: .push) {
+            SettingsAboutMeScreen()
         }
+        .accessibilityIdentifier("settings.coach.aboutMeRow")
     }
 
-    /// W-COACH-CADENCE (#30) — opt-in for the proactive cadence suggestions, with
+    /// Opt-in for the proactive cadence suggestions, with
     /// concrete copy (operator mandate: explain WHAT + HOW, plainly). The
     /// description states what cadence suggestions are (the coach noticing your
     /// logging rhythm and offering to set a reminder), that they're optional and
     /// you accept or dismiss each, and that no reminder is created without your
     /// tap. Uses the shared `HLSettingsToggleRow` so the row geometry matches every
     /// other settings toggle.
-    private func cadenceSuggestionsCard(store: AICoachSettingsStore) -> some View {
-        HLSettingsCard {
-            HLSettingsToggleRow(
-                title: "Cadence suggestions",
-                description: "settings.coach.cadenceSuggestions.description",
-                isOn: Binding(
-                    get: { store.reminderSuggestionsEnabled ?? true },
-                    set: { newValue in Task { await store.setReminderSuggestionsEnabled(newValue) } }
-                ),
-                isBusy: store.isReminderWriteInFlight,
-                isEnabled: store.reminderSuggestionsEnabled != nil && !store.isReminderWriteInFlight,
-                accessibilityID: "settings.coach.cadenceSuggestionsToggle"
-            )
-        }
+    private func cadenceSuggestionsRow(store: AICoachSettingsStore) -> some View {
+        HLSettingsToggleRow(
+            title: "Cadence suggestions",
+            description: "settings.coach.cadenceSuggestions.description",
+            isOn: Binding(
+                get: { store.reminderSuggestionsEnabled ?? true },
+                set: { newValue in
+                    Task {
+                        await store.setReminderSuggestionsEnabled(newValue)
+                        reportWrite(stuck: store.reminderSuggestionsEnabled == newValue, error: store.error)
+                    }
+                }
+            ),
+            isBusy: store.isReminderWriteInFlight,
+            isEnabled: store.reminderSuggestionsEnabled != nil && !store.isReminderWriteInFlight,
+            accessibilityID: "settings.coach.cadenceSuggestionsToggle"
+        )
     }
 
-    /// **Build 9 (9.2)** — the server-wide coach availability switch. UI semantics
+    /// The server-wide coach availability switch. UI semantics
     /// are inverted from the server flag: "Coach aktivieren" ON = `!disableCoach`.
     /// Flipping it PATCHes `disable-coach` and optimistically flips the `coach`
     /// module surface. Only rendered once `coachDisabled` has resolved from the
     /// server (guard 1 — never write the iOS-default up).
-    private func serverCoachToggleCard(store: AICoachSettingsStore) -> some View {
-        HLSettingsCard {
-            HLSettingsToggleRow(
-                title: "settings.coach.enable.title",
-                description: "settings.coach.enable.description",
-                isOn: Binding(
-                    get: { !(store.coachDisabled ?? false) },
-                    set: { newValue in Task { await store.setCoachDisabled(!newValue) } }
-                ),
-                isBusy: store.isCoachWriteInFlight,
-                isEnabled: store.coachDisabled != nil && !store.isCoachWriteInFlight,
-                accessibilityID: "settings.coach.serverEnableToggle"
-            )
-        }
+    /// Shows the store's failure when a write did not stick and clears the
+    /// banner once one did.
+    private func reportWrite(stuck: Bool, error: HLError?) {
+        writeError = stuck ? nil : error
     }
 
-    /// COACH-COIN (v0.5.5.7) — reset affordance for the Hero-card dismiss
-    /// flag. 1.4 B2-c: the card shows only while the Hero is dismissed (it
+    private func serverCoachToggleRow(store: AICoachSettingsStore) -> some View {
+        HLSettingsToggleRow(
+            title: "settings.coach.enable.title",
+            description: "settings.coach.enable.description",
+            isOn: Binding(
+                get: { !(store.coachDisabled ?? false) },
+                set: { newValue in
+                    Task {
+                        await store.setCoachDisabled(!newValue)
+                        reportWrite(stuck: store.coachDisabled == !newValue, error: store.error)
+                    }
+                }
+            ),
+            isBusy: store.isCoachWriteInFlight,
+            isEnabled: store.coachDisabled != nil && !store.isCoachWriteInFlight,
+            accessibilityID: "settings.coach.serverEnableToggle"
+        )
+    }
+
+    /// Reset affordance for the Hero-card dismiss
+    /// flag. The card shows only while the Hero is dismissed (it
     /// used to sit there greyed out); the row says it ("show again"), the
     /// footer and the word "hero" are gone.
-    private var heroVisibilityCard: some View {
-        HLSettingsCard {
-            HLSettingsActionRow(
-                icon: "arrow.uturn.backward.circle",
-                title: "settings.coach.heroCard.restore",
-                presents: .confirm
-            ) {
-                settingsStore.coachHeroDismissed = false
+    private var heroVisibilityRow: some View {
+        HLSettingsActionRow(
+            icon: "arrow.uturn.backward.circle",
+            title: "settings.coach.heroCard.restore",
+            presents: .confirm
+        ) {
+            settingsStore.coachHeroDismissed = false
+            // #203: a card put away for the account comes back for
+            // the account.
+            if let hints = appContainer?.dismissedHintsStore {
+                Task { await hints.restore(DismissedHint(.aiConsentRequest)) }
             }
-            .accessibilityIdentifier("settings.coach.restoreHeroRow")
         }
+        .accessibilityIdentifier("settings.coach.restoreHeroRow")
     }
 
-    /// v0.14.2 (FW5-C) — entry point to the server-backed coach memory surface.
+    /// Whether the account put the Insights consent request away (server
+    /// 1.50.0, `ai-consent-request`).
+    private var consentRequestDismissed: Bool {
+        appContainer?.dismissedHintsStore.isDismissed(DismissedHint(.aiConsentRequest)) ?? false
+    }
+
+    /// Entry point to the server-backed coach memory surface.
     /// Lists the facts the assistant has extracted about the user, with
     /// swipe-to-forget + "Forget everything". Server-only; the sub-screen degrades
-    /// to the calm placeholder in standalone or when the Coach surface is disabled.
-    private var memoryCard: some View {
-        HLSettingsCard {
-            HLSettingsActionRow(title: "What the assistant knows", presents: .push) {
-                CoachMemoryScreen()
-            }
-            .accessibilityIdentifier("settings.coach.memoryRow")
+    /// to the calm placeholder when the Coach surface is disabled.
+    private var memoryRow: some View {
+        HLSettingsActionRow(title: "What the assistant knows", presents: .push) {
+            CoachMemoryScreen()
         }
+        .accessibilityIdentifier("settings.coach.memoryRow")
     }
 
     /// b182 (AUDIT-COACH-PARITY §B) — entry point to the server-backed
     /// conversation-history surface. Lists the conversations the server retains and
     /// re-hydrates a selected one's full turns, so the coach's continuity is
     /// visible across launches / devices (matching web). Server-only; the
-    /// sub-screen degrades to the calm placeholder in standalone or when the Coach
-    /// surface is disabled. Distinct from the destructive local "Clear history"
+    /// sub-screen degrades to the calm placeholder when the Coach surface is
+    /// disabled. Distinct from the destructive local "Clear history"
     /// below (which wipes the on-device transcript only).
-    private var conversationsCard: some View {
-        HLSettingsCard {
-            HLSettingsActionRow(title: "Past conversations", presents: .push) {
-                CoachConversationsScreen()
-            }
-            .accessibilityIdentifier("settings.coach.conversationsRow")
+    private var conversationsRow: some View {
+        HLSettingsActionRow(title: "Past conversations", presents: .push) {
+            CoachConversationsScreen()
         }
+        .accessibilityIdentifier("settings.coach.conversationsRow")
     }
 
     /// **UI-Standard R7 / §0 „Präzision vor Kürze" — privacy-review.**
@@ -360,19 +340,30 @@ struct SettingsCoachScreen: View {
     /// `persistMessage` schreibt in **allen** Betriebsarten zusätzlich die lokale
     /// Zeile — deshalb löscht „Verlauf löschen" (`reset()` →
     /// `persistence.clear(userID:)`) ausschließlich die Fassung auf diesem
-    /// iPhone. Der Bestätigungsdialog sagt das jetzt am Ort der Handlung (R19).
+    /// iPhone. Der Bestätigungsdialog sagt das jetzt am Ort der Handlung.
     private var historyCard: some View {
-        // 1.4 B2-c — where conversations are kept per mode is in the (i);
-        // the confirmation dialog still names what the wipe reaches (R19).
-        HLSettingsCard {
-            HLSettingsActionRow(
-                icon: "trash",
-                title: "Clear history",
-                role: .destructive,
-                presents: .confirm
-            ) {
-                showDeleteConfirmation = true
+        // Where conversations are kept per mode is in the (i);
+        // the confirmation dialog still names what the wipe reaches.
+        HLCard("settings.coach.group.history", layout: .rows) {
+            // Only while there is a card to bring back; a greyed row said
+            // nothing.
+            if settingsStore.coachHeroDismissed || consentRequestDismissed {
+                heroVisibilityRow
             }
+            memoryRow
+            conversationsRow
+            HLDeleteButton(
+                "Clear history",
+                form: .row,
+                action: .confirmed(
+                    title: "Clear coach history?",
+                    // The scope stands at the action: the local transcript
+                    // goes, the conversations kept on the server stay.
+                    message: "This clears the transcript on this iPhone. Conversations kept on your server stay — delete them under “Past conversations”."
+                ) {
+                    appContainer?.coachConversationStore.reset()
+                }
+            )
             .accessibilityIdentifier("settings.coach.clearHistoryRow")
         }
     }
@@ -406,23 +397,28 @@ struct SettingsCoachScreen: View {
 /// separate "read with AI" button. Turning it ON is the standing consent act
 /// (the server mints the consent receipt). Optimistic; the store reverts on a
 /// server rejection.
-private struct CoachDocumentsAutoAICard: View {
+private struct CoachDocumentsAutoAIRow: View {
     let store: AICoachSettingsStore
+    /// `stuck` is whether the new value held; `error` is the store's failure.
+    let onWriteFinished: (_ stuck: Bool, _ error: HLError?) -> Void
 
     var body: some View {
-        HLSettingsCard {
-            HLSettingsToggleRow(
-                title: "settings.coach.docsAutoAi.toggle",
-                description: "settings.coach.docsAutoAi.description",
-                isOn: Binding(
-                    get: { store.documentsAutoAiRead },
-                    set: { newValue in Task { await store.setDocumentsAutoAiRead(newValue) } }
-                ),
-                isBusy: store.isDocumentsWriteInFlight,
-                isEnabled: store.didLoad && !store.isDocumentsWriteInFlight,
-                accessibilityID: "settings.coach.docsAutoAiToggle"
-            )
-        }
+        HLSettingsToggleRow(
+            title: "settings.coach.docsAutoAi.toggle",
+            description: "settings.coach.docsAutoAi.description",
+            isOn: Binding(
+                get: { store.documentsAutoAiRead },
+                set: { newValue in
+                    Task {
+                        await store.setDocumentsAutoAiRead(newValue)
+                        onWriteFinished(store.documentsAutoAiRead == newValue, store.error)
+                    }
+                }
+            ),
+            isBusy: store.isDocumentsWriteInFlight,
+            isEnabled: store.didLoad && !store.isDocumentsWriteInFlight,
+            accessibilityID: "settings.coach.docsAutoAiToggle"
+        )
     }
 }
 
@@ -430,44 +426,47 @@ private struct CoachDocumentsAutoAICard: View {
 /// (default) hands only summarised data to the Insights AI; `raw` additionally
 /// hands raw data points (server `includeRaw`). Monochrome menu picker matching
 /// the Appearance / Layout rows.
-private struct CoachInsightsPrivacyCard: View {
+private struct CoachInsightsPrivacyRow: View {
     let store: AICoachSettingsStore
+    let onWriteFinished: (_ stuck: Bool, _ error: HLError?) -> Void
 
     var body: some View {
-        HLSettingsCard {
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                HStack(spacing: HLSpace.md) {
-                    Text("settings.coach.insightsPrivacy.pickerLabel")
-                        .font(.hlSubhead.weight(.semibold))
-                        .foregroundStyle(HLText.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if store.isInsightsWriteInFlight {
-                        ProgressView()
-                            .controlSize(.mini)
-                            .accessibilityHidden(true)
-                    }
-                    Picker(
-                        String(localized: "settings.coach.insightsPrivacy.pickerLabel"),
-                        selection: Binding(
-                            get: { store.insightsPrivacyMode },
-                            set: { newValue in Task { await store.setInsightsPrivacyMode(newValue) } }
-                        )
-                    ) {
-                        ForEach(InsightsPrivacyMode.allCases) { mode in
-                            Text(LocalizedStringKey(mode.labelKey)).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .labelsHidden()
-                    .disabled(!store.didLoad || store.isInsightsWriteInFlight)
-                    .accessibilityIdentifier("settings.coach.insightsPrivacyPicker")
-                }
-                Text("settings.coach.insightsPrivacy.description")
-                    .font(.hlCaption)
-                    .foregroundStyle(HLText.secondary)
+        VStack(alignment: .leading, spacing: HLSpace.sm) {
+            // The picker moves under its title at the accessibility
+            // sizes; beside it „Aggregiert" broke into „Ag / gre· / gie".
+            HLAdaptiveStack(spacing: HLSpace.md) { _ in
+                HLRowTitle("settings.coach.insightsPrivacy.pickerLabel")
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if store.isInsightsWriteInFlight {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .accessibilityHidden(true)
+                }
+                Picker(
+                    String(localized: "settings.coach.insightsPrivacy.pickerLabel"),
+                    selection: Binding(
+                        get: { store.insightsPrivacyMode },
+                        set: { newValue in
+                            Task {
+                                await store.setInsightsPrivacyMode(newValue)
+                                onWriteFinished(store.insightsPrivacyMode == newValue, store.error)
+                            }
+                        }
+                    )
+                ) {
+                    ForEach(InsightsPrivacyMode.allCases) { mode in
+                        Text(LocalizedStringKey(mode.labelKey)).tag(mode)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .disabled(!store.didLoad || store.isInsightsWriteInFlight)
+                .accessibilityIdentifier("settings.coach.insightsPrivacyPicker")
             }
+            Text("settings.coach.insightsPrivacy.description")
+                .hlText(.rowSubtitle)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

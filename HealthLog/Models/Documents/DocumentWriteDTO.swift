@@ -200,6 +200,9 @@ public struct DocumentUploadDraft: Sendable, Equatable {
     public var documentDate: String?
     /// Condition episodes to pre-link.
     public var episodeIds: [String]
+    /// `aiRead=defer`: nothing sends the file to a model on its own (the
+    /// imaging upload, server 1.50). The person can still read it from the vault.
+    public var defersAIRead: Bool
 
     public init(
         data: Data,
@@ -208,7 +211,8 @@ public struct DocumentUploadDraft: Sendable, Equatable {
         title: String? = nil,
         kind: DocumentKind? = nil,
         documentDate: String? = nil,
-        episodeIds: [String] = []
+        episodeIds: [String] = [],
+        defersAIRead: Bool = false
     ) {
         self.data = data
         self.filename = filename
@@ -217,6 +221,26 @@ public struct DocumentUploadDraft: Sendable, Equatable {
         self.kind = kind
         self.documentDate = documentDate
         self.episodeIds = episodeIds
+        self.defersAIRead = defersAIRead
+    }
+}
+
+/// `409` with `meta.reason = "duplicateExists"` on an upload: an identical
+/// document is already in the vault under `existingId`. A caller that only
+/// needs the file filed (the imaging exam) links that one instead.
+public struct DocumentUploadDuplicate: Error, Sendable, Equatable {
+    public let existingId: String
+
+    public init(existingId: String) {
+        self.existingId = existingId
+    }
+
+    static let reason = "duplicateExists"
+
+    /// The existing id a refusal names, or `nil` for any other refusal.
+    static func existingId(in refusal: APIRefusalDetail) -> String? {
+        guard refusal.meta.reason == reason, let id = refusal.meta.existingId, !id.isEmpty else { return nil }
+        return id
     }
 }
 
@@ -360,4 +384,35 @@ public enum DocumentUploadError: Error, Sendable, Equatable {
     case rateLimited
     /// Any other transport / server failure (wraps the underlying description).
     case generic(String)
+}
+
+// MARK: - DocumentUploadPreset (how a picked file is filed)
+
+/// How the upload sheet files every picked file. ``vault`` leaves kind and
+/// date to the server; ``imaging(day:)`` files the report and pictures of an
+/// imaging exam as kind `IMAGING` on the exam day, with `aiRead=defer`, as
+/// the web's exam sheet does (server 1.50).
+public struct DocumentUploadPreset: Sendable, Equatable {
+    public let kind: DocumentKind?
+    /// `YYYY-MM-DD`.
+    public let documentDate: String?
+    public let defersAIRead: Bool
+
+    public static let vault = DocumentUploadPreset(kind: nil, documentDate: nil, defersAIRead: false)
+
+    public static func imaging(day: String?) -> DocumentUploadPreset {
+        DocumentUploadPreset(kind: .imaging, documentDate: day, defersAIRead: true)
+    }
+
+    public func draft(data: Data, filename: String, mimeType: String, episodeIds: [String] = []) -> DocumentUploadDraft {
+        DocumentUploadDraft(
+            data: data,
+            filename: filename,
+            mimeType: mimeType,
+            kind: kind,
+            documentDate: documentDate,
+            episodeIds: episodeIds,
+            defersAIRead: defersAIRead
+        )
+    }
 }

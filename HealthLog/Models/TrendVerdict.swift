@@ -142,6 +142,20 @@ public struct SeriesReferenceLine: Codable, Sendable, Hashable, Identifiable {
         "\(appliesTo.rawValue).\(kind.rawValue).\(labelKey).\(value)"
     }
 
+    /// The label in the app's language. The server words `label` in the
+    /// account's language, which need not be the one the app runs in (beta-day
+    /// sent "Your target, upper limit" to a German app); a key this build
+    /// knows reads from the catalog, any other keeps the server's words.
+    public var shownLabel: String {
+        switch labelKey {
+        case "series.reference.targetUpper": String(localized: "series.reference.targetUpper")
+        case "series.reference.targetLower": String(localized: "series.reference.targetLower")
+        case "series.reference.clinicalUpper": String(localized: "series.reference.clinicalUpper")
+        case "series.reference.clinicalLower": String(localized: "series.reference.clinicalLower")
+        default: label
+        }
+    }
+
     public init(
         value: Double,
         kind: Kind,

@@ -2,7 +2,7 @@
     import Foundation
     import HealthKit
 
-    /// **A5 (1.4, R3 S4) — Apple Health deletions of hand-kept readings, sent to
+    /// **Apple Health deletions of hand-kept readings, sent to
     /// the server.**
     ///
     /// A wrong weight or blood pressure the person deletes in Apple Health must
@@ -49,8 +49,19 @@
             HKQuantityTypeIdentifier.bloodPressureSystolic.rawValue,
             HKQuantityTypeIdentifier.bloodPressureDiastolic.rawValue,
             HKQuantityTypeIdentifier.bloodGlucose.rawValue,
-            HKQuantityTypeIdentifier.waistCircumference.rawValue
+            HKQuantityTypeIdentifier.waistCircumference.rawValue,
+            // N1 (1.7): kept raw on the server too, one row per sample under
+            // its UUID, and folded into no hour or day (server release/v1.50.0,
+            // `apple-health-mapping.ts`, `dense-intraday-sources.ts`). The
+            // route takes every `APPLE_HEALTH` row by its externalId.
+            HKQuantityTypeIdentifier.restingHeartRate.rawValue,
+            HKQuantityTypeIdentifier.vo2Max.rawValue,
+            HKQuantityTypeIdentifier.appleSleepingWristTemperature.rawValue,
+            HKCategoryTypeIdentifier.sleepAnalysis.rawValue
         ]
+
+        /// The register refused rows wait in (``HealthKitSkippedRowRegister``).
+        var register: HealthKitSkippedRowRegister = .current
 
         /// The send: `MeasurementsRepository`, through its conformance.
         let server: (any MeasurementDeletionReconciler)?
@@ -65,9 +76,19 @@
             ofType typeIdentifier: String,
             requiring lease: HealthSyncAuthenticatedLease
         ) async -> HealthSyncHoldReason? {
-            guard Self.forwardedTypes.contains(typeIdentifier) else { return nil }
             var seen = Set<String>()
             let ids = externalIDs.filter { !$0.isEmpty && seen.insert($0).inserted }
+            // M9 (1.7) — whatever the type: a refused reading deleted in Apple
+            // Health is not offered again.
+            if lease.refusal == nil {
+                do {
+                    try await register.removeDeletedSamples(Set(ids), ownerID: lease.ownerID)
+                } catch {
+                    HLLog.healthKit.error("skip register not pruned of deleted samples — cursor holds")
+                    return .retryPersistenceFailed
+                }
+            }
+            guard Self.forwardedTypes.contains(typeIdentifier) else { return nil }
             let bound = OutboxQueue.maxHealthKitDeletionIDs
             for start in stride(from: 0, to: ids.count, by: bound) {
                 let batch = Array(ids[start ..< min(start + bound, ids.count)])
@@ -82,6 +103,11 @@
             requiring lease: HealthSyncAuthenticatedLease
         ) async -> HealthSyncHoldReason? {
             if let refusal = lease.refusal { return refusal.holdReason }
+            // #5 — the deletion wins over an upload of the same sample that
+            // still waits in the outbox. Without this the DELETE found no row
+            // on the server, left no tombstone, and the replay then put the
+            // reading back.
+            await queue?.pruneQueuedAppleHealthUploads(.syncHealthKitSample, removing: Set(ids), ownerUserID: lease.ownerID)
             guard let server else { return await keep(ids, requiring: lease) }
             do {
                 try await lease.admitting { try await server.reconcileDeletedExternalIDs(ids) }

@@ -3,7 +3,7 @@
     @testable import HealthLog
     import Testing
 
-    /// **v0.8.4 WWIDGET-1** — pins the shared Live-Activity attribute /
+    /// Pins the shared Live-Activity attribute /
     /// content-state shape so a drift in the static-vs-dynamic split (which
     /// would silently break the extension's decode of a running Activity)
     /// surfaces immediately. The type is compiled into both the app and the
@@ -160,11 +160,11 @@
         }
     }
 
-    /// **v0.10 Walkthrough-2 LA2** — the two-step anti-accidental tap-confirm
-    /// state machine. The pure `MarkDoseFromLiveActivityIntent.step(for:)`
-    /// decision is exercised without a live ActivityKit Activity (the in-place
-    /// `activity.update`/`.end` calls are operator device-validated).
-    @Suite("MarkDoseFromLiveActivityIntent — two-step confirm state machine")
+    /// **#188 (7)** — one tap records. The two-step confirm is gone because the
+    /// next app open offers an undo (`ExternalTakeLog`). The pure
+    /// `MarkDoseFromLiveActivityIntent.step(for:)` decision is exercised without a
+    /// live ActivityKit Activity.
+    @Suite("MarkDoseFromLiveActivityIntent — one-tap commit")
     struct LiveActivityConfirmStepTests {
         private let target = Date(timeIntervalSince1970: 1_800_000_000)
         private let now = Date(timeIntervalSince1970: 1_800_000_500)
@@ -173,38 +173,29 @@
             MedicationActivityAttributes.ContentState(status: .pending, countdownTarget: target)
         }
 
-        @Test("First tap on a pending dose ARMS (no intake recorded)")
-        func firstTapArms() {
+        @Test("A single tap on a pending dose commits")
+        func singleTapCommits() {
             let step = MarkDoseFromLiveActivityIntent.step(for: pending(), now: now)
-            guard case let .arm(armed) = step else {
-                Issue.record("expected .arm, got \(step)")
-                return
-            }
-            #expect(armed.pendingConfirm == true)
-            #expect(armed.pendingConfirmStartedAt == now)
-            // Crucially still NOT confirmed — one tap never records.
-            #expect(armed.confirmed == false)
-            #expect(armed.status == .pending)
-        }
-
-        @Test("Second tap on an armed dose COMMITS (records + confirms)")
-        func secondTapCommits() {
-            // Arm first.
-            guard case let .arm(armed) = MarkDoseFromLiveActivityIntent.step(for: pending(), now: now) else {
-                Issue.record("arm step failed")
-                return
-            }
-            // Tap again on the armed state.
-            let step = MarkDoseFromLiveActivityIntent.step(for: armed, now: now)
             guard case let .commit(confirming) = step else {
                 Issue.record("expected .commit, got \(step)")
                 return
             }
             #expect(confirming.confirmed == true)
             #expect(confirming.status == .taken)
-            // Pending flag cleared on commit.
             #expect(confirming.pendingConfirm == false)
+        }
+
+        @Test("Update path: an Activity armed by an older build commits on the next tap")
+        func legacyArmedCommits() {
+            var armed = pending()
+            armed.pendingConfirm = true
+            armed.pendingConfirmStartedAt = now
+            guard case let .commit(confirming) = MarkDoseFromLiveActivityIntent.step(for: armed, now: now) else {
+                Issue.record("armed state must commit")
+                return
+            }
             #expect(confirming.pendingConfirmStartedAt == nil)
+            #expect(confirming.confirmed == true)
         }
 
         @Test("Already-confirmed dose is a no-op (idempotent stray tap)")
@@ -214,15 +205,112 @@
             confirmed.confirmed = true
             #expect(MarkDoseFromLiveActivityIntent.step(for: confirmed, now: now) == .none)
         }
+    }
+#endif
 
-        @Test("Arm → commit is a full round-trip (one accidental tap never records)")
-        func fullRoundTrip() {
-            // The contract: from a fresh pending state, a SINGLE tap can never
-            // reach .commit — it must pass through .arm first.
-            let first = MarkDoseFromLiveActivityIntent.step(for: pending(), now: now)
-            if case .commit = first {
-                Issue.record("a single tap reached .commit — accidental-tap guard broken")
+#if canImport(ActivityKit)
+    /// K7: the Live Activity renders against the shared state, and a payload
+    /// without a state never paints an open, counting dose.
+    @Suite("Live Activity surface decision")
+    struct LiveActivitySurfaceDecisionTests {
+        private typealias LAState = MedicationActivityAttributes.ContentState
+        private let due = Date(timeIntervalSince1970: 1_800_000_000)
+
+        private func decode(_ json: String) throws -> LAState {
+            try JSONDecoder().decode(LAState.self, from: Data(json.utf8))
+        }
+
+        @Test("A payload without a status decodes neutral, not pending")
+        func missingStatusIsUnknown() throws {
+            let state = try decode("{}")
+            #expect(state.status == .unknown)
+            #expect(state.clock == nil)
+            #expect(state.surface(now: .now, isStale: false, resolvedTaken: nil) == .unverified(canAct: false))
+        }
+
+        @Test("A status this build does not know decodes neutral")
+        func unknownStatusIsUnknown() throws {
+            #expect(try decode(#"{"status":"missed","countdownTarget":805000000}"#).status == .unknown)
+        }
+
+        @Test("Pending without a countdown target decodes neutral")
+        func pendingWithoutTargetIsUnknown() throws {
+            #expect(try decode(#"{"status":"pending"}"#).status == .unknown)
+        }
+
+        @Test("Payloads that carry a status decode as before")
+        func knownStatusesUnchanged() throws {
+            for raw in ["pending", "taken", "snoozed"] {
+                let state = try decode(#"{"status":"\#(raw)","countdownTarget":805000000}"#)
+                #expect(state.status.rawValue == raw)
+                #expect(state.countdownTarget == Date(timeIntervalSinceReferenceDate: 805_000_000))
             }
+            let roundTrip = try JSONDecoder().decode(
+                LAState.self,
+                from: JSONEncoder().encode(LAState(status: .pending, countdownTarget: due, isOverdue: true))
+            )
+            #expect(roundTrip == LAState(status: .pending, countdownTarget: due, isOverdue: true))
+        }
+
+        @Test("An open, fresh dose shows clock and action")
+        func openDose() {
+            let state = LAState(status: .pending, countdownTarget: due)
+            for offset: TimeInterval in [-600, 0, 59 * 60] {
+                let surface = state.surface(now: due.addingTimeInterval(offset), isStale: false, resolvedTaken: nil)
+                #expect(surface == .open)
+                #expect(surface.showsClock && surface.showsAction && !surface.isSettled)
+            }
+        }
+
+        @Test("A slot the ledger knows renders settled, without clock or action")
+        func resolvedInLedger() {
+            let state = LAState(status: .pending, countdownTarget: due, isOverdue: true)
+            let taken = state.surface(now: due.addingTimeInterval(300), isStale: false, resolvedTaken: true)
+            #expect(taken == .resolved(taken: true))
+            #expect(taken.isSettled && !taken.showsClock && !taken.showsAction)
+            let skipped = state.surface(now: due.addingTimeInterval(300), isStale: true, resolvedTaken: false)
+            #expect(skipped == .resolved(taken: false))
+            #expect(skipped.isSettled && !skipped.showsClock && !skipped.showsAction)
+            // Snoozed and unknown states yield to the ledger too.
+            #expect(LAState(status: .snoozed, countdownTarget: due)
+                .surface(now: due, isStale: false, resolvedTaken: true) == .resolved(taken: true))
+            #expect(LAState(status: .unknown, countdownTarget: due)
+                .surface(now: due, isStale: false, resolvedTaken: true) == .resolved(taken: true))
+        }
+
+        @Test("The Activity's own confirmation keeps the check with the time")
+        func ownConfirmationWins() {
+            let confirmed = LAState(status: .pending, countdownTarget: due, confirmed: true)
+            #expect(confirmed.surface(now: due, isStale: true, resolvedTaken: false) == .taken)
+            #expect(LAState(status: .taken, countdownTarget: due)
+                .surface(now: due, isStale: false, resolvedTaken: nil) == .taken)
+        }
+
+        @Test("A stale or long expired open state is neutral: no clock, action stays")
+        func staleDose() {
+            let state = LAState(status: .pending, countdownTarget: due, isOverdue: true)
+            let stale = state.surface(now: due.addingTimeInterval(60), isStale: true, resolvedTaken: nil)
+            #expect(stale == .unverified(canAct: true))
+            #expect(!stale.showsClock && stale.showsAction && !stale.isSettled)
+            let expired = state.surface(
+                now: due.addingTimeInterval(LAState.unverifiedAfter),
+                isStale: false,
+                resolvedTaken: nil
+            )
+            #expect(expired == .unverified(canAct: true))
+            #expect(LAState.unverifiedAfter == MedicationLiveActivityPlan.intakeWindow)
+        }
+
+        @Test("Snoozed stays snoozed, unknown offers no action")
+        func snoozedAndUnknown() {
+            let snoozed = LAState(status: .snoozed, countdownTarget: due)
+                .surface(now: due.addingTimeInterval(7200), isStale: true, resolvedTaken: nil)
+            #expect(snoozed == .snoozed)
+            #expect(!snoozed.showsClock && !snoozed.showsAction)
+            let unknown = LAState(status: .unknown, countdownTarget: due)
+                .surface(now: due, isStale: false, resolvedTaken: nil)
+            #expect(unknown == .unverified(canAct: false))
+            #expect(!unknown.showsClock && !unknown.showsAction)
         }
     }
 #endif

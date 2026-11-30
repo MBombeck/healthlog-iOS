@@ -13,13 +13,13 @@ import Foundation
 /// request header so the server's `withIdempotency` + the `intake_events`
 /// UNIQUE-key both dedup a retry / replay).
 ///
-/// **Issue #64 — NO `source` field.** The intake schema does not accept a
+/// **NO `source` field.** The intake schema does not accept a
 /// `source`; the server derives provenance from the request context. Sending one
 /// would 422 (unknown key stripped) at best and mis-signal intent at worst — the
 /// wire body (`MedicationIdIntakeBody`) deliberately carries no such field.
 ///
 /// Lives in its own extension so the actor body stays under the
-/// `type_body_length` budget (mirrors `+ReminderIntake` / `+Standalone`).
+/// `type_body_length` budget (mirrors `+ReminderIntake`).
 public extension MedicationsRepository {
     /// Log a free / back-dated intake against `POST /api/medications/{id}/intake`.
     ///
@@ -41,6 +41,7 @@ public extension MedicationsRepository {
     ///   - injectionSite: Optional site for a taken injection dose; dropped on a
     ///     skip and silently ignored server-side for a non-injection med.
     ///   - forceSlotInstant: Optional late-take pin onto a real slot anchor.
+    ///   - extraDose: The person chose an extra dose outside the plan.
     func logIntake(
         medicationId: String,
         scheduledFor: Date?,
@@ -48,45 +49,107 @@ public extension MedicationsRepository {
         skipped: Bool,
         doseTaken: String? = nil,
         injectionSite: InjectionSite? = nil,
-        forceSlotInstant: Date? = nil
+        forceSlotInstant: Date? = nil,
+        extraDose: Bool = false
     ) async throws -> MedicationIntake {
-        let idempotencyKey = IdempotencyKey()
+        try await logIntakeReturningSlot(
+            medicationId: medicationId,
+            scheduledFor: scheduledFor,
+            takenAt: takenAt,
+            skipped: skipped,
+            doseTaken: doseTaken,
+            injectionSite: injectionSite,
+            forceSlotInstant: forceSlotInstant,
+            extraDose: extraDose
+        ).intake
+    }
+
+    /// ``logIntake(medicationId:scheduledFor:takenAt:skipped:doseTaken:injectionSite:forceSlotInstant:extraDose:)``
+    /// with the slot the answer names (`slotInstant`, contract §3.1).
+    ///
+    /// The slot fields follow ``DoseTakeRule``: the server never binds a
+    /// `scheduledFor` that lies ahead of the take, so such a slot goes out
+    /// as `forceSlotInstant` (at most six hours ahead) or the take as an
+    /// extra dose (`extraDose: true`).
+    func logIntakeReturningSlot(
+        medicationId: String,
+        scheduledFor: Date?,
+        takenAt: Date?,
+        skipped: Bool,
+        doseTaken: String? = nil,
+        injectionSite: InjectionSite? = nil,
+        forceSlotInstant: Date? = nil,
+        extraDose: Bool = false,
+        operationID: UUID = UUID(),
+        idempotencyKey: IdempotencyKey = IdempotencyKey()
+    ) async throws -> LoggedIntake {
+        let fields = DoseTakeRule.singleRouteFields(
+            scheduledFor: scheduledFor,
+            forceSlotInstant: forceSlotInstant,
+            takenAt: takenAt,
+            skipped: skipped,
+            extraDose: extraDose
+        )
         // A site / dose override rides only on a TAKEN write; never on a skip
         // (the server would drop it anyway — keep the wire clean).
         let site = skipped ? nil : injectionSite.flatMap(\.serverRawValue)
         let trimmedDose = doseTaken?.trimmingCharacters(in: .whitespacesAndNewlines)
         let resolvedDose = skipped ? nil : (trimmedDose?.isEmpty == false ? trimmedDose : nil)
         let body = MedicationIdIntakeBody(
-            scheduledFor: scheduledFor,
+            scheduledFor: fields.scheduledFor,
             takenAt: skipped ? nil : takenAt,
             skipped: skipped,
             idempotencyKey: idempotencyKey.raw,
             injectionSite: site,
             doseTaken: resolvedDose,
-            forceSlotInstant: forceSlotInstant
+            forceSlotInstant: fields.forceSlotInstant,
+            extraDose: fields.extraDose ? true : nil
         )
-        do {
-            return try await postIdIntake(
+        let payload = try encoder.encode(OutboxQueue.Payloads.LogMedicationIntake(
+            medicationId: medicationId,
+            body: body
+        ))
+        let op = OutboxQueue.Operation(
+            id: operationID,
+            kind: .logMedicationIntake,
+            payload: payload,
+            idempotencyKey: idempotencyKey.raw
+        )
+        let written = try await outbox.writeAhead(op) { [self] in
+            try await postIdIntake(
                 medicationId: medicationId,
                 body: body,
                 idempotencyKey: idempotencyKey
             )
-        } catch let err as HLError where err.shouldPersistToOutbox {
-            let payload = try encoder.encode(OutboxQueue.Payloads.LogMedicationIntake(
-                medicationId: medicationId,
-                body: body
-            ))
-            do {
-                try await outbox.enqueue(.init(
-                    kind: .logMedicationIntake,
-                    payload: payload,
-                    idempotencyKey: idempotencyKey.raw
-                ))
-            } catch {
-                HLLog.outbox.error("Outbox enqueue failed: \(LogSanitizer.redact(String(describing: error)))")
-            }
-            throw err
         }
+        noteOwnSingleRouteDose(written, writeKey: idempotencyKey.raw)
+        // The same ending as a bulk write's: only a slot the server names.
+        if case .slot = written.slot, written.intake.status == .taken || written.intake.status == .skipped {
+            await OwnDoseWrite.announce(OwnDoseWrite.dose(
+                medicationId: written.intake.medicationId, sent: nil, pin: nil,
+                answered: written.slot, skipped: written.intake.status == .skipped
+            ))
+        }
+        return written
+    }
+
+    /// The slot a landed single-route write resolved, noted in the shared
+    /// ledger like a bulk write's. Only a slot the server names is noted: an
+    /// extra dose resolves none, and an answer without `slotInstant` (a
+    /// server before 1.49.0) leaves the ledger as it was.
+    private func noteOwnSingleRouteDose(_ written: LoggedIntake, writeKey: String) {
+        guard case let .slot(instant) = written.slot,
+              written.intake.status == .taken || written.intake.status == .skipped else { return }
+        ownDoseLedger.record(ResolvedDose(
+            medicationId: written.intake.medicationId,
+            slotAt: instant,
+            takenAt: written.intake.takenAt,
+            source: "IOS",
+            intakeId: written.intake.id,
+            outcome: written.intake.status == .skipped ? .skipped : .taken,
+            origin: ResolvedDose.ownWriteOrigin,
+            writeKey: writeKey
+        ))
     }
 
     /// Outbox replay path — re-POSTs the persisted body under the persisted
@@ -98,11 +161,13 @@ public extension MedicationsRepository {
         body: MedicationIdIntakeBody,
         idempotencyKey: String
     ) async throws -> MedicationIntake {
-        let intake = try await postIdIntake(
+        let written = try await postIdIntake(
             medicationId: medicationId,
             body: body,
             idempotencyKey: IdempotencyKey(raw: idempotencyKey)
         )
+        noteOwnSingleRouteDose(written, writeKey: idempotencyKey)
+        let intake = written.intake
         // Mirror `invalidateAfterIntakeReplay()` (private in the actor body):
         // drop the compliance heatmap + dashboard + health-score + today rows.
         await swr?.invalidate(MutationKind.medicationIntakeChange.affectedKeys)
@@ -116,13 +181,28 @@ public extension MedicationsRepository {
         medicationId: String,
         body: MedicationIdIntakeBody,
         idempotencyKey: IdempotencyKey
-    ) async throws -> MedicationIntake {
+    ) async throws -> LoggedIntake {
         let req: APIRequest<MedicationIntakeWireDTO> = try .post(
             "/api/medications/\(medicationId)/intake",
             body: body,
             idempotencyKey: idempotencyKey
         )
         let wire = try await api.send(req)
-        return wire.toDomain()
+        // #191: a slot that already held a take answers 200 with the first
+        // take and `alreadyTaken: true`. Nothing was written; say so.
+        if let already = wire.alreadyTakenError { throw already }
+        return LoggedIntake(intake: wire.toDomain(), slot: wire.slot)
+    }
+}
+
+/// What a single-route write answered: the row, and the slot it is on
+/// (`slotInstant`; ``IntakeAnsweredSlot/unstated`` on a server before 1.49.0).
+public struct LoggedIntake: Sendable, Equatable {
+    public let intake: MedicationIntake
+    public let slot: IntakeAnsweredSlot
+
+    public init(intake: MedicationIntake, slot: IntakeAnsweredSlot) {
+        self.intake = intake
+        self.slot = slot
     }
 }

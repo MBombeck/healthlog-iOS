@@ -47,6 +47,23 @@ public actor DailyDigestRepository {
         }
     }
 
+    /// `GET /api/daily/morning` (server 1.50.0, #203): the morning read.
+    /// Same scope and the same `nil` arms as ``fetch()``, so a refused or
+    /// absent route leaves Home on the digest's own read. Only asked when the
+    /// server lists ``ServerFeatureKey/dailyMorning``.
+    public func fetchMorning() async throws -> DailyMorning? {
+        do {
+            let req: APIRequest<DailyMorning> = .get(Self.morningPath)
+            return try await api.send(req)
+        } catch HLError.moduleDisabled {
+            return nil
+        } catch let HLError.server(status, _, _) where status == 403 || status == 404 || status == 422 {
+            return nil
+        }
+    }
+
+    public static let morningPath = "/api/daily/morning"
+
     /// Dismiss / mark-seen for an OBSERVATIONAL rail item (`milestone` /
     /// `ecg_new_recording` / `tension_window`). Idempotent server-side upsert.
     public func dismiss(itemKey: String) async throws {

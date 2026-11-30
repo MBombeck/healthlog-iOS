@@ -25,8 +25,7 @@ struct HLSourcesGuidelineCaption: View {
             HLSourcesLink(topic: topic, style: .captionText(caption))
         } else {
             Text(verbatim: caption)
-                .font(.hlCaption)
-                .foregroundStyle(HLText.tertiary)
+                .hlText(.footnote)
         }
     }
 }

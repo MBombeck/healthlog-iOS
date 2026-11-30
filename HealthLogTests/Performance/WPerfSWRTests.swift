@@ -3,7 +3,7 @@ import Foundation
 import SwiftData
 import Testing
 
-// W-PERF-SWR — locks the behaviour-preserving speedups from the perf audit:
+// Locks the behaviour-preserving speedups from the perf audit:
 //  1. SWR write-through returns `fresh` WITHOUT awaiting the SwiftData persist;
 //     the detached write still lands so a later cold read sees the value.
 //  2. `ModuleGate.dashboardDisabledMetricKinds()` memoizes on `modules` —
@@ -11,7 +11,7 @@ import Testing
 //  3. The hoisted shared `RelativeDateTimeFormatter` produces identical strings.
 //  4. The meds foreground-revalidation throttle coalesces a rapid flap.
 
-// MARK: - 1. SWR non-blocking write-through (C2)
+// MARK: - 1. SWR non-blocking write-through
 
 @Suite("W-PERF-SWR — non-blocking SWR write-through (C2)")
 struct WPerfSWRWriteTests {
@@ -122,7 +122,7 @@ struct WPerfModuleGateMemoTests {
     func disabledKindsAndStableAcrossCalls() {
         let gate = ModuleGate(modules: ["sleep": false, "glucose": false, "mood": true])
         let first = gate.dashboardDisabledMetricKinds()
-        #expect(first == [.sleep, .glucose])
+        #expect(first == [.sleep, .breathingDisturbances, .glucose, .bloodKetones, .insulinDelivery])
         // Memoized: a second call returns the identical set without recompute.
         let second = gate.dashboardDisabledMetricKinds()
         #expect(second == first)
@@ -131,10 +131,10 @@ struct WPerfModuleGateMemoTests {
     @Test("recomputes on a modules change (cache keyed on the map)")
     func recomputesOnMapChange() {
         let gate = ModuleGate(modules: ["sleep": false])
-        #expect(gate.dashboardDisabledMetricKinds() == [.sleep])
+        #expect(gate.dashboardDisabledMetricKinds() == [.sleep, .breathingDisturbances])
         // Flip glucose off too → the memo must invalidate and recompute.
         gate.apply(modules: ["sleep": false, "glucose": false])
-        #expect(gate.dashboardDisabledMetricKinds() == [.sleep, .glucose])
+        #expect(gate.dashboardDisabledMetricKinds() == [.sleep, .breathingDisturbances, .glucose, .bloodKetones, .insulinDelivery])
         // Turn everything back on → empty again.
         gate.apply(modules: ["sleep": true, "glucose": true])
         #expect(gate.dashboardDisabledMetricKinds().isEmpty)

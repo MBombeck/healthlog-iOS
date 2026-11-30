@@ -70,7 +70,7 @@ public enum HLCycleRingGlowMath {
     }
 }
 
-// MARK: - 1.4 B4 — the ring's motion comes to rest
+// MARK: - The ring's motion comes to rest
 
 public extension HLCycleRing {
     /// How long the ring moves after it appears: the window the Insights score
@@ -95,6 +95,19 @@ public extension HLCycleRing {
 /// ``HLCycleRing/motionActiveSeconds``.
 private struct HLCycleRingMotionWindow: ViewModifier {
     @Binding var atRest: Bool
+    let isOn: Bool
+
+    func body(content: Content) -> some View {
+        if isOn {
+            content.modifier(HLCycleRingMotionTimer(atRest: $atRest))
+        } else {
+            content
+        }
+    }
+}
+
+private struct HLCycleRingMotionTimer: ViewModifier {
+    @Binding var atRest: Bool
 
     func body(content: Content) -> some View {
         content.task {
@@ -107,8 +120,8 @@ private struct HLCycleRingMotionWindow: ViewModifier {
 }
 
 extension View {
-    func cycleRingMotionWindow(atRest: Binding<Bool>) -> some View {
-        modifier(HLCycleRingMotionWindow(atRest: atRest))
+    func cycleRingMotionWindow(atRest: Binding<Bool>, isOn: Bool = true) -> some View {
+        modifier(HLCycleRingMotionWindow(atRest: atRest, isOn: isOn))
     }
 }
 

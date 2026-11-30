@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// **v0.7.1 W-APPINTENTS** — "Log blood pressure" Siri / Shortcuts intent.
+/// "Log blood pressure" Siri / Shortcuts intent.
 ///
 /// Records a systolic/diastolic pair through the same
 /// `MeasurementsRepository.create` path the manual-entry sheet uses. The
@@ -37,6 +37,13 @@ struct LogBloodPressureIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await SystemBudget.run { try await performInBudget() }
+    }
+
+    /// The intent's work. It runs in the system's time budget (``SystemBudget``),
+    /// so a write the system cancels stays queued.
+    @MainActor
+    private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
         let deps = IntentDependencies.resolve()
         guard IntentDependencies.isSignedIn(deps) else {
             return .result(dialog: IntentCopy.signInRequired)

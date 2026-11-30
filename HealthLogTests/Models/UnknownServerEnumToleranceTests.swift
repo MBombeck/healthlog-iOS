@@ -231,7 +231,8 @@ struct UnknownServerEnumToleranceTests {
         #expect(SideEffectKind.from(serverEntry: "NAUSEA") == .nausea)
         #expect(SideEffectKind.unknown.serverEntry == nil)
         #expect(SideEffectKind.nausea.serverEntry == "NAUSEA")
-        #expect(!SideEffectKind.pickerCases.contains(.unknown))
+        #expect(!SideEffectKind.pickerCases(headacheOffered: false).contains(.unknown))
+        #expect(!SideEffectKind.pickerCases(headacheOffered: true).contains(.unknown))
     }
 }
 

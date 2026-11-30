@@ -3,7 +3,7 @@ import Foundation
 /// **The language the app's own interface renders in.**
 ///
 /// iOS resolves `Bundle.main.preferredLocalizations` against the languages the
-/// app ships (`CFBundleLocalizations`: de, en, nl), so its first entry is the
+/// app ships (`CFBundleLocalizations`: de, en, nl, ko, es), so its first entry is the
 /// language every catalogue string on screen is in. `Locale.current` is the
 /// DEVICE language and can name one the app does not ship: a French phone
 /// renders the English interface, yet `Locale.current.language.languageCode`
@@ -20,6 +20,8 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     case de
     case en
     case nl
+    case ko
+    case es
 
     /// Tests only: pins ``current`` for the running task and its child tasks,
     /// so a request capture can run the same code under every interface
@@ -46,6 +48,29 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         return AppLanguage(rawValue: primary) ?? .en
     }
 
+    /// The language the reader chose on this device, when the app ships it:
+    /// the first entry of the device's language list (the per-app language
+    /// setting leads that list). `nil` when that language is one the app does
+    /// not ship. The interface then shows the English fallback, which is no
+    /// choice of the reader's and must never be stored as their account
+    /// language (``SettingsStore/backfillAccountLanguageIfNeeded(sessionLease:)``).
+    public static var deviceChoice: AppLanguage? {
+        chosen(preferredLanguage: pinnedPreferredLanguage ?? Locale.preferredLanguages.first)
+    }
+
+    /// Tests only: pins the device's first language tag for ``deviceChoice``.
+    @TaskLocal static var pinnedPreferredLanguage: String?
+
+    /// ``resolve(_:)`` without the English fallback: a shipped language for a
+    /// tag whose primary subtag names one ("de-AT", "nl_BE"), else `nil`.
+    public static func chosen(preferredLanguage identifier: String?) -> AppLanguage? {
+        guard let primary = identifier?
+            .lowercased()
+            .split(whereSeparator: { $0 == "-" || $0 == "_" })
+            .first else { return nil }
+        return AppLanguage(rawValue: String(primary))
+    }
+
     /// Same mapping for a `Locale`, for the services that take one as a
     /// parameter (on-device prompts, tests that pin a language).
     public static func resolve(_ locale: Locale) -> AppLanguage {
@@ -67,6 +92,13 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         rawValue
     }
 
+    /// The `Accept-Language` every API request carries (#176): the interface
+    /// language alone, so a server that ships it answers in it and one that
+    /// does not falls back to the account language.
+    public var acceptLanguageHeader: String {
+        rawValue
+    }
+
     // MARK: - Chat bodies (Coach, document chat)
 
     /// First server whose Coach and document chat bodies take every interface
@@ -83,7 +115,7 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     public func chatServerCode(serverAcceptsEveryLanguage: Bool) -> String? {
         switch self {
         case .de, .en: rawValue
-        case .nl: serverAcceptsEveryLanguage ? rawValue : nil
+        case .nl, .ko, .es: serverAcceptsEveryLanguage ? rawValue : nil
         }
     }
 
@@ -146,6 +178,8 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         case .de: "de_DE"
         case .en: "en_US"
         case .nl: "nl_NL"
+        case .ko: "ko_KR"
+        case .es: "es_ES"
         }
     }
 
@@ -158,6 +192,21 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         case .de: Locale(identifier: "de_DE")
         case .en: Locale(identifier: "en_GB")
         case .nl: Locale(identifier: "nl_NL")
+        // No Korean locale orders a numeric date day first, and Korean spells
+        // a date year first whatever the pick. The pick therefore governs the
+        // numeric style only (`en_GB`: 17/06/2026); ``HLDateFormat`` renders
+        // the spelled-out styles in Korean.
+        case .ko: Locale(identifier: "en_GB")
+        case .es: Locale(identifier: "es_ES")
+        }
+    }
+
+    /// Date template for a short day without a year ("24.11.", "Nov 24"):
+    /// German writes day and month as numbers, the others name the month.
+    var shortDayMonthTemplate: String {
+        switch self {
+        case .de: "dM"
+        case .en, .nl, .ko, .es: "dMMM"
         }
     }
 }

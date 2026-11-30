@@ -33,6 +33,16 @@ struct NotificationServiceMoodReconcileDecisionTests {
         )
     }
 
+    @Test("M10: an unknown preference (no profile loaded, a background wake) keeps the pending request")
+    func unknownPreferenceKeepsPending() {
+        for authorized in [true, false] {
+            #expect(
+                NotificationService.moodReminderReconcileDecision(enabled: nil, authorized: authorized, focusSuppressed: false)
+                    == .keepPending
+            )
+        }
+    }
+
     @Test("not authorized → cancel, regardless of Focus")
     func unauthorizedCancels() {
         #expect(

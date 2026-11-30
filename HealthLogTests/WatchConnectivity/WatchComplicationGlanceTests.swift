@@ -2,7 +2,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// **v0.15.2 W-WATCH-COMPLICATIONS — watch-face complication glance mapping.**
+/// **Watch-face complication glance mapping.**
 ///
 /// The complications (`HealthScoreComplication`, `LatestMeasurementComplication`,
 /// and the next-dose ring) read plain-data glances off the `WatchSnapshot`, so
@@ -198,5 +198,52 @@ struct WatchComplicationGlanceTests {
         #expect(try target("measure") == .measure)
         #expect(try target("mood") == .mood)
         #expect(try target("unknown") == nil)
+    }
+
+    // MARK: - H2: trust in a due dose (the phone widget's rule)
+
+    private func dose(_ id: String, at: Date, taken: Bool = false) -> WatchSnapshot.Dose {
+        WatchSnapshot.Dose(
+            id: id, medicationName: "Med", doseText: "", scheduledAt: at,
+            isTaken: taken, isActionable: !taken, isInjection: false
+        )
+    }
+
+    private func doses(asOf: Date?, _ doses: [WatchSnapshot.Dose]) -> WatchSnapshot {
+        WatchSnapshot(
+            doses: doses, scheduledCount: doses.count, takenCount: 0, recentMoodScore: nil, signedIn: true,
+            generatedAt: now, dosesAsOf: asOf
+        )
+    }
+
+    @Test("H2: a dose due at 08:00 from a state of 05:30 is not named as next at 08:30")
+    func untrustedDueDoseIsNotNext() {
+        let eight = now
+        let snap = doses(asOf: eight.addingTimeInterval(-150 * 60), [dose("d8", at: eight)])
+        #expect(snap.isDoseStateUntrusted(for: snap.doses[0], now: eight.addingTimeInterval(30 * 60)))
+        #expect(snap.nextOpenDose(now: eight.addingTimeInterval(30 * 60)) == nil)
+        // Before its time it is still the next dose.
+        #expect(snap.nextOpenDose(now: eight.addingTimeInterval(-60))?.id == "d8")
+    }
+
+    @Test("H2: the later dose stays next; a state close enough to the dose is trusted")
+    func trustedDosesStay() {
+        let eight = now
+        let twenty = eight.addingTimeInterval(12 * 3600)
+        let stale = doses(asOf: eight.addingTimeInterval(-150 * 60), [dose("d8", at: eight), dose("d20", at: twenty)])
+        #expect(stale.nextOpenDose(now: eight.addingTimeInterval(30 * 60))?.id == "d20")
+        #expect(stale.doseTrustBoundaries(after: eight.addingTimeInterval(-60)) == [eight, twenty])
+
+        let recent = doses(asOf: eight.addingTimeInterval(-60 * 60), [dose("d8", at: eight)])
+        #expect(recent.nextOpenDose(now: eight.addingTimeInterval(30 * 60))?.id == "d8")
+        // An older phone build sends no dose age: as before.
+        let older = doses(asOf: nil, [dose("d8", at: eight)])
+        #expect(older.nextOpenDose(now: eight.addingTimeInterval(30 * 60))?.id == "d8")
+        #expect(!older.isDoseStateUntrusted(for: older.doses[0], now: eight.addingTimeInterval(30 * 60)))
+    }
+
+    @Test("H2: the wrist keeps the phone widget's lead")
+    func leadMatchesPhoneWidget() {
+        #expect(WatchSnapshot.dueDoseMaxLead == WidgetTimelinePolicy.dueSnapshotMaxLead)
     }
 }

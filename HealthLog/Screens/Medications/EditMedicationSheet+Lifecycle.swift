@@ -15,39 +15,25 @@ extension EditMedicationSheet {
     /// `onSaved` (the list re-reads the canonical row).
     var lifecycleSection: some View {
         Section {
-            if medication.active {
-                Button {
-                    Task { await runLifecycle { await store.pauseMedication(id: medication.id) } }
+            if !medication.active, let pausedAt = medication.pausedAt {
+                LabeledContent {
+                    Text(pausedAt, style: .relative)
+                        .foregroundStyle(HLText.secondary)
                 } label: {
-                    Label("med.lifecycle.pause", systemImage: "pause.circle")
+                    HLRowTitle("med.lifecycle.paused.label")
                 }
-                // MED (#1280): End and Start follow `canEndCourse` / `canStartCourse`;
-                // an older server offers End as before and no Start.
-                if medication.offersEndCourse {
-                    Button {
+            }
+            // The same actions, by the same rule, as the menu in the bar of
+            // the medication page (``MedicationLifecycleAction``). End and
+            // Start follow `canEndCourse` / `canStartCourse`; an older server
+            // offers End as before and no Start.
+            ForEach(MedicationLifecycleAction.offered(for: medication)) { action in
+                HLSettingsActionRow(icon: action.icon, title: action.title, presents: .confirm) {
+                    if action.asksFirst {
                         showEndConfirm = true
-                    } label: {
-                        Label("med.lifecycle.end", systemImage: "stop.circle")
+                    } else {
+                        Task { await runLifecycle { await action.run(on: store, medicationID: medication.id) } }
                     }
-                }
-                if medication.offersCourseStart {
-                    Button {
-                        Task { await runLifecycle { await store.startCourse(id: medication.id) } }
-                    } label: {
-                        Label("med.lifecycle.start", systemImage: "play.circle")
-                    }
-                }
-            } else {
-                if let pausedAt = medication.pausedAt {
-                    LabeledContent("med.lifecycle.paused.label") {
-                        Text(pausedAt, style: .relative)
-                            .foregroundStyle(HLText.secondary)
-                    }
-                }
-                Button {
-                    Task { await runLifecycle { await store.reactivateMedication(id: medication.id) } }
-                } label: {
-                    Label("med.lifecycle.reactivate", systemImage: "play.circle")
                 }
             }
             if let lifecycleError {
@@ -55,9 +41,9 @@ extension EditMedicationSheet {
                     .font(.hlSubhead)
             }
         } header: {
-            Text("med.lifecycle.section")
+            HLSectionHeader("med.lifecycle.section")
         } footer: {
-            // 1.4 B2 — one consequence the buttons do not show: a pause does not
+            // One consequence the buttons do not show: a pause does not
             // count as missed. "Beenden" states its own in the confirmation;
             // "Reaktivieren" needs no sentence.
             if medication.active {
@@ -65,17 +51,16 @@ extension EditMedicationSheet {
                     .font(.hlCaption)
             }
         }
+        .hlFormRowSurface()
         .disabled(isProcessingLifecycle || isSaving)
         .hlConfirmDestructive(
-            Text("med.lifecycle.end.confirm.title"),
+            MedicationEndQuestion(medication: medication).title,
             isPresented: $showEndConfirm,
-            message: medication.serverEndsCourseNow
-                ? Text("med.lifecycle.end.confirm.message.now")
-                : Text("med.lifecycle.end.confirm.message"),
-            confirm: Text(String(localized: "med.lifecycle.end.confirm.cta")),
-            cancel: Text(String(localized: "med.lifecycle.end.confirm.cancel")),
+            message: MedicationEndQuestion(medication: medication).message,
+            confirm: MedicationEndQuestion(medication: medication).confirm,
+            cancel: MedicationEndQuestion(medication: medication).cancel,
             action: {
-                Task { await runLifecycle { await store.endMedication(id: medication.id) } }
+                Task { await runLifecycle { await MedicationLifecycleAction.end.run(on: store, medicationID: medication.id) } }
             }
         )
     }

@@ -1,13 +1,13 @@
 import SwiftUI
 
-// **v0.14.9 §2 — the re-frame ring tiles promoted from "More from your data".**
+// **The re-frame ring tiles promoted from "More from your data".**
 //
 // The operator asked for EVERYTHING in the "More from your data" rubric to
 // become a proper Gesundheitswerte ring tile, not just RECOVERY/STRESS. The two
 // remaining re-frames were Vascular age (a years-delta, like Cardio-Fitness) and
 // HRV balance (a server band, no 0–100 score). Both now render as half-width
 // ring tiles in the same `ScoreRingCard` grid via these two cards, reusing the
-// shared `WellnessGradientCard` surface + the white `WellnessRingPalette` ring
+// shared tile surface + the neutral score ring
 // (with the dark-shadow legibility safeguard). With both promoted, the "More
 // from your data" text lane had nothing left to render; 1.4 B4 deleted it and
 // kept its copy in `InsightsDerivedCopy`.
@@ -18,48 +18,36 @@ import SwiftUI
 
 // MARK: - Vascular-age years-delta ring tile
 
-/// v0.14.9 §2 — Vascular age as a half-width RING with the years-delta centred
+/// Vascular age as a half-width RING with the years-delta centred
 /// ("3 yr above" / "below" / "in line"), WHOLE number only — the exact shape of
 /// the Cardio-Fitness `FitnessDeltaRingCard`, so the two age re-frames read as
 /// siblings. Tap → the same wellness detail sheet.
 struct VascularDeltaRingCard: View {
     let dto: DerivedMetricDTO
-    /// S4b (b182) — the dev-switchable tile style.
+    /// The dev-switchable tile style.
     let style: InsightsTileStyle
-    /// v0.14.11 — grid index for the phase-offset glow breath.
+    /// Grid index for the phase-offset glow breath.
     var glowPhaseIndex: Int = 0
     let onTap: () -> Void
 
-    /// Vascular age is a years-delta with no green/yellow/red band, so the cap
-    /// dot stays off (pure mono) on every style — the read is direction by
-    /// position, not a status colour.
+    /// Vascular age is a years delta without a band, so its ring is neutral.
     private var appearance: InsightsTileAppearance {
-        style.appearance(signal: nil)
+        style.appearance
     }
 
     var body: some View {
         Button(action: onTap) {
             InsightsTileSurface(appearance: appearance, glowPhaseIndex: glowPhaseIndex) {
                 VStack(spacing: HLSpace.sm) {
-                    HLScoreRing(
+                    HLScoreRingLockup(
                         fraction: WellnessScorePresentation.vascularDeltaFraction(dto),
                         value: deltaValue,
-                        label: deltaUnit,
-                        fillColor: appearance.ringFill,
-                        trackColor: appearance.ringTrack,
-                        centreValueColor: appearance.ringValueColor,
-                        centreLabelColor: appearance.ringLabelColor,
+                        unit: deltaUnit,
+                        tone: .neutral,
                         accessibilityLabel: accessibilityLabel
                     )
-                    .frame(width: 96, height: 96)
-                    .insightsRingEffect(
-                        appearance.ringEffect,
-                        fraction: WellnessScorePresentation.vascularDeltaFraction(dto),
-                        isHero: glowPhaseIndex == 0
-                    )
-                    .modifier(WellnessRingShadow(active: appearance.ringShadowActive))
                     Text(InsightsDerivedCopy.title(for: dto.metric))
-                        .font(.hlSubhead.weight(.medium))
+                        .font(.hlSubhead.weight(.semibold))
                         .foregroundStyle(appearance.labelColor)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
@@ -69,7 +57,7 @@ struct VascularDeltaRingCard: View {
                 .padding(.vertical, HLSpace.xs)
             }
         }
-        .hlPressable() // QOL-AUDIT H1: press feedback
+        .hlPressable(hover: .lift) // Press feedback, the card rises under the pointer
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(accessibilityLabel))
         .accessibilityIdentifier("insights.scoreCard.VASCULAR_AGE_DELTA")
@@ -105,48 +93,37 @@ struct VascularDeltaRingCard: View {
 
 // MARK: - HRV-balance band ring tile
 
-/// v0.14.9 §2 — HRV balance as a half-width RING with the server band word
+/// HRV balance as a half-width RING with the server band word
 /// centred ("Balanced" / "High" / "Low"). HRV balance carries NO 0–100 score —
 /// only a band — so the band is positioned on the arc (balanced ≈ centred fill)
 /// and the word is the centre value. Honest: the band is the server's own, never
 /// reinterpreted. Tap → the same wellness detail sheet.
 struct HrvBalanceRingCard: View {
     let dto: DerivedMetricDTO
-    /// S4b (b182) — the dev-switchable tile style.
+    /// The dev-switchable tile style.
     let style: InsightsTileStyle
-    /// v0.14.11 — grid index for the phase-offset glow breath.
+    /// Grid index for the phase-offset glow breath.
     var glowPhaseIndex: Int = 0
     let onTap: () -> Void
 
-    /// HRV balance carries a server band → it maps to a signal cap dot (the only
-    /// colour = meaning) across the switchable concepts.
+    /// HRV balance carries a band of its own kind (balanced, high, low), not
+    /// a good-to-low band, so its ring is neutral and the word says it.
     private var appearance: InsightsTileAppearance {
-        style.appearance(signal: WellnessScorePresentation.signal(dto))
+        style.appearance
     }
 
     var body: some View {
         Button(action: onTap) {
             InsightsTileSurface(appearance: appearance, glowPhaseIndex: glowPhaseIndex) {
                 VStack(spacing: HLSpace.sm) {
-                    HLScoreRing(
+                    HLScoreRingLockup(
                         fraction: WellnessScorePresentation.hrvBalanceFraction(dto) ?? 0,
                         value: bandWord,
-                        signal: appearance.ringSignal,
-                        fillColor: appearance.ringFill,
-                        trackColor: appearance.ringTrack,
-                        centreValueColor: appearance.ringValueColor,
-                        centreLabelColor: appearance.ringLabelColor,
+                        tone: .neutral,
                         accessibilityLabel: accessibilityLabel
                     )
-                    .frame(width: 96, height: 96)
-                    .insightsRingEffect(
-                        appearance.ringEffect,
-                        fraction: WellnessScorePresentation.hrvBalanceFraction(dto) ?? 0,
-                        isHero: glowPhaseIndex == 0
-                    )
-                    .modifier(WellnessRingShadow(active: appearance.ringShadowActive))
                     Text(InsightsDerivedCopy.title(for: dto.metric))
-                        .font(.hlSubhead.weight(.medium))
+                        .font(.hlSubhead.weight(.semibold))
                         .foregroundStyle(appearance.labelColor)
                         .multilineTextAlignment(.center)
                         .lineLimit(2)
@@ -156,7 +133,7 @@ struct HrvBalanceRingCard: View {
                 .padding(.vertical, HLSpace.xs)
             }
         }
-        .hlPressable() // QOL-AUDIT H1: press feedback
+        .hlPressable(hover: .lift) // Press feedback, the card rises under the pointer
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(accessibilityLabel))
         .accessibilityIdentifier("insights.scoreCard.HRV_BALANCE")

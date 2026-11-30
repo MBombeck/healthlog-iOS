@@ -35,14 +35,17 @@ public final class CoachAboutMeStore: BoxBackedPHIStore {
         case idle
         case saved
         case failed
+        /// M8: changed elsewhere meanwhile. The fresh state is loaded, the
+        /// person's own edits stay in the editor for a second save.
+        case conflict
     }
 
-    /// **COACH-3** — questions currently being adopted/dismissed (drives the
+    /// Questions currently being adopted/dismissed (drives the
     /// per-row spinner + disables double-taps). Keyed by the exact question
     /// text (server identifies questions by text, not id).
     public private(set) var inFlightQuestions: Set<String> = []
 
-    /// **COACH-3** — outcome of the most recent clarifying-question action,
+    /// Outcome of the most recent clarifying-question action,
     /// for an inline confirmation / error note. Reset on the next action.
     public enum QuestionActionOutcome: Equatable, Sendable {
         case idle
@@ -99,9 +102,24 @@ public final class CoachAboutMeStore: BoxBackedPHIStore {
         guard !isSaving else { return }
         isSaving = true
         defer { isSaving = false }
-        do {
-            try await apply(repository.update(currentWrite()))
+        let draft = currentWrite()
+        let base = lastServerState ?? CoachAboutMeWrite(aboutMe: "", conditions: "", allergies: "", coachFocus: "")
+        let changes = CoachAboutMeFieldChanges(from: base, to: draft)
+        guard !changes.isEmpty else {
             saveOutcome = .saved
+            return
+        }
+        do {
+            try await apply(repository.save(changes: changes))
+            saveOutcome = .saved
+        } catch let conflict as CoachAboutMeConflict {
+            // M8: take the fresh state, keep only what the person changed.
+            apply(conflict.fresh)
+            if changes.aboutMe != nil { aboutMe = draft.aboutMe }
+            if changes.conditions != nil { conditions = draft.conditions }
+            if changes.allergies != nil { allergies = draft.allergies }
+            if changes.coachFocus != nil { coachFocus = draft.coachFocus }
+            saveOutcome = .conflict
         } catch {
             HLLog.api.error(
                 "CoachAboutMe save failed: \(LogSanitizer.redact(String(describing: error)), privacy: .public)"
@@ -116,9 +134,9 @@ public final class CoachAboutMeStore: BoxBackedPHIStore {
         saveOutcome = .idle
     }
 
-    // MARK: - Clarifying-question loop (COACH-3)
+    // MARK: - Clarifying-question loop
 
-    /// **COACH-3** — adopt a pending clarifying-question answer into the
+    /// Adopt a pending clarifying-question answer into the
     /// matching self-context field. The user types the answer in their own
     /// words (`answer`); the server picks the target field from the question
     /// wording, appends, and dedupes. We dismiss the question optimistically
@@ -152,7 +170,7 @@ public final class CoachAboutMeStore: BoxBackedPHIStore {
         }
     }
 
-    /// **COACH-3** — dismiss a pending clarifying question without answering
+    /// Dismiss a pending clarifying question without answering
     /// it. Optimistic removal from the list; the server returns the remaining
     /// set, which we adopt as the source of truth. On failure the question is
     /// restored.
@@ -179,7 +197,7 @@ public final class CoachAboutMeStore: BoxBackedPHIStore {
         }
     }
 
-    /// **COACH-3** — "remember this": fold a user's own chat statement into the
+    /// "remember this": fold a user's own chat statement into the
     /// self-context. No `question` is sent — the server matches the target
     /// field from the statement text itself (v1.16.8). Returns the adopt
     /// result so the chat surface can show a quiet confirmation ("Gemerkt"),
@@ -227,7 +245,7 @@ public final class CoachAboutMeStore: BoxBackedPHIStore {
         didLoad = false
     }
 
-    /// **W-PHI-HARDENING (G5)** — box-backed PHI conformance so the
+    /// Box-backed PHI conformance so the
     /// ``MiniCoachBox`` logout registry can clear this store generically and the
     /// completeness suite can verify it. Forwards to ``clearOnLogout()``.
     public func clearPHIOnLogout() async {

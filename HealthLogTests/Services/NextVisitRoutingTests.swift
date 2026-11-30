@@ -59,8 +59,10 @@
             #expect(Route.resolve(intent: "visit.view", href: "/checkups?view=visits") == .checkupsList)
             #expect(Route.resolve(intent: "visit.view", href: nil) == .checkupsList)
             #expect(Route.resolve(intent: "visit.view", href: "/checkups?visit=..%2F") == .checkupsList)
-            // The 1.43.11 shape keeps its front door.
-            #expect(Route.resolve(intent: "checkup.view", href: "/checkups?visit=enc_7f3a") == .checkupFrontDoor)
+            // The 1.43.11 shape opens the named visit too (N4); without one it
+            // keeps its front door.
+            #expect(Route.resolve(intent: "checkup.view", href: "/checkups?visit=enc_7f3a") == .visit(id: "enc_7f3a"))
+            #expect(Route.resolve(intent: "checkup.view", href: nil) == .checkupFrontDoor)
         }
     }
 

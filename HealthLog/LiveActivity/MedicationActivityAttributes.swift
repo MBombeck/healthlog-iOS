@@ -2,7 +2,7 @@
     import ActivityKit
     import Foundation
 
-    /// **v0.8.4 WWIDGET-1 — Medication-reminder Live Activity attributes.**
+    /// **Medication-reminder Live Activity attributes.**
     ///
     /// Drives the Lock-Screen banner + Dynamic Island for a single due
     /// medication dose. The type is intentionally a small, self-contained
@@ -65,6 +65,10 @@
                 case pending
                 case taken
                 case snoozed
+                /// The payload named no state this build knows (a bare `end`,
+                /// a status of a newer server). Never sent by the app; renders
+                /// neutral, without a clock and without the action.
+                case unknown
             }
 
             var status: Status
@@ -75,7 +79,7 @@
             /// label without the process having to tick a timer.
             var countdownTarget: Date
 
-            /// **v0.10 W-LiveActivity-POLISH** — set `true` the instant the
+            /// Set `true` the instant the
             /// in-place "Genommen" Live-Activity intent records the dose,
             /// *before* the Activity ends. Drives the green-check success
             /// transition the user sees on the Lock Screen WITHOUT the app
@@ -109,7 +113,7 @@
             /// countdown-to-revert hint.
             var pendingConfirmStartedAt: Date?
 
-            /// **W-B183 (dose-safety coherence)** — the server-gated overdue
+            /// The server-gated overdue
             /// truth, computed in the APP process and carried into the widget.
             ///
             /// The widget extension is a SEPARATE process that cannot reach the
@@ -129,7 +133,7 @@
             /// already-running activity decoded without this key stay neutral.
             var isOverdue: Bool = false
 
-            /// **W-B187 (time-format coherence)** — the user's resolved
+            /// The user's resolved
             /// `HLTimeFormat` raw value ("AUTO" / "H12" / "H24"), computed in the
             /// APP process and carried into the widget so the Live-Activity dose
             /// time ("fällig um HH:mm" / "Genommen um HH:mm") honours the SAME
@@ -150,6 +154,134 @@
             /// call-sites and any already-running activity decoded without this
             /// key fall back to the device locale's own hour cycle.
             var timeFormatRaw: String = "AUTO"
+
+            /// Until when the open state vouches for itself: `missedAfter`, the
+            /// instant the dose counts as missed, else an hour after the due
+            /// time. It is also the Activity's stale date, so the system
+            /// renders once more there and the Activity says "Check status".
+            /// `nil` on states the server sends.
+            var verifiedUntil: Date?
+
+            /// The wire keys. Spelled out so the hand-written decoder below and
+            /// the synthesized encoder agree on one list, and so the golden
+            /// fixture (`HealthLogTests/Fixtures/LiveActivity/`) has a single
+            /// place to be compared against.
+            enum CodingKeys: String, CodingKey {
+                case status
+                case countdownTarget
+                case confirmed
+                case pendingConfirm
+                case pendingConfirmStartedAt
+                case isOverdue
+                case timeFormatRaw
+                case verifiedUntil
+            }
+        }
+    }
+
+    extension MedicationActivityAttributes.ContentState {
+        /// **#188 (2) — a content state the server sends must always decode.**
+        ///
+        /// ActivityKit decodes the `content-state` of every remote `update` and
+        /// `end` push with this initializer. The synthesized decoder required
+        /// every key, defaults included, so the `"content-state": {}` an `end`
+        /// carried failed with `keyNotFound "status"` and the end was dropped:
+        /// the countdown kept running after the dose was taken on the web.
+        ///
+        /// Every key is optional now. A missing or unknown `status` reads as
+        /// `.unknown`, and so does a state without a `countdownTarget`: read as
+        /// `.pending` with the moment of decoding as the target, such a payload
+        /// painted a clock counting up from nothing on a dose that was long
+        /// settled. The flags keep their declared defaults. Lives in an
+        /// extension so the memberwise initializer the controller and the
+        /// intents call stays.
+        /// `countdownTarget` as Apple reference-date seconds (the app and the
+        /// direct APNs path) or, tolerated, as unix seconds (the relay's
+        /// content state, which may reach an Activity this app started). A
+        /// value past 1.5e9 cannot be a reference date before 2048, so it
+        /// reads as unix seconds.
+        static func countdownTarget(in container: KeyedDecodingContainer<CodingKeys>) -> Date? {
+            guard let seconds = try? container.decodeIfPresent(Double.self, forKey: .countdownTarget) else {
+                return try? container.decodeIfPresent(Date.self, forKey: .countdownTarget)
+            }
+            return seconds > 1_500_000_000
+                ? Date(timeIntervalSince1970: seconds)
+                : Date(timeIntervalSinceReferenceDate: seconds)
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            let rawStatus = try? container.decodeIfPresent(String.self, forKey: .status)
+            let target = Self.countdownTarget(in: container)
+            let decoded = rawStatus.flatMap(Status.init(rawValue:)) ?? .unknown
+            status = decoded == .pending && target == nil ? .unknown : decoded
+            countdownTarget = target ?? Date()
+            confirmed = try container.decodeIfPresent(Bool.self, forKey: .confirmed) ?? false
+            pendingConfirm = try container.decodeIfPresent(Bool.self, forKey: .pendingConfirm) ?? false
+            pendingConfirmStartedAt = try container.decodeIfPresent(Date.self, forKey: .pendingConfirmStartedAt)
+            isOverdue = try container.decodeIfPresent(Bool.self, forKey: .isOverdue) ?? false
+            timeFormatRaw = try container.decodeIfPresent(String.self, forKey: .timeFormatRaw) ?? "AUTO"
+            verifiedUntil = try? container.decodeIfPresent(Date.self, forKey: .verifiedUntil)
+        }
+
+        /// **What the Activity may show at `now`**, decided once for every
+        /// surface (Lock Screen, Dynamic Island, Smart Stack).
+        enum Surface: Equatable {
+            /// The dose is open and the state is fresh: clock and action.
+            case open
+            case snoozed
+            /// Confirmed by the tap or by the app: the check with the time.
+            case taken
+            /// The shared ledger knows the slot as settled elsewhere
+            /// (`taken == false`: skipped). No clock, no action.
+            case resolved(taken: Bool)
+            /// The state cannot vouch for the dose any more: no clock. The
+            /// action stays only while the payload itself still named an open
+            /// dose (the take is idempotent on the slot).
+            case unverified(canAct: Bool)
+
+            /// Whether the dose is settled, however that became known.
+            var isSettled: Bool {
+                switch self {
+                case .taken, .resolved: true
+                case .open, .snoozed, .unverified: false
+                }
+            }
+
+            var showsClock: Bool {
+                self == .open
+            }
+
+            var showsAction: Bool {
+                self == .open || self == .unverified(canAct: true)
+            }
+        }
+
+        /// How long after the due time an open state still vouches for itself
+        /// when the system has not marked the Activity stale. Equal to
+        /// `MedicationLiveActivityPlan.intakeWindow`, the stale date's fallback.
+        static let unverifiedAfter: TimeInterval = 60 * 60
+
+        /// - Parameters:
+        ///   - isStale: `ActivityViewContext.isStale`.
+        ///   - resolvedTaken: the ledger's word on this slot: `nil` unknown,
+        ///     `true` taken, `false` skipped.
+        func surface(now: Date, isStale: Bool, resolvedTaken: Bool?) -> Surface {
+            if confirmed || status == .taken { return .taken }
+            if let resolvedTaken { return .resolved(taken: resolvedTaken) }
+            switch status {
+            case .taken: return .taken
+            case .unknown: return .unverified(canAct: false)
+            case .snoozed: return .snoozed
+            case .pending:
+                // The system marks the Activity stale at the stale date,
+                // which the app sets to `verifiedUntil`; that render is the
+                // only one a suspended app gets, and from it on the state no
+                // longer vouches for the dose. The time check covers a render
+                // that comes for another reason, and a state the server sent.
+                let until = verifiedUntil ?? countdownTarget.addingTimeInterval(Self.unverifiedAfter)
+                return isStale || now >= until ? .unverified(canAct: true) : .open
+            }
         }
     }
 #endif

@@ -102,8 +102,7 @@ public extension Image {
                         .background(HLSurface.tertiary)
                         .clipShape(RoundedRectangle(cornerRadius: HLRadius.tile))
                     Text(name)
-                        .font(.hlCaption)
-                        .foregroundStyle(HLText.secondary)
+                        .hlText(.rowSubtitle)
                 }
             }
         }

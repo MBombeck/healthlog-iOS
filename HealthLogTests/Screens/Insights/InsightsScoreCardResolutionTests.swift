@@ -2,7 +2,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// **Parity Build 4 · 4.3 — the ring selection maps to the rendered cards.**
+/// **The ring selection maps to the rendered cards.**
 ///
 /// `selectedScoreRings` is persisted server-side, but its only renderer (the
 /// dashboard hero) had been unmounted, so the setting changed nothing the user
@@ -24,10 +24,13 @@ struct InsightsScoreCardResolutionTests {
 
     // MARK: - Ownership split
 
-    @Test("exactly the three shared ids are governed by the ring selection")
+    @Test("the ring selection governs RECOVERY_SCORE; Readiness and Sleep score stand fixed at the head")
     func governedIDs() {
         let governed = InsightsScoreCardResolution.selectionGovernedIDs(catalogue: catalogue)
-        #expect(governed == ["READINESS", "SLEEP_SCORE", "RECOVERY_SCORE"])
+        // Server 1.50: READINESS and SLEEP_SCORE left this grid for the head.
+        #expect(governed == ["RECOVERY_SCORE"])
+        #expect(!catalogue.contains("READINESS"))
+        #expect(!catalogue.contains("SLEEP_SCORE"))
         // MED_COMPLIANCE is selectable on the hero but has no Insights card, so
         // it must not leak into the Insights catalogue.
         #expect(!governed.contains("MED_COMPLIANCE"))
@@ -63,11 +66,11 @@ struct InsightsScoreCardResolutionTests {
         let ids = InsightsScoreCardResolution.visibleOrderedIDs(
             catalogue: catalogue,
             selection: nil,
-            hidden: ["READINESS", "FITNESS_AGE"]
+            hidden: ["RECOVERY_SCORE", "FITNESS_AGE"]
         )
-        #expect(!ids.contains("READINESS"))
+        #expect(!ids.contains("RECOVERY_SCORE"))
         #expect(!ids.contains("FITNESS_AGE"))
-        #expect(ids.contains("SLEEP_SCORE"))
+        #expect(ids.contains("STRESS_SCORE"))
     }
 
     // MARK: - Explicit selection drives the cards
@@ -76,12 +79,14 @@ struct InsightsScoreCardResolutionTests {
     func selectionOrdersTheCards() {
         let ids = InsightsScoreCardResolution.visibleOrderedIDs(
             catalogue: catalogue,
-            selection: [.sleepScore, .readiness],
+            selection: [.sleepScore, .recovery, .readiness],
             hidden: []
         )
-        #expect(Array(ids.prefix(2)) == ["SLEEP_SCORE", "READINESS"])
+        // Readiness and Sleep score have no card here any more; the selected
+        // recovery ring leads.
+        #expect(ids.first == "RECOVERY_SCORE")
         // The locally-owned cards follow, in catalogue order.
-        #expect(Array(ids.dropFirst(2)) == ["STRAIN_SCORE", "STRESS_SCORE", "FITNESS_AGE", "VASCULAR_AGE_DELTA", "HRV_BALANCE"])
+        #expect(Array(ids.dropFirst()) == ["FITNESS_AGE", "VASCULAR_AGE_DELTA", "HRV_BALANCE", "STRESS_SCORE", "STRAIN_SCORE"])
     }
 
     @Test("a shared id left out of the selection does not render")
@@ -91,9 +96,8 @@ struct InsightsScoreCardResolutionTests {
             selection: [.readiness],
             hidden: []
         )
-        #expect(ids.contains("READINESS"))
-        #expect(!ids.contains("SLEEP_SCORE"))
         #expect(!ids.contains("RECOVERY_SCORE"))
+        #expect(ids.contains("STRESS_SCORE"))
     }
 
     @Test("the hidden-set cannot override the selection for a shared id")
@@ -103,21 +107,21 @@ struct InsightsScoreCardResolutionTests {
         // selection wins outright for the ids it owns.
         let ids = InsightsScoreCardResolution.visibleOrderedIDs(
             catalogue: catalogue,
-            selection: [.readiness],
-            hidden: ["READINESS"]
+            selection: [.recovery],
+            hidden: ["RECOVERY_SCORE"]
         )
-        #expect(ids.first == "READINESS")
+        #expect(ids.first == "RECOVERY_SCORE")
     }
 
     @Test("MED_COMPLIANCE in the selection adds no Insights card")
     func medComplianceHasNoInsightsCard() {
         let ids = InsightsScoreCardResolution.visibleOrderedIDs(
             catalogue: catalogue,
-            selection: [.medCompliance, .readiness],
+            selection: [.medCompliance, .recovery],
             hidden: []
         )
         #expect(!ids.contains("MED_COMPLIANCE"))
-        #expect(ids.first == "READINESS")
+        #expect(ids.first == "RECOVERY_SCORE")
     }
 
     @Test("the hidden-set still governs the cards the server models no row for")

@@ -2,7 +2,7 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// **v0.10.0 W-Mood-B — interactive mood widget.**
+/// **Interactive mood widget.**
 ///
 /// Home-screen (`systemSmall` / `systemMedium`) + Lock-Screen
 /// (`accessoryRectangular` / `accessoryCircular`). Merges the *glance* and the
@@ -44,6 +44,11 @@ struct MoodWidget: Widget {
 struct MoodEntryTimeline: TimelineEntry {
     let date: Date
     let recentMood: WidgetSnapshot.RecentMood?
+    /// M12 — the last tap on a face saved nothing (signed out or refused).
+    var notSaved = false
+    /// The mood module is switched off (``WidgetModuleGate``): no faces, the
+    /// calm switched-off state.
+    var moduleOff = false
 }
 
 /// Reads the App Group snapshot + builds a refresh timeline. The app calls
@@ -52,9 +57,24 @@ struct MoodEntryTimeline: TimelineEntry {
 /// "logged today" state resets honestly.
 struct MoodProvider: TimelineProvider {
     private let store: WidgetSnapshotStore
+    private let outcomes: WidgetMoodOutcomeStore
 
-    init(store: WidgetSnapshotStore = WidgetSnapshotStore()) {
+    init(store: WidgetSnapshotStore = WidgetSnapshotStore(), outcomes: WidgetMoodOutcomeStore = WidgetMoodOutcomeStore()) {
         self.store = store
+        self.outcomes = outcomes
+    }
+
+    /// The snapshot's mood with the last face tap laid over it (M12): the
+    /// app writes the snapshot, the tap only leaves a marker.
+    func entry(now: Date) -> MoodEntryTimeline {
+        let snapshot = store.read() ?? .placeholder
+        let applied = outcomes.applied(to: snapshot.recentMood, snapshotGeneratedAt: snapshot.generatedAt, now: now)
+        return MoodEntryTimeline(
+            date: now,
+            recentMood: applied.recentMood,
+            notSaved: applied.notSaved,
+            moduleOff: WidgetModuleGate.isOff(widgetKind: WidgetKind.mood)
+        )
     }
 
     func placeholder(in _: Context) -> MoodEntryTimeline {
@@ -62,14 +82,12 @@ struct MoodProvider: TimelineProvider {
     }
 
     func getSnapshot(in _: Context, completion: @escaping @Sendable (MoodEntryTimeline) -> Void) {
-        let snapshot = store.read() ?? .placeholder
-        completion(MoodEntryTimeline(date: .now, recentMood: snapshot.recentMood))
+        completion(entry(now: .now))
     }
 
     func getTimeline(in _: Context, completion: @escaping @Sendable (Timeline<MoodEntryTimeline>) -> Void) {
         let now = Date.now
-        let snapshot = store.read() ?? .placeholder
-        let entry = MoodEntryTimeline(date: now, recentMood: snapshot.recentMood)
+        let current = entry(now: now)
         // Reload at next local midnight so "logged today" flips back to the
         // quick-log prompt for the new day even if the app never opens.
         let nextMidnight = Calendar.current.nextDate(
@@ -77,7 +95,7 @@ struct MoodProvider: TimelineProvider {
             matching: DateComponents(hour: 0, minute: 0),
             matchingPolicy: .nextTime
         ) ?? now.addingTimeInterval(60 * 60 * 6)
-        completion(Timeline(entries: [entry], policy: .after(nextMidnight)))
+        completion(Timeline(entries: [current], policy: .after(nextMidnight)))
     }
 }
 
@@ -104,15 +122,19 @@ private struct MoodWidgetView: View {
     let entry: MoodEntryTimeline
 
     var body: some View {
-        switch family {
-        case .accessoryCircular:
-            accessoryCircular
-        case .accessoryRectangular:
-            accessoryRectangular
-        case .systemMedium:
-            homeMedium
-        default:
-            homeSmall
+        if entry.moduleOff {
+            WidgetModuleOffState(module: .mood, title: Text("widget.mood.header"), symbol: "face.smiling", surface: .mood)
+        } else {
+            switch family {
+            case .accessoryCircular:
+                accessoryCircular
+            case .accessoryRectangular:
+                accessoryRectangular
+            case .systemMedium:
+                homeMedium
+            default:
+                homeSmall
+            }
         }
     }
 
@@ -123,7 +145,7 @@ private struct MoodWidgetView: View {
     /// quick-log prompt and tapping anywhere opens the in-app mood
     /// quick-entry sheet via `widgetURL`. No inline `Button(intent:)`s here.
     private var homeSmall: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: WidgetMetrics.stackSpacing) {
             header
             Spacer(minLength: 0)
             glanceLine
@@ -145,10 +167,11 @@ private struct MoodWidgetView: View {
         .labelStyle(.titleAndIcon)
         .foregroundStyle(LAColor.accent)
         .lineLimit(1)
+        .widgetLayer(.actionButton, in: .mood)
     }
 
     private var homeMedium: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: WidgetMetrics.stackSpacing) {
             header
             glanceLine
             Spacer(minLength: 0)
@@ -158,22 +181,14 @@ private struct MoodWidgetView: View {
     }
 
     private var header: some View {
-        Label {
-            Text("widget.mood.header")
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(LAColor.textSecondary)
-        } icon: {
-            Image(systemName: "face.smiling")
-                .foregroundStyle(LAColor.accent)
-        }
-        .labelStyle(.titleAndIcon)
+        WidgetHeader(title: Text("widget.mood.header"), symbol: "face.smiling", surface: .mood)
     }
 
     /// "Good · logged 14:20" when there's a today entry, else the quick-log
     /// prompt.
     @ViewBuilder private var glanceLine: some View {
         if let mood = entry.recentMood, mood.isToday() {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: WidgetMetrics.lineSpacing) {
                 Label {
                     Text(moodLevelName(mood.score))
                         .font(.headline)
@@ -181,6 +196,7 @@ private struct MoodWidgetView: View {
                 } icon: {
                     Image(systemName: MoodGlyph.symbol(for: mood.score))
                         .foregroundStyle(LAColor.text)
+                        .widgetLayer(.statusSymbol, in: .mood)
                 }
                 Text(loggedLine(mood.loggedAt))
                     .font(.caption)
@@ -193,6 +209,13 @@ private struct MoodWidgetView: View {
                 .foregroundStyle(LAColor.text)
                 .lineLimit(1)
         }
+        if entry.notSaved {
+            // M12 — same words as the next-dose widget's failed tap.
+            Text("widget.next_dose.not_saved")
+                .font(.caption)
+                .foregroundStyle(LAColor.textSecondary)
+                .lineLimit(2)
+        }
     }
 
     /// The five tap-a-face quick-log buttons, each an interactive
@@ -200,16 +223,17 @@ private struct MoodWidgetView: View {
     /// button gets a `minHeight: 44` HIG-compliant tap target (the small
     /// family can't fit five and uses the whole-tile `widgetURL` instead).
     private var faceRow: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: WidgetMetrics.lineSpacing) {
             ForEach(1 ... 5, id: \.self) { score in
                 Button(intent: WidgetIntents.logMood(score: score)) {
                     Image(systemName: MoodGlyph.symbol(for: score))
                         .font(.title3)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: WidgetMetrics.minTapTarget)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(LAColor.text)
+                .widgetLayer(.actionButton, in: .mood)
                 .accessibilityLabel(faceA11yLabel(score))
             }
         }
@@ -224,12 +248,13 @@ private struct MoodWidgetView: View {
     // MARK: Lock-Screen accessories (glanceable, non-interactive)
 
     private var accessoryRectangular: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: WidgetMetrics.lineSpacing) {
             if let mood = entry.recentMood, mood.isToday() {
                 Label {
                     Text(moodLevelName(mood.score)).lineLimit(1)
                 } icon: {
                     Image(systemName: MoodGlyph.symbol(for: mood.score))
+                        .widgetLayer(.statusSymbol, in: .mood)
                 }
                 .font(.headline)
                 // Lock-screen accessory: the mood level (face + word) is PHI —
@@ -243,6 +268,7 @@ private struct MoodWidgetView: View {
                     Text("widget.mood.empty")
                 } icon: {
                     Image(systemName: "face.smiling")
+                        .widgetLayer(.statusSymbol, in: .mood)
                 }
                 .font(.headline)
             }
@@ -255,6 +281,7 @@ private struct MoodWidgetView: View {
             AccessoryWidgetBackground()
             Image(systemName: glyphForAccessory)
                 .font(.title2)
+                .widgetLayer(.statusSymbol, in: .mood)
                 // The face glyph encodes the mood level — redact on lock
                 // (QA-b198 Sec-L-3).
                 .privacySensitive()
@@ -272,7 +299,7 @@ private struct MoodWidgetView: View {
 
     private var accessoryLabel: Text {
         if let mood = entry.recentMood, mood.isToday() {
-            Text("widget.mood.header") + Text(": ") + Text(moodLevelName(mood.score))
+            Text("\(Text("widget.mood.header")): \(Text(moodLevelName(mood.score)))")
         } else {
             Text("widget.mood.empty")
         }
@@ -280,15 +307,17 @@ private struct MoodWidgetView: View {
 
     // MARK: Copy helpers
 
-    /// Localized level name (Lousy…Great) reusing the intent-enum catalog
-    /// keys so the widget and Siri speak the same words.
+    /// Localized level name, from the WIDGET's own catalog. H3: it used the
+    /// app's intent-enum keys ("Lousy" … "Great"), which the widget target
+    /// does not bundle, so every language showed the English word. The words
+    /// are the web's (`mood.level*`).
     private func moodLevelName(_ score: Int) -> String {
         switch max(1, min(5, score)) {
-        case 1: String(localized: "Lousy")
-        case 2: String(localized: "Bad")
-        case 3: String(localized: "Okay")
-        case 4: String(localized: "Good")
-        default: String(localized: "Great")
+        case 1: String(localized: "widget.mood.level.1")
+        case 2: String(localized: "widget.mood.level.2")
+        case 3: String(localized: "widget.mood.level.3")
+        case 4: String(localized: "widget.mood.level.4")
+        default: String(localized: "widget.mood.level.5")
         }
     }
 

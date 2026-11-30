@@ -1,6 +1,6 @@
 import Foundation
 
-/// b182 (AUDIT-COACH-PARITY F1) — the pure decision behind the Insights Coach
+/// The pure decision behind the Insights Coach
 /// re-engage affordance, extracted from `InsightsScreen.swift` to keep that file
 /// under the file_length ceiling (PROJECT_GUIDE.md file_length discipline). Kept as a
 /// `static` pure function (like `InsightsScreen+Helpers`) so the call site — which
@@ -18,7 +18,7 @@ extension InsightsScreen {
     /// BYPASSES the `wasDeclined` suppression, so a declined user can re-engage and
     /// a grant can land.
     ///
-    /// **W-B186 COACH-1 (#24) — admin/server-managed providers are now in scope.**
+    /// **Admin/server-managed providers are now in scope.**
     /// Server v1.16.16 reports `aiAvailable == true` && `managedBy == "server"`
     /// even when `GET /api/user/ai-provider` exposes no per-user provider. In that
     /// case the re-engage CTA targets the **server-managed consent scope** (not a
@@ -27,37 +27,60 @@ extension InsightsScreen {
     /// user-configured path (`resolvedProvider != .unconfigured`) is unchanged.
     ///
     /// - Parameters:
-    ///   - aiMode: the resolved `AIMode` (the affordance is only for `.none`).
-    ///   - coachCapability: the server-resolved `coach` capability (#115 · 0.2),
+    ///   - consent, provider: the server's `ai.consent` and `ai.provider` of
+    ///     `/api/auth/me`. With a consent verdict they are the only signal,
+    ///     see ``consentRequestWanted(consent:provider:)``.
+    ///   - aiMode: the resolved `AIMode` (on a server without a consent
+    ///     verdict the affordance is only for `.none`).
+    ///   - coachCapability: the server-resolved `coach` capability,
     ///     `nil` on a server older than v1.39. When present it is the only
     ///     signal: re-engage is offered exactly when the server says the Coach
     ///     waits on consent (`reason == consent_required`).
-    ///   - hasServer: `BackendAvailability.hasServer` (server-only path).
     ///   - resolvedProvider: the server-resolved `AIProvider`.
     ///   - hasConsentForProvider: whether consent is already granted for it.
     ///   - isServerManagedAvailable: `config.usesProviderOpaqueAIConsent`.
     ///   - hasServerManagedConsent: whether the server-managed scope is granted.
     static func isCoachReengageAvailable(
+        consent: AIStandingConsent? = nil,
+        provider: AIProviderState? = nil,
         aiMode: AIMode,
         coachCapability: AICapabilityState? = nil,
-        hasServer: Bool,
         resolvedProvider: AIProvider,
         hasConsentForProvider: Bool,
         isServerManagedAvailable: Bool = false,
         hasServerManagedConsent: Bool = false,
         isAIExplicitlyUnavailable: Bool = false
     ) -> Bool {
-        guard aiMode == .none, hasServer else { return false }
+        if let wanted = consentRequestWanted(consent: consent, provider: provider) { return wanted }
+        guard aiMode == .none else { return false }
         if let coachCapability {
             return coachCapability.reason == .consentRequired
         }
         guard !isAIExplicitlyUnavailable else { return false }
-        // W-B186 COACH-1 — server/admin-managed external AI: offer the re-engage
+        // Server/admin-managed external AI: offer the re-engage
         // CTA against the server-managed scope when consent hasn't landed yet.
         if isServerManagedAvailable {
             return !hasServerManagedConsent
         }
         guard resolvedProvider != .unconfigured else { return false }
         return !hasConsentForProvider
+    }
+
+    /// **The server's rule for the consent request** (web
+    /// `ai-consent-request.tsx`, resolver `resolveAiConsentState`): asked
+    /// exactly when `ai.consent.status` is `needed` and `ai.provider`
+    /// says this person could set AI up for the record (`canConfigure`: the
+    /// own record, AI not switched off by the operator).
+    ///
+    /// The server alone knows whether asking would open anything. Deriving
+    /// it here from the Coach's reason and the local receipt asked a person
+    /// with a key of their own, where nothing is needed, and stayed silent
+    /// where the Coach is off and the analysis still waits on consent.
+    ///
+    /// `nil` when the server sent no consent verdict (before 1.43.2, or a
+    /// status this build does not know); the caller's older rule then holds.
+    static func consentRequestWanted(consent: AIStandingConsent?, provider: AIProviderState?) -> Bool? {
+        guard let verdict = consent?.verdict else { return nil }
+        return verdict == .needed && provider?.canConfigure == true
     }
 }

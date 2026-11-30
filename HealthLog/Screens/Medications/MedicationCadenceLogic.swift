@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Cadence encode / infer / validate (R1 §3.7)
+// MARK: - Cadence encode / infer / validate
 
 /// Pure cadence helpers backing `CadencePicker` + the Add/Edit sheets. Mirrors
 /// the web oracle's `encodeCadence` (`CadencePicker.tsx`) and
@@ -74,7 +74,7 @@ enum MedicationCadenceLogic {
         if medication.oneShot {
             return (.oneShot, sub)
         }
-        // 09-14 — as-needed is medication-level too, and it has to be read
+        // As-needed is medication-level too, and it has to be read
         // BEFORE the entries: a PRN medication is defined by having none, so
         // the guard below would otherwise re-select it as a daily plan and the
         // next save would give the user a reminder every morning.
@@ -203,6 +203,32 @@ enum MedicationCadenceLogic {
         }
     }
 
+    /// The course window after the cadence picker moved from `old` to `new`.
+    /// The picker is the only handle for "one-time" (the wire `oneShot` comes
+    /// from ``encode(_:_:calendar:)``), so it also owns the dates that go with
+    /// it:
+    ///
+    /// - Into one-time: the start defaults to `today` (the server requires
+    ///   `startsOn` for `oneShot`, and an empty start used to keep Save greyed
+    ///   out while the row showed "today"), the end is pinned to the start.
+    /// - Out of one-time: the pinned end is released. Left standing it would
+    ///   end the new recurring course on the one-time day.
+    /// - Anything else: unchanged.
+    static func courseWindow(
+        switchingFrom old: CadenceKind,
+        to new: CadenceKind,
+        startsOn: Date?,
+        endsOn: Date?,
+        today: Date
+    ) -> (startsOn: Date?, endsOn: Date?) {
+        if new == .oneShot {
+            let start = startsOn ?? today
+            return (start, start)
+        }
+        if old == .oneShot { return (startsOn, nil) }
+        return (startsOn, endsOn)
+    }
+
     /// Max number of reminder times the cadence allows. Rolling accepts ≤ 1
     /// (server refine); PRN accepts 0; everything else ≤ 8.
     static func maxTimes(for kind: CadenceKind) -> Int {
@@ -247,30 +273,21 @@ enum MedicationCadenceLogic {
 
     // MARK: - Build the wire DTO array
 
-    /// Build the `MedicationScheduleDTO` array for the new cadence model. Emits
-    /// only keys the accepted `MedicationScheduleInput` declares: `timesOfDay` +
-    /// `rrule` / `rollingIntervalDays` + `reminderGraceMinutes` + `scheduleType`
-    /// + the cyclic pair. One-shot and PRN emit a single schedule row; the
-    /// calendar/rolling kinds carry every time in one row's `timesOfDay` array
-    /// (the server fans them out per matched day).
-    ///
-    /// **09-14 — the cyclic row now carries `scheduleType: CYCLIC`.** Without
-    /// the discriminator the published schema says the two week counts are
-    /// "ignored otherwise", so a cyclic save was created as a plain SCHEDULED
-    /// row that the create route then stamped `rrule = "FREQ=DAILY"`.
-    static func buildSchedules(
+    /// The rows ``buildSchedules(value:times:graceMinutes:calendar:existingDoseWindows:slotUnitsPerDose:slotEchoes:)``
+    /// returns, before the H3 echo.
+    fileprivate static func buildRows(
         value: CadenceValue,
         times: [TimeOfDay],
         graceMinutes: Int?,
-        calendar: Calendar = .current,
-        existingDoseWindows: [MedicationDoseWindowDTO]? = nil,
-        slotUnitsPerDose: [String: Double] = [:]
+        existingDoseWindows: [MedicationDoseWindowDTO]?,
+        slotUnitsPerDose: [String: Double],
+        slotEchoes: [String: MedicationScheduleRows.SlotEcho]
     ) -> [MedicationScheduleDTO] {
         let sortedTimes = times.sorted()
         let timeStrings = sortedTimes.map(MedicationFormLogic.formatTime)
         let primary = sortedTimes.first ?? TimeOfDay(hour: 8, minute: 0)
         let windowStart = MedicationFormLogic.formatTime(primary)
-        // #219 — the raw per-slot inventory dose is subject to exactly the
+        // The raw per-slot inventory dose is subject to exactly the
         // same REPLACE hazard as the dose windows below: a rebuilt row that
         // omits it is created with `unitsPerDose` NULL, i.e. the user's
         // explicit ½-tablet slot silently falls back to inheritance. The
@@ -278,7 +295,8 @@ enum MedicationCadenceLogic {
         // agree and only fans out when they cannot be expressed as one row.
         let groups = slotGroups(
             timeStrings.isEmpty ? [windowStart] : timeStrings,
-            slotUnitsPerDose: slotUnitsPerDose
+            slotUnitsPerDose: slotUnitsPerDose,
+            slotEchoes: slotEchoes
         )
 
         switch value.kind {
@@ -364,7 +382,8 @@ enum MedicationCadenceLogic {
         graceMinutes: Int?,
         calendar: Calendar = .current,
         existingDoseWindows: [MedicationDoseWindowDTO]? = nil,
-        slotUnitsPerDose: [String: Double] = [:]
+        slotUnitsPerDose: [String: Double] = [:],
+        slotEchoes: [String: MedicationScheduleRows.SlotEcho] = [:]
     ) -> (schedules: [MedicationScheduleDTO], asNeeded: Bool) {
         let schedules = buildSchedules(
             value: value,
@@ -372,12 +391,13 @@ enum MedicationCadenceLogic {
             graceMinutes: graceMinutes,
             calendar: calendar,
             existingDoseWindows: existingDoseWindows,
-            slotUnitsPerDose: slotUnitsPerDose
+            slotUnitsPerDose: slotUnitsPerDose,
+            slotEchoes: slotEchoes
         )
         return (schedules, value.asNeeded)
     }
 
-    /// W3-MEDCONTRACT (v0.14.8) — RMW echo of the per-dose on-time windows
+    /// RMW echo of the per-dose on-time windows
     /// (v1.15.18): a `schedules` REPLACE re-creates the rows server-side and
     /// resets an omitted `doseWindows` to NULL, wiping bands the user
     /// configured on the web. Echo every window whose dose time survives this
@@ -427,7 +447,7 @@ enum MedicationCadenceLogic {
     /// The emitted bare date string carries no time zone; the server's `@db.Date`
     /// stores exactly this calendar day. Mirrors the noon-UTC day anchoring in
     /// ``RecordsDateFormat/onsetInstant(forDay:)``.
-    /// #115 1.5 — the `YYYY-MM-DD` of a course day held as a UTC-midnight day
+    /// The `YYYY-MM-DD` of a course day held as a UTC-midnight day
     /// anchor (``CourseWindowRow`` / a decoded `Medication.startsOn`). The anchor
     /// is read back in UTC, the calendar it lives in, so no device zone can
     /// move the day.
@@ -440,6 +460,8 @@ enum MedicationCadenceLogic {
         let y = comps.year ?? 2000
         let m = comps.month ?? 1
         let d = comps.day ?? 1
+        // The server's "YYYY-MM-DD" day, never shown to anyone.
+        // swiftlint:disable:next hl_number_via_helper
         return String(format: "%04d-%02d-%02d", y, m, d)
     }
 
@@ -499,6 +521,43 @@ enum MedicationCadenceLogic {
 /// stays inside the `type_body_length` budget instead of growing a baselined
 /// warning. Behaviourally these are members of ``MedicationCadenceLogic``.
 extension MedicationCadenceLogic {
+    /// Build the `MedicationScheduleDTO` array for the new cadence model. Emits
+    /// only keys the accepted `MedicationScheduleInput` declares: `timesOfDay` +
+    /// `rrule` / `rollingIntervalDays` + `reminderGraceMinutes` + `scheduleType`
+    /// + the cyclic pair. One-shot and PRN emit a single schedule row; the
+    /// calendar/rolling kinds carry every time in one row's `timesOfDay` array
+    /// (the server fans them out per matched day).
+    ///
+    /// **The cyclic row now carries `scheduleType: CYCLIC`.** Without
+    /// the discriminator the published schema says the two week counts are
+    /// "ignored otherwise", so a cyclic save was created as a plain SCHEDULED
+    /// row that the create route then stamped `rrule = "FREQ=DAILY"`.
+    ///
+    /// **H3 — every rebuilt row carries the served `label` and `dose` of its
+    /// dose time** (`slotEchoes`). The REPLACE writes `null` for both when a
+    /// row omits them, so a time edit used to wipe the web's per-slot dose
+    /// text. Slots that disagree on either fan out one row per slot, like
+    /// disagreeing `unitsPerDose`.
+    static func buildSchedules(
+        value: CadenceValue,
+        times: [TimeOfDay],
+        graceMinutes: Int?,
+        calendar: Calendar = .current,
+        existingDoseWindows: [MedicationDoseWindowDTO]? = nil,
+        slotUnitsPerDose: [String: Double] = [:],
+        slotEchoes: [String: MedicationScheduleRows.SlotEcho] = [:]
+    ) -> [MedicationScheduleDTO] {
+        buildRows(
+            value: value,
+            times: times,
+            graceMinutes: graceMinutes,
+            existingDoseWindows: existingDoseWindows,
+            slotUnitsPerDose: slotUnitsPerDose,
+            slotEchoes: slotEchoes
+        )
+        .map { $0.echoing(slotEchoes[$0.windowStart]) }
+    }
+
     /// The user's RAW per-slot `unitsPerDose` intent, keyed by the `HH:mm` dose
     /// time — the shape an edit surface holds between prefill and save.
     ///
@@ -587,11 +646,13 @@ extension MedicationCadenceLogic {
     /// picking one value for all of them.
     static func slotGroups(
         _ times: [String],
-        slotUnitsPerDose: [String: Double]
+        slotUnitsPerDose: [String: Double],
+        slotEchoes: [String: MedicationScheduleRows.SlotEcho] = [:]
     ) -> [(times: [String], unitsPerDose: Double?)] {
         guard let first = times.first else { return [(times: [], unitsPerDose: nil)] }
         let shared = slotUnitsPerDose[first]
-        if times.allSatisfy({ slotUnitsPerDose[$0] == shared }) {
+        let sharedEcho = slotEchoes[first]
+        if times.allSatisfy({ slotUnitsPerDose[$0] == shared && slotEchoes[$0] == sharedEcho }) {
             return [(times: times, unitsPerDose: shared)]
         }
         return times.map { (times: [$0], unitsPerDose: slotUnitsPerDose[$0]) }

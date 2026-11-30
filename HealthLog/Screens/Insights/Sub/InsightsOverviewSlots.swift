@@ -35,59 +35,43 @@ struct InsightsOverviewHeader: View {
     let onAskCoach: () -> Void
 
     @Environment(InsightsTargetsStore.self) private var insightsTargetsStore
-    @Environment(BackendAvailability.self) private var backend
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        // DRIFT-2 — route through the canonical `InsightsPageHeader` so the
-        // overview shares ONE header primitive with the metric / Mood pages.
-        InsightsPageHeader(
+        // The canonical `HLTabHeader` with typed actions: one glass group in
+        // the fixed order (page setting, coach), like every Insights page.
+        HLTabHeader(
             "Insights",
-            accessibilityIdentifierSuffix: "overview"
-        ) {
-            // W-NATIVE-REORDER — single always-on customise button, the SHARED
-            // equal-sized header circle. Shown only when there are targets.
-            if !insightsTargetsStore.targets.isEmpty {
-                InsightsHeaderActionCircle(
-                    systemImage: "slider.horizontal.3",
-                    accessibilityLabelText: String(localized: "Customise insights"),
-                    accessibilityHintText: String(localized: "Reorder, add, or remove tiles"),
-                    accessibilityIdentifier: "insights.header.customiseMenu"
-                ) {
-                    onCustomize()
-                }
-            }
+            titleIdentifier: "insights.page.header.title.overview",
+            actions: headerActions
+        )
+    }
 
-            // DRIFT-3 — the Coach affordance is the SAME monochrome, STATIC
-            // `InsightsHeaderActionCircle(sparkles)` used on every other Insights
-            // header. Task #53 — shown in `.onDevice` + `.online`.
-            // #115 · 0.2 — and only while the server's `coach` capability
-            // offers an entry point (`appContainer.offersCoach`).
-            if aiSurfacesVisible, appContainer.offersCoach {
-                InsightsHeaderActionCircle(
-                    systemImage: "sparkles",
-                    accessibilityLabelText: String(localized: "Ask the coach"),
-                    accessibilityIdentifier: "InsightsScreen.askCoachCollapsedCoin.header"
-                ) {
-                    // Y9-E — Quick-Launch to Chat.
-                    onAskCoach()
-                }
-                .transition(reduceMotion ? .identity : .opacity)
-            } else if coachReengageAvailable {
-                // b182 (F1) — Coach suppressed but a server provider exists and
-                // consent is missing/declined. Offer a re-engage entry in the SAME
-                // header slot so the surface is never a silent dead end.
-                InsightsHeaderActionCircle(
-                    systemImage: "sparkles",
-                    accessibilityLabelText: String(localized: "Enable the coach"),
-                    accessibilityHintText: String(localized: "Opens the assistant consent choice"),
-                    accessibilityIdentifier: "InsightsScreen.enableCoachCoin.header"
-                ) {
-                    reengageCoach()
-                }
-                .transition(reduceMotion ? .identity : .opacity)
-            }
+    private var headerActions: HLTabHeaderActions {
+        var items: [HLTabHeaderAction] = []
+        // Customising the overview, only when there are targets to show.
+        if !insightsTargetsStore.targets.isEmpty {
+            items.append(.settings(label: "Customise insights", identifier: "insights.header.customiseMenu") {
+                onCustomize()
+            })
         }
+        // The coach while its capability offers an entry point; with the
+        // coach held back for a missing consent, the same place offers to
+        // turn it on, so the surface is never a dead end.
+        if aiSurfacesVisible, appContainer.offersCoach {
+            items.append(.coach(identifier: "InsightsScreen.askCoachCollapsedCoin.header") {
+                onAskCoach()
+            })
+        } else if coachReengageAvailable {
+            items.append(HLTabHeaderAction(
+                role: .coach,
+                systemImage: "sparkles",
+                label: "Enable the coach",
+                identifier: "InsightsScreen.enableCoachCoin.header",
+                isSelected: false,
+                kind: .button { reengageCoach() }
+            ))
+        }
+        return HLTabHeaderActions(items)
     }
 
     // Gates duplicated here (not shared with the Coach slot) so their
@@ -103,10 +87,11 @@ struct InsightsOverviewHeader: View {
         _ = container.aiConsentStore.revision
         let provider = container.resolvedAIProvider
         return InsightsScreen.isCoachReengageAvailable(
+            consent: container.aiCapabilityGate.account?.consent,
+            provider: container.aiCapabilityGate.account?.provider,
             aiMode: container.aiMode,
             coachCapability: container.aiCapabilityGate.reportsCapabilities
                 ? container.aiCapabilityGate.state(.coach) : nil,
-            hasServer: backend.hasServer,
             resolvedProvider: provider,
             hasConsentForProvider: container.aiConsentStore.hasConsent(for: provider),
             isServerManagedAvailable: container.aiProviderStore.config?.usesProviderOpaqueAIConsent == true,
@@ -131,18 +116,19 @@ struct InsightsCoachSlot: View {
     let appContainer: AppContainer?
 
     @Environment(SettingsStore.self) private var settings
-    @Environment(BackendAvailability.self) private var backend
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        if coachReengageAvailable, !settings.coachHeroDismissed {
-            // b182 (F1) — calm re-engage card when the Coach is suppressed but a
+        if coachReengageAvailable, !settings.coachHeroDismissed, !consentRequestDismissed {
+            // Calm re-engage card when the Coach is suppressed but a
             // server provider exists and consent is missing/declined.
-            CoachReengageCard(action: { reengageCoach() })
+            // #203: put away for the account, like the web's tile.
+            CoachReengageCard(action: { reengageCoach() }, onDismiss: dismissConsentRequest)
                 .transition(reduceMotion ? .identity : .opacity)
+                .task { await appContainer?.dismissedHintsStore.refresh() }
         }
 
-        // ── COACH CADENCE SUGGESTIONS — proactive accept/dismiss cards (#30). ──
+        // ── COACH CADENCE SUGGESTIONS — proactive accept/dismiss cards. ──
         // Calm cards (NOT the colourful hero); the store owns opt-in + module +
         // online gating and self-suppresses when there is nothing to offer.
         if coachModuleEnabled, appContainer.offersCoach, let cadenceStore = appContainer?.coachCadenceSuggestionsStore {
@@ -155,24 +141,25 @@ struct InsightsCoachSlot: View {
 
     // register on THIS leaf — see file header).
 
-    /// #30 — the in-overview Coach affordances respect the `coach` module.
+    /// The in-overview Coach affordances respect the `coach` module.
     private var coachModuleEnabled: Bool {
         guard let gate = appContainer?.moduleGate else { return true }
         _ = gate.modules
         return gate.isEnabled(.coach)
     }
 
-    /// b182 (F1) — gates the Coach re-engage affordance. Tracks `revision` so it
+    /// Gates the Coach re-engage affordance. Tracks `revision` so it
     /// re-evaluates the moment a grant lands.
     private var coachReengageAvailable: Bool {
         guard let container = appContainer else { return false }
         _ = container.aiConsentStore.revision
         let provider = container.resolvedAIProvider
         return InsightsScreen.isCoachReengageAvailable(
+            consent: container.aiCapabilityGate.account?.consent,
+            provider: container.aiCapabilityGate.account?.provider,
             aiMode: container.aiMode,
             coachCapability: container.aiCapabilityGate.reportsCapabilities
                 ? container.aiCapabilityGate.state(.coach) : nil,
-            hasServer: backend.hasServer,
             resolvedProvider: provider,
             hasConsentForProvider: container.aiConsentStore.hasConsent(for: provider),
             isServerManagedAvailable: container.aiProviderStore.config?.usesProviderOpaqueAIConsent == true,
@@ -181,7 +168,7 @@ struct InsightsCoachSlot: View {
         )
     }
 
-    /// b182 (F1) — re-opens the consent choice for a suppressed Coach.
+    /// Re-opens the consent choice for a suppressed Coach.
     private func reengageCoach() {
         appContainer?.aiConsentStore.requestExplicitPrompt()
     }
@@ -207,12 +194,11 @@ struct InsightsWellnessScoresSlot: View {
     let onSelectMood: () -> Void
 
     @Environment(DerivedInsightsStore.self) private var derivedInsightsStore
-    @Environment(BackendAvailability.self) private var backend
 
     var body: some View {
-        if backend.hasServer, InsightsOverviewGate.isVisible(.wellnessScores, appContainer) {
+        if InsightsOverviewGate.isVisible(.wellnessScores, appContainer) {
             InsightsServerDerivedOverview(
-                // I-2 — full list (incl. insufficient arms) for the score-ring gate.
+                // Full list (incl. insufficient arms) for the score-ring gate.
                 derivedMetricsAll: derivedInsightsStore.metrics,
                 onSelectMetric: onSelectMetric,
                 onSelectMood: onSelectMood,
@@ -226,13 +212,8 @@ struct InsightsWellnessScoresSlot: View {
                 // reads the store at all, keeping its invalidation scope minimal.
                 showsCorrelations: false
             )
-
-            // v0.14.1 — warm-in-flight placeholder, self-suppressing the instant a
-            // score lands. Never a spinner. 1.4 B2: the shape of the score tiles
-            // instead of a loose grey sentence under the section.
-            if derivedInsightsStore.warming, derivedInsightsStore.presentable.isEmpty {
-                InsightsScoreCardsSkeleton()
-            }
+            // The warm-in-flight placeholder stands with the score head
+            // (`InsightsScoreHeadSlot`), at the top of the page.
         }
     }
 }
@@ -243,10 +224,9 @@ struct InsightsSignalsSlot: View {
     let appContainer: AppContainer?
 
     @Environment(DerivedInsightsStore.self) private var derivedInsightsStore
-    @Environment(BackendAvailability.self) private var backend
 
     var body: some View {
-        if backend.hasServer, InsightsOverviewGate.isVisible(.signals, appContainer) {
+        if InsightsOverviewGate.isVisible(.signals, appContainer) {
             InsightsSignalsOfTheDaySection(metrics: derivedInsightsStore.metrics)
         }
     }
@@ -254,7 +234,7 @@ struct InsightsSignalsSlot: View {
 
 // MARK: - Tagesbriefing slot (DailyBriefingStore + NarrativeStore + module gate)
 
-/// Owns the TAGESBRIEFING heading + flowing-grey prose (the overall
+/// Owns the TAGESBRIEFING heading + its card of running text (the overall
 /// health-status narrative: AI briefing summary, else the deterministic period
 /// narrative fallback). Reads `DailyBriefingStore.summary` + `NarrativeStore` +
 /// the `insights` module gate here (the one AI-text slot that keeps it until the
@@ -267,23 +247,106 @@ struct InsightsDailyBriefingSlot: View {
     @Environment(NarrativeStore.self) private var narrativeStore
 
     var body: some View {
-        if InsightsOverviewGate.insightsModuleEnabled(appContainer), let report = generalHealthReportText {
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                // Flush drops the header inset so the heading shares the prose
-                // body's leading edge.
-                InsightsSectionHeader("insights.overview.dailyBriefing.title", flush: true)
-                Text(report)
-                    .font(.hlBody)
-                    .foregroundStyle(HLText.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("insights.overview.generalHealthReport")
+        if InsightsOverviewGate.insightsModuleEnabled(appContainer) {
+            switch content {
+            case let .briefing(text):
+                Group {
+                    HLSectionHeader("insights.overview.dailyBriefing.title", rank: .area)
+                    HLCard { prose(text) }
+                }
+            case let .empty(state):
+                Group {
+                    HLSectionHeader("insights.overview.dailyBriefing.title", rank: .area)
+                    emptyState(state)
+                        .accessibilityIdentifier("insights.overview.dailyBriefing.empty")
+                }
+            case let .review(text, period):
+                // N2: the period review is not the daily briefing. It stands
+                // under its own name, as on the web ("In review", "This week").
+                Group {
+                    HLSectionHeader("insights.overview.review.title", rank: .area)
+                    HLCard {
+                        VStack(alignment: .leading, spacing: HLSpace.xs) {
+                            reviewCaption(period)
+                                .hlText(.note)
+                            prose(text)
+                        }
+                    }
+                }
+            case .nothing:
+                EmptyView()
             }
         }
     }
 
-    /// The real daily briefing paragraph when present, else the period narrative
-    /// (week → month) which carries a deterministic server fallback so it is
-    /// populated even for a provider-less account. `nil` → render nothing.
+    /// #1499 / M1: what stands under "Daily briefing" without a briefing.
+    /// Same words as the web card (`insights.dailyBriefing.*`). Generating is
+    /// the person's explicit choice, never a side effect of opening the screen.
+    @ViewBuilder
+    private func emptyState(_ state: DailyBriefingEmptyState) -> some View {
+        switch state {
+        case .preparing:
+            HLInlineProgress("insights.dailyBriefing.preparing")
+        case let .failed(failureClass):
+            HLEmptyState(
+                icon: "sparkles",
+                title: "insights.dailyBriefing.failed.title",
+                message: Self.failureHint(failureClass)
+            ) { generateButton("insights.dailyBriefing.retry") }
+        case .withheld:
+            HLEmptyState(
+                icon: "sparkles",
+                title: "insights.dailyBriefing.withheld.title",
+                message: "insights.dailyBriefing.withheld.ungrounded"
+            ) { generateButton("insights.dailyBriefing.retry") }
+        case .none:
+            HLEmptyState(
+                icon: "sparkles",
+                title: "insights.dailyBriefing.empty.title",
+                message: "insights.dailyBriefing.empty.body"
+            ) { generateButton("insights.dailyBriefing.generate") }
+        }
+    }
+
+    private func generateButton(_ title: LocalizedStringKey) -> some View {
+        HLButton(title, systemImage: "sparkles", variant: .secondary, isLoading: briefingStore.isGenerating) {
+            Task { await briefingStore.refresh() }
+        }
+        .accessibilityIdentifier("insights.overview.dailyBriefing.generate")
+    }
+
+    /// The web's choice of hint by failure class (`daily-briefing.tsx`).
+    static func failureHint(_ failureClass: String?) -> LocalizedStringKey {
+        switch failureClass {
+        case "timeout": "insights.dailyBriefing.failed.timeout"
+        case "auth": "insights.dailyBriefing.failed.provider"
+        case "rate-limit": "insights.dailyBriefing.failed.rateLimit"
+        default: "insights.dailyBriefing.failed.generic"
+        }
+    }
+
+    /// "This week" or "This month" under the review heading.
+    private func reviewCaption(_ period: NarrativeDTO.Period) -> Text {
+        period == .week ? Text("insights.overview.review.week") : Text("insights.overview.review.month")
+    }
+
+    private func prose(_ text: String) -> some View {
+        HLProseBlock(text)
+            .accessibilityIdentifier("insights.overview.generalHealthReport")
+    }
+
+    private enum Content {
+        case briefing(String)
+        case empty(DailyBriefingEmptyState)
+        case review(String, NarrativeDTO.Period)
+        case nothing
+    }
+
+    /// The real daily briefing paragraph when present (`paragraphContent`).
+    /// Without one, #1499: an honest empty state (preparing, failed, withheld,
+    /// or "no briefing yet" with an explicit generate action). Only when no
+    /// state applies (no read yet, no AI provider) does the period narrative
+    /// (week, then month) stand in, labelled as the review it is (N2).
     ///
     /// **2026-07-18 fix:** this slot used `briefingStore.summary` directly, which
     /// skips `briefing?.paragraph` — so the "Tagesbriefing" heading rendered the
@@ -291,60 +354,12 @@ struct InsightsDailyBriefingSlot: View {
     /// daily briefing ("Guten Abend <Name>, Beobachtungstag"). `paragraphContent`
     /// prefers the strict `dailyBriefing.paragraph` (delivered un-gated via the
     /// dashboard snapshot) and only then falls back to `summary`.
-    private var generalHealthReportText: String? {
-        if let paragraph = briefingStore.paragraphContent { return paragraph }
-        if let week = narrativeStore.narrative(for: .week)?.text { return week }
-        return narrativeStore.narrative(for: .month)?.text
-    }
-}
-
-// MARK: - Empty / error slot (InsightsStore + Backend)
-
-/// Owns the standalone cloud-derived placeholder + the empty / error states.
-/// Reads `InsightsStore` + `Backend` (+ `AuthStore` for the connect CTA) here so
-/// a digest refresh invalidates ONLY this slot.
-struct InsightsEmptyErrorSlot: View {
-    @Environment(InsightsStore.self) private var store
-    @Environment(BackendAvailability.self) private var backend
-    @Environment(AuthStore.self) private var authStore
-    @Environment(MeasurementsStore.self) private var measurementsStore
-
-    var body: some View {
-        // Standalone: the server-generated insight layer has no on-device
-        // equivalent. One calm placeholder with the shared "Server verbinden" CTA.
-        if !backend.canShowCloudInsights {
-            HLCloudDerivedPlaceholder(
-                surfaceName: String(localized: "cloud_derived.surface.insights"),
-                onConnect: { authStore.beginServerPairing() }
-            )
-        }
-
-        // Empty + Error states. Server-derived → paired only; in standalone the
-        // placeholder already represents the absent server layer.
-        if backend.canShowCloudInsights {
-            if let emptyState {
-                InsightsEmptyStateCard(state: emptyState)
-            }
-            if let error = store.error {
-                InsightsErrorCard(error: error) {
-                    Task { await store.refresh() }
-                }
-            }
-        }
-    }
-
-    /// F1 — empty only when the server has answered with no cards and there is
-    /// no recorded data (see ``InsightsEmptyState``).
-    private var emptyState: InsightsEmptyState? {
-        let serverCount = store.comprehensive?.digest?.totalMeasurements ?? 0
-        return InsightsEmptyState.resolve(
-            hasServer: backend.canShowCloudInsights,
-            hasDeliveredCards: store.hasDeliveredCards,
-            cardsEmpty: store.cards.isEmpty,
-            isLoading: store.isLoading,
-            hasError: store.error != nil,
-            hasRecordedData: serverCount > 0 || !measurementsStore.recent.isEmpty
-        )
+    private var content: Content {
+        if let paragraph = briefingStore.paragraphContent { return .briefing(paragraph) }
+        if let state = briefingStore.emptyState { return .empty(state) }
+        if let week = narrativeStore.narrative(for: .week)?.text { return .review(week, .week) }
+        if let month = narrativeStore.narrative(for: .month)?.text { return .review(month, .month) }
+        return .nothing
     }
 }
 
@@ -373,28 +388,54 @@ struct InsightsOverviewBody: View {
     @Environment(HealthScoreStore.self) private var healthScoreStore
     @Environment(InsightsTargetsStore.self) private var insightsTargetsStore
     @Environment(MoodStore.self) private var moodStore
-    /// Parity Build 4 · 4.5 — the server-first overview SECTION arrangement
+    /// The server-first overview SECTION arrangement
     /// (which blocks show, in what order). Read here, on the composition owner,
     /// so a section edit re-lays-out the column and nothing else.
     @Environment(InsightsLayoutStore.self) private var layoutStore
 
     var body: some View {
-        let skeleton = isShowingInitialSkeleton
-        if skeleton {
+        // First paint, nothing recorded at all, or the overview: the empty
+        // state stands in the free area like on every page of the pager.
+        HLStateContainer(phase) {
             // First-paint shape-aware placeholder.
             InsightsSkeletonContent()
-        } else {
+        } empty: {
+            HLEmptyState(
+                icon: "sparkles",
+                title: "No insights yet",
+                message: "Insights appear once enough data is logged — capture more measurements."
+            )
+            .accessibilityIdentifier("insights.empty")
+        } content: {
             loadedContent
+        }
+        // A failed refresh is the shared banner above the overview, which
+        // stays in place below it.
+        .hlErrorBannerOverlay(error: store.error) {
+            Task { await store.refresh() }
         }
         // The shared sync footer: real states only (1.4 decision 3). The
         // first-login hint is the `FirstLoginSyncBanner`'s, not a second line.
         HLSyncStatusFooter(screenLoading: store.isLoading)
     }
 
+    private var phase: HLLoadPhase {
+        if isShowingInitialSkeleton { return .loading }
+        let serverCount = store.comprehensive?.digest?.totalMeasurements ?? 0
+        let empty = InsightsEmptyState.resolve(
+            hasDeliveredCards: store.hasDeliveredCards,
+            cardsEmpty: store.cards.isEmpty,
+            isLoading: store.isLoading,
+            hasError: store.error != nil,
+            hasRecordedData: serverCount > 0 || !measurementsStore.recent.isEmpty
+        )
+        return empty == .needsData ? .empty : .loaded
+    }
+
     /// The ordered zones, each a store-scoped leaf so a mutation invalidates
     /// only that zone (see file header).
     ///
-    /// **Parity Build 4 · 4.5 — the order and the membership are now the
+    /// **The order and the membership are now the
     /// operator's**, read from the server-first `sections` slice instead of
     /// being hardcoded here. Web has had this since v1.15.11; iOS had no
     /// `sections` concept at all, so the whole arrangement surface was
@@ -402,14 +443,19 @@ struct InsightsOverviewBody: View {
     ///
     /// The quiet Coach block is deliberately outside the customizable region.
     /// Correlations are also anchored: they follow the complete server-owned
-    /// section list so they always sit below Vitalwerte. The empty/error slot
-    /// likewise always trails.
+    /// section list so they always sit below Vitalwerte. A failed load is the
+    /// banner above the column, not a slot in it.
     ///
     /// Every section still self-gates on its own data, so an enabled section
     /// with nothing to say renders nothing — visibility here is permission, not
     /// obligation.
     @ViewBuilder
     private var loadedContent: some View {
+        // ── The three score rings, fixed above every section (server 1.50):
+        // Readiness, Sleep score, Health score. Not a section, so hiding
+        // "Your health scores" cannot take them away. ──
+        InsightsScoreHeadSlot(appContainer: appContainer, onSelectMetric: onSelectMetric, onSelectMood: onSelectMood)
+
         // ── Quiet Coach re-engagement + cadence suggestions. ──
         InsightsCoachSlot(appContainer: appContainer)
 
@@ -420,9 +466,6 @@ struct InsightsOverviewBody: View {
         // Available without competing with the primary health hierarchy. The
         // block itself owns a collapsed-by-default disclosure.
         InsightsCorrelationsSlot(appContainer: appContainer, onSelectMetric: onSelectMetric)
-
-        // ── Standalone placeholder + empty / error states (anchored last). ──
-        InsightsEmptyErrorSlot()
     }
 
     /// One overview section by its server id. The case order below is the
@@ -532,7 +575,7 @@ enum InsightsOverviewDataSlot: CaseIterable {
 /// `.modules` inside a slot's `body` tracks it on THAT slot).
 enum InsightsOverviewGate {
     /// Whether a data slot may render: its owning module is on, or it has none.
-    /// Fail-open when no gate is wired or the map is absent (#30).
+    /// Fail-open when no gate is wired or the map is absent.
     @MainActor
     static func isVisible(_ slot: InsightsOverviewDataSlot, gate: ModuleGate?) -> Bool {
         guard let key = slot.owningModule, let gate else { return true }
@@ -549,7 +592,7 @@ enum InsightsOverviewGate {
     /// overview slot that shows AI-written text. It keeps its 1.0.3 gate until
     /// the `ai` capability model (`/api/auth/me` `ai.capabilities.briefing`)
     /// replaces it. Never gate a data slot on this; use ``isVisible(_:gate:)``.
-    /// Fail-open when the map is absent (#30).
+    /// Fail-open when the map is absent.
     @MainActor
     static func insightsModuleEnabled(_ appContainer: AppContainer?) -> Bool {
         guard let gate = appContainer?.moduleGate else { return true }

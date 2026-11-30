@@ -6,23 +6,22 @@ import Foundation
 // for file-length discipline; pure movement plus the two order helpers.
 
 public extension DashboardWidgetLayout {
-    /// **v1.27.7 — set the hero score-ring selection.** Returns a layout that
-    /// carries `selectedScoreRings` (deduped, clamped to
-    /// ``ScoreRingID/maxSelected``, order-preserving) so the widgets PUT SENDS
-    /// the field — the one path that actually changes the server's stored
-    /// choice. Every OTHER helper leaves `selectedScoreRings == nil` (omitted →
-    /// preserved). Widgets + version are carried through untouched.
+    /// **v1.27.7 — set the hero score-ring selection.** Returns the whole
+    /// layout with the new `selectedScoreRings` (deduped, clamped to
+    /// ``ScoreRingID/maxSelected``, order-preserving). Its save sends the
+    /// field (``wireBody(sending:)``); every other save leaves it out, so the
+    /// server keeps the stored choice.
     func settingSelectedScoreRings(_ ids: [ScoreRingID]) -> DashboardWidgetLayout {
         settingScoreRings(selected: ids, heroOrder: nil)
     }
 
-    /// **Parity Build 4 · 4.8 — set the selection AND/OR the hero ring order.**
+    /// **Set the selection AND/OR the hero ring order.**
     ///
     /// One helper for both fields because the ring editor commits them
     /// together: dropping a ring from the selection must also drop it from the
     /// order, and both belong in the SAME PUT so the server never sees a
-    /// half-applied edit. `heroOrder: nil` keeps the previous behaviour (send
-    /// the selection only, server preserves the stored order); a non-nil order
+    /// half-applied edit. `heroOrder: nil` leaves the order as it stands (the
+    /// save sends the selection only, the server keeps its order); a non-nil order
     /// is reconciled against the new selection first, so an id the user just
     /// deselected can never survive in the order.
     func settingScoreRings(
@@ -33,7 +32,7 @@ public extension DashboardWidgetLayout {
         let deduped = Array(
             selected.filter { seen.insert($0).inserted }.prefix(ScoreRingID.maxSelected)
         )
-        // #115 B6 — a ring id this build cannot name (a newer server's ring) is
+        // A ring id this build cannot name (a newer server's ring) is
         // carried back verbatim while the cap leaves room, instead of being
         // silently deselected by an edit that never showed it. The person's own
         // choice among the rings they can see comes first.
@@ -41,9 +40,7 @@ public extension DashboardWidgetLayout {
             unknownRawValues(selectedScoreRings) { ScoreRingID(rawValue: $0) != nil }
                 .prefix(max(0, ScoreRingID.maxSelected - deduped.count))
         )
-        return DashboardWidgetLayout(
-            version: version,
-            widgets: widgets,
+        return changing(
             selectedScoreRings: deduped.map(\.rawValue) + unknownKept,
             heroRingOrder: heroOrder.map { order in
                 let known = HeroRingID.resolved(order: order, selected: deduped).map(\.rawValue)

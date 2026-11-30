@@ -105,10 +105,10 @@ struct ServerV1392ContractTests {
         #expect(rail[0].kindToken == .preventiveCare)
         #expect(rail[1].body == "Dr. Weber — today")
         #expect(rail[2].body == "Routine check-up — tomorrow")
-        // A visit renders without a kind icon, is not dismissible, and keeps its
+        // A visit carries its kind glyph (N4), is not dismissible, and keeps its
         // one action (the rail is keyed by position, so two items of one kind
         // are two cards).
-        #expect(rail[1].kindToken == nil)
+        #expect(rail[1].kindToken == .upcomingVisit)
         #expect(!rail[1].isDismissible)
         #expect(rail[1].boundedActions.map(\.intent) == ["checkup.view"])
     }
@@ -124,7 +124,8 @@ struct ServerV1392ContractTests {
          "sync_issue","milestone","ecg_new_recording","tension_window","same_time_baseline","upcoming_visit"]}
         """#
         let stored = try JSONDecoder.hlDefault.decode(DashboardWidgetLayout.self, from: Data(json.utf8))
-        #expect(stored.resolvedEnabledHeroItemKinds == HeroItemKind.allCases)
+        // Everything this build knows but `feature_offer`, which came later (1.50).
+        #expect(stored.resolvedEnabledHeroItemKinds == HeroItemKind.allCases.filter { $0 != .featureOffer })
 
         let next = stored.settingEnabledHeroItemKinds(HeroItemKind.allCases.filter { $0 != .milestone })
         let body = try #require(

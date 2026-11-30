@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// v0.11 W22-W1 — the web-mirror Insights tab strip.
+/// The web-mirror Insights tab strip.
 ///
 /// Mirrors the web `<InsightsTabStrip>` (`src/components/insights/insights-tab-
 /// strip.tsx`): a horizontally-scrollable row of pills, the first always
@@ -28,7 +28,12 @@ struct InsightsMetricTabStrip: View {
     /// container so the content area can switch off the same value.
     @Binding var selection: InsightsTabSelection
 
-    /// V0150 — the FROZEN ordered selection list shared verbatim with the
+    /// The pill to show chosen when it is not the selection: the page a
+    /// swipe is passing (``InsightsPagerModel/stripSelection``). A tap still
+    /// writes `selection`.
+    var shownSelection: InsightsTabSelection?
+
+    /// The FROZEN ordered selection list shared verbatim with the
     /// container's swipe pager (`InsightsContainerScreen.pagerOrder`). The strip
     /// renders pills from EXACTLY this list (only folding grouped metrics into
     /// category pills), so the highlighted pill and the visible page can never
@@ -46,7 +51,7 @@ struct InsightsMetricTabStrip: View {
     /// `selection` via the pager), so only a deliberate pill tap animates a reset.
     var onPillTap: (InsightsTabSelection) -> Void = { _ in }
 
-    /// v0.14.1 — tapped the trailing "customise" affordance at the strip's end.
+    /// Tapped the trailing "customise" affordance at the strip's end.
     /// Opens the strip-customise sheet (reorder + show/hide metric tabs). The
     /// affordance only renders when this is wired (defaults to a no-op so the
     /// existing previews + any non-customisable embed compile unchanged AND the
@@ -69,66 +74,183 @@ struct InsightsMetricTabStrip: View {
     /// single-line and no taller than a pill — so it displaces nothing, and the
     /// horizontal room it uses is room the short strip was not using anyway.
     var availabilityNote: String?
+    /// The measure the HRV page shows: its pill and menu entry name that one
+    /// (SDNN and RMSSD carry different names, #204).
+    var hrvShownAs: MetricKind = .hrv
 
-    /// A11Y (audit-v0162 §5) — gates the imperative scroll-into-view animation
-    /// on selection change so the highlighted pill jumps instead of sliding when
-    /// Reduce Motion is on (the `.hlAnimation` on the strip already honours it).
+    /// `true` while the strip belongs to the pager's visible page. A strip
+    /// that becomes visible stands at the selected chip again, whatever it
+    /// showed while its page was out of view.
+    var isOnVisiblePage = true
+    /// Extra room before the first pill and after the last, where the strip
+    /// runs past the page's column to the edges of a wide window: the first
+    /// pill still starts on the column's edge.
+    var edgeInset: CGFloat = 0
+
+    /// Where the pager stands, for the indicator that travels with it;
+    /// `nil` (a preview, an embed without a pager) rests it on the selection.
+    var indicator: InsightsStripIndicatorModel?
+
+    /// Gates the strip's own slide to a pill out of view: with Reduce Motion
+    /// the strip jumps there instead.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) var dynamicTypeSize
+
+    /// The strip's visible width, so no single pill outgrows the screen at
+    /// the largest text sizes.
+    @State var stripWidth: CGFloat = 0
+    /// Which ends of the strip are cut right now; only those fade.
+    @State private var cutLeading = false
+    @State private var cutTrailing = true
+    /// The strip's own scroll position, moved only when the chosen pill
+    /// would otherwise stand out of view.
+    @State private var position = ScrollPosition(edge: .leading)
+    /// Offset, width and pill frames as last seen. Not observed: the strip
+    /// asks it when the selection moves and is never run by it.
+    @State private var scrollState = InsightsStripScrollState()
+
+    /// The coordinate space of the strip's content, in which the pills'
+    /// frames are measured.
+    private nonisolated static let contentSpace = "insights.tabStrip.content"
+
+    /// The pill drawn as chosen, and the one the strip keeps in view.
+    private var shown: InsightsTabSelection {
+        shownSelection ?? selection
+    }
 
     var body: some View {
-        ScrollViewReader { proxy in
-            // A single horizontal row: Übersicht · flat metrics · category MENU
-            // pills (tap → native selection menu of the category's members) ·
-            // special pages. Picking a menu member drives the pager via
-            // `selectPill`; the contiguous swipe order is owned by the pager and
-            // untouched here.
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: HLSpace.sm) {
-                    ForEach(stripEntries, id: \.self) { entry in
-                        stripPill(for: entry)
-                            .id(scrollAnchor(for: entry))
-                    }
-                    if let onCustomize {
-                        customizePill(action: onCustomize)
-                    }
-                    if let availabilityNote {
-                        Text(availabilityNote)
-                            .font(.hlSubhead)
-                            .foregroundStyle(HLText.secondary)
-                            // Single line by construction: this rides the pills'
-                            // row and may never be the thing that makes it taller.
-                            .lineLimit(1)
-                            .padding(.horizontal, HLSpace.md)
-                            .padding(.vertical, HLSpace.sm)
-                    }
+        let entries = stripEntries
+        // A single horizontal row: Übersicht · flat metrics · category MENU
+        // pills (tap → native selection menu of the category's members) ·
+        // special pages. Picking a menu member drives the pager via
+        // `selectPill`; the contiguous swipe order is owned by the pager and
+        // untouched here.
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: HLSpace.sm) {
+                ForEach(Array(entries.enumerated()), id: \.element) { index, entry in
+                    stripPill(for: entry)
+                        .anchorPreference(key: InsightsPillFrameKey.self, value: .bounds) { [index: $0] }
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { frame in
+                            scrollState.frames[index] = frame
+                        }
                 }
-                .padding(.horizontal, HLSpace.lg)
-                .padding(.vertical, HLSpace.sm)
-            }
-            .scrollClipDisabled()
-            // W29 — when a SWIPE moves the selection, scroll the matching pill into
-            // view so the strip's highlighted pill never drifts off-screen.
-            //
-            // v0153 I2 — `anchor: nil` (minimal scroll to make the pill visible)
-            // REPLACES the old `.leading` yank. With the pager now
-            // category-contiguous the active member's owning-category pill no longer
-            // sits at the far left of the strip, so left-aligning it teleported the
-            // strip back to "Vitalwerte" on every later-member swipe (the operator's
-            // "thrown back" bug). A minimal scroll only nudges when the pill is
-            // genuinely off-screen and never yanks an already-visible pill leftward.
-            .onChange(of: selection) { _, newValue in
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.22)) {
-                    proxy.scrollTo(scrollAnchor(forSelection: newValue), anchor: nil)
+                if let onCustomize {
+                    customizePill(action: onCustomize)
+                }
+                if let availabilityNote {
+                    Text(availabilityNote)
+                        .hlText(.factLabel)
+                        // Single line by construction: this rides the pills'
+                        // row and may never be the thing that makes it taller.
+                        .lineLimit(1)
+                        .padding(.horizontal, HLSpace.md)
+                        .padding(.vertical, HLSpace.sm)
                 }
             }
+            .padding(.horizontal, HLLayout.pageMargin + edgeInset)
+            .padding(.vertical, HLSpace.sm)
+            // The one filled capsule, over the pills and under no finger: it
+            // travels with the pager, and only it is drawn while it does.
+            .overlayPreferenceValue(InsightsPillFrameKey.self) { anchors in
+                GeometryReader { proxy in
+                    InsightsStripIndicator(
+                        frames: anchors.mapValues { proxy[$0] },
+                        labels: entries.map { indicatorLabel($0) },
+                        entryIndexByPage: InsightsStripGeometry.entryIndexByPage(
+                            order: orderedSelections,
+                            entries: entries
+                        ),
+                        selectedPage: orderedSelections.firstIndex(of: shown) ?? 0,
+                        stripWidth: stripWidth,
+                        model: indicator
+                    )
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+            .coordinateSpace(.named(Self.contentSpace))
         }
-        .hlAnimation(.easeInOut(duration: 0.22), value: selection)
+        .scrollPosition($position)
+        .scrollClipDisabled()
+        // The strip fades out where a chip runs out of view, so it reads
+        // as "more this way" instead of a cut piece ("⌄" alone at the
+        // edge looked like a control). An end at rest stays sharp.
+        .onScrollGeometryChange(for: [CGFloat].self) { geometry in
+            [geometry.contentOffset.x, geometry.containerSize.width, geometry.contentSize.width]
+        } action: { _, values in
+            scrollState.offset = values[0]
+            scrollState.viewport = values[1]
+            scrollState.content = values[2]
+            let ends = HLEdgeFade.cutEnds(offset: values[0], visible: values[1], content: values[2])
+            if ends.leading != cutLeading { cutLeading = ends.leading }
+            if ends.trailing != cutTrailing { cutTrailing = ends.trailing }
+        }
+        .hlEdgeFade(
+            length: InsightsStripLayout.fadeLength(contentInset: HLLayout.pageMargin + edgeInset),
+            leading: cutLeading,
+            trailing: cutTrailing
+        )
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { stripWidth = $0 }
+        // The strip stays where it is. It moves only when the chosen pill
+        // would stand out of view (a swipe to a page whose pill is off the
+        // edge, a deep link), and then only as far as that pill and a peek of
+        // its neighbour need: no slide to the middle on every page change.
+        .task {
+            // A strip built on a page far along (a deep link) starts with
+            // its pill in view, without animation, once the pills are laid out.
+            await Task.yield()
+            keepChosenPillInView(entries: entries, animated: false)
+        }
+        .onChange(of: shown) { _, _ in
+            keepChosenPillInView(
+                entries: stripEntries,
+                animated: Self.slidesToSelection(isOnVisiblePage: isOnVisiblePage, reduceMotion: reduceMotion)
+            )
+        }
         // W22-audit Finding #6 — expose the strip as one container of pills so
         // VoiceOver groups them as a navigable set (the iOS-idiomatic stand-in
         // for the web tablist role). The pills keep their `.isSelected`/`.isButton`
         // traits; `.contain` just gives the group a single accessible boundary.
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("insights.tabStrip")
+    }
+
+    /// Scrolls the strip just far enough that the chosen pill stands in view
+    /// (``InsightsStripGeometry/offsetToShow(pillMinX:pillMaxX:offset:viewport:content:peek:)``);
+    /// does nothing when it already does.
+    private func keepChosenPillInView(entries: [InsightsStripEntry], animated: Bool) {
+        let anchor = Self.scrollAnchor(forSelection: shown, in: entries)
+        guard let index = entries.firstIndex(where: { Self.scrollAnchor(for: $0) == anchor }),
+              let frame = scrollState.frames[index],
+              let target = InsightsStripGeometry.offsetToShow(
+                  pillMinX: frame.minX,
+                  pillMaxX: frame.maxX,
+                  offset: scrollState.offset,
+                  viewport: scrollState.viewport,
+                  content: scrollState.content
+              ) else { return }
+        if animated {
+            withAnimation(.snappy(duration: 0.25)) { position.scrollTo(x: target) }
+        } else {
+            position.scrollTo(x: target)
+        }
+    }
+
+    /// The words the indicator draws over a pill it covers: the pill's own.
+    private func indicatorLabel(_ entry: InsightsStripEntry) -> InsightsStripIndicator.Label {
+        switch entry {
+        case .overview:
+            .init(title: InsightsTabSelection.overview.pillTitle, showsChevron: false)
+        case let .flat(kind):
+            .init(title: InsightsTabSelection.metric(kind).naming(hrvShownAs: hrvShownAs).pillTitle, showsChevron: false)
+        case let .special(page):
+            .init(title: InsightsTabSelection.special(page).pillTitle, showsChevron: false)
+        case let .group(category, members):
+            .init(
+                title: Self.categoryPillTitle(category, selection: shown, members: members, hrvShownAs: hrvShownAs),
+                showsChevron: true
+            )
+        }
     }
 
     /// Q-insights-scroll — the single entry point for a pill tap. Always reports
@@ -141,7 +263,13 @@ struct InsightsMetricTabStrip: View {
         selection = sel
     }
 
-    /// W28 / v0152 I1 — the strip render model: Übersicht + flat pills + category
+    /// Whether the strip slides to a pill out of view: only the strip in
+    /// view, and only with motion allowed; otherwise it jumps there.
+    nonisolated static func slidesToSelection(isOnVisiblePage: Bool, reduceMotion: Bool) -> Bool {
+        isOnVisiblePage && !reduceMotion
+    }
+
+    /// The strip render model: Übersicht + flat pills + category
     /// pills, derived from `orderedSelections`. The swipe order (the flat pager)
     /// stays the flat `orderedSelections`; this only changes which PILLS render
     /// (a multi-member category folds to one category pill).
@@ -157,22 +285,26 @@ struct InsightsMetricTabStrip: View {
         case .overview:
             let sel = InsightsTabSelection.overview
             pill(
-                title: sel.title,
-                isSelected: selection == sel,
+                title: sel.pillTitle,
+                accessibilityTitle: sel.title,
+                isSelected: shown == sel,
                 identifier: sel.tabStripPillIdentifier
             ) { selectPill(sel) }
         case let .flat(kind):
             let sel = InsightsTabSelection.metric(kind)
+            let named = sel.naming(hrvShownAs: hrvShownAs)
             pill(
-                title: sel.title,
-                isSelected: selection == sel,
+                title: named.pillTitle,
+                accessibilityTitle: named.title,
+                isSelected: shown == sel,
                 identifier: sel.tabStripPillIdentifier
             ) { selectPill(sel) }
         case let .special(page):
             let sel = InsightsTabSelection.special(page)
             pill(
-                title: sel.title,
-                isSelected: selection == sel,
+                title: sel.pillTitle,
+                accessibilityTitle: sel.title,
+                isSelected: shown == sel,
                 identifier: sel.tabStripPillIdentifier
             ) { selectPill(sel) }
         case let .group(category, members):
@@ -205,41 +337,39 @@ struct InsightsMetricTabStrip: View {
                     Button {
                         selectPill(member)
                     } label: {
-                        if selection == member {
-                            Label(member.title, systemImage: "checkmark")
+                        let named = member.naming(hrvShownAs: hrvShownAs)
+                        if shown == member {
+                            Label(named.title, systemImage: "checkmark")
                         } else {
-                            Text(member.title)
+                            Text(named.title)
                         }
                     }
                 }
             } label: {
-                HStack(spacing: HLSpace.xs) {
-                    Text(category.label)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                    Image(systemName: "chevron.down")
-                        .font(.hlCaption.weight(.semibold))
-                }
-                .font(.hlSubhead.weight(.semibold))
-                .foregroundStyle(isActive ? HLSurface.primary : HLText.secondary)
+                InsightsPillLabel(
+                    title: Self.categoryPillTitle(category, selection: shown, members: members, hrvShownAs: hrvShownAs),
+                    showsChevron: true,
+                    stripWidth: stripWidth,
+                    color: HLText.secondary
+                )
+                // The pill at rest, as every pill of the strip.
                 .padding(.horizontal, HLSpace.md)
                 .padding(.vertical, HLSpace.sm)
                 .background {
-                    Capsule(style: .continuous)
-                        .fill(isActive ? AnyShapeStyle(HLText.primary) : AnyShapeStyle(HLSurface.tertiary))
+                    Capsule(style: .continuous).fill(HLSurface.tertiary)
                 }
                 .overlay {
-                    if !isActive {
-                        Capsule(style: .continuous)
-                            .strokeBorder(HLText.tertiary.opacity(0.35), lineWidth: 1)
-                    }
+                    Capsule(style: .continuous)
+                        .strokeBorder(HLText.tertiary.opacity(0.35), lineWidth: 1)
                 }
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
-            .sensoryFeedback(.selection, trigger: isActive)
+            .buttonStyle(.hlRow)
+            .sensoryFeedback(.selection, trigger: isActive) { _, active in active && isOnVisiblePage }
             .accessibilityIdentifier(category.tabStripPillIdentifier)
-            .accessibilityLabel(category.label)
+            .accessibilityLabel(Self.categoryPillAccessibilityLabel(
+                category, selection: shown, members: members, hrvShownAs: hrvShownAs
+            ))
             // A Menu already exposes its button/menu role to VoiceOver; carry the
             // selected treatment through as a trait so the active category reads as
             // selected, mirroring the flat pills.
@@ -247,19 +377,43 @@ struct InsightsMetricTabStrip: View {
         }
     }
 
+    /// The title of a category pill: always the category's name, as on the
+    /// web (Alex, 29 Nov 2026). The page's own title names the value shown;
+    /// the pill says where it lives and is filled while one of its pages is
+    /// shown, so "Tagesbelastung" never stands twice, as title and as pill.
+    static func categoryPillTitle(
+        _ category: InsightsMetricCategory,
+        selection _: InsightsTabSelection,
+        members _: [InsightsTabSelection],
+        hrvShownAs _: MetricKind = .hrv
+    ) -> String {
+        category.label
+    }
+
+    /// VoiceOver hears the category and, while one of its pages is shown, that page.
+    static func categoryPillAccessibilityLabel(
+        _ category: InsightsMetricCategory,
+        selection: InsightsTabSelection,
+        members: [InsightsTabSelection],
+        hrvShownAs: MetricKind = .hrv
+    ) -> String {
+        members.contains(selection)
+            ? "\(category.label), \(selection.naming(hrvShownAs: hrvShownAs).title)" : category.label
+    }
+
     /// True when the current selection belongs to `category` — drives the category
-    /// pill's active treatment + scroll-into-view anchoring. Parity 4.4 — resolved
+    /// pill's active treatment + scroll-into-view anchoring. Resolved
     /// over the whole selection, so the Aktivität pill also lights up on the
     /// `workouts` special page now that it is one of that category's members.
     private func isCategoryActive(_ category: InsightsMetricCategory) -> Bool {
-        InsightsCategoryGroups.category(for: selection) == category
+        InsightsCategoryGroups.category(for: shown) == category
     }
 
     /// The scroll anchor `id` for a rendered strip entry. A flat pill anchors on
     /// its own `InsightsTabSelection`; a category pill anchors on a stable
     /// per-category token so a member-page selection can scroll the PARENT pill
     /// into view (the member itself has no pill of its own).
-    private func scrollAnchor(for entry: InsightsStripEntry) -> InsightsStripAnchor {
+    nonisolated static func scrollAnchor(for entry: InsightsStripEntry) -> InsightsStripAnchor {
         switch entry {
         case .overview: .selection(.overview)
         case let .flat(kind): .selection(.metric(kind))
@@ -268,11 +422,19 @@ struct InsightsMetricTabStrip: View {
         }
     }
 
-    /// The scroll anchor matching the CURRENT selection: a grouped member resolves
-    /// to its category's parent-pill anchor, everything else to its own pill.
-    private func scrollAnchor(forSelection selection: InsightsTabSelection) -> InsightsStripAnchor {
-        if let category = InsightsCategoryGroups.category(for: selection) {
-            return .category(category)
+    /// The scroll anchor matching the CURRENT selection, resolved against the
+    /// pills the strip actually renders: a member of a folded category pill
+    /// resolves to that pill's anchor, everything else to its own pill. A
+    /// category with one member renders that member as a plain pill, so its
+    /// anchor is the member's own, not the category's.
+    nonisolated static func scrollAnchor(
+        forSelection selection: InsightsTabSelection,
+        in entries: [InsightsStripEntry]
+    ) -> InsightsStripAnchor {
+        for entry in entries {
+            if case let .group(category, members) = entry, members.contains(selection) {
+                return .category(category)
+            }
         }
         return .selection(selection)
     }
@@ -280,7 +442,7 @@ struct InsightsMetricTabStrip: View {
 
 // MARK: - Selection model
 
-/// v0.11 W28c — the three **special** Insights pages (web `/insights/mood`,
+/// The three **special** Insights pages (web `/insights/mood`,
 /// `/insights/medications`, `/insights/workouts`). Unlike a metric page these are
 /// composite surfaces driven by `MoodStore` / `MedicationsStore` / `WorkoutsStore`
 /// (mood = score + stability + patterns; medications = per-med adherence; workouts
@@ -292,12 +454,7 @@ enum InsightsSpecialPage: String, Hashable, CaseIterable {
     case mood
     case medications
     case workouts
-    /// W-B189 (#23) — the server-computed recovery sub-page (strain /
-    /// training-load / autonomic-charge + the daily heart-and-energy family).
-    /// Like the other specials it is a composite surface (driven by
-    /// `RecoveryInsightsStore`), not a single chartable `MetricKind`.
-    case recovery
-    /// v0141 W-PARITY (P8) — the ECG recording surface (web `/insights/ecg`,
+    /// The ECG recording surface (web `/insights/ecg`,
     /// server v1.28.50). Composite like its siblings: ECG has no
     /// `MeasurementType` and therefore no chartable `MetricKind`, so it is a
     /// page driven by `EcgStore` rather than a metric pill. **Data-gated on
@@ -311,7 +468,6 @@ enum InsightsSpecialPage: String, Hashable, CaseIterable {
         case .mood: InsightsLayoutTileId.mood
         case .medications: InsightsLayoutTileId.medications
         case .workouts: InsightsLayoutTileId.workouts
-        case .recovery: InsightsLayoutTileId.recovery
         case .ecg: InsightsLayoutTileId.ecg
         }
     }
@@ -322,11 +478,11 @@ enum InsightsSpecialPage: String, Hashable, CaseIterable {
         return allCases.first { $0.slug == normalized }
     }
 
-    /// #30 — the server feature-module this special page belongs to, or `nil` for
+    /// The server feature-module this special page belongs to, or `nil` for
     /// a core / never-gated page. When the owning module is OFF the page is
     /// dropped from the strip + pager.
     ///
-    /// Build 2 / 2.6: `medications` used to return `nil` here on the (then-true)
+    /// `medications` used to return `nil` here on the (then-true)
     /// assumption that it was CORE. The server made it a real toggle (registry
     /// D3 / web v1.18.1), so the page now gates like its siblings — otherwise a
     /// user who switched Medications off still saw its Insights page.
@@ -334,7 +490,6 @@ enum InsightsSpecialPage: String, Hashable, CaseIterable {
         switch self {
         case .mood: .mood
         case .workouts: .workouts
-        case .recovery: .recovery
         case .medications: .medications
         // Server v1.39 — `GET/POST /api/insights/ecg` and `ecg/[id]` carry no AI
         // gate and no module gate: a recording is device data. The `insights`
@@ -346,7 +501,7 @@ enum InsightsSpecialPage: String, Hashable, CaseIterable {
     }
 
     /// Whether this page's owning module is on. `true` for a page without an
-    /// owning module and when no gate is wired / the map is absent (#30).
+    /// owning module and when no gate is wired / the map is absent.
     @MainActor
     func isModuleEnabled(in gate: ModuleGate?) -> Bool {
         guard let key = moduleKey, let gate else { return true }
@@ -359,7 +514,6 @@ enum InsightsSpecialPage: String, Hashable, CaseIterable {
         case .mood: String(localized: "Mood")
         case .medications: String(localized: "Medications")
         case .workouts: String(localized: "Workouts")
-        case .recovery: String(localized: "Recovery")
         case .ecg: String(localized: "insights.ecg.title")
         }
     }
@@ -371,7 +525,7 @@ enum InsightsSpecialPage: String, Hashable, CaseIterable {
 enum InsightsTabSelection: Hashable {
     case overview
     case metric(MetricKind)
-    /// v0.11 W28c — a composite special page (mood / medications / workouts).
+    /// A composite special page (mood / medications / workouts).
     case special(InsightsSpecialPage)
 
     /// The localized pill / page title.
@@ -381,6 +535,23 @@ enum InsightsTabSelection: Hashable {
         case let .metric(kind): kind.displayName
         case let .special(page): page.title
         }
+    }
+
+    /// The title on the strip's pill: the page title, shortened where the
+    /// full name would take half the strip ("Sauerstoffsättigung"), else the
+    /// metric's shared short form. VoiceOver reads ``title``.
+    var pillTitle: String {
+        switch self {
+        case .metric(.spo2): String(localized: "insights.tabStrip.pill.spo2")
+        case let .metric(kind): kind.shortDisplayName
+        default: title
+        }
+    }
+
+    /// The selection whose name a pill shows: the HRV slot names the measure
+    /// its page shows (SDNN or RMSSD), every other slot itself.
+    func naming(hrvShownAs: MetricKind) -> InsightsTabSelection {
+        self == .metric(.hrv) ? .metric(hrvShownAs) : self
     }
 
     /// Stable UI-test identifier for the strip pill.
@@ -393,39 +564,42 @@ enum InsightsTabSelection: Hashable {
     }
 
     /// The full ordered tab list — Übersicht first, then the availability-gated
-    /// metric AND special selections in the server layout order. W29: the SINGLE
+    /// metric AND special selections in the server layout order. The SINGLE
     /// source of truth shared by the tab strip (pill order) and the container's
     /// swipe pager (page order), so the highlighted pill and the visible page stay
     /// in lockstep.
     ///
-    /// W28c — the three special slugs (`mood` / `medications` / `workouts`) now
+    /// The three special slugs (`mood` / `medications` / `workouts`) now
     /// resolve to a `.special` page when the operator HAS data for them
     /// (`availableSpecials`), placed at their server-layout slot exactly like a
     /// metric pill. A special with no data is skipped (Doctrine: never a dead
     /// pill — the surface self-suppresses rather than showing an empty box).
     ///
-    /// Parity Build 4 — `recovery` is the one exception: it is a FIXED second
-    /// entry (see below), and the returned order is otherwise the operator's
-    /// curated layout order verbatim, with no category re-sort and no appends.
+    /// The recovery family is the one exception: its pages are a FIXED
+    /// block right after Übersicht (see below), and the returned order is
+    /// otherwise the operator's curated layout order verbatim, with no
+    /// category re-sort and no appends.
+    ///
+    /// - Parameter recoveryKinds: the recovery family members with a current
+    ///   reading, in the family's order; each becomes a metric page under the
+    ///   Recovery pill. Empty when the module is off or nothing is current.
     static func ordered(
         layout: InsightsLayout,
         availableKinds: Set<MetricKind>,
-        availableSpecials: Set<InsightsSpecialPage> = []
+        availableSpecials: Set<InsightsSpecialPage> = [],
+        recoveryKinds: [MetricKind] = []
     ) -> [InsightsTabSelection] {
         var entries: [InsightsTabSelection] = [.overview]
         var placedSpecials: Set<InsightsSpecialPage> = []
-        // Parity Build 4 / 4.4 — Recovery is a FIXED second pill, immediately
-        // after Übersicht, not a tail-append. The web pushes it as a hard-coded
-        // strip entry right after Overview and gates it ONLY on the `recovery`
-        // module toggle — never on data (`insights-tab-strip.tsx:534-547`: "it has
-        // no `summaries[METRIC].count` to gate on — the page data-gates every
-        // block and falls back to a calm empty note"). `availableSpecials` now
-        // carries `.recovery` whenever the module is on (the `hasContent` data
-        // gate was dropped in `InsightsContainerScreen+Ordering`), so this
-        // placement is the whole gate.
-        if availableSpecials.contains(.recovery) {
-            entries.append(.special(.recovery))
-            placedSpecials.insert(.recovery)
+        // Recovery stands right after Übersicht, where the web pushes its
+        // hard-coded recovery entry (`insights-tab-strip.tsx:534-547`). The
+        // members carry no layout slug, so the layout loop below never places
+        // them a second time, and the strip folds them into one pill as it
+        // folds Heart.
+        var placedRecovery: Set<MetricKind> = []
+        for kind in recoveryKinds where InsightsCategoryGroups.recoveryKinds.contains(kind) {
+            guard placedRecovery.insert(kind).inserted else { continue }
+            entries.append(.metric(kind))
         }
         for tile in layout.visibleTiles {
             if let kind = InsightsTabSlug.metricKind(forSlug: tile.id) {
@@ -453,8 +627,8 @@ enum InsightsTabSelection: Hashable {
             entries.append(.special(.ecg))
             placedSpecials.insert(.ecg)
         }
-        // Parity Build 4 / 4.1 — the `recovery` and `steps` tail-appends are both
-        // GONE. Recovery is now placed as the fixed second pill above (web
+        // The `recovery` and `steps` tail-appends are both
+        // GONE. Recovery is now placed as the fixed block above (web
         // parity); `steps` is a first-class server layout slug (it entered
         // `SUB_PAGE_METRIC` in web v1.12 and the server's resolver auto-merges it
         // onto older saved layouts), so it arrives through `visibleTiles` at its
@@ -490,8 +664,7 @@ enum InsightsTabSelection: Hashable {
     /// (`.special(.workouts)` → Aktivität, a member since Parity 4.4) clusters into
     /// its category block alongside the chartable activity metrics — mirroring the
     /// strip fold, which groups by the very same lookup. `.overview`, pinned/flat
-    /// metrics, and `.special(.recovery)`/mood/medications (category == nil) keep
-    /// their slots verbatim.
+    /// metrics, and mood/medications (category == nil) keep their slots verbatim.
     ///
     /// Deterministic + idempotent: running it again yields the same list (members
     /// are already contiguous after the first pass). `nonisolated static` so the
@@ -535,10 +708,10 @@ enum InsightsTabSelection: Hashable {
 /// onto the iOS `MetricKind` enum so the strip can build a per-metric pill from
 /// the server layout order.
 ///
-/// v0.11 W28b — widened to the full chartable metric universe the server's
+/// Widened to the full chartable metric universe the server's
 /// layout enum now accepts (`v0.11-server-to-ios-insights-layout-enum-
 /// WIDENED.md`). Every slug below maps to a `MetricKind` that already exists in
-/// the enum and already carries assessment wiring (W28a); the strip still gates
+/// the enum and already carries assessment wiring; the strip still gates
 /// each pill on ≥1 measurement, so adding ids never produces a dead pill.
 ///
 /// Slugs WITHOUT a single chartable `MetricKind` are intentionally absent:
@@ -551,7 +724,7 @@ enum InsightsTabSelection: Hashable {
 ///   forcing it into the chartable model would be wrong — see W28d report. If
 ///   ever surfaced it belongs as an event-COUNT, not a line chart).
 ///
-/// `walking-steadiness` DOES map now (W28d): `appleWalkingSteadiness` is a clean
+/// `walking-steadiness` DOES map now: `appleWalkingSteadiness` is a clean
 /// 0–100 % mobility quantity, wired into the HK registry + `slugToKind` below.
 ///
 /// These render no metric pill (web shows them as group/flat non-chart entries);
@@ -561,7 +734,7 @@ enum InsightsTabSlug {
     /// The chartable `MetricKind` for a layout slug, or `nil` for non-chart slugs
     /// (`overview`, `workouts`, `mood`, `medications`, or any unknown id).
     ///
-    /// W-WIDGET-DEEPLINK (v0152) — the canonical slug ⇄ kind table now lives on
+    /// The canonical slug ⇄ kind table now lives on
     /// the plattform-free `InsightsLayoutTileId` (compiled into the widget
     /// extension too) so the `LatestMeasurement` widget can build a per-metric
     /// deep link. This app-only wrapper delegates to it (normalising legacy
@@ -570,7 +743,7 @@ enum InsightsTabSlug {
         InsightsLayoutTileId.kind(forSlug: slug)
     }
 
-    /// v0.13.1 IC — the layout slug for a chartable `MetricKind` (reverse of
+    /// The layout slug for a chartable `MetricKind` (reverse of
     /// `slugToKind`), or `nil` for a kind with no Insights slug. Used by the
     /// Dashboard tile tap to feed the `AppRouter.selectInsightsMetric(_:)` deep
     /// link so a tap lands the operator IN the Insights tab on that metric's

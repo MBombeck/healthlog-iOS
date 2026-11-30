@@ -36,11 +36,36 @@ public enum HeroItemKind: String, Codable, Sendable, CaseIterable, Hashable {
     case ecgNewRecording = "ecg_new_recording"
     case tensionWindow = "tension_window"
     case sameTimeBaseline = "same_time_baseline"
+    /// An appointment today or tomorrow. The ninth kind of the server's
+    /// tuple (appended there, so it is last here too); offered only by the
+    /// ask card's switches (server 1.50, #203).
+    case upcomingVisit = "upcoming_visit"
+    /// The asks that offer a feature the person has not used yet (the
+    /// emergency card for Wallet). No rail kind: the server's
+    /// `ASK_ONLY_CATEGORIES`, appended after the rail kinds in
+    /// `HERO_ITEM_KINDS` (server 1.50, #203). Only the ask card's
+    /// switches offer it, and only behind `daily.ask-emergency-wallet`: an
+    /// older server answers the token with a `422`.
+    case featureOffer = "feature_offer"
+
+    /// The eight kinds the "Worth a look" picker offers, as it always did.
+    /// `upcoming_visit` and `feature_offer` are not among them: that picker
+    /// never showed them, and saving it leaves their stored choice as it is.
+    public static let railKinds: [HeroItemKind] = allCases.filter { $0 != .upcomingVisit && $0 != .featureOffer }
 
     /// Server `.max(PRIORITY_ITEM_KINDS.length)` on the widgets PUT schema
     /// (`route.ts:157-160`) — the whole catalogue, i.e. "select everything" is
     /// the largest legal payload.
     public static let maxSelected = HeroItemKind.allCases.count
+
+    /// The header a layout save names the kinds the app knows in, behind
+    /// ``ServerFeatureKey/dashboardHeroItemKindsDeclared``. The server reads
+    /// it as a comma-separated set (`heldHeroItemKinds`, `merge-stored.ts`).
+    public static let declaredHeader = "X-HealthLog-Hero-Item-Kinds"
+
+    /// Every kind the app knows, `feature_offer` included, comma-separated in
+    /// the server's `HERO_ITEM_KINDS` order.
+    public static let declaredHeaderValue = allCases.map(\.rawValue).joined(separator: ",")
 
     /// Localized picker label. German values are taken VERBATIM from the web
     /// reference (`messages/de.json` → `dashboard.heroItems`), which the parity
@@ -68,6 +93,10 @@ public enum HeroItemKind: String, Codable, Sendable, CaseIterable, Hashable {
             String(localized: "Tension windows", comment: "Today hero item kind — tension_window")
         case .sameTimeBaseline:
             String(localized: "Same-time activity", comment: "Today hero item kind — same_time_baseline")
+        case .upcomingVisit:
+            String(localized: "settings.dashboard.asks.kind.visits")
+        case .featureOffer:
+            String(localized: "settings.dashboard.asks.kind.featureOffer")
         }
     }
 }

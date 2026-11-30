@@ -2,7 +2,7 @@ import Foundation
 
 /// One extra HTTP header the app sends to the configured HealthLog server.
 ///
-/// GH-iOS #27: a self-hosted instance behind a zero-trust proxy (Cloudflare
+/// A self-hosted instance behind a zero-trust proxy (Cloudflare
 /// Access, Pangolin, an nginx `auth_request` gate) only lets a request reach
 /// the origin when it carries the proxy's service credentials. Until 1.4.1 the
 /// app could only take them from `Info.plist`, so the distributed build had no
@@ -38,7 +38,7 @@ public enum ServerAccessHeaders {
 
     /// Header names the app itself owns or the transport manages. Letting a
     /// user header override them would break auth, idempotency or framing.
-    /// `origin` and `referer` (#151): the server's cross-site write guard
+    /// `origin` and `referer`: the server's cross-site write guard
     /// reads them, and a user header of that name could trip it.
     static let reservedNames: Set<String> = [
         "accept", "accept-encoding", "authorization", "connection",
@@ -190,6 +190,41 @@ public enum ServerAccessHeaders {
             stripped.setValue(nil, forHTTPHeaderField: name)
         }
         return stripped
+    }
+
+    /// **Befund 8 (BUGHUNT-2-AUTH): a credential in the body never leaves
+    /// the host.** Stripping headers protects the bearer, but on a 307/308
+    /// URLSession re-sends method and body, and on these routes the body is
+    /// the credential: a password, a second-factor code, a refresh token. A
+    /// redirect of one of them to another host is not followed at all; the
+    /// request fails with the redirect status instead. Every other request is
+    /// followed as ``redirectRequest(original:proposed:)`` says.
+    public static func followedRedirect(original: URLRequest?, proposed: URLRequest) -> URLRequest? {
+        if let from = original?.url, let to = proposed.url, !isSameHost(from, to),
+           carriesCredentialBody(path: from.path)
+        {
+            return nil
+        }
+        return redirectRequest(original: original, proposed: proposed)
+    }
+
+    /// Routes whose request body carries a credential. Matched on the path's
+    /// end so a server under a path prefix (`https://host/healthlog`) counts.
+    static let credentialBodyPaths: [String] = [
+        "/api/auth/login",
+        "/api/auth/refresh",
+        "/api/auth/logout",
+        "/api/auth/password",
+        "/api/auth/register",
+        "/api/auth/mfa/verify",
+        "/api/auth/mfa/webauthn/verify",
+        "/api/auth/passkey/login-verify",
+        "/api/auth/native/token",
+        "/api/auth/oidc/native/token"
+    ]
+
+    static func carriesCredentialBody(path: String) -> Bool {
+        credentialBodyPaths.contains { path.hasSuffix($0) }
     }
 
     /// Same host and same explicit port. Scheme is ignored on purpose: an

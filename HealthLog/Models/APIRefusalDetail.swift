@@ -3,14 +3,16 @@ import Foundation
 /// A refusal whose `meta` carries detail the surface that asked has to show —
 /// more than ``HLError/server(status:code:message:)`` can hold.
 ///
-/// Two routes need it today:
-/// - `PUT /api/auth/me/report-selection` (#110): `422
+/// Three routes need it today:
+/// - `PUT /api/auth/me/report-selection`: `422
 ///   report-selection.leaves.unknown` names the refused ids in
 ///   `meta.unknownLeaves`.
-/// - `POST /api/settings/{webhook,ntfy}/test` (#112, server v1.38.21+): a
+/// - `POST /api/settings/{webhook,ntfy,email}/test` (#112, server v1.38.21+): a
 ///   failed test answers `502` with `meta.errorCode` plus `upstreamStatus` /
 ///   `smtpCode` / `upstreamBody`, and a private-origin refusal answers `422`
 ///   with its own code.
+/// - `POST /api/documents/inbound` (server 1.50): `409` `duplicateExists`
+///   names the existing document in `meta.existingId`.
 ///
 /// **Opt-in per route, like ``APIRefusal``.** Promoting every refusal that
 /// carries a `meta` would change the error type under callers that pattern-match
@@ -34,8 +36,9 @@ public struct APIRefusalDetail: Error, Sendable, Equatable {
     }
 
     static let reportSelectionPath = "/api/auth/me/report-selection"
+    static let documentUploadPath = "/api/documents/inbound"
     static let unknownLeavesCode = "report-selection.leaves.unknown"
-    static let channelTestPaths = ["/api/settings/webhook/test", "/api/settings/ntfy/test"]
+    static let channelTestPaths = ["/api/settings/webhook/test", "/api/settings/ntfy/test", "/api/settings/email/test"]
     /// The test routes' own policy refusals (`422`), beside the `502` family.
     static let privateOriginCodes: Set<String> = [
         "private_origin_not_approved",
@@ -47,6 +50,14 @@ public struct APIRefusalDetail: Error, Sendable, Equatable {
     /// `path` is matched as a suffix so a server mounted under a sub-path still
     /// matches.
     static func detail(path: String, status: Int, meta: APIEnvelopeMeta?, message: String) -> Self? {
+        // Server 1.50: an upload whose identical document is already in the
+        // vault names it (`reason: "duplicateExists"`, `existingId`); the
+        // imaging exam links that one. Whatever the code beside it.
+        if let meta, path.hasSuffix(documentUploadPath), status == 409,
+           meta.reason == DocumentUploadDuplicate.reason, meta.existingId != nil
+        {
+            return Self(status: status, code: meta.errorCode ?? "", message: message, meta: meta)
+        }
         guard let meta, let code = meta.errorCode, !code.isEmpty else { return nil }
         if path.hasSuffix(reportSelectionPath), code == unknownLeavesCode {
             return Self(status: status, code: code, message: message, meta: meta)

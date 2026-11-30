@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// **v0.10.0 W-Mood-B** — "Stimmung erfassen" control / Action-Button intent.
+/// "Stimmung erfassen" control / Action-Button intent.
 ///
 /// Bound to the Control Center / Lock-Screen / Action-Button mood control
 /// (``LogMoodControl``). Runs with `openAppWhenRun = true`, so a tap brings
@@ -32,6 +32,12 @@ struct LogMoodControlIntent: AppIntent {
     static let openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult {
+        try await SystemBudget.run { try await performInBudget() }
+    }
+
+    /// The intent's work. It runs in the system's time budget (``SystemBudget``),
+    /// so a write the system cancels stays queued.
+    private func performInBudget() async throws -> some IntentResult {
         // One-shot marker; the app picks it up on foreground. A write failure
         // is logged and swallowed — the app still foregrounds, just on its
         // last surface rather than the mood sheet, which is a safe degrade.

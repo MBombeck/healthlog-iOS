@@ -2,7 +2,7 @@ import Foundation
 import SwiftData
 
 /// Shared non-trapping floor for the SwiftData `makeWithRecovery()` ladders
-/// (`OutboxQueue`, `SWRCache`, `LocalRepository`, `GLP1LocalRepository`,
+/// (`OutboxQueue`, `SWRCache`, `GLP1LocalRepository`,
 /// `CoachChatStore`).
 ///
 /// Audit M2: those recovery paths previously closed with `try!` on the
@@ -71,7 +71,7 @@ enum ModelContainerRecovery {
     /// Open a persistent store, or degrade for this process without
     /// destroying it when the failure is transient.
     ///
-    /// 1.2: the SWR cache, the standalone store, the GLP-1 store and the coach
+    /// 1.2: the SWR cache, the GLP-1 store and the coach
     /// chat store used to delete their whole directory on ANY open failure and
     /// retry. A background launch before the first unlock cannot open a
     /// `completeUntilFirstUserAuthentication` store, so that ladder could wipe
@@ -121,7 +121,7 @@ enum ModelContainerRecovery {
         try? FileManager.default.removeItem(at: storeURL.deletingLastPathComponent())
     }
 
-    // MARK: - W-INTEGRITY-WRITEPATH G-9 — corrupt-vs-unavailable classification
+    // MARK: - Corrupt-vs-unavailable classification
 
     /// Why a persistent store open failed, for the recovery ladder to decide
     /// between *fail-soft* (retry later, **destroy nothing**) and *move-aside*
@@ -146,50 +146,76 @@ enum ModelContainerRecovery {
 
     /// Classify a persistent-store open failure as `transient` vs `corrupt`.
     ///
-    /// Heuristic (deliberately conservative — when in doubt, prefer `transient`
-    /// so we never destroy data):
+    /// Deliberately conservative — when in doubt, `transient`, so nothing is
+    /// destroyed and the next open tries again:
     ///
-    ///   * **No file on disk** → `transient`. There is nothing to corrupt or
-    ///     move aside; the open failed for some other reason (first-run race,
-    ///     directory perms) and a retry/next-launch resolves it.
-    ///   * **File present but unreadable due to data protection** (we probe by
-    ///     attempting to read one byte and observing an EPERM /
-    ///     `NSFileReadNoPermissionError`) → `transient`. This is the
-    ///     pre-first-unlock BG-wake case: the bytes are sealed, not broken.
-    ///   * **File present and readable, yet the store still failed to open** →
-    ///     `corrupt`. We could read the bytes but Core Data/SQLite rejected
-    ///     them, which is the move-aside case.
+    ///   * **No file on disk** → `transient`. Nothing to corrupt or move aside.
+    ///   * **File present but unreadable** (sealed by data protection before
+    ///     the first unlock, a permission or lock hiccup) → `transient`.
+    ///   * **Not the app process** (a widget or intent extension) → `transient`.
+    ///     The app may hold the same store open or be migrating it; only the
+    ///     app moves a store aside.
+    ///   * M7 (1.7) — **file readable** → `corrupt` only when the contents are
+    ///     provably unreadable: SQLite reports corruption or "not a database"
+    ///     (codes 11 and 26), or the file does not even start with the SQLite
+    ///     header. Every other failure on a readable SQLite file (busy, full
+    ///     disk, a schema a newer build wrote, an open racing a migration in
+    ///     the other process) is `transient`: before, each of them moved every
+    ///     waiting offline write into a file nobody reads.
     ///
     /// - Parameters:
     ///   - error: the error thrown by the persistent `ModelContainer` build.
     ///   - storeURL: the on-disk SQLite URL (may not exist yet).
-    static func classifyOpenFailure(_ error: Error, storeURL: URL?) -> StoreOpenFailure {
+    ///   - isAppProcess: `false` in an app extension.
+    static func classifyOpenFailure(
+        _ error: Error,
+        storeURL: URL?,
+        isAppProcess: Bool = ModelContainerRecovery.isAppProcess
+    ) -> StoreOpenFailure {
         guard let storeURL else { return .transient }
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: storeURL.path) else {
-            // Nothing on disk → not corruption. A retry / next launch handles it.
+        guard FileManager.default.fileExists(atPath: storeURL.path) else { return .transient }
+        // Probe readability: a data-protected file (sealed before first
+        // unlock) throws on read. That is the transient BG-wake case.
+        guard let handle = try? FileHandle(forReadingFrom: storeURL) else { return .transient }
+        defer { try? handle.close() }
+        let header: Data
+        do {
+            header = try handle.read(upToCount: sqliteHeader.count) ?? Data()
+        } catch {
             return .transient
         }
-        // The file exists. Probe readability: a data-protected file (sealed
-        // before first unlock) throws on read with EPERM / no-permission. That
-        // is the transient BG-wake case — NOT corruption. If we CAN read the
-        // bytes, the store contents themselves are the problem → corrupt.
-        let handle = try? FileHandle(forReadingFrom: storeURL)
-        if let handle {
-            defer { try? handle.close() }
-            do {
-                _ = try handle.read(upToCount: 1)
-                // Readable bytes, but the store failed to open → genuine corruption.
-                return .corrupt
-            } catch {
-                // Could not read despite the file existing → protection-sealed,
-                // treat as transient.
-                return .transient
-            }
-        }
-        // Could not even open a read handle → most likely protection-sealed
-        // (pre-first-unlock). Conservative default: transient (never delete).
+        guard isAppProcess else { return .transient }
+        if sqliteCodes(in: error).contains(where: corruptionCodes.contains) { return .corrupt }
+        // Bytes that are not a SQLite database at all cannot be opened by any
+        // build. An empty file is a store that was never written.
+        if !header.isEmpty, header != sqliteHeader { return .corrupt }
         return .transient
+    }
+
+    /// `SQLite format 3\0`, the first 16 bytes of every SQLite database file.
+    static let sqliteHeader = Data("SQLite format 3\u{0}".utf8)
+
+    /// `SQLITE_CORRUPT` (11) and `SQLITE_NOTADB` (26).
+    static let corruptionCodes: Set<Int> = [11, 26]
+
+    /// Every SQLite result code the error or its underlying errors carry.
+    static func sqliteCodes(in error: Error) -> [Int] {
+        var codes: [Int] = []
+        var next: NSError? = error as NSError
+        var depth = 0
+        while let current = next, depth < 8 {
+            if current.domain == "NSSQLiteErrorDomain" { codes.append(current.code) }
+            if let code = current.userInfo["NSSQLiteErrorDomain"] as? Int { codes.append(code) }
+            next = current.userInfo[NSUnderlyingErrorKey] as? NSError
+            depth += 1
+        }
+        return codes
+    }
+
+    /// `false` inside an app extension (widget, intents, notification
+    /// service): those never move a shared store aside.
+    static var isAppProcess: Bool {
+        !Bundle.main.bundlePath.hasSuffix(".appex")
     }
 
     /// Move a corrupt store **aside** (rename, never `rm`) so a clean store can

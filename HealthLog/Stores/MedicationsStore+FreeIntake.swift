@@ -7,8 +7,7 @@ public extension MedicationsStore {
     /// Log a free, back-datable intake for `medicationId` — the "ich habe eine
     /// Dosis genommen/ausgelassen, trage sie nach"-flow that does NOT need a
     /// pending slot row. Routes to `MedicationsRepository.logIntake`
-    /// (`POST /api/medications/{id}/intake`, idempotency + outbox); standalone
-    /// mode persists to the local mirror instead.
+    /// (`POST /api/medications/{id}/intake`, idempotency + outbox).
     ///
     /// Optimistic-write contract mirrors the other mark paths:
     /// - `.success` — the server (or mirror) accepted; the today-intakes key is
@@ -23,7 +22,11 @@ public extension MedicationsStore {
     /// `takenAt` is the back-datable administration instant (ignored on a skip);
     /// `scheduledFor` defaults to `takenAt` server-side when nil. `doseTaken` is
     /// the optional actual-dose deviation; `forceSlotInstant` an optional
-    /// late-take pin onto a real slot anchor.
+    /// late-take pin onto a real slot anchor; `extraDose` the person's choice
+    /// of an extra dose outside the plan (server 1.49.0).
+    ///
+    /// The slot it resolves is the one the answer names (`slotInstant`), not
+    /// the one the write named: an extra dose resolves none.
     @discardableResult
     func logIntakeFree(
         medicationId: String,
@@ -32,31 +35,22 @@ public extension MedicationsStore {
         scheduledFor: Date? = nil,
         doseTaken: String? = nil,
         injectionSite: InjectionSite? = nil,
-        forceSlotInstant: Date? = nil
+        forceSlotInstant: Date? = nil,
+        extraDose: Bool = false
     ) async -> WriteOutcome {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return .failed(.canceled) }
         do {
-            if isStandalone() {
-                // Standalone has no server route — persist to the local mirror
-                // (the free-log maps to a taken/skipped dose at `takenAt`).
-                _ = try await repo.recordStandaloneIntake(
-                    medicationId: medicationId,
-                    scheduledAt: scheduledFor ?? takenAt,
-                    status: skipped ? .skipped : .taken,
-                    takenAt: takenAt,
-                    injectionSite: injectionSite
-                )
-            } else {
-                _ = try await repo.logIntake(
-                    medicationId: medicationId,
-                    scheduledFor: scheduledFor,
-                    takenAt: takenAt,
-                    skipped: skipped,
-                    doseTaken: doseTaken,
-                    injectionSite: injectionSite,
-                    forceSlotInstant: forceSlotInstant
-                )
-            }
+            let answer = try await repo.logIntakeReturningSlot(
+                medicationId: medicationId,
+                scheduledFor: scheduledFor,
+                takenAt: takenAt,
+                skipped: skipped,
+                doseTaken: doseTaken,
+                injectionSite: injectionSite,
+                forceSlotInstant: forceSlotInstant,
+                extraDose: extraDose
+            )
+            let written = answer.intake
             try sessionLease.requireCurrent()
             // The logged dose may land on today or a past day; invalidate the
             // today key (pull the canonical row on next observe) + the intake
@@ -66,18 +60,210 @@ public extension MedicationsStore {
                 await swr.invalidate([todayIntakesKey] + intakeSiblingKeys)
                 try sessionLease.requireCurrent()
             }
+            // D3 #4: the answer names the slot the row is on (`slotInstant`),
+            // which may be another day's; silence that slot's reminder and
+            // alarm now. An extra dose names none. A server before 1.49.0
+            // names nothing: then the row's `scheduledFor` stands for a write
+            // that named a slot, and the window read below decides the rest.
+            if written.status == .taken || written.status == .skipped,
+               let slotAt = Self.resolvedSlot(
+                   answered: answer.slot,
+                   namedSlot: scheduledFor != nil || forceSlotInstant != nil,
+                   rowScheduledAt: written.scheduledAt
+               )
+            {
+                noteResolvedSlot(medicationId: medicationId, slotAt: slotAt)
+            }
+            refreshResolvedSlotsAfterWrite(medicationId: medicationId)
             await refreshCardComplianceSnapshot(for: medicationId, sessionLease: sessionLease)
             try sessionLease.requireCurrent()
             return .success
         } catch let err as HLError {
             guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
-            error = err
+            error = IntakeWriteRefusal.explained(err)
             return err.shouldPersistToOutbox ? .queued : .failed(err)
+        } catch let already as MedicationAlreadyTaken {
+            // #191: the slot already held a take; nothing was written.
+            guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
+            error = already.notice
+            return .failed(already.notice)
         } catch {
             guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
             let wrapped = HLError.unknown(String(describing: error))
             self.error = wrapped
             return .failed(wrapped)
         }
+    }
+}
+
+/// **#191 (final) — the slots the intake form offers come from the server.**
+///
+/// `GET /api/medications/{id}/dose-history` over the chosen day in the
+/// account's zone lists exactly the slots the server will accept, cadence
+/// (weekdays, every N weeks, rolling) included. The form offers those and
+/// nothing else, so an off day never offers "counts for the 08:00 dose".
+extension MedicationsStore {
+    /// The open slots of `day` for `medicationId`; `nil` when the ledger
+    /// could not be read (the form then records an extra dose).
+    func daySlots(medicationId: String, day: Date) async -> [IntakeSlotAttribution.DaySlot]? {
+        let calendar = MedicationDueRule.calendar(timeZone: profileTimeZone)
+        let start = calendar.startOfDay(for: day)
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
+        guard let ledger = try? await repo.doseHistory(
+            medicationID: medicationId,
+            from: start,
+            to: end.addingTimeInterval(-1)
+        ) else { return nil }
+        return IntakeSlotAttribution.openDaySlots(ledger.rows)
+    }
+}
+
+extension MedicationsStore {
+    /// The slot a single-route answer resolved: the one it names, none for
+    /// an extra dose, and for an answer that says nothing the row's
+    /// `scheduledFor` when the write named a slot.
+    nonisolated static func resolvedSlot(
+        answered: IntakeAnsweredSlot,
+        namedSlot: Bool,
+        rowScheduledAt: Date
+    ) -> Date? {
+        answered.resolved(sent: namedSlot ? rowScheduledAt : nil)
+    }
+}
+
+// MARK: - D3 #3 / #4: day slots and other days' resolved slots
+
+/// The effects of `MedicationsStore+ResolvedBeyondToday.swift` (the pure
+/// parts live there): the slot a write answered with, the `dose-history`
+/// window read behind the session lease, and the ad-hoc tap's day slots.
+extension MedicationsStore {
+    /// The slot a write answered with (`scheduledFor` of the row, the
+    /// canonical slot instant), noted before the window read confirms it.
+    func noteResolvedSlot(medicationId: String, slotAt: Date) {
+        let slot = MedicationReminderCompletion.ResolvedSlot(medicationId: medicationId, scheduledAt: slotAt)
+        guard !beyondToday.slots.contains(slot) else { return }
+        beyondToday.slots.append(slot)
+        onIntakesDidChange?()
+    }
+
+    /// The slot a bulk answer names (`slotInstant`), which may be another
+    /// day's: silenced at once. Only for a medication whose window read
+    /// follows, which also takes the note back after an undo.
+    func noteAnsweredSlot(_ answered: IntakeAnsweredSlot?, medicationId: String) {
+        guard case let .slot(slotAt)? = answered,
+              let medication = medications.first(where: { $0.id == medicationId }),
+              Self.needsResolvedWindow(medication) else { return }
+        noteResolvedSlot(medicationId: medicationId, slotAt: slotAt)
+    }
+
+    /// Reads the window after the app's own write for `medicationId`.
+    func refreshResolvedSlotsAfterWrite(medicationId: String) {
+        guard let medication = medications.first(where: { $0.id == medicationId }),
+              Self.needsResolvedWindow(medication) else { return }
+        _Concurrency.Task { @MainActor [weak self] in
+            await self?.refreshResolvedSlotsBeyondToday(for: [medicationId], force: true)
+        }
+    }
+
+    /// Reads the window for `medicationIDs` (throttled unless `force`) and
+    /// runs `onIntakesDidChange` when the resolved set changed. A failed read
+    /// keeps what was known.
+    func refreshResolvedSlotsBeyondToday(for medicationIDs: [String], force: Bool = false, now: Date = .now) async {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { return }
+        let due = medicationIDs.filter { medicationId in
+            guard !force, let readAt = beyondToday.readAt[medicationId] else { return true }
+            return now.timeIntervalSince(readAt) >= Self.resolvedWindowThrottle
+        }
+        guard !due.isEmpty else { return }
+        // Contract §3.4: one request for every medication, behind its key.
+        if ResolvedSlotsRoute.isOpen(defaults: beyondToday.routeDefaults) {
+            switch await readResolvedSlotsRoute(for: due, now: now, sessionLease: sessionLease) {
+            case .applied, .keptKnown: return
+            case .refused: break // the route is not there after all: read per medication
+            }
+        }
+        var changed = false
+        for medicationId in due {
+            guard let ledger = try? await repo.doseHistory(
+                medicationID: medicationId,
+                from: now.addingTimeInterval(-Self.resolvedWindowLookBack),
+                to: now.addingTimeInterval(Self.resolvedWindowLookAhead)
+            ) else { continue }
+            guard authenticatedEffectIsCurrent(sessionLease) else { return }
+            beyondToday.readAt[medicationId] = now
+            let fresh = Self.resolvedSlots(inLedger: ledger.rows, medicationId: medicationId)
+            let others = beyondToday.slots.filter { $0.medicationId != medicationId }
+            let next = others + fresh
+            if Set(next) != Set(beyondToday.slots) {
+                beyondToday.slots = next
+                changed = true
+            }
+        }
+        if changed { onIntakesDidChange?() }
+    }
+
+    private enum ResolvedSlotsRouteRead {
+        /// The window was read and applied.
+        case applied
+        /// The read failed on the way (offline, signed out): what was known stays.
+        case keptKnown
+        /// The server refused the route (404 on a server without it).
+        case refused
+    }
+
+    /// Reads the window for `medicationIDs` from `resolved-slots` in one
+    /// request and runs `onIntakesDidChange` when the resolved set changed.
+    private func readResolvedSlotsRoute(
+        for medicationIDs: [String],
+        now: Date,
+        sessionLease: AuthenticatedSessionLease
+    ) async -> ResolvedSlotsRouteRead {
+        let window: ResolvedSlotsWindow
+        do {
+            window = try await repo.resolvedSlots()
+        } catch let err as HLError {
+            if case .server = err { return .refused }
+            return .keptKnown
+        } catch {
+            return .keptKnown
+        }
+        guard authenticatedEffectIsCurrent(sessionLease) else { return .keptKnown }
+        let read = Set(medicationIDs)
+        let fresh = medicationIDs.flatMap { medicationId in
+            window.resolvedSlots(of: medicationId).map {
+                MedicationReminderCompletion.ResolvedSlot(medicationId: medicationId, scheduledAt: $0)
+            }
+        }
+        for medicationId in medicationIDs {
+            beyondToday.readAt[medicationId] = now
+        }
+        let next = beyondToday.slots.filter { !read.contains($0.medicationId) } + fresh
+        if Set(next) != Set(beyondToday.slots) {
+            beyondToday.slots = next
+            onIntakesDidChange?()
+        }
+        return .applied
+    }
+
+    // MARK: - D3 #3
+
+    /// Today's open slots for an ad-hoc tap, as the server counts them; `nil`
+    /// when the read fails or takes longer than two seconds, so a tap offline
+    /// is not held up.
+    func adHocDaySlots(for medication: Medication, now: Date = .now) async -> [IntakeSlotAttribution.DaySlot]? {
+        guard !medication.asNeeded,
+              medication.schedule.entries.contains(where: { $0.cadence != .asNeeded }) else { return nil }
+        let medicationId = medication.id
+        let read = _Concurrency.Task { @MainActor [weak self] in
+            await self?.daySlots(medicationId: medicationId, day: now)
+        }
+        // Past two seconds the read is cancelled; a cancelled read is `nil`.
+        let deadline = _Concurrency.Task {
+            try? await _Concurrency.Task.sleep(for: .seconds(2))
+            read.cancel()
+        }
+        let slots = await read.value
+        deadline.cancel()
+        return slots
     }
 }

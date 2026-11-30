@@ -24,7 +24,7 @@ public final class DashboardLayoutStore {
     /// is in flight. UI can suppress optimistic actions during this window.
     public private(set) var isShowingStaleCache: Bool = false
 
-    /// v0.14 b147 — ids the user explicitly pinned this session via the
+    /// Ids the user explicitly pinned this session via the
     /// "Add to Home" long-press. These are EXEMPT from the empty-tile
     /// auto-hide: the operator asked for the tile, so it must render (with a
     /// skeleton / em-dash) even before its per-kind data fan-out resolves.
@@ -33,7 +33,7 @@ public final class DashboardLayoutStore {
     /// appears — the exact operator bug. Cleared again on explicit unpin.
     public private(set) var recentlyPinnedIds: Set<String> = []
 
-    /// W-B187 — memoized order/visibility lookup derived purely from
+    /// Memoized order/visibility lookup derived purely from
     /// `layout.widgets`. `DashboardScreen.orderedMetrics(_:)` rebuilt TWO
     /// `Dictionary(uniqueKeysWithValues:)` on every body eval (any of the
     /// dashboard's ~11 observed stores churning re-ran the build); these
@@ -41,6 +41,8 @@ public final class DashboardLayoutStore {
     /// recomputed lazily the first time the layout changes. Not `@Observable`
     /// state (it's a pure projection of `layout`), so `@ObservationIgnored`
     /// keeps it off the dependency graph — the screen still observes `layout`.
+    /// Counts the saves, so only the last one settles the layout (``persist``).
+    @ObservationIgnored private var writeGeneration = 0
     @ObservationIgnored private var cachedLookup: WidgetOrderLookup?
     @ObservationIgnored private var cachedLookupLayout: DashboardWidgetLayout?
 
@@ -108,7 +110,7 @@ public final class DashboardLayoutStore {
     ///    actually targeted** (``v041FlipIds``). Idempotent; already-flipped
     ///    rows pass through.
     ///
-    ///    GH #81 — until b249 this restriction lived in the comment and not
+    ///    Until b249 this restriction lived in the comment and not
     ///    in the code: the pass flipped ANY hidden row whose catalogue
     ///    default was visible. That is indistinguishable from "the user hid
     ///    this on purpose", so hiding e.g. `weight` on the web came back on
@@ -123,11 +125,11 @@ public final class DashboardLayoutStore {
     ///    could not have been a user decision at the time. Nothing may be
     ///    added to this list — a future default change needs its own,
     ///    separately keyed migration, not a re-widening of this one.
-    /// 2. **Append pass (v0.5.3 D-4):** any widget id in `.default` that's
+    /// 2. **Append pass:** any widget id in `.default` that's
     ///    missing from `existing.widgets` is appended at the end, with the
     ///    default flags and a continuation order (max(existing.order) + N).
     ///    Operator's manual hides on already-existing rows survive untouched.
-    /// **The closed set the v0.4.1 flip pass may touch (GH #81).**
+    /// **The closed set the v0.4.1 flip pass may touch.**
     ///
     /// These seven kinds shipped `tileVisible: false` before v0.4.1 and had
     /// their catalogue default flipped to `true` by that release. A `false`
@@ -159,7 +161,8 @@ public final class DashboardLayoutStore {
                     id: row.id,
                     visible: row.visible,
                     tileVisible: true,
-                    order: row.order
+                    order: row.order,
+                    pinned: row.pinned
                 )
             }
             return row
@@ -177,11 +180,17 @@ public final class DashboardLayoutStore {
                 widgets: flipped,
                 selectedScoreRings: existing.selectedScoreRings,
                 heroRingOrder: existing.heroRingOrder,
-                // CU-34 — carried through for the same reason as the two ring
+                // Carried through for the same reason as the two ring
                 // fields: the migration's `merged != loaded` check must not
                 // register a difference just because an additive field was
                 // dropped, or every launch would fire a pointless PUT.
-                enabledHeroItemKinds: existing.enabledHeroItemKinds
+                enabledHeroItemKinds: existing.enabledHeroItemKinds,
+                todayCardVisible: existing.todayCardVisible,
+                tilesExpanded: existing.tilesExpanded,
+                // #204: the server's token too. Without it every layout
+                // the server stamped compared unequal and the "migration"
+                // wrote an unchanged layout back.
+                updatedAt: existing.updatedAt
             )
         }
         // Continue ordering from the user's current max so appended tiles
@@ -204,16 +213,11 @@ public final class DashboardLayoutStore {
             widgets: flipped + appended,
             selectedScoreRings: existing.selectedScoreRings,
             heroRingOrder: existing.heroRingOrder,
-            enabledHeroItemKinds: existing.enabledHeroItemKinds
+            enabledHeroItemKinds: existing.enabledHeroItemKinds,
+            todayCardVisible: existing.todayCardVisible,
+            tilesExpanded: existing.tilesExpanded,
+            updatedAt: existing.updatedAt
         )
-    }
-
-    /// Back-compat alias retained so external callers (tests, future
-    /// audits) can still address the v0.4.1 flip-only behaviour by name.
-    /// New code paths should consume `mergedWithDefaults` which also
-    /// appends missing widget ids.
-    static func mergedWithV041Defaults(_ existing: DashboardWidgetLayout) -> DashboardWidgetLayout {
-        mergedWithDefaults(existing)
     }
 
     /// Run the defaults-merge migration if it hasn't been applied for this
@@ -234,7 +238,9 @@ public final class DashboardLayoutStore {
             return
         }
         do {
-            let saved = try await repo.setWidgetLayout(merged)
+            // The migration changes widgets only; the preferences stay out
+            // of the request, so the server keeps its own.
+            let saved = try await repo.setWidgetLayout(merged.wireBody())
             layout = saved
             lastUpdatedAt = Date()
             if let swr {
@@ -254,7 +260,7 @@ public final class DashboardLayoutStore {
     }
 
     public func load() async {
-        // 14-06 — see `MedicationsStore.load`.
+        // See `MedicationsStore.load`.
         defer {
             if isLoading {
                 StoreEffectDiagnostics.recordRefusal(.loadInterrupted, store: .dashboardLayout)
@@ -326,7 +332,6 @@ public final class DashboardLayoutStore {
     public func toggleTileVisible(forId id: String) async {
         let previous = layout
         let next = layout.togglingTileVisibility(forId: id)
-        layout = next
         await persist(next, rollbackTo: previous)
     }
 
@@ -344,27 +349,41 @@ public final class DashboardLayoutStore {
     /// last"). Unpinning just clears `tileVisible`; the row keeps its order
     /// so re-pinning restores the same slot. Optimistic + rolls back on
     /// server error, identical durability to `toggleTileVisible`.
-    public func setPinned(forId id: String, pinned: Bool) async {
+    ///
+    /// Returns whether the layout now holds the requested state, so the caller
+    /// confirms only what was saved.
+    @discardableResult
+    public func setPinned(forId id: String, pinned: Bool) async -> Bool {
+        await setPinned(forIds: [id], pinned: pinned)
+    }
+
+    /// ``setPinned(forId:pinned:)`` for several rows in one PUT. The Dashboard
+    /// pulse slot needs it: while it shows resting heart rate, removing the tile
+    /// has to hide the pulse row AND the resting row, or the same tile comes
+    /// straight back in the resting row's own slot (#37).
+    @discardableResult
+    public func setPinned(forIds ids: [String], pinned: Bool) async -> Bool {
         let previous = layout
-        let next = layout.settingTileVisible(forId: id, visible: pinned, moveToTailWhenShowing: pinned)
-        guard next != previous else { return }
+        let next = ids.reduce(layout) {
+            $0.settingTileVisible(forId: $1, visible: pinned, moveToTailWhenShowing: pinned)
+        }
+        guard next != previous else { return ids.allSatisfy { isPinned(forId: $0) == pinned } }
         // Track / untrack the explicit-pin exemption BEFORE the optimistic
         // mutation so `orderedMetrics` sees the exemption on the very first
         // re-render the layout change triggers.
         if pinned {
-            recentlyPinnedIds.insert(id)
+            recentlyPinnedIds.formUnion(ids)
         } else {
-            recentlyPinnedIds.remove(id)
+            recentlyPinnedIds.subtract(ids)
         }
-        layout = next
         await persist(next, rollbackTo: previous)
+        return ids.allSatisfy { isPinned(forId: $0) == pinned }
     }
 
     /// Optimistic reorder — applies `newOrderIds` and PUTs.
     public func reorder(_ newOrderIds: [String]) async {
         let previous = layout
         let next = layout.reordering(newOrderIds)
-        layout = next
         await persist(next, rollbackTo: previous)
     }
 
@@ -373,14 +392,6 @@ public final class DashboardLayoutStore {
     /// picker + drives which rings the hero highlights.
     public var selectedScoreRings: [ScoreRingID] {
         layout.resolvedScoreRingSelection
-    }
-
-    /// **v1.27.7 — persist a new hero score-ring selection.** The ONLY path that
-    /// sends `selectedScoreRings` on the widgets PUT (every other save omits it
-    /// → server preserves). Optimistic + rolls back on error, identical
-    /// durability to `reorder` / `toggleTileVisible`.
-    public func setSelectedScoreRings(_ ids: [ScoreRingID]) async {
-        await setScoreRings(selected: ids, heroOrder: nil)
     }
 
     /// **Parity Build 4 · 4.3/4.8 — true when the user has actually chosen a
@@ -396,13 +407,13 @@ public final class DashboardLayoutStore {
         layout.selectedScoreRings?.isEmpty == false
     }
 
-    /// **Parity Build 4 · 4.8 — the hero ring order** (anchor + selection),
+    /// **The hero ring order** (anchor + selection),
     /// reconciled against the current selection. Pre-fills the order editor.
     public var heroRingOrder: [HeroRingID] {
         layout.resolvedHeroRingOrder
     }
 
-    /// **Parity Build 4 · 4.8 — persist selection + hero order in ONE PUT.**
+    /// **Persist selection + hero order in ONE PUT.**
     ///
     /// The server preserves either field when absent, so sending them together
     /// is safe and keeps the two from ever disagreeing mid-edit. Optimistic +
@@ -410,13 +421,16 @@ public final class DashboardLayoutStore {
     public func setScoreRings(selected: [ScoreRingID], heroOrder: [HeroRingID]?) async {
         let previous = layout
         let next = layout.settingScoreRings(selected: selected, heroOrder: heroOrder)
-        layout = next
-        await persist(next, rollbackTo: previous)
+        await persist(
+            next,
+            sending: heroOrder == nil ? [.selectedScoreRings] : [.selectedScoreRings, .heroRingOrder],
+            rollbackTo: previous
+        )
     }
 
-    // MARK: - CU-34 — Today hero items
+    // MARK: - Today hero items
 
-    /// **CU-34 — the item kinds currently allowed in the Today hero rail.**
+    /// **The item kinds currently allowed in the Today hero rail.**
     /// Pre-selects the picker. Resolves a server that predates the field to the
     /// full catalogue (nothing is being filtered), and an explicit `[]` to an
     /// empty list (the user switched the rail off).
@@ -424,13 +438,13 @@ public final class DashboardLayoutStore {
         layout.resolvedEnabledHeroItemKinds
     }
 
-    /// **CU-34 — true when the layout carries an explicit choice** rather than
+    /// **True when the layout carries an explicit choice** rather than
     /// the "no such field" of an older server.
     public var hasExplicitHeroItemKindSelection: Bool {
         layout.hasExplicitHeroItemKindSelection
     }
 
-    /// **CU-34 — persist which kinds may appear in the Today hero rail.**
+    /// **Persist which kinds may appear in the Today hero rail.**
     ///
     /// The ONLY path that sends `enabledHeroItemKinds` on the widgets PUT
     /// (every other save omits it → the server preserves the stored set).
@@ -443,11 +457,59 @@ public final class DashboardLayoutStore {
     public func setEnabledHeroItemKinds(_ kinds: [HeroItemKind]) async {
         let previous = layout
         let next = layout.settingEnabledHeroItemKinds(kinds)
-        layout = next
-        await persist(next, rollbackTo: previous)
+        await persist(next, sending: [.enabledHeroItemKinds], rollbackTo: previous)
     }
 
-    /// **Parity 1.2 — resets exactly the way the web does: `DELETE`.**
+    /// Whether the top card of Today stands (the web's "Show the top
+    /// card"). `false` takes the whole block away; the tiles stay.
+    public var todayCardVisible: Bool {
+        layout.resolvedTodayCardVisible
+    }
+
+    /// Persist "Show the top card": the one save that sends the field.
+    /// Optimistic, rolled back on error, like the hero-item choice.
+    public func setTodayCardVisible(_ visible: Bool) async {
+        let previous = layout
+        let next = layout.settingTodayCardVisible(visible)
+        await persist(next, sending: [.todayCardVisible], rollbackTo: previous)
+    }
+
+    // MARK: - One row of tiles (server 1.50)
+
+    /// Whether "All values" under Home's tile row is open.
+    public var tilesExpanded: Bool {
+        layout.resolvedTilesExpanded
+    }
+
+    /// Persist "All values" open or closed: the one save that sends
+    /// `tilesExpanded`, so the choice follows the person to the web. Nothing
+    /// is sent when the stored choice already matches.
+    public func setTilesExpanded(_ expanded: Bool) async {
+        guard expanded != tilesExpanded else { return }
+        let previous = layout
+        let next = layout.settingTilesExpanded(expanded)
+        await persist(next, sending: [.tilesExpanded], rollbackTo: previous)
+    }
+
+    /// Whether the tile of `id` always makes the row.
+    public func isRowPinned(forId id: String) -> Bool {
+        layout.widgets.first(where: { $0.id == id })?.isRowPinned ?? false
+    }
+
+    /// Pin a tile to the row or take the pin off. Optimistic, rolled back on
+    /// error; nothing is sent when the row already holds the state. Returns
+    /// whether the layout now holds it.
+    @discardableResult
+    public func setRowPinned(forId id: String, pinned: Bool) async -> Bool {
+        guard layout.widgets.contains(where: { $0.id == id }) else { return false }
+        guard isRowPinned(forId: id) != pinned else { return true }
+        let previous = layout
+        let next = layout.settingRowPinned(forId: id, pinned: pinned)
+        await persist(next, rollbackTo: previous)
+        return isRowPinned(forId: id) == pinned
+    }
+
+    /// **Resets exactly the way the web does: `DELETE`.**
     ///
     /// The old implementation PUT the materialised `DashboardWidgetLayout
     /// .default`. That looked equivalent and was not: the local default is
@@ -482,25 +544,39 @@ public final class DashboardLayoutStore {
         }
     }
 
-    private func persist(_ layoutToSave: DashboardWidgetLayout, rollbackTo previous: DashboardWidgetLayout) async {
+    /// **The one way a change is saved.** `next` is the whole layout (what
+    /// stood before plus the change) and becomes the app's state at once;
+    /// the request carries the thinned body (``DashboardWidgetLayout/wireBody(sending:)``):
+    /// the widgets and only the preferences this save changes. A failed save
+    /// puts `previous` back.
+    ///
+    /// While a later save is under way, an earlier one neither adopts its
+    /// answer nor rolls back: the later change was built on top of it and
+    /// would be wiped from under the finger. The last save settles the state.
+    private func persist(
+        _ next: DashboardWidgetLayout,
+        sending preferences: Set<DashboardWidgetLayout.Preference> = [],
+        rollbackTo previous: DashboardWidgetLayout
+    ) async {
+        writeGeneration &+= 1
+        let generation = writeGeneration
+        layout = next
         do {
-            let saved = try await repo.setWidgetLayout(layoutToSave)
-            layout = saved
-            lastUpdatedAt = Date()
-            isShowingStaleCache = false
-            error = nil
+            let saved = try await repo.setWidgetLayout(next.wireBody(sending: preferences))
             // Write-through cache so the next observer paints fresh.
             if let swr {
                 await swr.writeThrough(.dashboardWidgetLayout, value: saved)
             }
-        } catch let err as HLError {
-            layout = previous
-            reconcilePinExemptionsWithLayout()
-            error = err
+            guard generation == writeGeneration else { return }
+            layout = saved
+            lastUpdatedAt = Date()
+            isShowingStaleCache = false
+            error = nil
         } catch {
+            guard generation == writeGeneration else { return }
             layout = previous
             reconcilePinExemptionsWithLayout()
-            self.error = .unknown(String(describing: error))
+            self.error = (error as? HLError) ?? .unknown(String(describing: error))
         }
     }
 
@@ -514,6 +590,8 @@ public final class DashboardLayoutStore {
     }
 
     public func clearOnLogout() {
+        // A save still under way belongs to the account that left.
+        writeGeneration &+= 1
         layout = .default
         error = nil
         lastUpdatedAt = nil

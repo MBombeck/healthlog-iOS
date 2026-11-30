@@ -1,4 +1,4 @@
-// R2 / #115 A7 — "sign out everywhere" on server v1.39.3+.
+// "sign out everywhere" on server v1.39.3+.
 //
 // Server contract at tag v1.39.6 (`src/app/api/auth/me/sessions/route.ts`):
 // `DELETE /api/auth/me/sessions[?keepShareLinks=1]` also revokes AI-assistant
@@ -171,14 +171,14 @@
             #expect(store.endsConnectionsAndLinks == false)
         }
 
-        @Test("the v1.39.3 confirmation says assistants, tokens and doctor links end — in both languages")
+        @Test("the v1.39.3 confirmation says assistants, tokens and share links end — in both languages")
         func confirmationCopy() throws {
             let catalog = try ParityCatalog.load()
             let all = try #require(catalog.strings["sessions.signOutAll.everything.confirmBody"])
             let keep = try #require(catalog.strings["sessions.signOutAll.everything.keepLinks.confirmBody"])
             for (language, words) in [
-                ("en", ["assistants", "tokens", "doctor share links", "stays signed in"]),
-                ("de", ["Assistenten", "Tokens", "Arzt-Links", "bleibt angemeldet"])
+                ("en", ["assistants", "tokens", "share links", "stays signed in"]),
+                ("de", ["Assistenten", "Tokens", "Freigabelinks", "bleibt angemeldet"])
             ] {
                 let allText = try #require(ParityCatalog.value(all, language: language))
                 let keepText = try #require(ParityCatalog.value(keep, language: language))

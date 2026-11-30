@@ -11,10 +11,6 @@ import SwiftUI
 /// enrol before they have even accepted the terms — and then bouncing them to a
 /// browser — is the worse first run, and the enrolment gate loses nothing by
 /// waiting one screen.
-///
-/// **Standalone is never gated.** A standalone install has no server, therefore
-/// no operator policy and no enrolment endpoint. Gating there would be a dead
-/// end with no possible exit.
 extension RootView {
     /// Resolve the forced-enrolment requirement on the authentication tick.
     /// Server-phase only; fail-soft inside the store (see
@@ -23,24 +19,35 @@ extension RootView {
         switch authStore.phase {
         case .authenticated:
             await mfaEnrollmentGate.refresh()
-        case .standalone, .unknown, .unauthenticated, .authenticating:
+        case .unknown, .unauthenticated, .authenticating:
             break
         }
+    }
+
+    /// Server 1.50 — the one re-check after the person comes back. When the
+    /// gate comes down, the writes held meanwhile go out at once; the shell
+    /// that mounts loads the rest as on any start.
+    func recheckMfaEnrollment(userInitiated: Bool) async {
+        guard await mfaEnrollmentGate.recheck(userInitiated: userInitiated) else { return }
+        await container?.outboxReplay.runOnce()
     }
 
     /// Whether the enrolment gate must sit in FRONT of the shell.
     ///
     /// Deliberately `false` while `needsDisclaimerGate` is true, so the two
     /// gates cannot both claim the screen — see the ordering note above.
+    /// Server 1.50 turns the order round when the server enforces the
+    /// requirement: the acknowledgment could not be sent then anyway
+    /// (`needsDisclaimerGate` yields).
     var needsMfaEnrollmentGate: Bool {
         guard !needsDisclaimerGate else { return false }
         switch authStore.phase {
         case .authenticated:
             return MfaEnrollmentGateStore.shouldGate(
                 hasLoaded: mfaEnrollmentGate.hasLoaded,
-                isRequired: mfaEnrollmentGate.isRequired
+                isEnforcedByServer: mfaEnrollmentGate.isEnforcedByServer
             )
-        case .standalone, .unknown, .unauthenticated, .authenticating:
+        case .unknown, .unauthenticated, .authenticating:
             return false
         }
     }

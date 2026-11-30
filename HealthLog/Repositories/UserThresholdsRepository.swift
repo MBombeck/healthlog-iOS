@@ -87,11 +87,10 @@ public actor UserThresholdsRepository {
         _ patch: ThresholdsUpdatePayload,
         idempotencyKey: IdempotencyKey
     ) async throws -> UserThresholdsUpdateEchoDTO {
-        do {
-            return try await put(patch, idempotencyKey: idempotencyKey)
-        } catch let err as HLError where err.shouldPersistToOutbox {
-            await enqueue(patch, idempotencyKey: idempotencyKey)
-            throw err
+        let payload = try encoder.encode(OutboxQueue.Payloads.UpdateThresholds(patch: patch))
+        let op = OutboxQueue.Operation(kind: .updateThresholds, payload: payload, idempotencyKey: idempotencyKey.raw)
+        return try await outbox.writeAhead(op) { [self] in
+            try await put(patch, idempotencyKey: idempotencyKey)
         }
     }
 
@@ -103,6 +102,22 @@ public actor UserThresholdsRepository {
         idempotencyKey: String
     ) async throws -> UserThresholdsUpdateEchoDTO {
         try await put(patch, idempotencyKey: IdempotencyKey(raw: idempotencyKey))
+    }
+
+    /// **M2 — back to the server default for one metric.**
+    /// `DELETE /api/user/thresholds?metric=X` removes that override and echoes
+    /// the remaining `{ overrides }`. Only the per-metric form: the wide reset
+    /// needs a confirmation token in the body and is not offered here.
+    @discardableResult
+    public func reset(_ metric: ThresholdMetric) async throws -> UserThresholdsUpdateEchoDTO {
+        let req = APIRequest<UserThresholdsUpdateEchoDTO>(
+            method: .delete,
+            path: "/api/user/thresholds",
+            query: [("metric", metric.rawValue)]
+        )
+        let echoed = try await api.send(req)
+        invalidateCache()
+        return echoed
     }
 
     /// Test hook — drop the cached snapshot.
@@ -127,20 +142,5 @@ public actor UserThresholdsRepository {
         // `fetch()` must re-pull so the effective map reflects the merge.
         invalidateCache()
         return echoed
-    }
-
-    private func enqueue(_ patch: ThresholdsUpdatePayload, idempotencyKey: IdempotencyKey) async {
-        do {
-            let payload = try encoder.encode(OutboxQueue.Payloads.UpdateThresholds(patch: patch))
-            try await outbox.enqueue(.init(
-                kind: .updateThresholds,
-                payload: payload,
-                idempotencyKey: idempotencyKey.raw
-            ))
-        } catch {
-            // Compounded failure (network + persistence) — log sanitized;
-            // the original retriable error still re-throws to the caller.
-            HLLog.outbox.error("Outbox enqueue failed: \(LogSanitizer.redact(String(describing: error)))")
-        }
     }
 }

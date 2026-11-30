@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// **v0.8.4 WWIDGET-3** — "Erfassen" control / Action-Button intent.
+/// "Erfassen" control / Action-Button intent.
 ///
 /// Bound to the Control Center / Lock-Screen / Action-Button "Erfassen"
 /// control (``CaptureControl``). Runs with `openAppWhenRun = true`, so a tap
@@ -27,6 +27,12 @@ struct OpenCaptureIntent: AppIntent {
     static let openAppWhenRun: Bool = true
 
     func perform() async throws -> some IntentResult {
+        try await SystemBudget.run { try await performInBudget() }
+    }
+
+    /// The intent's work. It runs in the system's time budget (``SystemBudget``),
+    /// so a write the system cancels stays queued.
+    private func performInBudget() async throws -> some IntentResult {
         // One-shot marker; the app picks it up on foreground. A write failure
         // is logged and swallowed — the app still foregrounds, just on its
         // last surface rather than capture, which is a safe degrade.

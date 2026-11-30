@@ -16,7 +16,7 @@ import Foundation
 // rest of the Coach stack honours. A foreign / unknown id maps to **404** on the
 // detail route (the existence channel never leaks across accounts).
 //
-// **Read-only (b182).** iOS chat is local-first; these DTOs back a *re-hydration*
+// **Read-only.** iOS chat is local-first; these DTOs back a *re-hydration*
 // read path so server-retained conversations (and ones started on web) are
 // browsable on iOS again — the adopt/forget write-loop stays a follow-up.
 
@@ -154,7 +154,10 @@ public struct CoachConversationDetailDTO: Decodable, Sendable, Identifiable, Equ
         title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
-        messages = try c.decodeIfPresent([CoachConversationMessageDTO].self, forKey: .messages) ?? []
+        // N14 (bughunt 6): an aborted turn is stored as an empty assistant
+        // marker; it is not a message and must not stand as an empty bubble.
+        let decoded = try c.decodeIfPresent([CoachConversationMessageDTO].self, forKey: .messages) ?? []
+        messages = decoded.filter { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
         messageCount = try c.decodeIfPresent(Int.self, forKey: .messageCount) ?? messages.count
         summary = try c.decodeIfPresent(String.self, forKey: .summary)
     }

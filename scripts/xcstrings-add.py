@@ -5,6 +5,10 @@ Usage: scripts/xcstrings-add.py <strings.json> [--catalog HealthLog/Resources/Lo
 
 <strings.json>: {"<key>": {"en": "...", "de": "...", "comment": "..."}, ...}
 Existing keys keep every value they already have; only absent locales are filled.
+A locale value may also be a whole localization object (a `stringUnit` with
+`variations` or `substitutions`, for plural forms). With `--replace-structured`
+such an object replaces the locale's existing value, so a plain string can gain
+its plural forms; plain-string values are never replaced.
 The languages come from scripts/l10n/languages.json: a key that ends up without
 a value in a `required` language aborts the run before anything is written; a
 gap in a `pending` language gets the English placeholder (the `en` block, every
@@ -37,6 +41,7 @@ def main() -> int:
     ap.add_argument("--catalog", default="HealthLog/Resources/Localizable.xcstrings")
     ap.add_argument("--languages", default=common.LANGUAGES_JSON)
     ap.add_argument("--medical-keys", default=common.MEDICAL_KEYS_JSON)
+    ap.add_argument("--replace-structured", action="store_true")
     a = ap.parse_args()
 
     langs = common.load_languages(a.languages)
@@ -69,7 +74,14 @@ def main() -> int:
             added += 1
         locs = entry.setdefault("localizations", {})
         for lang in langs.all:
-            if lang in spec and lang not in locs:
+            if lang not in spec:
+                continue
+            if isinstance(spec[lang], dict):
+                if lang not in locs or a.replace_structured:
+                    locs[lang] = spec[lang]
+                    filled += 1
+                continue
+            if lang not in locs:
                 state = "translated"
                 if lang != REVIEW_EXEMPT and common.is_medical(key, medical):
                     state = "needs_review"

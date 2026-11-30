@@ -3,17 +3,21 @@ import Observation
 
 /// SWR-backed store for the Daily Briefing surface.
 ///
-/// **Background (A8 §5):** Until v0.4.0 the Insights screen bound `DailyBriefingHero`
+/// **Background:** Until v0.4.0 the Insights screen bound `DailyBriefingHero`
 /// to `InsightsStore.briefing → comprehensive.dailyBriefing`. The production
 /// `/api/insights/comprehensive` route does **not** emit `dailyBriefing` —
 /// it ships on `/api/insights/generate` only. The hero strip therefore never
 /// painted real data; the top user-quoted gap.
 ///
 /// **This store** owns the briefing surface end-to-end:
-/// - Lazy fetch on Insights tab open (`load()`).
-/// - SWR cache TTL 24h — server-side cache is also per-user-per-day, so
-///   a hit on cached state burns no provider tokens.
-/// - Explicit refresh (`refresh()`) sets `force=true`, bypassing the cache.
+/// - Reads through `GET /api/insights/generate` (`load()`), which never
+///   generates inline (M1, bughunt 6). While the server warms a briefing out
+///   of band (`revalidating`) the store asks again a few times, then stops.
+/// - SWR cache TTL 24h, keyed by the profile day.
+/// - Generating is an explicit request only (`refresh()`, `POST` with
+///   `force=true`), offered by the empty state.
+/// - `refreshIfStale()` re-reads after a day change in the profile zone and on
+///   a return to the foreground (M2).
 ///
 /// Mirrors `DashboardStore`'s SWR-aware shape (`isShowingStaleCache`,
 /// `lastUpdatedAt`) so UI cards can badge stale data.
@@ -21,6 +25,11 @@ import Observation
 @Observable
 public final class DailyBriefingStore {
     public private(set) var response: AIInsightResponse?
+    /// The last `GET` read with its honesty signals (M1). `nil` before the
+    /// first read or after an explicit generation replaced it.
+    public private(set) var read: DailyBriefingRead?
+    /// `true` while an explicit generation runs.
+    public private(set) var isGenerating: Bool = false
     public private(set) var isLoading: Bool = false
     public private(set) var error: HLError?
     public private(set) var isShowingStaleCache: Bool = false
@@ -40,13 +49,13 @@ public final class DailyBriefingStore {
     /// entirely — that hole is closed in v0.5.0+.
     public var consentGate: (@MainActor () -> Bool)?
 
-    /// **#114 / #115 · 0.2 — the `briefing` capability** (`/api/auth/me` `ai`).
+    /// **The `briefing` capability** (`/api/auth/me` `ai`).
     /// While it is unavailable the server refuses `insights/generate`, so the
     /// store asks for nothing and drops any briefing it still holds (a cached
     /// one included). `nil` (unit tests) reads as available.
     public var briefingAvailable: (@MainActor () -> Bool)?
 
-    /// **v1.16.x (GH issue #15)** — best-effort fetch of the briefing slot on
+    /// **v1.16.x** — best-effort fetch of the briefing slot on
     /// `GET /api/dashboard/snapshot`. Injected as a closure (AppContainer
     /// wires `DashboardRepository.snapshotBriefing`) so the store stays
     /// decoupled from the dashboard repo and unit tests can stub it. NOT
@@ -68,13 +77,36 @@ public final class DailyBriefingStore {
     /// discriminator that rolls the cached briefing over at the profile day
     /// boundary (consistent with dashboard/compliance).
     private func briefingDayKey() -> String {
-        MedicationDayKey.string(timeZone: profileTimeZoneProvider())
+        MedicationDayKey.string(for: now(), timeZone: profileTimeZoneProvider())
     }
 
     /// Last successfully fetched snapshot briefing slot. Drives the
     /// `briefingStale` ("Stand HH:MM") + `no-provider` (deterministic
     /// fallback, never a spinner) render branches via ``snapshotRenderPolicy``.
     public private(set) var snapshotBriefing: DashboardSnapshotBriefing?
+
+    /// Waits between the bounded re-reads while the server warms a briefing.
+    /// Two minutes in all, enough for the 108 s of #1499, then the store stops.
+    public var revalidationDelays: [Duration] = [.seconds(10), .seconds(20), .seconds(30), .seconds(60)]
+    /// Injected so tests do not wait for real.
+    public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
+    /// The clock for ``refreshIfStale(minimumInterval:)``.
+    public var now: @Sendable () -> Date = { Date() }
+
+    /// The profile day the visible read belongs to.
+    private var loadedDayKey: String?
+    /// When the last read landed.
+    private var lastReadAt: Date?
+    private var pollTask: Task<Void, Never>?
+    /// HealthLog#1499: the re-reads ran their whole schedule and the server
+    /// still warmed nothing the card can show. The empty state then offers
+    /// generating instead of "preparing", and no appearance starts the
+    /// schedule again until the next load.
+    private(set) var pollBudgetSpent = false
+    /// The briefing surfaces on screen right now.
+    private var visibleSurfaces = 0
+    /// When ``refreshIfStale(minimumInterval:)`` last asked, answered or not.
+    private var lastStaleCheckAt: Date?
 
     public init(repo: InsightsRepository, swr: SWRCoordinator? = nil) {
         self.repo = repo
@@ -88,7 +120,7 @@ public final class DailyBriefingStore {
         return consentGate()
     }
 
-    /// #115 · 0.2 — `false` → the briefing capability is off: clear what is
+    /// `false` → the briefing capability is off: clear what is
     /// shown and skip the generate call.
     private func admitsBriefing() -> Bool {
         guard briefingAvailable?() ?? true else {
@@ -117,11 +149,14 @@ public final class DailyBriefingStore {
 
     /// First-paint / tab-open load. Uses SWR when wired: cache-first emit then
     /// revalidate. Falls back to direct fetch when `swr` is nil (unit tests).
-    public func load() async {
+    ///
+    /// - Parameter force: revalidate past the SWR TTL (pull-to-refresh, a
+    ///   return to the foreground). The read is cheap and generates nothing.
+    public func load(force: Bool = false) async {
         // The snapshot read is independent of the AI-consent gate (read-only,
         // no LLM server-side) — fetch it even when the generate-call is gated
         // so the stale/no-provider render branches stay honest.
-        // 14-06 — see `MedicationsStore.load`. Declared before the first
+        // See `MedicationsStore.load`. Declared before the first
         // suspension point: `.empty` raises `isLoading` and only a terminal
         // emission lowered it, so a cancelled stream stranded it for the life of
         // the process. The consent-gated and direct-fetch returns below settle
@@ -141,47 +176,82 @@ public final class DailyBriefingStore {
             HLLog.ui.info("DailyBriefingStore.load gated by AI consent — skipped")
             return
         }
+        let day = briefingDayKey()
+        if loadedDayKey != nil, loadedDayKey != day {
+            // M2: a new profile day. Yesterday's read is not today's briefing.
+            dropVisibleRead()
+        }
         guard let swr else {
             await loadDirect()
+            followUpIfRevalidating()
             return
         }
         let repo = repo
+        var servedUnsettledCache = false
         // AUD-6 Critical #1 / BH-final-diff M4 — PROFILE-TZ-day-anchored key so a
         // new calendar day (in the user's server-profile zone) is a structural
         // cache miss (yesterday's briefing no longer served all of today).
         // Mirrors the dashboard/compliance day keys (profile TZ, not Berlin).
-        for await state in await swr.observe(.dailyBriefing(day: briefingDayKey()), decoding: AIInsightResponse.self, fetch: {
-            try await repo.generateBriefing(force: false)
-        }) {
+        for await state in await swr.observe(
+            .dailyBriefing(day: day),
+            decoding: DailyBriefingRead.self,
+            forceRevalidate: force,
+            fetch: { try await repo.readBriefing() }
+        ) {
             switch state {
             case .empty:
                 isLoading = true
                 error = nil
             case let .cached(value, _):
-                response = value
-                lastUpdatedAt = Date()
+                adopt(value, day: day)
                 isShowingStaleCache = true
                 isLoading = false
+                // A cached read the card cannot show, or still warming, is no
+                // answer for the day; a withheld one is (HealthLog#1499).
+                servedUnsettledCache = !value.isWithheld && (value.revalidating || !value.isRenderable)
             case let .fresh(value):
-                response = value
-                lastUpdatedAt = Date()
+                adopt(value, day: day)
                 isShowingStaleCache = false
                 isLoading = false
                 error = nil
+                servedUnsettledCache = false
             case let .failed(err, lastKnown):
                 if let lastKnown {
-                    response = lastKnown
+                    adopt(lastKnown, day: day)
                     isShowingStaleCache = true
                 }
                 isLoading = false
                 error = err
             }
         }
+        if servedUnsettledCache, !force {
+            await readOnce()
+        }
+        followUpIfRevalidating()
     }
 
-    /// Explicit user-initiated refresh — bypasses the 24h cache. Writes the
-    /// fresh result back into the SWR cache so subsequent observes get the
-    /// new value as cached-arm.
+    /// M2: re-read when the profile day changed or the last read is older than
+    /// `minimumInterval`. Called on a return to the foreground and by the
+    /// surfaces' `.task`, so a process that stayed in memory overnight never
+    /// shows yesterday's briefing.
+    public func refreshIfStale(minimumInterval: TimeInterval = 15 * 60) async {
+        let dayChanged = loadedDayKey != nil && loadedDayKey != briefingDayKey()
+        // #204: measured from the last attempt too. An account whose
+        // briefing is gated (no consent, capability off) never lands a read,
+        // so every appearance used to count as aged and read the snapshot.
+        let last = [lastReadAt, lastStaleCheckAt].compactMap(\.self).max()
+        let aged = last.map { now().timeIntervalSince($0) >= minimumInterval } ?? true
+        guard dayChanged || aged else { return }
+        lastStaleCheckAt = now()
+        // A renewal may follow a warm-up again.
+        pollBudgetSpent = false
+        await load(force: true)
+    }
+
+    /// Explicit user-initiated generation, the only path that runs the
+    /// generating `POST` (with `force=true`). The empty state offers it. When
+    /// the request outlives the app's timeout the server keeps generating, so
+    /// the store falls back to the bounded re-reads instead of giving up.
     public func refresh() async {
         guard admitsBriefing() else {
             HLLog.ui.info("DailyBriefingStore.refresh: briefing capability unavailable — skipped")
@@ -191,17 +261,24 @@ public final class DailyBriefingStore {
             HLLog.ui.info("DailyBriefingStore.refresh gated by AI consent — skipped")
             return
         }
+        guard !isGenerating else { return }
+        pollBudgetSpent = false
+        isGenerating = true
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        defer {
+            isLoading = false
+            isGenerating = false
+        }
         do {
             let fresh = try await repo.generateBriefing(force: true)
-            response = fresh
-            lastUpdatedAt = Date()
+            let generated = DailyBriefingRead(insights: fresh)
+            adopt(generated, day: briefingDayKey())
             isShowingStaleCache = false
-            await swr?.writeThrough(.dailyBriefing(day: briefingDayKey()), value: fresh)
+            await swr?.writeThrough(.dailyBriefing(day: briefingDayKey()), value: generated)
         } catch let err as HLError {
             error = err
+            if Self.serverMayStillBeGenerating(err) { startRevalidationPolling() }
         } catch {
             self.error = .unknown(String(describing: error))
         }
@@ -211,11 +288,17 @@ public final class DailyBriefingStore {
         isLoading = true
         error = nil
         defer { isLoading = false }
+        await readOnce()
+    }
+
+    /// One `GET`, adopted and written through. Errors keep the visible read.
+    private func readOnce() async {
         do {
-            let fresh = try await repo.generateBriefing(force: false)
-            response = fresh
-            lastUpdatedAt = Date()
+            let fresh = try await repo.readBriefing()
+            adopt(fresh, day: briefingDayKey())
             isShowingStaleCache = false
+            error = nil
+            await swr?.writeThrough(.dailyBriefing(day: briefingDayKey()), value: fresh)
         } catch let err as HLError {
             error = err
         } catch {
@@ -223,7 +306,90 @@ public final class DailyBriefingStore {
         }
     }
 
+    private func adopt(_ value: DailyBriefingRead, day: String) {
+        read = value
+        response = value.insights
+        lastUpdatedAt = now()
+        lastReadAt = now()
+        loadedDayKey = day
+    }
+
+    private func dropVisibleRead() {
+        pollTask?.cancel()
+        pollTask = nil
+        pollBudgetSpent = false
+        read = nil
+        response = nil
+        isShowingStaleCache = false
+    }
+
+    /// The server is warming a briefing and none is here yet: ask again a few
+    /// times. Never more than ``revalidationDelays`` reads per start.
+    private func followUpIfRevalidating() {
+        guard let read, read.awaitsBriefing, !pollBudgetSpent else { return }
+        startRevalidationPolling()
+    }
+
+    private func startRevalidationPolling() {
+        guard pollTask == nil else { return }
+        let delays = revalidationDelays
+        let sleep = sleep
+        pollTask = Task { [weak self] in
+            for delay in delays {
+                do { try await sleep(delay) } catch { break }
+                // #204: only while a briefing surface is on screen. The
+                // next appearance picks the warm-up up again.
+                guard let self, !Task.isCancelled, visibleSurfaces > 0 else { break }
+                await readOnce()
+                // Only while the server still warms one: a read the card
+                // cannot show and nothing on the way ends in the empty state,
+                // a withheld briefing is the answer (HealthLog#1499).
+                guard let read, read.awaitsBriefing, !read.generationFailed else { break }
+            }
+            guard let self else { return }
+            pollTask = nil
+            if !Task.isCancelled, visibleSurfaces > 0, read?.awaitsBriefing == true, read?.generationFailed == false {
+                pollBudgetSpent = true
+            }
+        }
+    }
+
+    /// A briefing surface came on screen: a warm-up the server announced is
+    /// followed again.
+    public func surfaceAppeared() {
+        visibleSurfaces += 1
+        followUpIfRevalidating()
+    }
+
+    /// A briefing surface left the screen. With none left the re-reads stop
+    /// before their next request.
+    public func surfaceDisappeared() {
+        visibleSurfaces = max(0, visibleSurfaces - 1)
+    }
+
+    /// Waits for a running poll (tests).
+    func awaitRevalidation() async {
+        await pollTask?.value
+    }
+
+    /// A timeout or a dropped connection says nothing about the server: it
+    /// carries on and writes its cache. A refusal (429, 4xx) does say.
+    private static func serverMayStillBeGenerating(_ error: HLError) -> Bool {
+        switch error {
+        case .network(.timeout), .network(.connectionLost), .offline: true
+        default: false
+        }
+    }
+
     public func clearOnLogout() {
+        pollTask?.cancel()
+        pollTask = nil
+        pollBudgetSpent = false
+        read = nil
+        loadedDayKey = nil
+        lastReadAt = nil
+        lastStaleCheckAt = nil
+        visibleSurfaces = 0
         response = nil
         error = nil
         lastUpdatedAt = nil
@@ -237,7 +403,7 @@ public final class DailyBriefingStore {
 public extension DailyBriefingStore {
     /// Daily briefing block — `nil` when the server has no briefing yet.
     ///
-    /// **v1.16.x (GH issue #15):** falls back to the snapshot-delivered
+    /// **v1.16.x:** falls back to the snapshot-delivered
     /// briefing (fresh `ready` OR `briefingStale: true` last-good text) when
     /// the generate-path response carries none, so the hero paints the last
     /// generated prose instead of a preparing/empty state.
@@ -269,6 +435,24 @@ public extension DailyBriefingStore {
         snapshotRenderPolicy == .deterministicFallback
     }
 
+    /// #1499 / M1: what the surface says when there is no briefing text.
+    /// `nil` while text is there, before the first read, and for an account
+    /// without any AI provider (the labelled period review stands in there).
+    var emptyState: DailyBriefingEmptyState? {
+        guard paragraphContent == nil, let read else { return nil }
+        if isGenerating { return .preparing }
+        if read.hasProvider == false { return nil }
+        if read.briefingOmittedReason == "ungrounded" { return .withheld }
+        if read.generationFailed { return .failed(failureClass: read.generationFailureClass) }
+        if read.revalidating, !pollBudgetSpent { return .preparing }
+        return DailyBriefingEmptyState.none
+    }
+
+    /// `true` when no AI provider exists anywhere, by the read or the snapshot.
+    var hasNoProvider: Bool {
+        read?.hasProvider == false || isServerBriefingUnavailable
+    }
+
     /// AI summary — the 2-3 sentence overview.
     var summary: String? {
         let s = response?.summary?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -280,7 +464,7 @@ public extension DailyBriefingStore {
     /// `summary` because production `/api/insights/generate` routes
     /// through `insightResultSchema` today (no dailyBriefing slot).
     var paragraphContent: String? {
-        briefing?.paragraph ?? summary
+        DailyBriefingRead.renderableText(briefing: briefing, summary: response?.summary)
     }
 
     /// True iff we render the summary-fallback rather than the strict

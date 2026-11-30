@@ -2,6 +2,7 @@
     import Foundation
     @_spi(APISupport) import Spezi
     import SpeziScheduler
+    import UserNotifications
 
     extension AppContainer {
         /// Resolve the running `MedicationsSchedulerModule` (registered
@@ -29,7 +30,11 @@
         /// `MedicationsStore.load()` completion path without
         /// container-self capture; the lookup walks
         /// `SpeziAppDelegate.spezi` directly.
-        static func reconcileMedicationsScheduler(medications: [Medication]) {
+        static func reconcileMedicationsScheduler(
+            medications: [Medication],
+            resolvedSlots: [MedicationReminderCompletion.ResolvedSlot] = [],
+            accountTimeZone: TimeZone = .current
+        ) {
             _Concurrency.Task { @MainActor in
                 guard let spezi = SpeziAppDelegate.spezi else {
                     HLLog.notifications
@@ -41,7 +46,15 @@
                         .info("MedicationsSchedulerModule not registered — reconcile skipped")
                     return
                 }
+                // D3 #9 — plan against the budget Spezi will really have.
+                let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+                MedicationReminderRunway.noteForeignPending(in: pending.map(\.identifier))
                 module.reconcile(medications: medications)
+                // 1.7: complete the events of resolved slots BEFORE the
+                // refresh below. The completion hung on `onIntakesDidChange`
+                // only, so a wake's refresh planned the reminder of a dose
+                // already taken again.
+                MedicationReminderCompletion.completeReminders(for: resolvedSlots, accountTimeZone: accountTimeZone)
 
                 // v0.15.5 AUD-1 F8 (defense in depth) — force a SpeziScheduler
                 // notification refresh after every reconcile. The reconcile

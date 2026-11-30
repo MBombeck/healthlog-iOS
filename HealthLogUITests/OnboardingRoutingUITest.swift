@@ -1,6 +1,6 @@
 import XCTest
 
-/// **Phase 16 Plan 01 — K10, walked end to end on a fresh device.**
+/// **K10, walked end to end on a fresh device.**
 ///
 /// The walkthrough's complaint was not "a step is broken". It was that a step
 /// the app has was never offered: the operator's new install signed into an
@@ -37,7 +37,7 @@ final class OnboardingRoutingUITest: XCTestCase {
         )
         submitLogin(app)
 
-        // K10 — the ask that never happened. A device that has never shown the
+        // The ask that never happened. A device that has never shown the
         // system sheet is asked for it, whatever the account flag says.
         let connect = app.buttons["onboarding.healthKit.connect"]
         let asked = connect.waitForExistence(timeout: 30)
@@ -88,7 +88,10 @@ final class OnboardingRoutingUITest: XCTestCase {
         guard app.awaitPhase8(passwordField, "the password field") else { return }
         passwordField.tap()
         passwordField.typeText(Self.password)
-        passwordField.typeText("\n")
+        // No Return here: since beta 328 Return on the password field submits
+        // the form (ServerAuthStep `.submitLabel(.go)`), so it would sign in a
+        // second time behind the CTA tap below. The focused field scrolls the
+        // CTA above the keyboard; the swipe stays as the fallback.
 
         tapWhenHittable(signIn, in: app)
     }

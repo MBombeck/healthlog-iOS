@@ -1,84 +1,55 @@
 @testable import HealthLog
 import Testing
 
-/// **I-2** — locks the pure presentation contracts behind the monochrome
-/// `HLScoreRing` + the wellness-score cards / detail sheet: the band → signal +
-/// tick logic, the confidence gate, the contributor ranking, and the
+/// Locks the pure presentation contracts behind the monochrome
+/// `HLScoreRing` + the wellness-score cards / detail sheet: the server band →
+/// signal mapping, the confidence gate, the contributor ranking, and the
 /// contributor → metric deep-nav mapping. All exercised off the main actor (no
 /// SwiftUI host) — only the pure `static`/`nonisolated` resolvers are touched.
-@Suite("HLScoreRing — band / tick / signal + wellness presentation")
+@Suite("HLScoreRing — band / tone + wellness presentation")
 struct HLScoreRingTests {
-    // MARK: - HLScoreRing.ScorePresentation (band → signal + ticks)
+    // MARK: - Server band → ring tone
 
-    @Test("wellness banding — ≥70 green/.ok, 40–69 yellow/.warn, <40 red/.bad")
-    func wellnessBanding() {
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 84).signal == .ok)
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 70).signal == .ok)
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 69).signal == .warn)
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 40).signal == .warn)
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 39).signal == .bad)
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 0).signal == .bad)
-    }
-
-    @Test("wellness fraction — score / 100, clamped, never extrapolated")
-    func wellnessFraction() {
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 84).fraction == 0.84)
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 150).fraction == 1.0)
-        #expect(HLScoreRing.ScorePresentation.wellness(score: -10).fraction == 0.0)
-    }
-
-    @Test("tick set — canonical band cutoffs at 0.40 / 0.70")
-    func canonicalTicks() {
-        #expect(HLScoreRing.ScorePresentation.wellness(score: 50).ticks == [0.40, 0.70])
-    }
-
-    @Test("band string → signal (server band is authoritative)")
+    @Test("band string → band (server band is authoritative)")
     func bandStringMapping() {
-        #expect(HLScoreRing.ScorePresentation.signal(forBand: "green") == .ok)
-        #expect(HLScoreRing.ScorePresentation.signal(forBand: "yellow") == .warn)
-        #expect(HLScoreRing.ScorePresentation.signal(forBand: "red") == .bad)
-        // Unknown / non-composite band → no fabricated signal dot.
-        #expect(HLScoreRing.ScorePresentation.signal(forBand: "balanced") == nil)
-        #expect(HLScoreRing.ScorePresentation.signal(forBand: nil) == nil)
+        #expect(HLScoreBand(serverBand: "green") == .good)
+        #expect(HLScoreBand(serverBand: "yellow") == .fair)
+        #expect(HLScoreBand(serverBand: "red") == .low)
+        #expect(HLScoreBand(serverBand: "GREEN") == .good)
+        // Unknown / non-composite band → no fabricated band: the ring is neutral.
+        #expect(HLScoreBand(serverBand: "balanced") == nil)
+        #expect(HLScoreBand(serverBand: nil) == nil)
+        #expect(HLScoreRingTone.resolve(serverBand: "balanced", hasValue: true) == .neutral)
+        #expect(HLScoreRingTone.resolve(serverBand: nil, hasValue: true) == .neutral)
+        #expect(HLScoreRingTone.resolve(serverBand: "red", hasValue: true) == .band(.low))
+        // Without a value the ring is empty, whatever band came along.
+        #expect(HLScoreRingTone.resolve(serverBand: "green", hasValue: false) == .empty)
+        #expect(HLScoreRingTone.resolve(serverBand: "green", hasValue: false, isFromToday: false) == .empty)
+        // A value that rests on an earlier day shows the track alone and carries no band.
+        #expect(HLScoreRingTone.resolve(serverBand: "green", hasValue: true, isFromToday: false) == .notToday)
+        #expect(HLScoreRingTone.notToday.band == nil)
+        #expect(HLScoreRingTone.notToday.showsTrackOnly)
+        #expect(HLScoreRingTone.empty.showsTrackOnly)
+        #expect(!HLScoreRingTone.neutral.showsTrackOnly)
+        #expect(!HLScoreRingTone.band(.low).showsTrackOnly)
     }
 
     // MARK: - Composed VoiceOver value (a11y P1+P2)
 
-    @Test("a11y value — composes value + band word + signal meaning (not bare \"84\")")
+    @Test("a11y value — composes value + word under it (not bare \"84\")")
     func composedAccessibilityValue() {
-        // The detail-sheet hero case: value "84" + band word "Ready" + .ok dot.
-        // Locale-agnostic: compose against the SAME localized signal word so the
-        // test passes under any catalog language (CI runs in DE here).
-        let okWord = HLScoreRing.HLSignal.ok.accessibilityWord
-        let composed = HLScoreRing.composedAccessibilityValue(
-            value: "84", label: "Ready", signal: .ok, fraction: 0.84
-        )
-        #expect(composed.contains("84"))
-        #expect(composed.contains("Ready"))
-        #expect(composed.contains(okWord)) // signal MEANING is conveyed
-        #expect(composed == "84, Ready, \(okWord)")
-
-        // Each signal maps to a DISTINCT, non-empty word (the dot meaning).
-        let warn = HLScoreRing.HLSignal.warn.accessibilityWord
-        let bad = HLScoreRing.HLSignal.bad.accessibilityWord
-        #expect(!okWord.isEmpty && !warn.isEmpty && !bad.isEmpty)
-        #expect(Set([okWord, warn, bad]).count == 3)
+        let composed = HLScoreRing.composedAccessibilityValue(value: "84", label: "Ready", fraction: 0.84)
+        #expect(composed == "84, Ready")
     }
 
     @Test("a11y value — graceful when only some parts present")
     func composedAccessibilityValuePartial() {
-        // Value only (compact / no band, no signal) → just the value.
-        #expect(HLScoreRing.composedAccessibilityValue(value: "42", label: nil, signal: nil, fraction: 0.42) == "42")
+        // Value only (compact / no word) → just the value.
+        #expect(HLScoreRing.composedAccessibilityValue(value: "42", label: nil, fraction: 0.42) == "42")
         // Nothing at all → percentage fallback (compact contributor dots).
         // Locale-agnostic: the resolved fallback must contain the number.
-        let fallback = HLScoreRing.composedAccessibilityValue(value: nil, label: nil, signal: nil, fraction: 0.6)
+        let fallback = HLScoreRing.composedAccessibilityValue(value: nil, label: nil, fraction: 0.6)
         #expect(fallback.contains("60"))
-        // Value + signal, no band word → "value, <signal word>".
-        let badWord = HLScoreRing.HLSignal.bad.accessibilityWord
-        #expect(
-            HLScoreRing.composedAccessibilityValue(value: "30", label: nil, signal: .bad, fraction: 0.3)
-                == "30, \(badWord)"
-        )
     }
 
     // MARK: - Test fixtures
@@ -118,14 +89,14 @@ struct HLScoreRingTests {
         // No score / fraction / signal fabricated for the gated arm.
         #expect(WellnessScorePresentation.ringFraction(insufficient) == nil)
         #expect(WellnessScorePresentation.scoreValueText(insufficient) == nil)
-        #expect(WellnessScorePresentation.signal(insufficient) == nil)
+        #expect(WellnessScorePresentation.ringTone(insufficient) == .empty)
 
         // An ok-with-value arm is NOT gated.
         let ok = Self.dto(metric: "READINESS", value: .init(score: 82, band: "green"))
         #expect(!WellnessScorePresentation.isInsufficient(ok))
         #expect(WellnessScorePresentation.ringFraction(ok) == 0.82)
         #expect(WellnessScorePresentation.scoreValueText(ok) == "82")
-        #expect(WellnessScorePresentation.signal(ok) == .ok)
+        #expect(WellnessScorePresentation.ringTone(ok) == .band(.good))
     }
 
     // MARK: - Cardio-Fitness gauge fraction (H1 — real needle position)
@@ -177,7 +148,7 @@ struct HLScoreRingTests {
             ]
         )
         let ranked = WellnessScorePresentation.rankedContributors(Self.dto(metric: "READINESS", value: value))
-        // v0.14.3 F4 — the null-value contributor ("respiratory") is dropped, so no
+        // The null-value contributor ("respiratory") is dropped, so no
         // empty "—" row shows; only present rows remain, ordered by descending weight.
         #expect(ranked.count == 3)
         #expect(ranked.allSatisfy { $0.value != nil })
@@ -200,14 +171,12 @@ struct HLScoreRingTests {
         #expect(nav("sufficiency") == nil)
     }
 
-    @Test("contributor fraction + signal — derived honestly from the value")
-    func contributorFractionSignal() {
+    @Test("contributor fraction — derived honestly from the value")
+    func contributorFraction() {
         let present = WellnessScorePresentation.Contributor(key: "rhr", value: 90, weight: 0.29)
         #expect(present.fraction == 0.90)
-        #expect(present.signal == .ok)
         let missing = WellnessScorePresentation.Contributor(key: "respiratory", value: nil, weight: 0)
         #expect(missing.fraction == nil)
-        #expect(missing.signal == nil)
     }
 
     // MARK: - Issue-1 — empty score cards are hidden (no creepy black card)
@@ -279,7 +248,7 @@ struct HLScoreRingTests {
         #expect(summary?.checked == 2)
     }
 
-    /// v0.14.8 Item-3 (b184 M4) — "Signals of the day" must hide the WHOLE section
+    /// v0.14.8 Item-3 — "Signals of the day" must hide the WHOLE section
     /// when there are no signals. A calm "all within range" envelope resolves to a
     /// non-nil summary with `fired == false` / zero contributing, so it must NOT
     /// satisfy the guard (no dangling heading). This delegates to the PRODUCTION

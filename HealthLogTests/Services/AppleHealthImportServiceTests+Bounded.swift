@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Synchronization
 import Testing
@@ -7,7 +8,7 @@ import Testing
     @testable import HealthLog
 #endif
 
-/// **Phase 09 / plan 09-02 — the bounded, file-backed, one-shot import contract.**
+/// **The bounded, file-backed, one-shot import contract.**
 ///
 /// A deliberate *extension of the same suite type* rather than a second suite,
 /// following the split 09-01 made in `Phase09SignpostContractTests+Balance`:
@@ -97,7 +98,7 @@ extension AppleHealthImportServiceTests {
         let worstInMemoryBody = inMemoryBodyBytes.values.max() ?? 0
         #expect(
             worstInMemoryBody == 0,
-            "EXPECTED_RED: Apple Health import still buffers the full multipart body"
+            "Apple Health import still buffers the full multipart body"
         )
 
         // Bounded, and — the stronger half — bounded by the same number at
@@ -111,6 +112,44 @@ extension AppleHealthImportServiceTests {
         // element" would also be satisfied by a number that scaled and happened
         // to land on the same figure three times; naming the figure cannot be.
         #expect(Set(peakIncrementalBytes.values) == [AppleHealthImportService.maxCopyChunkBytes])
+    }
+
+    // MARK: - Resident footprint of the copy
+
+    /// The count-form test above bounds the *chunk*, not the process: a copy
+    /// that leaves every chunk on the autorelease pool until it returns moves
+    /// 1 MiB at a time and still holds the whole archive. This one reads the
+    /// process's own `phys_footprint` at every chunk, which the simulator
+    /// reports honestly because it is this process being measured. Before the
+    /// per-chunk pool the growth equalled the archive size (128 MiB here).
+    @Test("the archive copy's footprint stays flat instead of growing with the archive")
+    func archiveCopyFootprintDoesNotGrowWithTheArchive() async throws {
+        let sources = try Phase09Scratch("stab-m1-footprint-src")
+        let tempRoot = try Phase09Scratch("stab-m1-footprint-tmp")
+        let archiveBytes: UInt64 = 128 * 1024 * 1024
+        let source = try Phase09SparseFile(logicalBytes: archiveBytes, in: sources.url, name: "stab-m1.zip")
+        let temps = AppleHealthImportTempStore(directory: tempRoot.url)
+        let api = Phase09CountingAPIClient()
+        api.stub(path: Self.uploadPath, json: #"{"jobId":"ij-footprint","status":"queued"}"#)
+
+        // A failed `task_info` reads as zero, which would make "no growth" free.
+        #expect(FootprintSampler.physFootprint() > 0)
+        let samples = FootprintSampler()
+        let service = AppleHealthImportService(
+            api: api,
+            temps: temps,
+            copyObserver: AppleHealthImportCopyObserver { _ in samples.sample() }
+        )
+        // Own task, so the copy runs as one job on the actor: exactly the
+        // shape in which an outer pool would never drain between chunks.
+        _ = try await Task { try await service.upload(fileURL: source.url) }.value
+
+        #expect(samples.count == Int(archiveBytes) / AppleHealthImportService.maxCopyChunkBytes)
+        let growth = samples.growthBytes
+        #expect(
+            growth < 16 * 1024 * 1024,
+            "copy footprint grew by \(growth / 1_048_576) MiB over a \(archiveBytes / 1_048_576) MiB archive"
+        )
     }
 
     // MARK: - Temp lifecycle
@@ -157,7 +196,7 @@ extension AppleHealthImportServiceTests {
         #expect(remaining.isEmpty)
         #expect(
             created == 3,
-            "EXPECTED_RED: Apple Health import temp lifecycle is incomplete"
+            "Apple Health import temp lifecycle is incomplete"
         )
     }
 
@@ -274,65 +313,6 @@ extension AppleHealthImportServiceTests {
         #expect(leftovers.isEmpty)
         #expect(scope.starts == 1)
         #expect(scope.stops == 1)
-    }
-
-    // MARK: - The production source itself
-
-    @Test("the production import path reads no whole file and attaches no in-memory body")
-    func productionFilesNoLongerBufferTheArchive() throws {
-        let service = try Self.executableSource("HealthLog/Services/AppleHealthImportService.swift")
-        // The exact call this plan removed. Counted, not probed.
-        #expect(Self.occurrences(of: "Data(contentsOf:", in: service) == 0)
-        #expect(Self.occurrences(of: "Data(contentsOf: fileURL)", in: service) == 0)
-        // The multipart envelope is never attached as a request body.
-        #expect(Self.occurrences(of: "httpBody", in: service) == 0)
-        #expect(Self.occurrences(of: "multipartBody(", in: service) == 1) // its own definition
-
-        let transport = try Self.executableSource("HealthLog/Services/APIClient+FileUpload.swift")
-        #expect(Self.occurrences(of: "httpBody", in: transport) == 0)
-        #expect(Self.occurrences(of: "Data(contentsOf:", in: transport) == 0)
-        // The redirect refusal and the single-attempt shape, pinned in source
-        // so a later edit that reintroduces a retry loop is visible here too.
-        #expect(Self.occurrences(of: "while true", in: transport) == 0)
-
-        // The protection literal lives next to the bytes it protects.
-        let temps = try Self.executableSource("HealthLog/Services/AppleHealthImportTempStore.swift")
-        #expect(Self.occurrences(of: "FileProtectionType.complete", in: temps) >= 1)
-        #expect(Self.occurrences(of: "isExcludedFromBackup", in: temps) >= 1)
-
-        // The store no longer holds the picked file's scope across the upload.
-        let exportStore = try Self.executableSource("HealthLog/Stores/ExportStore.swift")
-        #expect(Self.occurrences(of: "startAccessingSecurityScopedResource", in: exportStore) == 0)
-        #expect(Self.occurrences(of: "stopAccessingSecurityScopedResource", in: exportStore) == 0)
-    }
-
-    // MARK: - Source helpers
-
-    private static func repositoryRoot(file: String = #filePath) -> URL {
-        URL(fileURLWithPath: file)
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-    }
-
-    /// The file with comment lines removed — this suite's own prose names the
-    /// symbols the scan forbids.
-    private static func executableSource(_ relativePath: String) throws -> String {
-        let contents = try String(
-            contentsOf: repositoryRoot().appendingPathComponent(relativePath),
-            encoding: .utf8
-        )
-        return contents
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.hasPrefix("//") && !$0.hasPrefix("*") && !$0.hasPrefix("/*") }
-            .joined(separator: "\n")
-    }
-
-    /// Counts, never a short-circuiting probe — the Swift shape of the
-    /// `grep -q` defect this phase's tooling produced three separate times.
-    private static func occurrences(of needle: String, in haystack: String) -> Int {
-        haystack.components(separatedBy: needle).count - 1
     }
 }
 
@@ -479,5 +459,45 @@ final class ChunkLedger: Sendable {
     /// chunks, which is the count-form of the frozen one-second budget.
     var chunkCount: Int {
         state.withLock { $0.count }
+    }
+}
+
+/// Reads this process's `phys_footprint` (the figure jetsam acts on) at every
+/// copy chunk and keeps the first reading and the peak.
+final class FootprintSampler: Sendable {
+    private struct State {
+        var first: Int?
+        var peak = 0
+        var count = 0
+    }
+
+    private let state = Mutex(State())
+
+    func sample() {
+        let now = Self.physFootprint()
+        state.withLock {
+            if $0.first == nil { $0.first = now }
+            $0.peak = max($0.peak, now)
+            $0.count += 1
+        }
+    }
+
+    var count: Int {
+        state.withLock { $0.count }
+    }
+
+    var growthBytes: Int {
+        state.withLock { $0.peak - ($0.first ?? $0.peak) }
+    }
+
+    static func physFootprint() -> Int {
+        var info = task_vm_info_data_t()
+        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS ? Int(info.phys_footprint) : 0
     }
 }

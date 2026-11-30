@@ -6,16 +6,15 @@ import Foundation
 // doc-comment.
 
 public extension DashboardWidgetLayout {
-    /// **CU-34 — set which item kinds may appear in the Today hero rail.**
+    /// **Set which item kinds may appear in the Today hero rail.**
     ///
-    /// Returns a layout that SENDS `enabledHeroItemKinds`, i.e. the one path
-    /// that actually changes the server's stored choice; every other helper
-    /// leaves the field `nil` so an unrelated save omits it and the server
-    /// preserves what is stored. Widgets, version and the ring fields ride
-    /// through untouched (they carry their own preserve-when-absent contract).
+    /// Returns the whole layout with the new `enabledHeroItemKinds`. Its save
+    /// is the one that sends the field (``wireBody(sending:)``); every other
+    /// save leaves it out, so the server preserves what is stored. Widgets,
+    /// version and the other preferences ride through untouched.
     ///
     /// Passing an **empty array is meaningful and is not the same as not
-    /// calling this at all**: it produces a layout whose encoded body carries
+    /// calling this at all**: it produces a layout whose save carries
     /// `"enabledHeroItemKinds": []`, which the server reads as "no kind may
     /// appear" — the rail stays empty. "Leave it alone" is expressed by simply
     /// not going through this helper.
@@ -26,12 +25,10 @@ public extension DashboardWidgetLayout {
     /// byte-equal to what the next GET echoes.
     func settingEnabledHeroItemKinds(_ kinds: [HeroItemKind]) -> DashboardWidgetLayout {
         let enabled = Set(kinds)
-        // #115 B6 — kinds this build cannot name stay enabled: the picker never
+        // Kinds this build cannot name stay enabled: the picker never
         // showed them, so saving it must not switch them off on the server.
         let unknownKept = unknownRawValues(enabledHeroItemKinds) { HeroItemKind(rawValue: $0) != nil }
-        return DashboardWidgetLayout(
-            version: version,
-            widgets: widgets,
+        return changing(
             enabledHeroItemKinds: HeroItemKind.allCases
                 .filter(enabled.contains)
                 .map(\.rawValue) + unknownKept
@@ -58,5 +55,17 @@ public extension DashboardWidgetLayout {
     /// optional at the call site.
     var hasExplicitHeroItemKindSelection: Bool {
         enabledHeroItemKinds != nil
+    }
+
+    /// **Show or hide the top card of Today** (`todayCardVisible`): the whole
+    /// layout with that one change. Its save sends the field, no other does.
+    func settingTodayCardVisible(_ visible: Bool) -> DashboardWidgetLayout {
+        changing(todayCardVisible: visible)
+    }
+
+    /// Whether the top card of Today stands: only an explicit `false` hides
+    /// it, an absent field (an older server) shows it.
+    var resolvedTodayCardVisible: Bool {
+        todayCardVisible != false
     }
 }

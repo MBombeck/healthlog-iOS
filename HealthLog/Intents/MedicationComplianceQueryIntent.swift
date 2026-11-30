@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// **v0.8.4 WWIDGET-3 — the compliance READ intent.**
+/// **The compliance READ intent.**
 ///
 /// The one gap in the App-Intents surface: every shipped intent is a *write*
 /// action (log BG / log BP / mark taken). This is the read counterpart the
@@ -40,16 +40,39 @@ struct MedicationComplianceQueryIntent: AppIntent {
     /// actor) so the mutable static is Swift-6 concurrency-safe.
     @MainActor static var snapshotStoreOverride: WidgetSnapshotStore?
 
+    /// **H2 — the fast path only answers for today.** It used to accept any
+    /// snapshot newer than `.distantPast`, so on Saturday morning Siri read
+    /// Friday evening's "all 3 taken" while the widget beside it correctly
+    /// said "not current". Same rule as the widget
+    /// (``WidgetTimelinePolicy/isComplianceStale(generatedAt:now:calendar:maxAge:)``);
+    /// a stale or missing snapshot goes to the server.
+    nonisolated static func todaysSnapshot(_ snapshot: WidgetSnapshot?, now: Date) -> WidgetSnapshot? {
+        guard let snapshot, snapshot.generatedAt > .distantPast,
+              !WidgetTimelinePolicy.isComplianceStale(generatedAt: snapshot.generatedAt, now: now) else { return nil }
+        return snapshot
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await SystemBudget.run { try await performInBudget() }
+    }
+
+    /// The intent's work. It runs in the system's time budget (``SystemBudget``),
+    /// so a write the system cancels stays queued.
+    @MainActor
+    private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
         let deps = IntentDependencies.resolve()
         guard IntentDependencies.isSignedIn(deps) else {
             return .result(dialog: IntentCopy.signInRequired)
         }
+        // A switched-off module records and answers nothing (``ModuleStateMirror``).
+        guard ModuleStateMirror().isEnabled(.medications) else {
+            return .result(dialog: IntentCopy.moduleOff(.medications))
+        }
 
         // Fast path: the App Group snapshot the app + widget already share.
         let store = Self.snapshotStoreOverride ?? WidgetSnapshotStore()
-        if let snapshot = store.read(), snapshot.generatedAt > .distantPast {
+        if let snapshot = Self.todaysSnapshot(store.read(), now: .now) {
             let summary = snapshot.compliance
             return .result(
                 dialog: ComplianceQueryCopy.dialog(scheduled: summary.scheduled, taken: summary.taken)
@@ -72,11 +95,10 @@ struct MedicationComplianceQueryIntent: AppIntent {
     }
 }
 
-/// **M1 / #115 1.5 — "is this the compliance day for today?"**
+/// **"is this the compliance day for today?"**
 ///
 /// `ComplianceDay.date` is the UTC-midnight anchor of a `YYYY-MM-DD` day key
-/// on both paths (the server's `JSONDecoder.hlDefault` decode, and since
-/// #115 1.5 the standalone roll-up too). "Today" is the ACCOUNT's today, the
+/// (the server's `JSONDecoder.hlDefault` decode). "Today" is the ACCOUNT's today, the
 /// day the server buckets compliance in (`ProfileDay`), so the match is a key
 /// comparison: the anchor read back in UTC against today's key in the profile
 /// zone. The earlier matcher accepted either the device's local day or the UTC
@@ -93,7 +115,7 @@ enum ComplianceDayMatcher {
     }
 }
 
-/// **v0.8.4 WWIDGET-3 — pure, localized copy for the compliance query.**
+/// **Pure, localized copy for the compliance query.**
 ///
 /// Split out so the scheduled/taken → spoken-summary mapping is unit-testable
 /// without an AppIntent perform or a live snapshot/server. The three buckets

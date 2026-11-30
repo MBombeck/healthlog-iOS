@@ -30,19 +30,31 @@ public struct HealthKitDailyStatRow: Sendable, Equatable {
     /// `"minutes"`). Spiegelt das `unitMap` aus
     /// `src/lib/validations/measurement.ts`.
     public let unit: String
+    /// The zone the day was summed in (#191: a `stats:` row carries it
+    /// once the server takes `timeZone`). Not part of the row's identity.
+    public let timeZoneIdentifier: String?
 
     public init(
         hkIdentifier: String,
         dayStart: Date,
         dayKey: String,
         value: Double,
-        unit: String
+        unit: String,
+        timeZoneIdentifier: String? = nil
     ) {
         self.hkIdentifier = hkIdentifier
         self.dayStart = dayStart
         self.dayKey = dayKey
         self.value = value
         self.unit = unit
+        self.timeZoneIdentifier = timeZoneIdentifier
+    }
+
+    /// Equality without the zone, as before it existed: caches and
+    /// dedupe compare rows, and the zone says nothing about the value.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.hkIdentifier == rhs.hkIdentifier && lhs.dayStart == rhs.dayStart && lhs.dayKey == rhs.dayKey
+            && lhs.value == rhs.value && lhs.unit == rhs.unit
     }
 
     /// Locked externalId. v1.4.30 §12 — `stats:<HKQuantityTypeIdentifier>:<YYYY-MM-DD>`.
@@ -54,16 +66,23 @@ public struct HealthKitDailyStatRow: Sendable, Equatable {
 /// Konfigurations-Bundle pro kumulativem HK-Type. Bindet einen
 /// `HKQuantityTypeIdentifier` an seine Wire-Unit-Strings + die HK-Unit
 /// die der Statistics-Query intern braucht.
-/// #115 / 0.3 — what one read of every cumulative type produced, and how
+/// What one read of every cumulative type produced, and how
 /// many types could not be read at all. A read with `failedTypes > 0` did not
 /// cover its window, so the sweep that made it is not complete.
 public struct HealthKitDailyStatsRead: Sendable, Equatable {
     public let rows: [HealthKitDailyStatRow]
     public let failedTypes: Int
+    /// H2 (1.7) — per HK identifier, the instant before which this read could
+    /// not see: the start of a limited Apple Health window, or `.distantFuture`
+    /// when HealthKit could not say. A day before it that the read did not
+    /// return is unknown, not empty, and never corrected to `0`. A type without
+    /// an entry was read from the requested start.
+    public let unreadableBefore: [String: Date]
 
-    public init(rows: [HealthKitDailyStatRow], failedTypes: Int) {
+    public init(rows: [HealthKitDailyStatRow], failedTypes: Int, unreadableBefore: [String: Date] = [:]) {
         self.rows = rows
         self.failedTypes = failedTypes
+        self.unreadableBefore = unreadableBefore
     }
 }
 
@@ -88,10 +107,16 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
         "HKQuantityTypeIdentifierFlightsClimbed",
         "HKQuantityTypeIdentifierDistanceWalkingRunning",
         "HKQuantityTypeIdentifierTimeInDaylight",
-        // HK-NEW (1.5) — the exercise and stand rings (server v1.44), day
+        // The exercise and stand rings (server v1.44), day
         // totals like daylight; only where the server maps them.
         "HKQuantityTypeIdentifierAppleExerciseTime",
-        "HKQuantityTypeIdentifierAppleStandTime"
+        "HKQuantityTypeIdentifierAppleStandTime",
+        // Resting energy (server v1.47.1), a day total like active energy.
+        "HKQuantityTypeIdentifierBasalEnergyBurned",
+        // Cycling and rowing distance (server 1.49.0), summed per day so the
+        // Watch and the iPhone do not count one ride twice.
+        "HKQuantityTypeIdentifierDistanceCycling",
+        "HKQuantityTypeIdentifierDistanceRowing"
     ]
 
     /// Default-Konfig fuer alle 5 locked cumulative types. Wire-Units
@@ -104,10 +129,13 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
         HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierDistanceWalkingRunning", wireUnit: "m"),
         HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierTimeInDaylight", wireUnit: "minutes"),
         HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierAppleExerciseTime", wireUnit: "minutes"),
-        HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierAppleStandTime", wireUnit: "minutes")
+        HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierAppleStandTime", wireUnit: "minutes"),
+        HealthKitCumulativeTypeConfig(identifier: HealthKitBasalEnergy.identifier, wireUnit: HealthKitBasalEnergy.wireUnit),
+        HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierDistanceCycling", wireUnit: "m"),
+        HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierDistanceRowing", wireUnit: "m")
     ]
 
-    /// HK-NEW (1.5) — the configs the configured server stores yet. A server
+    /// The configs the configured server stores yet. A server
     /// before v1.44 would answer the ring rows with `unmappable_identifier`.
     static func serverCollectable(
         _ configs: [HealthKitCumulativeTypeConfig] = defaults,
@@ -130,8 +158,7 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
     /// - Wir wollen die Cert-Pinning + Idempotency-Key + 429-Backoff-Logik
     ///   des existierenden `APIClient` + `MeasurementBatchUploader` reuse.
     /// - Der Caller (`HealthKitService`-Orchestrator) kennt den User-Auth-Status
-    ///   und kann den Run unterdruecken bevor wir HK-Queries triggern, wenn
-    ///   `enableDailyStats == false` (FeatureFlag).
+    ///   und kann den Run unterdruecken, bevor wir HK-Queries triggern.
     /// - Tests koennen den Service mit einem Stub-`HealthKitStatisticsQuerying`
     ///   isoliert decken.
     public actor HealthKitStatisticsService {
@@ -139,6 +166,9 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
         private let baseCalendar: Calendar
         private let timeZoneProvider: (@Sendable () -> TimeZone)?
         private let clock: @Sendable () -> Date
+        /// ``HealthKitReadPermission``: no statistics query before the
+        /// account's Apple Health sheet was answered. `{ true }` for tests.
+        let readPermitted: @Sendable () -> Bool
 
         /// - Parameter timeZoneProvider: **Audit B-7** — the live server-profile
         ///   zone. The composition root points this at the same
@@ -150,15 +180,17 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
             store: HKHealthStore = HKHealthStore(),
             calendar: Calendar = .current,
             timeZoneProvider: (@Sendable () -> TimeZone)? = nil,
-            clock: @escaping @Sendable () -> Date = { Date() }
+            clock: @escaping @Sendable () -> Date = { Date() },
+            readPermitted: @escaping @Sendable () -> Bool = { true }
         ) {
             self.store = store
             baseCalendar = calendar
             self.timeZoneProvider = timeZoneProvider
             self.clock = clock
+            self.readPermitted = readPermitted
         }
 
-        /// **Audit B-7 — the one calendar every day boundary in this service is
+        /// **The one calendar every day boundary in this service is
         /// cut on.** Reads the profile-zone provider on every access, so a
         /// profile emission (or a device that travelled) is honoured without
         /// rebuilding the actor.
@@ -166,11 +198,11 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
             Self.dayAnchorCalendar(base: baseCalendar, timeZone: timeZoneProvider?())
         }
 
-        /// Audit B-7 — pure resolution rule behind ``dayAnchorCalendar``: the
+        /// Pure resolution rule behind ``dayAnchorCalendar``: the
         /// profile zone replaces the base calendar's zone and nothing else; a
         /// `nil` zone returns the base untouched.
         ///
-        /// **Audit B-7 — what this calendar does NOT reach: the DST day.**
+        /// **What this calendar does NOT reach: the DST day.**
         /// `HKStatisticsCollectionQuery` enumerates its `DateComponents(day: 1)`
         /// interval in the DEVICE calendar, not in this one; only the anchor and
         /// the row keying below are ours. On a day where the two zones observe a
@@ -206,18 +238,29 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
             from: Date,
             to: Date
         ) async throws -> [HealthKitDailyStatRow] {
+            try await dailyRowsReadingFloor(for: config, from: from, to: to).rows
+        }
+
+        /// ``dailyRows(for:from:to:)`` plus the instant before which the read
+        /// could not see (H2, see ``HealthKitDailyStatsRead/unreadableBefore``).
+        func dailyRowsReadingFloor(
+            for config: HealthKitCumulativeTypeConfig,
+            from: Date,
+            to: Date
+        ) async throws -> (rows: [HealthKitDailyStatRow], unreadableBefore: Date?) {
+            guard readPermitted() else { throw HealthKitReadPermission.NotAnswered() }
             guard let quantityType = HKObjectType.quantityType(
                 forIdentifier: HKQuantityTypeIdentifier(rawValue: config.identifier)
             ) else {
                 // SDK-Mismatch (z.B. TimeInDaylight auf <iOS17) — leer zurueck,
                 // der Caller springt zum naechsten Type.
-                return []
+                return ([], .distantFuture)
             }
 
-            let anchor = await readableStart(startOfDay(for: from), of: quantityType, bucket: .day)
+            let (anchor, floor) = await readableStartAndFloor(startOfDay(for: from), of: quantityType)
             let interval = DateComponents(day: 1)
             let endExclusive = startOfDay(for: nextDay(after: to))
-            guard anchor < endExclusive else { return [] }
+            guard anchor < endExclusive else { return ([], floor) }
             let predicate = HKQuery.predicateForSamples(
                 withStart: anchor,
                 end: endExclusive,
@@ -232,7 +275,7 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
                 interval: interval
             )
 
-            return Self.rows(
+            let rows = Self.rows(
                 from: collection,
                 identifier: config.identifier,
                 wireUnit: config.wireUnit,
@@ -241,6 +284,7 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
                 endExclusive: endExclusive,
                 calendar: dayAnchorCalendar
             )
+            return (rows, floor)
         }
 
         /// Pure-funktionaler Extractor — getrennt vom Actor-isolated Code,
@@ -268,7 +312,8 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
                     dayStart: stats.startDate,
                     dayKey: dayKey(for: stats.startDate, calendar: calendar),
                     value: value,
-                    unit: wireUnit
+                    unit: wireUnit,
+                    timeZoneIdentifier: calendar.timeZone.identifier
                 )
                 rows.append(row)
             }
@@ -284,11 +329,17 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
             from: Date,
             to: Date
         ) async -> HealthKitDailyStatsRead {
+            let configs = HealthKitCumulativeTypeConfig.serverCollectable()
+            // Before the sheet: no query, and no type counts as read.
+            guard readPermitted() else { return HealthKitDailyStatsRead(rows: [], failedTypes: configs.count) }
             var rows: [HealthKitDailyStatRow] = []
             var failedTypes = 0
-            for config in HealthKitCumulativeTypeConfig.serverCollectable() {
+            var unreadableBefore: [String: Date] = [:]
+            for config in configs {
                 do {
-                    rows += try await dailyRows(for: config, from: from, to: to)
+                    let read = try await dailyRowsReadingFloor(for: config, from: from, to: to)
+                    rows += read.rows
+                    unreadableBefore[config.identifier] = read.unreadableBefore
                 } catch {
                     failedTypes += 1
                     HLLog.healthKit.error(
@@ -296,7 +347,7 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
                     )
                 }
             }
-            return HealthKitDailyStatsRead(rows: rows, failedTypes: failedTypes)
+            return HealthKitDailyStatsRead(rows: rows, failedTypes: failedTypes, unreadableBefore: unreadableBefore)
         }
 
         /// **GH #48 / server v1.28 — nutrient day-totals.** Same day-anchored
@@ -313,6 +364,7 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
             from: Date,
             to: Date
         ) async throws -> [HealthKitDailyStatRow] {
+            guard readPermitted() else { throw HealthKitReadPermission.NotAnswered() }
             guard let hkUnit = Self.hkUnit(forWireUnit: wireUnit) else {
                 // Unknown wire unit — never send an unconvertible value.
                 return []
@@ -361,6 +413,8 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
             case "mg": HKUnit.gramUnit(with: .milli)
             case "ug": HKUnit.gramUnit(with: .micro)
             case "ml": HKUnit.literUnit(with: .milli)
+            case "g": HKUnit.gram()
+            case "kcal": HKUnit.kilocalorie()
             default: nil
             }
         }
@@ -409,6 +463,23 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
             return window.wholeBucketStart(anchor, bucket: bucket, calendar: dayAnchorCalendar)
         }
 
+        /// The day read's start, and the instant before which an empty day
+        /// proves nothing (H2): `nil` with full access, the moved start under
+        /// a limited window, `.distantFuture` when HealthKit could not say.
+        func readableStartAndFloor(_ dayStart: Date, of type: HKQuantityType) async -> (start: Date, floor: Date?) {
+            let window = await HealthKitAuthorizedHistory(store: store).window(for: type)
+            let start = window.wholeBucketStart(dayStart, bucket: .day, calendar: dayAnchorCalendar)
+            return (start, Self.unreadableBefore(window, readStart: start))
+        }
+
+        nonisolated static func unreadableBefore(_ window: HealthReadWindow, readStart: Date) -> Date? {
+            switch window {
+            case .unlimited: nil
+            case .limited: readStart
+            case .unknown: .distantFuture
+            }
+        }
+
         private func nextDay(after date: Date) -> Date {
             dayAnchorCalendar.date(byAdding: .day, value: 1, to: date) ?? date
         }
@@ -421,9 +492,12 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
             case "HKQuantityTypeIdentifierStepCount",
                  "HKQuantityTypeIdentifierFlightsClimbed":
                 .count()
-            case "HKQuantityTypeIdentifierActiveEnergyBurned":
+            case "HKQuantityTypeIdentifierActiveEnergyBurned",
+                 "HKQuantityTypeIdentifierBasalEnergyBurned":
                 .kilocalorie()
-            case "HKQuantityTypeIdentifierDistanceWalkingRunning":
+            case "HKQuantityTypeIdentifierDistanceWalkingRunning",
+                 "HKQuantityTypeIdentifierDistanceCycling",
+                 "HKQuantityTypeIdentifierDistanceRowing":
                 .meter()
             case "HKQuantityTypeIdentifierTimeInDaylight",
                  "HKQuantityTypeIdentifierAppleExerciseTime",
@@ -463,9 +537,18 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
         case noCollection
     }
 
-    /// GH #48 — the nutrient sync coordinator queries HK through the
+    /// The nutrient sync coordinator queries HK through the
     /// ``NutrientDailyRowsProviding`` seam; the concrete service already exposes
     /// the matching `dailyRows(forNutrientIdentifier:wireUnit:from:to:)`.
-    extension HealthKitStatisticsService: NutrientDailyRowsProviding {}
+    extension HealthKitStatisticsService: NutrientDailyRowsProviding {
+        /// The nutrient read moves its start under a limited window the same
+        /// way (``readableStartAndFloor(_:of:)``).
+        public func unreadableBefore(forNutrientIdentifier identifier: String, from: Date) async -> Date? {
+            guard let type = HKObjectType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: identifier)) else {
+                return nil
+            }
+            return await readableStartAndFloor(dayAnchorCalendar.startOfDay(for: from), of: type).floor
+        }
+    }
 
 #endif

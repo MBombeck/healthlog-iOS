@@ -1,6 +1,6 @@
 import SwiftUI
 
-// #97 / #115 · 0.4 — how a partial profile save is told to the person.
+// How a partial profile save is told to the person.
 //
 // The server answers 200 and names the skipped fields in `rejectedFields`;
 // `SettingsStore.rejectedProfileFields` holds them. This file turns each one
@@ -20,6 +20,8 @@ extension ProfileRejectedField {
         case "insurerName": String(localized: "Health insurer")
         case "insuranceNumber": String(localized: "Insurance number")
         case "insurerIkNumber": String(localized: "Insurer ID (IK)")
+        case "insuranceNumberCountry": String(localized: "editProfile.insurance.country")
+        case "insuranceGroupNumber": String(localized: "editProfile.insurance.groupNumber")
         case "timeFormat": String(localized: "settings.time_format.title")
         case "dateFormat": String(localized: "settings.date_format.title")
         case "moodReminderEnabled": String(localized: "Mood reminder")
@@ -33,9 +35,20 @@ extension ProfileRejectedField {
     /// Why the field did not land, from the validator `code`.
     var reasonText: String {
         switch code {
+        // Server 1.50.0: a date of birth that names no day, or a day ahead,
+        // comes back with the generic `custom` code; say what it must be.
+        case "custom" where path == "dateOfBirth": String(localized: "profile.rejected.reason.dateOfBirth")
         case "too_big": String(localized: "profile.rejected.reason.tooBig")
         case "too_small": String(localized: "profile.rejected.reason.tooSmall")
         case "rate_limited": String(localized: "profile.rejected.reason.rateLimited")
+        // The insurance number failed its country's rule (server 1.50.0),
+        // one sentence per rule, worded as on the web.
+        case "invalid_kvnr": String(localized: "profile.rejected.reason.invalidKvnr")
+        case "invalid_svnr": String(localized: "profile.rejected.reason.invalidSvnr")
+        case "invalid_ahv": String(localized: "profile.rejected.reason.invalidAhv")
+        case "invalid_bsn": String(localized: "profile.rejected.reason.invalidBsn")
+        case "invalid_nir": String(localized: "profile.rejected.reason.invalidNir")
+        case "invalid_member_id": String(localized: "profile.rejected.reason.invalidMemberId")
         default: String(localized: "profile.rejected.reason.invalid")
         }
     }
@@ -80,6 +93,7 @@ struct ProfileRejectedFieldsSection: View {
             Section {
                 ProfileRejectedFieldsNotice(fields: fields)
             }
+            .hlFormRowSurface()
         }
     }
 }

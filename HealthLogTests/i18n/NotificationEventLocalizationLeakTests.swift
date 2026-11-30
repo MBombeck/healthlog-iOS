@@ -2,7 +2,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// v0153 INV-D L3 — notification toggle title/hint localization gate.
+/// Notification toggle title/hint localization gate.
 ///
 /// The per-event notification toggle list is server-driven (`payload.eventTypes`,
 /// runtime). Before this fix the `NotificationEventLocalization.title(for:)`
@@ -37,9 +37,9 @@ struct NotificationEventLocalizationLeakTests {
     ]
 
     @Test("Known coach/cycle codes no longer fall through to Title-Cased default")
-    func knownCodesAreNotTitleCased() {
+    func knownCodesAreNotTitleCased() throws {
         for sample in Self.knownCodes {
-            let title = NotificationEventLocalization.title(for: sample.code)
+            let title = try #require(NotificationEventLocalization.title(for: sample.code), "no title for \(sample.code)")
             #expect(
                 title != sample.titleCased,
                 "code \(sample.code) still renders the raw Title-Cased default: \(title)"
@@ -50,7 +50,7 @@ struct NotificationEventLocalizationLeakTests {
         }
     }
 
-    /// **UI-Standard R1/R2 (U6) — die Ereignis-Zeile trägt keinen Hint mehr.**
+    /// **UI-Standard R1/R2 — die Ereignis-Zeile trägt keinen Hint mehr.**
     ///
     /// Diese Prüfung stand vorher auf dem Kopf: sie verlangte, dass jeder neue
     /// Server-Code eine Unterzeile *hat*. Die Unterzeilen sagten aber ihren
@@ -70,25 +70,21 @@ struct NotificationEventLocalizationLeakTests {
             )
         }
         #expect(NotificationEventLocalization.hint(for: "DAILY_BRIEFING") != nil)
-        // R7 — der Stimmungs-Hint nannte „Abends 22:00"; die Uhrzeit ist
+        // Der Stimmungs-Hint nannte „Abends 22:00"; die Uhrzeit ist
         // einstellbar, die Aussage lebt jetzt an der Stimmungs-Karte.
         #expect(NotificationEventLocalization.hint(for: "MOOD_REMINDER") == nil)
     }
 
     // MARK: - Hardened default
 
-    @Test("Unknown server code does not English-title-case — returns the generic label")
+    @Test("Unknown server code has no title and is left out of the list")
     func unknownCodeIsNotTitleCased() {
-        // A plausible future server code the app has never seen.
+        // A plausible future server code the app has never seen. The payload
+        // carries no display name, so the row is left out instead of being
+        // shown as a generic "Notification" (device test 1.7.0 (319): 20 of them).
         let unknown = "BRAND_NEW_SERVER_CATEGORY"
-        let title = NotificationEventLocalization.title(for: unknown)
-        let oldDefault = unknown.replacingOccurrences(of: "_", with: " ").capitalized
-        #expect(
-            title != oldDefault,
-            "hardened default regressed — still Title-Cases unknown codes: \(title)"
-        )
-        // The generic fallback (en source "Notification").
-        #expect(title == String(localized: "Notification"))
+        #expect(NotificationEventLocalization.title(for: unknown) == nil)
+        #expect(NotificationEventLocalization.listed([unknown, "MEDICATION_REMINDER"]) == ["MEDICATION_REMINDER"])
         // Unknown codes intentionally carry no hint.
         #expect(NotificationEventLocalization.hint(for: unknown) == nil)
     }
@@ -101,7 +97,7 @@ struct NotificationEventLocalizationLeakTests {
         let expected: [(en: String, de: String)] = [
             ("Coach nudge", "Coach-Impuls"),
             ("Confirm period", "Periode bestätigen"),
-            ("Notification", "Benachrichtigung")
+            ("notifications.event.securityAlert", "Neue Anmeldung")
         ]
         for sample in expected {
             let resolved = de.localizedString(forKey: sample.en, value: "MISSING", table: nil)

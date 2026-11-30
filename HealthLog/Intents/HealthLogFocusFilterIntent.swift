@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// **W-FOCUS-FILTER (v0.15.2)** — the HealthLog *Focus filter* the user attaches
+/// The HealthLog *Focus filter* the user attaches
 /// to a system Focus (Sleep, Work, Personal Time, …) in **Settings → Focus →
 /// [a Focus] → Add Filter → HealthLog**.
 ///
@@ -56,6 +56,12 @@ struct HealthLogFocusFilterIntent: SetFocusFilterIntent {
     }
 
     func perform() async throws -> some IntentResult {
+        try await SystemBudget.run { try await performInBudget() }
+    }
+
+    /// The intent's work. It runs in the system's time budget (``SystemBudget``),
+    /// so a write the system cancels stays queued.
+    private func performInBudget() async throws -> some IntentResult {
         // iOS calls this while the Focus is ON with the user's chosen values.
         // Persist the active config so the local-scheduling + coach paths read
         // it; clearing happens when the system tears the filter down (and the

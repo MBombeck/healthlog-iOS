@@ -31,13 +31,13 @@ public struct MoodRelationsResponse: Codable, Sendable, Equatable {
     public let tagInfluence: TagInfluence
     /// Unified "what's associated with your better days" board.
     public let betterDays: [BetterDayFactor]
-    /// v0.14.8 — the RATED-factor × metric crosstab (`factorCrosstab`, server
+    /// The RATED-factor × metric crosstab (`factorCrosstab`, server
     /// v1.14.0): per RATED factor, the mean of a tracked metric on the days the
     /// factor was rated LOW vs HIGH (median split, inverse-aware, Welch + FDR).
     /// This is the actual analytical USE of the slider rating VALUES. Tolerant:
     /// a pre-v1.14.0 payload decodes to `[]`.
     public let factorCrosstab: [FactorMetricCrosstabRow]
-    /// #115 · 1.3 — the server's day-to-day stability (`stability`, `null`
+    /// The server's day-to-day stability (`stability`, `null`
     /// below the server's day floor). The Mood analysis renders it instead of
     /// computing its own. Tolerant: absent or unreadable → `nil`.
     public let stability: MoodStability?
@@ -134,6 +134,9 @@ public struct FactorMetricCrosstabRow: Codable, Sendable, Equatable, Identifiabl
     public let qValue: Double
     /// Confidence band (p + min per-group day count).
     public let confidence: MoodConfidence
+    /// N11 (bughunt 6): the person marked this relationship as not relevant
+    /// (on the web or elsewhere). `nil` on an older server.
+    public var dismissed: Bool?
 
     /// Identity for `ForEach` — factor + metric is unique on the board.
     public var id: String {
@@ -162,8 +165,10 @@ public struct FactorMetricCrosstabRow: Codable, Sendable, Equatable, Identifiabl
         delta: Double,
         pValue: Double,
         qValue: Double,
-        confidence: MoodConfidence
+        confidence: MoodConfidence,
+        dismissed: Bool? = nil
     ) {
+        self.dismissed = dismissed
         self.factor = factor
         self.labelKey = labelKey
         self.categoryKey = categoryKey
@@ -233,7 +238,11 @@ public struct TagInfluenceRow: Codable, Sendable, Equatable, Identifiable {
     /// Stable tag key. For flat tags this is the free-text string.
     public let tag: String
     /// i18n label key for a structured tag (`mood.tag.happy`); `nil` for flat.
+    /// A custom tag carries only `custom:<id>` here.
     public let labelKey: String?
+    /// M13 (bughunt 6): the decrypted name of a custom tag, `nil` for
+    /// catalogue, flat and metric rows. The only readable name a custom tag has.
+    public let label: String?
     /// Parent category key for a structured tag (`feelings`); `nil` for flat.
     public let categoryKey: String?
     /// Lucide icon name for a structured tag; `nil` for flat / unset.
@@ -261,6 +270,7 @@ public struct TagInfluenceRow: Codable, Sendable, Equatable, Identifiable {
     public init(
         tag: String,
         labelKey: String? = nil,
+        label: String? = nil,
         categoryKey: String? = nil,
         icon: String? = nil,
         withDays: Int,
@@ -273,6 +283,7 @@ public struct TagInfluenceRow: Codable, Sendable, Equatable, Identifiable {
     ) {
         self.tag = tag
         self.labelKey = labelKey
+        self.label = label
         self.categoryKey = categoryKey
         self.icon = icon
         self.withDays = withDays
@@ -334,7 +345,10 @@ public struct BetterDayFactor: Codable, Sendable, Equatable, Identifiable {
     /// `bloodPressureSystolic`).
     public let key: String
     /// i18n label key for a structured tag; `nil` for flat tags / metrics.
+    /// A custom tag carries only `custom:<id>` here.
     public let labelKey: String?
+    /// M13: the decrypted name of a custom tag; `nil` otherwise.
+    public let label: String?
     /// Parent category key for a structured tag; `nil` otherwise.
     public let categoryKey: String?
     /// Lucide icon name for a structured tag; `nil` otherwise.
@@ -357,6 +371,7 @@ public struct BetterDayFactor: Codable, Sendable, Equatable, Identifiable {
         source: Source,
         key: String,
         labelKey: String? = nil,
+        label: String? = nil,
         categoryKey: String? = nil,
         icon: String? = nil,
         direction: Direction,
@@ -368,6 +383,7 @@ public struct BetterDayFactor: Codable, Sendable, Equatable, Identifiable {
         self.source = source
         self.key = key
         self.labelKey = labelKey
+        self.label = label
         self.categoryKey = categoryKey
         self.icon = icon
         self.direction = direction
@@ -383,5 +399,15 @@ public extension BetterDayFactor {
     /// sign only, never hue (monochrome).
     var isPositive: Bool {
         direction == .up
+    }
+}
+
+/// M13 (bughunt 6): a custom mood tag is named by the server's `label`; its
+/// `labelKey` (`custom:<id>`) resolves to nothing. Both cards read the name
+/// through here so several custom tags stay apart.
+public enum MoodCustomTagLabel {
+    public static func resolve(_ label: String?) -> String? {
+        guard let trimmed = label?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
+        return trimmed
     }
 }

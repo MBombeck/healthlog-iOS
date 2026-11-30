@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - Entry-path inverse unit conversion (audit v0162 H-5)
+// MARK: - Entry-path inverse unit conversion
 
 //
 // The DISPLAY path converts canonical SI → the user's preferred unit everywhere
@@ -19,16 +19,6 @@ import Foundation
 // pure, unit-testable transform — no SwiftUI render context required.
 
 extension UnitPreferences {
-    /// Inverse of ``convertWeight(_:)`` — a displayed weight-family value (kg or
-    /// lb, per the user's pref) back to canonical kg. Divides by the SAME factor
-    /// the forward path multiplies by.
-    func canonicalWeight(fromDisplayed displayed: Double) -> Double {
-        switch weight {
-        case .kg: displayed
-        case .lb: displayed / Self.kgToLb
-        }
-    }
-
     /// Inverse of ``convertBloodPressure(_:)`` — displayed mmHg/kPa back to
     /// canonical mmHg.
     func canonicalBloodPressure(fromDisplayed displayed: Double) -> Double {
@@ -56,7 +46,7 @@ enum MeasureEntryConversion {
     /// Convert a single displayed scalar value into its canonical unit for
     /// `kind`. Non-re-unitable kinds pass through unchanged.
     static func canonicalScalar(_ displayed: Double, kind: MetricKind, units: UnitPreferences) -> Double {
-        // #115 P2 — the one account-unit transform, inverted: lb → kg,
+        // The one account-unit transform, inverted: lb → kg,
         // °F → °C (affine), in → cm, mmol/L → mg/dL, kPa → mmHg. Blood
         // pressure never reaches the scalar path (it uses the paired
         // systolic/diastolic fields) but routes correctly for completeness.
@@ -131,6 +121,30 @@ enum MeasureEntryValidation {
         if canonical < range.lowerBound { return .belowMinimum }
         if canonical > range.upperBound { return .aboveMaximum }
         return .ok
+    }
+
+    /// N12 — the pair's order, the Siri intent's rule: a systolic not above
+    /// the diastolic is a transposed entry. `true` until both legs read.
+    static func bloodPressureOrderIsValid(systolic: String, diastolic: String) -> Bool {
+        guard let sys = LocaleDecimalParser.parse(systolic.trimmingCharacters(in: .whitespaces)),
+              let dia = LocaleDecimalParser.parse(diastolic.trimmingCharacters(in: .whitespaces)) else { return true }
+        return sys > dia
+    }
+
+    /// The hint under a transposed pair, the intent's sentence.
+    static func bloodPressureOrderError(systolic: String, diastolic: String) -> String? {
+        bloodPressureOrderIsValid(systolic: systolic, diastolic: diastolic)
+            ? nil
+            : String(localized: "Systolic must be higher than diastolic. Please check the values.")
+    }
+
+    /// N12 — the example 120/80 mmHg in the account's unit (16/10,7 kPa).
+    static func bloodPressurePlaceholders(units: UnitPreferences) -> (systolic: String, diastolic: String) {
+        let digits: ClosedRange<Int> = units.bloodPressure == .mmHg ? 0 ... 0 : 0 ... 1
+        return (
+            HLValueFormat.number(units.convertBloodPressure(120), fractionDigits: digits, grouping: .never),
+            HLValueFormat.number(units.convertBloodPressure(80), fractionDigits: digits, grouping: .never)
+        )
     }
 
     /// Localised range-hint copy, expressed in the unit the operator is typing.

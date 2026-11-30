@@ -1,6 +1,6 @@
 import Foundation
 
-/// **v1.35.0 (GH #83) — the account's own recipe for the Health Score, as
+/// **v1.35.0 — the account's own recipe for the Health Score, as
 /// `GET`/`PATCH /api/auth/me/health-score-config` speaks it.**
 ///
 /// The score used to be composed for everybody the same way; since v1.35.0 a
@@ -94,6 +94,9 @@ public struct HealthScoreConfigPatchDTO: Encodable, Sendable, Equatable {
 /// ride any wire. iOS therefore never predicts a refusal — it explains the one
 /// it was given.
 public enum HealthScoreBreadthReason: Sendable, Equatable, Hashable {
+    /// Nothing selected at all, the only refusal since server 1.38
+    /// (`no_pillars_selected`). Three areas are a recommendation now.
+    case noPillarsSelected
     /// Fewer than three distinct areas of health in the selection.
     case threeDomainsRequired
     /// Nothing in the selection rests on a physical measurement.
@@ -104,6 +107,7 @@ public enum HealthScoreBreadthReason: Sendable, Equatable, Hashable {
 
     public init(rawValue: String) {
         switch rawValue {
+        case "no_pillars_selected": self = .noPillarsSelected
         case "three_domains_required": self = .threeDomainsRequired
         case "measured_physiological_domain_required": self = .measuredPhysiologicalDomainRequired
         default: self = .unknown(rawValue)
@@ -112,6 +116,7 @@ public enum HealthScoreBreadthReason: Sendable, Equatable, Hashable {
 
     public var rawValue: String {
         switch self {
+        case .noPillarsSelected: "no_pillars_selected"
         case .threeDomainsRequired: "three_domains_required"
         case .measuredPhysiologicalDomainRequired: "measured_physiological_domain_required"
         case let .unknown(raw): raw
