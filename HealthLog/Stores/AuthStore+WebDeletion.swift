@@ -14,14 +14,41 @@ public extension AuthStore {
         "auth.pendingWebDeletion.owner"
     }
 
-    /// Read on foreground by `RootView` to gate reconciliation.
+    /// When the marker was armed (`Date` as seconds since 1970).
+    private static var pendingWebDeletionArmedAtKey: String {
+        "auth.pendingWebDeletion.armedAt"
+    }
+
+    /// **Befund 5 (BUGHUNT-2-AUTH): the marker expires.** Someone who opened
+    /// the web deletion and kept the account carried the marker for good, and
+    /// any later end of the session (from server 1.50 at the latest after 180
+    /// days) was then read as the deletion and ran the account-deleted cascade:
+    /// outbox and its key, local GLP-1 data, consents, device id. A deletion
+    /// done in the browser shows within a day; after that the marker goes.
+    static let pendingWebDeletionLifetime: TimeInterval = 24 * 60 * 60
+
+    /// Read on foreground by `RootView` to gate reconciliation. An expired
+    /// marker is removed on the way. A marker from a build before the expiry
+    /// carries no time; it starts its day on this first read (update path).
     var hasPendingWebDeletion: Bool {
-        defaults.bool(forKey: Self.pendingWebDeletionKey)
+        guard defaults.bool(forKey: Self.pendingWebDeletionKey) else { return false }
+        let now = webDeletionClock()
+        guard defaults.object(forKey: Self.pendingWebDeletionArmedAtKey) != nil else {
+            defaults.set(now.timeIntervalSince1970, forKey: Self.pendingWebDeletionArmedAtKey)
+            return true
+        }
+        let armedAt = Date(timeIntervalSince1970: defaults.double(forKey: Self.pendingWebDeletionArmedAtKey))
+        guard now.timeIntervalSince(armedAt) < Self.pendingWebDeletionLifetime else {
+            clearPendingWebDeletion()
+            return false
+        }
+        return true
     }
 
     /// Arms the return probe before `DeleteAccountScreen` opens the web page.
     func markPendingWebDeletion() {
         defaults.set(true, forKey: Self.pendingWebDeletionKey)
+        defaults.set(webDeletionClock().timeIntervalSince1970, forKey: Self.pendingWebDeletionArmedAtKey)
         if let owner = keychain.getString(forKey: KeychainKey.userID) {
             defaults.set(owner, forKey: Self.pendingWebDeletionOwnerKey)
         } else {
@@ -33,6 +60,7 @@ public extension AuthStore {
     func clearPendingWebDeletion() {
         defaults.removeObject(forKey: Self.pendingWebDeletionKey)
         defaults.removeObject(forKey: Self.pendingWebDeletionOwnerKey)
+        defaults.removeObject(forKey: Self.pendingWebDeletionArmedAtKey)
     }
 
     /// Clears a stale marker only if it still belongs to the probe that is

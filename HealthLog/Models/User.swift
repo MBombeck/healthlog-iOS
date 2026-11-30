@@ -146,7 +146,7 @@ public struct AccountAccessEntry: Codable, Sendable, Equatable {
         guard !raw.isEmpty else { return .none }
         // A repeated word is a malformed grant and stays refused.
         guard Set(raw).count == raw.count else { return .unavailable }
-        // #115 B6 — a section word this build does not know is IGNORED, not
+        // A section word this build does not know is IGNORED, not
         // fatal: the known sections stay usable and the unknown one is simply
         // not shown (nothing routes to it, `allowsWholeRecord` still needs
         // `.all`). Before, one new server word locked the delegate out of
@@ -319,7 +319,7 @@ public struct UserProfile: Codable, Sendable, Equatable {
     /// email under the display name without a second `AuthStore.user` round-trip.
     /// PATCH does not accept this field (email-change is a separate flow).
     public let email: String?
-    /// v0.8.0 W11 — self-hosted avatar URL (server v1.5.5). Relative path of
+    /// Self-hosted avatar URL (server v1.5.5). Relative path of
     /// the shape `/api/user/avatar/{userId}?v=<updatedAtMs>` when the user has
     /// uploaded a photo, `nil` otherwise. The `?v=` suffix is a cache-buster:
     /// a re-upload flips the timestamp so the client invalidates its cached
@@ -331,7 +331,11 @@ public struct UserProfile: Codable, Sendable, Equatable {
     public let avatarUrl: String?
     public let dateOfBirth: Date?
     public let gender: String?
-    public let heightCm: Int?
+    /// Body height in centimetres. A `Double`, like the server's `Float?`
+    /// column: the web stores imperial and comma entries unrounded (177.8),
+    /// and an `Int` here failed the decode of the whole profile. Forms show
+    /// ``heightCmRounded``; the PATCH field stays whole centimetres.
+    public let heightCm: Double?
     public let locale: String?
     public let timezone: String?
     /// v0.5.4.3 HP5 / server PR #190 — opt-in flag for the daily
@@ -342,21 +346,31 @@ public struct UserProfile: Codable, Sendable, Equatable {
     /// to `false` client-side so the toggle reads "off" until the
     /// server confirms it's actually opted in.
     public let moodReminderEnabled: Bool?
-    /// v0.10.0 — extended patient-identity fields surfaced by both
+    /// Extended patient-identity fields surfaced by both
     /// `GET /api/user/profile` and `GET /api/auth/me` (server v1.7.0). The
     /// full legal name + insurer feed the Doctor-Report cover + the FHIR
     /// Patient resource; all three are optional on the wire (older servers
     /// omit the keys entirely) so the decode stays tolerant.
     public let fullName: String?
-    /// v0.10.0 — health insurer (Krankenkasse). Plaintext, optional.
+    /// Health insurer (Krankenkasse). Plaintext, optional.
     public let insurerName: String?
-    /// v0.10.0 — German insurance number (KVNR). Returned in plaintext
+    /// German insurance number (KVNR). Returned in plaintext
     /// (server decrypts on read, fail-soft to `nil` on a key-rotation gap).
     /// Sensitive PII — must **never** be logged. Lives in-memory only,
     /// alongside the rest of the in-memory profile; never persisted to
     /// UserDefaults or any local cache beyond the existing SWR profile path.
     public let insuranceNumber: String?
-    /// v0.11.0 — German Institutionskennzeichen (IKNR) of the health
+    /// ISO 3166-1 alpha-2 country the number follows (server 1.50.0, key
+    /// `profile.insurance-number-country`). A number stored without one reads
+    /// `DE`; `nil` when neither is stored or the server predates the key.
+    public let insuranceNumberCountry: String?
+    /// The US plan's group number; `nil` for every other country.
+    public let insuranceGroupNumber: String?
+    /// The number written in its country's form (AT `NNNN DDMMYY`, CH
+    /// `756.XXXX.XXXX.XX`, FR `S AA MM DD CCC OOO KK`), only on
+    /// `GET /api/user/profile`. Shown as is; the app never formats the number.
+    public let insuranceNumberDisplay: String?
+    /// German Institutionskennzeichen (IKNR) of the health
     /// insurer: the 9-digit machine-resolvable insurer id. Optional,
     /// nullable (empty→nil). Echoed on `GET /api/user/profile` and accepted
     /// on PATCH (server v1.8.6, field `insurerIkNumber`). Feeds the FHIR
@@ -370,7 +384,7 @@ public struct UserProfile: Codable, Sendable, Equatable {
     /// then keeps the device-locale (`AUTO`) hour cycle. Drives every rendered
     /// clock through ``HLTimeFormat``.
     public let timeFormat: String?
-    /// A360-1 H1 — date-format preference (`AUTO | DMY | MDY | YMD`), surfaced
+    /// Date-format preference (`AUTO | DMY | MDY | YMD`), surfaced
     /// by `GET /api/user/profile` (server `User.dateFormat`, default `AUTO`,
     /// migration 0192 / server v1.21.0). Optional / nil against servers that
     /// omit the key — the client then keeps the device-locale (`AUTO`) field
@@ -384,7 +398,7 @@ public struct UserProfile: Codable, Sendable, Equatable {
         avatarUrl: String? = nil,
         dateOfBirth: Date?,
         gender: String?,
-        heightCm: Int?,
+        heightCm: Double?,
         locale: String?,
         timezone: String?,
         moodReminderEnabled: Bool? = nil,
@@ -393,7 +407,10 @@ public struct UserProfile: Codable, Sendable, Equatable {
         insuranceNumber: String? = nil,
         insurerIkNumber: String? = nil,
         timeFormat: String? = nil,
-        dateFormat: String? = nil
+        dateFormat: String? = nil,
+        insuranceNumberCountry: String? = nil,
+        insuranceGroupNumber: String? = nil,
+        insuranceNumberDisplay: String? = nil
     ) {
         self.username = username
         self.displayName = displayName
@@ -411,10 +428,45 @@ public struct UserProfile: Codable, Sendable, Equatable {
         self.insurerIkNumber = insurerIkNumber
         self.timeFormat = timeFormat
         self.dateFormat = dateFormat
+        self.insuranceNumberCountry = insuranceNumberCountry
+        self.insuranceGroupNumber = insuranceGroupNumber
+        self.insuranceNumberDisplay = insuranceNumberDisplay
     }
 }
 
 public extension UserProfile {
+    /// The number as the person reads it: the server's display form, else
+    /// the stored value (an older server sends no display form). `nil` when
+    /// no number is stored.
+    var insuranceNumberForDisplay: String? {
+        let stored = insuranceNumber?.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let stored, !stored.isEmpty else { return nil }
+        let display = insuranceNumberDisplay?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return display.flatMap { $0.isEmpty ? nil : $0 } ?? stored
+    }
+
+    /// A copy whose insurance fields come from `source`; every other field
+    /// stays. For the read after a save that touched the number.
+    func replacingInsurance(from source: UserProfile) -> UserProfile {
+        UserProfile(
+            username: username, displayName: displayName, email: email,
+            avatarUrl: avatarUrl, dateOfBirth: dateOfBirth, gender: gender,
+            heightCm: heightCm, locale: locale, timezone: timezone,
+            moodReminderEnabled: moodReminderEnabled, fullName: fullName,
+            insurerName: insurerName, insuranceNumber: source.insuranceNumber,
+            insurerIkNumber: insurerIkNumber, timeFormat: timeFormat, dateFormat: dateFormat,
+            insuranceNumberCountry: source.insuranceNumberCountry,
+            insuranceGroupNumber: source.insuranceGroupNumber,
+            insuranceNumberDisplay: source.insuranceNumberDisplay
+        )
+    }
+
+    /// The height in whole centimetres, the way the profile forms show and
+    /// send it. `nil` without a height or for a value no `Int` holds.
+    var heightCmRounded: Int? {
+        heightCm.flatMap { Int(safeServer: $0.rounded()) }
+    }
+
     /// Returns a copy with only `timeFormat` replaced — keeps the optimistic
     /// `SettingsStore.setTimeFormat(_:)` setter terse (the struct is otherwise
     /// immutable). A360-1 H1 / M3.
@@ -425,7 +477,24 @@ public extension UserProfile {
             heightCm: heightCm, locale: locale, timezone: timezone,
             moodReminderEnabled: moodReminderEnabled, fullName: fullName,
             insurerName: insurerName, insuranceNumber: insuranceNumber,
-            insurerIkNumber: insurerIkNumber, timeFormat: value, dateFormat: dateFormat
+            insurerIkNumber: insurerIkNumber, timeFormat: value, dateFormat: dateFormat,
+            insuranceNumberCountry: insuranceNumberCountry, insuranceGroupNumber: insuranceGroupNumber,
+            insuranceNumberDisplay: insuranceNumberDisplay
+        )
+    }
+
+    /// Returns a copy with only `locale` replaced, for the one-time account
+    /// language backfill.
+    func replacingLocale(_ value: String) -> UserProfile {
+        UserProfile(
+            username: username, displayName: displayName, email: email,
+            avatarUrl: avatarUrl, dateOfBirth: dateOfBirth, gender: gender,
+            heightCm: heightCm, locale: value, timezone: timezone,
+            moodReminderEnabled: moodReminderEnabled, fullName: fullName,
+            insurerName: insurerName, insuranceNumber: insuranceNumber,
+            insurerIkNumber: insurerIkNumber, timeFormat: timeFormat, dateFormat: dateFormat,
+            insuranceNumberCountry: insuranceNumberCountry, insuranceGroupNumber: insuranceGroupNumber,
+            insuranceNumberDisplay: insuranceNumberDisplay
         )
     }
 
@@ -437,7 +506,9 @@ public extension UserProfile {
             heightCm: heightCm, locale: locale, timezone: timezone,
             moodReminderEnabled: moodReminderEnabled, fullName: fullName,
             insurerName: insurerName, insuranceNumber: insuranceNumber,
-            insurerIkNumber: insurerIkNumber, timeFormat: timeFormat, dateFormat: value
+            insurerIkNumber: insurerIkNumber, timeFormat: timeFormat, dateFormat: value,
+            insuranceNumberCountry: insuranceNumberCountry, insuranceGroupNumber: insuranceGroupNumber,
+            insuranceNumberDisplay: insuranceNumberDisplay
         )
     }
 }

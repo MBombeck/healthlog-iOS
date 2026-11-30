@@ -24,7 +24,7 @@ import Foundation
 /// (route not deployed) maps to `nil` at the repository.
 ///
 /// **Server-derived (paired only).** Pure server compute — no on-device
-/// fallback — so the derived block hides in standalone / no-server.
+/// fallback — so the derived block hides without a server.
 public struct DerivedMetricDTO: Codable, Sendable, Equatable {
     /// The metric id this envelope describes (echoes the requested id).
     public let metric: String
@@ -44,7 +44,7 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
     /// Short machine reason on the `insufficient` arm (localise prose
     /// client-side); `nil` on `ok`.
     public let reason: String?
-    /// **D1 — per-score "Einschätzung".** Server v1.14.0 additive field
+    /// **Per-score "Einschätzung".** Server v1.14.0 additive field
     /// (`src/lib/insights/derived/derived-assessment.ts:DerivedAssessment`,
     /// `src/app/api/insights/derived/route.ts`): a short "why is this score what
     /// it is" explanation, keyed to the SAME requested id (only emitted for the
@@ -56,7 +56,7 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
     /// fabricated). Decoded leniently (`decodeIfPresent`) so older servers that
     /// omit the field stay forward-compatible.
     public let assessment: Assessment?
-    /// **v0.14.1 — warm-in-flight flag.** Mirrors the narrative route's
+    /// **Warm-in-flight flag.** Mirrors the narrative route's
     /// `revalidating` contract (`NarrativeDTO.revalidating`): `true` when the
     /// server is still computing this score / assessment out of band (a cold
     /// first-login session where the daily derived compute has not landed yet),
@@ -65,6 +65,12 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
     /// the next Berlin-day rollover. Tolerant decode (`decodeIfPresent`) — older
     /// servers that omit it leave it `nil`, which reads as "settled".
     public let revalidating: Bool?
+    /// The score's short name for a compact tile (`GET /api/insights/derived`
+    /// and `.../batch`, server 1.50, feature `insights.scores-short-labels`,
+    /// #203): set for READINESS, SLEEP_SCORE, RECOVERY_SCORE,
+    /// STRESS_SCORE and STRAIN_SCORE, `null` for every other metric. Worded
+    /// by the server in the response language; read tolerantly.
+    public let shortLabel: String?
 
     public init(
         metric: String,
@@ -75,7 +81,8 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
         provenance: Provenance,
         reason: String?,
         assessment: Assessment? = nil,
-        revalidating: Bool? = nil
+        revalidating: Bool? = nil,
+        shortLabel: String? = nil
     ) {
         self.metric = metric
         self.status = status
@@ -86,12 +93,13 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
         self.reason = reason
         self.assessment = assessment
         self.revalidating = revalidating
+        self.shortLabel = shortLabel
     }
 
     // MARK: - Codable (tolerant assessment)
 
     private enum CodingKeys: String, CodingKey {
-        case metric, status, value, coverage, confidence, provenance, reason, assessment, revalidating
+        case metric, status, value, coverage, confidence, provenance, reason, assessment, revalidating, shortLabel
     }
 
     public init(from decoder: Decoder) throws {
@@ -106,6 +114,7 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
         // Tolerant: absent OR JSON `null` both decode to `nil`.
         assessment = try c.decodeIfPresent(Assessment.self, forKey: .assessment)
         revalidating = try c.decodeIfPresent(Bool.self, forKey: .revalidating)
+        shortLabel = (try? c.decodeIfPresent(String.self, forKey: .shortLabel)).flatMap { $0 }
     }
 
     // MARK: - Assessment (per-score Einschätzung)
@@ -236,7 +245,12 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
         /// the raw token so an unknown one stays a silent gap, never a throw.
         public let gap: String?
 
-        public init(key: String, value: Double?, weight: Double, gap: String? = nil) {
+        public init(
+            key: String,
+            value: Double?,
+            weight: Double,
+            gap: String? = nil
+        ) {
             self.key = key
             self.value = value
             self.weight = weight
@@ -319,14 +333,14 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
         /// open-bottom gauge's band ticks. `nil` without demographics.
         public let referenceBand: ReferenceBand?
 
-        // Ranked contributor breakdown (I-2). READINESS emits `components`,
+        // Ranked contributor breakdown. READINESS emits `components`,
         // SLEEP_SCORE emits `subScores` — same row shape. Both decode here; the
         // `contributors` accessor unifies them so callers never branch on which
         // array the server populated. STRAIN/RECOVERY/STRESS emit neither
         // (provenance-only) → both stay `nil`.
         public let components: [Contributor]?
         public let subScores: [Contributor]?
-        /// #145 — SLEEP_SCORE: nights in the window with a main sleep on the
+        /// SLEEP_SCORE: nights in the window with a main sleep on the
         /// clock (what consistency and timing are computed from), and how many
         /// they need before they are scored. `nil` on an older server.
         public let rhythmNights: Int?
@@ -369,6 +383,17 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
         public let typicalCurve: [Double]?
         public let baselineDays: Int?
         public let windowDays: Int?
+        /// #194 (server 1.50.0): which form the `ok` value has, `hourly` or
+        /// `daily_total`. Absent on an older server, which only knows `hourly`.
+        public let mode: String?
+        /// `daily_total` only: how far today's total has come against the usual
+        /// full day (`not_yet` | `within` | `above`).
+        public let dayRangeReached: String?
+        /// `daily_total` only: the `MeasurementSource` that owns today's total.
+        public let source: String?
+        /// `daily_total` only: when today's total last changed on the server
+        /// (ISO 8601). Kept raw; the projection parses it.
+        public let updatedAt: String?
 
         /// COINCIDENT_DEVIATION ("Signale des Tages") — honest deviation count.
         /// `true` when ≥2 vitals are outside their personal band today.
@@ -377,13 +402,59 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
         public let vitals: [VitalDeviation]?
         /// Just the out-of-band vitals (the contributing factors).
         public let contributing: [VitalDeviation]?
+        /// N8 (bughunt 6): an illness episode is active, so the deviations have
+        /// a known explanation (web `coincident.illnessExplained`).
+        public let illnessExplained: Bool?
 
-        /// The unified ranked contributor list for a composite score —
-        /// READINESS `components` OR SLEEP_SCORE `subScores`, whichever the
-        /// server populated. `nil` for the no-breakdown scores
-        /// (STRAIN/RECOVERY/STRESS) so the sheet shows provenance instead.
-        public var contributors: [Contributor]? {
-            components ?? subScores
+        /// READINESS (server 1.50, `ReadinessValue.asOfDay`): the oldest local
+        /// day (`YYYY-MM-DD`, the account's zone) a counted input rests on.
+        /// Today when ``fresh`` is `true`. `nil` on a 1.49 server.
+        public let asOfDay: String?
+        /// READINESS (server 1.50, `ReadinessValue.fresh`): `true` only when
+        /// every counted vital is from today and the sleep score describes the
+        /// night that ended this morning. `false` means the number belongs to
+        /// ``asOfDay`` and is no statement about today. `nil` on a 1.49 server,
+        /// which reads as before.
+        public let fresh: Bool?
+        /// SLEEP_SCORE (`SleepScoreValue.night`): the wake day (`YYYY-MM-DD`)
+        /// of the night scored. Since server 1.50 ``fresh`` says whether it is
+        /// the night that ended this morning; a stale sleep score names this
+        /// day in "Zuletzt 81 am 24.11.". `nil` on the other scores.
+        public let night: String?
+        /// Composite scores: the trailing score course, oldest first, as the
+        /// server sends it (`series`). Drives the course line beside a ring.
+        /// `nil` when the server sends none; never filled in here.
+        public let series: [Double]?
+        /// STRAIN_SCORE: set when the score is the device's own day strain
+        /// (WHOOP) rather than HealthLog's estimate. Such a strain is the
+        /// device's number and is not shown as an estimate. `nil` on the
+        /// estimate and on a server without the field.
+        public let device: DeviceReading?
+        /// RECOVERY / STRESS / STRAIN (server 1.50, feature
+        /// `insights.score-origin`): whose number this is, resolved on the
+        /// server: `estimate` | `device` | `computed`. `nil` on an older
+        /// server. The label on the tile reads this and nothing else.
+        public let origin: WireToken?
+        /// The measurement source of a `device` value (`WHOOP`, `OURA`,
+        /// `POLAR`, `GARMIN`, the spelling of `Measurement.source`); `nil`
+        /// for an estimate, a computed score and an older server.
+        public let deviceSource: WireToken?
+        /// The score's one-line name for a compact tile, a string on the
+        /// score object as on `scores.sleep.shortLabel` of the daily morning
+        /// (#203, feature `insights.scores-short-labels`). Read
+        /// tolerantly: absent, `null` or another shape is no short name and
+        /// never costs the score.
+        public let shortLabel: WireToken?
+
+        /// A device reading on the device's own scale (`{ value, scaleMax }`).
+        public struct DeviceReading: Codable, Sendable, Equatable {
+            public let value: Double
+            public let scaleMax: Double
+
+            public init(value: Double, scaleMax: Double) {
+                self.value = value
+                self.scaleMax = scaleMax
+            }
         }
 
         public struct ReferenceBand: Codable, Sendable, Equatable {
@@ -429,9 +500,22 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
             typicalCurve: [Double]? = nil,
             baselineDays: Int? = nil,
             windowDays: Int? = nil,
+            mode: String? = nil,
+            dayRangeReached: String? = nil,
+            source: String? = nil,
+            updatedAt: String? = nil,
             fired: Bool? = nil,
             vitals: [VitalDeviation]? = nil,
-            contributing: [VitalDeviation]? = nil
+            contributing: [VitalDeviation]? = nil,
+            illnessExplained: Bool? = nil,
+            asOfDay: String? = nil,
+            fresh: Bool? = nil,
+            night: String? = nil,
+            series: [Double]? = nil,
+            device: DeviceReading? = nil,
+            origin: WireToken? = nil,
+            deviceSource: WireToken? = nil,
+            shortLabel: WireToken? = nil
         ) {
             self.score = score
             self.trendDelta = trendDelta
@@ -465,9 +549,61 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
             self.typicalCurve = typicalCurve
             self.baselineDays = baselineDays
             self.windowDays = windowDays
+            self.mode = mode
+            self.dayRangeReached = dayRangeReached
+            self.source = source
+            self.updatedAt = updatedAt
             self.fired = fired
             self.vitals = vitals
             self.contributing = contributing
+            self.illnessExplained = illnessExplained
+            self.asOfDay = asOfDay
+            self.fresh = fresh
+            self.night = night
+            self.series = series
+            self.device = device
+            self.origin = origin
+            self.deviceSource = deviceSource
+            self.shortLabel = shortLabel
         }
+    }
+
+    /// **A wire word that never costs the envelope.** A string decodes as
+    /// itself; anything else on the wire (a number, an object) reads as no
+    /// word, so one malformed additive field leaves the score on screen.
+    public struct WireToken: Codable, Sendable, Equatable, ExpressibleByStringLiteral {
+        public let raw: String?
+
+        public init(_ raw: String?) {
+            self.raw = raw
+        }
+
+        public init(stringLiteral value: String) {
+            raw = value
+        }
+
+        public init(from decoder: Decoder) throws {
+            raw = try? decoder.singleValueContainer().decode(String.self)
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            if let raw { try container.encode(raw) } else { try container.encodeNil() }
+        }
+    }
+}
+
+public extension DerivedMetricDTO.Value {
+    /// The day a score rests on: READINESS's ``asOfDay``, else the sleep
+    /// score's ``night`` (its wake day, server 1.50).
+    var restsOnDay: String? {
+        asOfDay ?? night
+    }
+
+    /// The unified ranked contributor list for a composite score:
+    /// READINESS `components` or SLEEP_SCORE `subScores`, whichever the
+    /// server populated. `nil` for the scores without a breakdown.
+    var contributors: [DerivedMetricDTO.Contributor]? {
+        components ?? subScores
     }
 }

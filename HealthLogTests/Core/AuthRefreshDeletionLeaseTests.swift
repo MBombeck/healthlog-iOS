@@ -378,8 +378,10 @@
             expectNoAuthBundle(fixture.keychain)
         }
 
-        @Test("web 404 deletion invalidates an already-suspended refresh write")
-        func web404DeletionRejectsSuspendedRefreshPersistence() async throws {
+        /// Befund 5 (BUGHUNT-2-AUTH): the deletion verdict is a 401 since a 404
+        /// stopped counting as one; the race this pins is unchanged.
+        @Test("web 401 deletion invalidates an already-suspended refresh write")
+        func web401DeletionRejectsSuspendedRefreshPersistence() async throws {
             let fixture = try await makeFixture()
             fixture.store.markPendingWebDeletion()
             let suspendedRefresh = SuspendedRefresh()
@@ -394,11 +396,11 @@
                     }
                 case "/api/auth/me":
                     complete(
-                        HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!,
-                        Data(#"{"data":null,"error":"Not found"}"#.utf8)
+                        HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!,
+                        Data(#"{"data":null,"error":"Unauthorized"}"#.utf8)
                     )
                 default:
-                    Issue.record("unexpected request in web 404 refresh race")
+                    Issue.record("unexpected request in web 401 refresh race")
                     complete(
                         HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!,
                         nil
@@ -432,8 +434,8 @@
                 switch request.url?.path {
                 case "/api/auth/me":
                     complete(
-                        HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!,
-                        Data(#"{"data":null,"error":"Not found"}"#.utf8)
+                        HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!,
+                        Data(#"{"data":null,"error":"Unauthorized"}"#.utf8)
                     )
                 case "/api/auth/refresh":
                     queuedRefreshResponse.suspend {
@@ -471,9 +473,15 @@
                             Self.refreshedSessionBody()
                         )
                     }
-                case ("/api/auth/refresh", 2):
+                case ("/api/auth/me/devices", 2):
+                    // D3 #2: sign-out first looks up this device's row to delete.
+                    complete(
+                        HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                        Data(#"{"data":{"devices":[]},"error":null}"#.utf8)
+                    )
+                case ("/api/auth/refresh", 3):
                     complete(HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, nil)
-                case ("/api/auth/login", 3):
+                case ("/api/auth/login", 4):
                     complete(
                         HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
                         Self.replacementSessionBody()
@@ -551,9 +559,10 @@
                         Self.refreshedSessionBody()
                     )
                 case ("/api/auth/me", 3):
+                    // Befund 5: the account's end is a 401; a 404 is a proxy.
                     complete(
-                        HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!,
-                        Data(#"{"data":null,"error":"Not found"}"#.utf8)
+                        HTTPURLResponse(url: request.url!, statusCode: 401, httpVersion: nil, headerFields: nil)!,
+                        Data(#"{"data":null,"error":"Unauthorized"}"#.utf8)
                     )
                 default:
                     Issue.record("unexpected request ordering in web deletion refresh bridge")
@@ -570,6 +579,55 @@
             expectNoAuthBundle(fixture.keychain)
             #expect(fixture.store.phase == .unauthenticated)
             #expect(!fixture.store.hasPendingWebDeletion)
+        }
+
+        /// Befund 4 took the revoke off the sign-out's path: it goes out after
+        /// the local wipe and nothing in the sign-out waits for it. The account
+        /// boundary still orders it. A sign-in that follows reaches the server
+        /// only after the revoke was answered, however long that takes; before,
+        /// the two raced and a busy machine sent the sign-in first (build 334).
+        @Test("a sign-in right after a sign-out goes out only after the sign-out's revoke was answered")
+        func replacementLoginWaitsForTheRevoke() async throws {
+            let fixture = try await makeFixture()
+            let heldRevoke = SuspendedRefresh()
+            let trace = RequestTrace()
+            ConcurrentURLProtocol.handler = { request, complete in
+                _ = trace.record(request)
+                switch request.url?.path {
+                case "/api/auth/me/devices":
+                    complete(
+                        HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                        Data(#"{"data":{"devices":[]},"error":null}"#.utf8)
+                    )
+                case "/api/auth/refresh":
+                    heldRevoke.suspend {
+                        complete(HTTPURLResponse(url: request.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, nil)
+                    }
+                case "/api/auth/login":
+                    complete(
+                        HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                        Self.replacementSessionBody()
+                    )
+                default:
+                    Issue.record("unexpected request while a sign-in follows a sign-out")
+                }
+            }
+
+            await fixture.store.logout()
+            #expect(fixture.store.phase == .unauthenticated, "the sign-out itself waits for no answer")
+            expectNoAuthBundle(fixture.keychain)
+
+            let login = Task { await fixture.store.login(email: "replacement@example.invalid", password: "replacement-entry") }
+            try await waitUntilStarted(heldRevoke)
+            try await Task.sleep(for: .milliseconds(250))
+            #expect(!trace.snapshot.contains("/api/auth/login"), "the sign-in went out while the revoke was unanswered")
+
+            heldRevoke.release()
+            await login.value
+
+            #expect(trace.snapshot == ["/api/auth/me/devices", "/api/auth/refresh", "/api/auth/login"])
+            #expect(fixture.keychain.getString(forKey: KeychainKey.authToken) == "owner-b-access")
+            #expect(fixture.keychain.getString(forKey: KeychainKey.userID) == "owner-b")
         }
 
         @Test("normal refresh still persists the rotated auth bundle")

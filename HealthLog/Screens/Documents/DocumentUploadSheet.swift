@@ -13,6 +13,13 @@ struct DocumentUploadSheet: View {
 
     let store: DocumentsStore
     let preselectedEpisodeId: String?
+    /// How every picked file is filed: the vault's own upload files as the
+    /// server decides; an imaging exam files as `IMAGING` on its day with
+    /// the AI read held back.
+    var preset = DocumentUploadPreset.vault
+    /// Told the id of each stored document (a duplicate's existing one), so
+    /// the caller can link it.
+    var onStored: ((String) -> Void)?
 
     @State private var showFileImporter = false
     @State private var showScanner = false
@@ -25,31 +32,19 @@ struct DocumentUploadSheet: View {
     @State private var retryDrafts: [DocumentUploadDraft] = []
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: HLSpace.lg) {
-                    header
-                    if let usage = store.usage {
-                        DocumentUsageBar(usage: usage)
-                    }
-                    sourceButtons
-                    if isUploading {
-                        ProgressView("documents.upload.uploading")
-                            .frame(maxWidth: .infinity)
-                    }
-                    failureText
-                    retryAction
+        HLSheetScaffold("documents.pageUpload") {
+            HLPage {
+                header
+                if let usage = store.usage {
+                    DocumentUsageBar(usage: usage)
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(HLSpace.lg)
-            }
-            .hlScreenBackground()
-            .navigationTitle(Text("documents.pageUpload"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("documents.action.cancel") { dismiss() }
+                sourceButtons
+                if isUploading {
+                    ProgressView("documents.upload.uploading")
+                        .frame(maxWidth: .infinity)
                 }
+                failureText
+                retryAction
             }
             .photosPicker(
                 isPresented: $showPhotos,
@@ -105,7 +100,7 @@ struct DocumentUploadSheet: View {
     @ViewBuilder
     private var retryAction: some View {
         if !retryDrafts.isEmpty, !isUploading {
-            HLButton("async.list.error.retry", icon: "arrow.clockwise", variant: .secondary) {
+            HLButton("async.list.error.retry", systemImage: "arrow.clockwise", variant: .secondary) {
                 Task { await uploadAll(retryDrafts, unreadable: 0) }
             }
             .accessibilityIdentifier("documents.upload.retry")
@@ -137,7 +132,7 @@ struct DocumentUploadSheet: View {
     // MARK: - Header
 
     /// The add-sheet convention shared with the app's other create sheets: a
-    /// clear heading above the action buttons. 1.4 B2-c: the line under it
+    /// clear heading above the action buttons. The line under it
     /// names the file types (it stood loose under the buttons); the sentence
     /// that listed the three buttons is gone.
     private var header: some View {
@@ -160,21 +155,21 @@ struct DocumentUploadSheet: View {
     /// modifier so it can wear the same button styling as the others.
     private var sourceButtons: some View {
         VStack(spacing: HLSpace.sm) {
-            HLButton("documents.upload.browse", icon: "folder", variant: .primary) {
+            HLButton("documents.upload.browse", systemImage: "folder", variant: .primary) {
                 showFileImporter = true
             }
             .disabled(sourcesRefused)
 
             #if canImport(UIKit) && canImport(VisionKit)
                 if DocumentScannerView.isSupported {
-                    HLButton("documents.upload.scan", icon: "doc.viewfinder", variant: .secondary) {
+                    HLButton("documents.upload.scan", systemImage: "doc.viewfinder", variant: .secondary) {
                         showScanner = true
                     }
                     .disabled(sourcesRefused)
                 }
             #endif
 
-            HLButton("documents.upload.photos", icon: "photo.on.rectangle", variant: .secondary) {
+            HLButton("documents.upload.photos", systemImage: "photo.on.rectangle", variant: .secondary) {
                 showPhotos = true
             }
             .disabled(sourcesRefused)
@@ -184,8 +179,7 @@ struct DocumentUploadSheet: View {
     private func acceptedTypesCaption(_ usage: DocumentUsage) -> some View {
         let extensions = usage.acceptedExtensions.isEmpty ? Self.fallbackExtensions : usage.acceptedExtensions
         return Text(verbatim: extensions.joined(separator: ", "))
-            .font(.hlSubhead)
-            .foregroundStyle(HLText.secondary)
+            .hlText(.factLabel)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -241,12 +235,7 @@ struct DocumentUploadSheet: View {
         guard let data = try? Data(contentsOf: url) else { return nil }
         let ext = url.pathExtension
         let mime = UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
-        return DocumentUploadDraft(
-            data: data,
-            filename: url.lastPathComponent,
-            mimeType: mime,
-            episodeIds: preselectedEpisodeId.map { [$0] } ?? []
-        )
+        return draft(data: data, filename: url.lastPathComponent, mimeType: mime)
     }
 
     /// Same rule as the file picker: a photo that will not load or re-encode is
@@ -256,14 +245,12 @@ struct DocumentUploadSheet: View {
         var drafts: [DocumentUploadDraft] = []
         var unreadable = 0
         for (index, item) in items.enumerated() {
+            // The re-encode runs off the main actor (`@concurrent`); only the
+            // finished JPEG comes back here.
             let data = try? await item.loadTransferable(type: Data.self)
-            if let jpeg = data.flatMap(DocumentImageEncoder.jpeg(from:)) {
-                drafts.append(DocumentUploadDraft(
-                    data: jpeg,
-                    filename: "photo-\(index + 1).jpg",
-                    mimeType: "image/jpeg",
-                    episodeIds: preselectedEpisodeId.map { [$0] } ?? []
-                ))
+            let encoded: Data? = if let data { await DocumentImageEncoder.jpeg(from: data) } else { nil }
+            if let jpeg = encoded {
+                drafts.append(draft(data: jpeg, filename: "photo-\(index + 1).jpg", mimeType: "image/jpeg"))
             } else {
                 unreadable += 1
             }
@@ -275,20 +262,10 @@ struct DocumentUploadSheet: View {
         private func handleScan(_ images: [UIImage]) async {
             guard !images.isEmpty else { return }
             let draft: DocumentUploadDraft
-            if let pdf = DocumentImageEncoder.pdf(from: images) {
-                draft = DocumentUploadDraft(
-                    data: pdf,
-                    filename: "scan.pdf",
-                    mimeType: "application/pdf",
-                    episodeIds: preselectedEpisodeId.map { [$0] } ?? []
-                )
+            if let pdf = await DocumentImageEncoder.pdf(from: images) {
+                draft = self.draft(data: pdf, filename: "scan.pdf", mimeType: "application/pdf")
             } else if let jpeg = images.first?.jpegData(compressionQuality: 0.85) {
-                draft = DocumentUploadDraft(
-                    data: jpeg,
-                    filename: "scan.jpg",
-                    mimeType: "image/jpeg",
-                    episodeIds: preselectedEpisodeId.map { [$0] } ?? []
-                )
+                draft = self.draft(data: jpeg, filename: "scan.jpg", mimeType: "image/jpeg")
             } else {
                 errorMessage = String(localized: "documents.upload.scanError")
                 return
@@ -298,6 +275,16 @@ struct DocumentUploadSheet: View {
     #else
         private func handleScan(_: [Any]) async {}
     #endif
+
+    /// One picked file as a draft: the episode it is linked to and the preset.
+    private func draft(data: Data, filename: String, mimeType: String) -> DocumentUploadDraft {
+        preset.draft(
+            data: data,
+            filename: filename,
+            mimeType: mimeType,
+            episodeIds: preselectedEpisodeId.map { [$0] } ?? []
+        )
+    }
 
     // MARK: - Upload
 
@@ -318,12 +305,13 @@ struct DocumentUploadSheet: View {
         var refused: [DocumentUploadDraft] = []
         var reasons: [DocumentOperationError] = []
         for draft in drafts {
-            let outcome = await store.upload(draft)
-            if let reason = outcome.failure {
+            switch await store.uploadReturningId(draft) {
+            case let .failure(reason):
                 reasons.append(reason)
                 refused.append(draft)
-            } else {
-                stored += outcome.succeededCount
+            case let .success(id):
+                stored += 1
+                onStored?(id)
             }
         }
         isUploading = false

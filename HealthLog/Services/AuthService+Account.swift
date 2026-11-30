@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Account deletion and the account probe
 
-/// KONTO (1.5.0): moved out of `AuthService.swift`, which stood at the
+/// Moved out of `AuthService.swift`, which stood at the
 /// `file_length` error limit, so the deletion receipt (`scheduledPurgeAt`,
 /// server 1.46.0) has room. Behaviour is unchanged apart from the receipt.
 public extension AuthService {
@@ -88,7 +88,9 @@ public extension AuthService {
             KeychainKey.authToken,
             KeychainKey.refreshToken,
             KeychainKey.refreshTokenExpiresAt,
+            KeychainKey.refreshTokenExpiryStalled,
             KeychainKey.accessTokenExpiresAt,
+            KeychainKey.credentialHostFingerprint,
             KeychainKey.userID,
             KeychainKey.userDisplayName,
             KeychainKey.deviceID,
@@ -112,18 +114,18 @@ public extension AuthService {
             keys.append(AIConsentStore.keyPrefix + provider.rawValue)
             keys.append(AIConsentStore.declinedKeyPrefix + provider.rawValue)
         }
-        // v0.13 — mirror the BYO-key consent-grant wipe (`byo-consent.<provider>`)
+        // Mirror the BYO-key consent-grant wipe (`byo-consent.<provider>`)
         // so account deletion is self-sufficient. The client-side BYO path
         // transmits health data off-device, so its consent record must not
         // survive the deleted account.
-        keys.append(KeychainKey.lastSessionUserID) // Build 273 (A2) — goes with the outbox
+        keys.append(KeychainKey.lastSessionUserID) // Goes with the outbox
         for provider in BYOProviderID.allCases {
             keys.append(AIConsentStore.byoKeyPrefix + provider.rawValue)
             keys.append(BYOKeyStore.keyPrefix + provider.rawValue)
             keys.append(BYOKeyStore.modelPrefix + provider.rawValue)
             keys.append(BYOKeyStore.baseURLPrefix + provider.rawValue)
         }
-        // v0.13 W2 — and wipe the BYO API **key bytes** themselves
+        // And wipe the BYO API **key bytes** themselves
         // (`byo.llm.key.<provider>` + model/baseURL overrides) so the secret
         // never survives the deleted account.
         var targetedRemovalFailed = false
@@ -148,7 +150,7 @@ public extension AuthService {
         }
     }
 
-    /// #37/#38 Privacy H3 (audit-v0162) — the tri-state outcome of probing
+    /// #37/#38 Privacy H3 — the tri-state outcome of probing
     /// whether the currently-persisted session's account still exists on the
     /// server. Used after an MFA-enrolled user was routed to *web* account
     /// deletion (the native Bearer session cannot satisfy the cookie-only fresh-
@@ -159,7 +161,7 @@ public extension AuthService {
         /// `GET /api/auth/me` answered 2xx — the account is still live (the user
         /// has not completed the web deletion, or cancelled). Do NOT wipe.
         case exists
-        /// The account is gone: a 401/404 (or a locally-absent token) — the
+        /// The account is gone: a 401 (or a locally-absent token) — the
         /// server no longer recognises this session. Run the full local wipe.
         case gone
         /// Network/offline/5xx — cannot tell. Leave the pending flag armed and
@@ -167,12 +169,12 @@ public extension AuthService {
         case inconclusive
     }
 
-    /// #37/#38 Privacy H3 (audit-v0162) — probe `GET /api/auth/me` to decide
+    /// #37/#38 Privacy H3 — probe `GET /api/auth/me` to decide
     /// whether the account behind the persisted token still exists.
     ///
     /// Routed through the fail-fast auth session (`failFast: true`,
     /// `maxRetries: 0`) so a no-connectivity probe returns `.inconclusive`
-    /// immediately instead of parking on the patient outbox timeout. A 401/404 —
+    /// immediately instead of parking on the patient outbox timeout. A 401 —
     /// or a session that self-heals via the refresh→logout bridge and ends up
     /// token-less — resolves to `.gone`; a merely-expired access token that the
     /// refresh path renews resolves to `.exists` (no false positive). Any other
@@ -193,7 +195,10 @@ public extension AuthService {
             return .exists
         } catch let error as HLError {
             switch error {
-            case let .server(status, _, _) where status == 401 || status == 404:
+            // Befund 5: only a 401. `/api/auth/me` never answers 404 for a
+            // deleted account; a 404 comes from a proxy in its place (Traefik
+            // during a deploy) and says nothing about the account.
+            case let .server(status, _, _) where status == 401:
                 return .gone
             case .unauthorized:
                 return .gone

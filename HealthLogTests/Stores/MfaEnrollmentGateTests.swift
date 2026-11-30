@@ -1,4 +1,4 @@
-// Parity 2.3 — the forced second-factor enrolment gate.
+// The forced second-factor enrolment gate.
 //
 // Two contracts are pinned here, both fail-safety properties rather than
 // features:
@@ -30,22 +30,30 @@
 
         // MARK: - shouldGate
 
-        @Test("Resolved and required raises the gate")
-        func gatesWhenResolvedAndRequired() {
-            #expect(MfaEnrollmentGateStore.shouldGate(hasLoaded: true, isRequired: true))
+        @Test("A server refusal of this session raises the gate")
+        func gatesWhenResolvedAndEnforced() {
+            #expect(MfaEnrollmentGateStore.shouldGate(hasLoaded: true, isEnforcedByServer: true))
         }
 
-        @Test("Resolved and not required leaves the shell mounted")
-        func noGateWhenNotRequired() {
-            #expect(!MfaEnrollmentGateStore.shouldGate(hasLoaded: true, isRequired: false))
+        @Test("No refusal leaves the shell mounted")
+        func noGateWithoutRefusal() {
+            #expect(!MfaEnrollmentGateStore.shouldGate(hasLoaded: true, isEnforcedByServer: false))
         }
 
         @Test("An unresolved read never gates, so a network blip cannot lock the user out")
         func neverGatesBeforeResolve() {
-            // Load-bearing: `isRequired` is meaningless until `hasLoaded`, and a
+            // Load-bearing: the state is meaningless until `hasLoaded`, and a
             // transient error deliberately leaves `hasLoaded` false.
-            #expect(!MfaEnrollmentGateStore.shouldGate(hasLoaded: false, isRequired: true))
-            #expect(!MfaEnrollmentGateStore.shouldGate(hasLoaded: false, isRequired: false))
+            #expect(!MfaEnrollmentGateStore.shouldGate(hasLoaded: false, isEnforcedByServer: true))
+            #expect(!MfaEnrollmentGateStore.shouldGate(hasLoaded: false, isEnforcedByServer: false))
+        }
+
+        @Test("Server 1.50: required without a refusal is a notice, never the gate")
+        func requiredWithoutRefusalIsANotice() {
+            #expect(MfaEnrollmentGateStore.showsRequiredNotice(hasLoaded: true, isRequired: true, isEnforcedByServer: false))
+            #expect(!MfaEnrollmentGateStore.showsRequiredNotice(hasLoaded: true, isRequired: true, isEnforcedByServer: true))
+            #expect(!MfaEnrollmentGateStore.showsRequiredNotice(hasLoaded: false, isRequired: true, isEnforcedByServer: false))
+            #expect(!MfaEnrollmentGateStore.showsRequiredNotice(hasLoaded: true, isRequired: false, isEnforcedByServer: false))
         }
 
         // MARK: - Cookie predicate

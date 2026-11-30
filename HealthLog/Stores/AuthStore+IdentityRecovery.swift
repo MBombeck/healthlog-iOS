@@ -1,6 +1,6 @@
 import Foundation
 
-// Phase 24 / plan 24-01 — when the repair runs, and how often.
+// When the repair runs, and how often.
 //
 // `AuthService.recoverUserIDFromProfile()` knows HOW to recover an identity.
 // This decides WHETHER to, and it is deliberately the narrowest possible
@@ -40,5 +40,14 @@ extension AuthStore {
         didAttemptUserIDRecovery = true
         guard let recovered = await auth.recoverUserIDFromProfile() else { return stored }
         return recovered
+    }
+
+    /// A token without a user id is no session this app can resume, and
+    /// nothing ever cleaned it up: it sat in the Keychain through the sign-in
+    /// screen, a server change included, and rode the next request to
+    /// whichever server was configured by then. `bootstrap()` discards it.
+    func discardTokenWithoutUserID() async {
+        _ = try? await auth.invalidateAndWipeSessionCredentials()
+        HLLog.auth.notice("Bootstrap: token without user id discarded.")
     }
 }

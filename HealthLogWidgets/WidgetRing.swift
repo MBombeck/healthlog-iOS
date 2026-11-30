@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// **v0.8.4 WWIDGET-2 — widget-safe compliance ring.**
+/// **Widget-safe compliance ring.**
 ///
 /// The app's `HLRing` (DesignSystem) depends on app-target-only tokens
 /// (`HLChartTints`, `HLText`, `HLSurface`, `HLChartGrid`, `.hlMetric`,
@@ -28,6 +28,13 @@ struct WidgetRing: View {
     var value: String?
     /// Caption under the value, e.g. "heute". Optional.
     var caption: String?
+    /// The widget drawing the ring; decides whether the arc takes the tint
+    /// in tinted and clear rendering (``WidgetTintPolicy``).
+    var surface: WidgetSurface = .compliance
+    /// What a score ring shows (``HLScoreRingTone``): its arc takes the band's
+    /// colour and the shared track. `nil` for a ring that is no score (the
+    /// dose ring), which keeps the monochrome accent.
+    var scoreTone: HLScoreRingTone?
 
     /// Mirrors `HLRing.strokeRatio` / `HLRing.minStroke` so the stroke
     /// derivation matches the app ring 1:1.
@@ -45,18 +52,19 @@ struct WidgetRing: View {
             ZStack {
                 Circle()
                     .stroke(
-                        LAColor.text.opacity(0.12),
+                        scoreTone == nil ? LAColor.text.opacity(0.12) : HLScoreBandPalette.track.color,
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                     )
                 Circle()
-                    .trim(from: 0, to: max(0, min(1, progress)))
+                    .trim(from: 0, to: scoreTone?.showsTrackOnly == true ? 0 : max(0, min(1, progress)))
                     .stroke(
-                        LAColor.accent,
+                        scoreTone.map(HLScoreBandPalette.arc(for:)) ?? LAColor.accent,
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                     )
                     .rotationEffect(.degrees(-90))
+                    .widgetLayer(.ringProgress, in: surface)
 
-                VStack(spacing: 1) {
+                VStack(spacing: WidgetMetrics.lineSpacing / 2) {
                     if let value {
                         // Geometry-locked to the ring side (mirrors
                         // `HLRing`'s `side * fontRatio`): the centre value

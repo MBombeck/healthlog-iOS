@@ -42,7 +42,7 @@ struct TokensRegressionTests {
 
     @Test("Chart style heights are non-zero + ordered")
     func chartHeightsOrderly() {
-        // 1.4 B4 — two heights: the line without axes (tiles, cards) and every
+        // Two heights: the line without axes (tiles, cards) and every
         // chart with axes. The regular height fits the mood scale's labels.
         #expect(HLChartStyle.heightCompact > 0)
         #expect(HLChartStyle.heightRegular > HLChartStyle.heightCompact)
@@ -101,28 +101,57 @@ struct TokensRegressionTests {
     @Test("Status traffic-light is dual-appearance: light-tuned + Dracula dark")
     @MainActor
     func statusTokensRouteToDracula() {
-        // W-LIGHT (v0.8.0) — status colours promoted from single `Color(hex:)`
+        // Status colours promoted from single `Color(hex:)`
         // literals to dual-appearance colorsets. The DARK slot keeps the exact
         // Dracula `--success`/`--warning`/`--destructive` hex
-        // (`globals.css:185-187`). The Any/LIGHT slot was retuned in the
-        // v0.14.11 "Warmes Papier" redesign to deep, low-chroma signal tones
-        // (#2B774B / #9B5D10 / #B23E3B) that clear WCAG AA 4.5:1 on the warm
-        // card AND canvas (the prior #1F8A4C green @4.1:1 and #C8761E amber
-        // @3.3:1 both failed AA text). Asserting both slots so neither an
-        // accidental re-neon of light nor a drift of the dark Dracula values
-        // slips in unnoticed.
+        // (`globals.css:185-187`). The Any/LIGHT slot carries the values of
+        // the design contract web and iOS (D3, 28 Nov 2026): ok and warning
+        // are the web's `--success` #14720A and `--warning` #96460F. Error
+        // keeps the app's #B23E3B, because the web's #CB3A2A falls under
+        // 4.5:1 on the app's page surface; the contract then asks both
+        // sides to take the app's value (`statusColoursHoldOnEverySurface`).
         let light = UITraitCollection(userInterfaceStyle: .light)
         let dark = UITraitCollection(userInterfaceStyle: .dark)
 
         // Light — calm-on-white.
-        #expect(TokensRegressionTests.resolvedHex(of: HLColor.statusOK, traits: light) == 0x2B774B)
-        #expect(TokensRegressionTests.resolvedHex(of: HLColor.statusWarn, traits: light) == 0x9B5D10)
+        #expect(TokensRegressionTests.resolvedHex(of: HLColor.statusOK, traits: light) == 0x14720A)
+        #expect(TokensRegressionTests.resolvedHex(of: HLColor.statusWarn, traits: light) == 0x96460F)
         #expect(TokensRegressionTests.resolvedHex(of: HLColor.statusBad, traits: light) == 0xB23E3B)
 
         // Dark — unchanged Dracula.
         #expect(TokensRegressionTests.resolvedHex(of: HLColor.statusOK, traits: dark) == 0x50FA7B)
         #expect(TokensRegressionTests.resolvedHex(of: HLColor.statusWarn, traits: dark) == 0xFFB86C)
         #expect(TokensRegressionTests.resolvedHex(of: HLColor.statusBad, traits: dark) == 0xFF5555)
+    }
+
+    @Test("the status colours read as text on every surface, in both appearances")
+    @MainActor
+    func statusColoursHoldOnEverySurface() {
+        let surfaces = [HLSurface.primary, HLSurface.secondary, HLSurface.tertiary]
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            for status in [HLColor.statusOK, HLColor.statusWarn, HLColor.statusBad] {
+                for surface in surfaces {
+                    let ratio = HLContrastClamp.contrastRatio(
+                        foreground: UIColor(status).resolvedColor(with: traits),
+                        background: UIColor(surface).resolvedColor(with: traits)
+                    )
+                    #expect(
+                        ratio >= HLContrastClamp.wcagAATextRatio,
+                        "\(status) on \(surface), style \(style.rawValue): \(ratio)"
+                    )
+                }
+            }
+        }
+        // Why error does not take the web's light value: on the page surface
+        // it stays under the floor for text.
+        let light = UITraitCollection(userInterfaceStyle: .light)
+        let webError = UIColor(red: 0xCB / 255, green: 0x3A / 255, blue: 0x2A / 255, alpha: 1)
+        let onPage = HLContrastClamp.contrastRatio(
+            foreground: webError,
+            background: UIColor(HLSurface.primary).resolvedColor(with: light)
+        )
+        #expect(onPage < HLContrastClamp.wcagAATextRatio, "the web's error red now holds on the page: take it over")
     }
 
     @Test("Theme-2.0 final: passive card surface resolves to operator-locked mono")
@@ -257,11 +286,13 @@ struct TokensRegressionTests {
     @MainActor
     func theme2TextTokensResolveCorrectly() {
         // v0.14.11 "Warmes Papier" light redesign — the light ramp is ONE warm
-        // ink #2E2B27 at three opacities (0.90 / 0.72 / 0.50), mirroring the
+        // ink #2E2B27 at three opacities (0.90 / 0.72 / 0.60), mirroring the
         // dark #EBEBF5 @ 1.0/0.7/0.4 ramp. The old ramp was broken at both
         // ends: primary #1C1C1E@0.9 on pure white hit a harsh 12.6:1 while
         // secondary #3C3C43@0.6 FAILED WCAG AA at 3.4:1. New effective ratios
-        // on the #FAF8F5 card: ~9.8:1 / ~5.6:1 / ~2.9:1. Dark slot
+        // on the #FAF8F5 card: ~9.8:1 / ~5.6:1 / ~3.9:1; tertiary went from
+        // 0.50 to 0.60 so chevrons and quiet values keep 3:1 on every light
+        // surface. Dark slot
         // (#EBEBF5 at full / 0.70 / 0.40) is UNCHANGED.
         let lightTraits = UITraitCollection(userInterfaceStyle: .light)
         let darkTraits = UITraitCollection(userInterfaceStyle: .dark)
@@ -273,7 +304,7 @@ struct TokensRegressionTests {
         #expect(TokensRegressionTests.resolvedHex(of: HLText.secondary, traits: lightTraits) == 0x2E2B27)
         #expect(TokensRegressionTests.resolvedAlpha2(of: HLText.secondary, traits: lightTraits) == 0.72)
         #expect(TokensRegressionTests.resolvedHex(of: HLText.tertiary, traits: lightTraits) == 0x2E2B27)
-        #expect(TokensRegressionTests.resolvedAlpha2(of: HLText.tertiary, traits: lightTraits) == 0.5)
+        #expect(TokensRegressionTests.resolvedAlpha2(of: HLText.tertiary, traits: lightTraits) == 0.6)
 
         // Dark slot unchanged: off-white #EBEBF5, secondary 0.70 / tertiary 0.40.
         #expect(TokensRegressionTests.resolvedAlpha(of: HLText.secondary, traits: darkTraits) == 0.7)
@@ -309,12 +340,12 @@ struct TokensRegressionTests {
 
         // Threshold overlays — dashed-red high + dashed-green low, now routed
         // through the dual-appearance `statusBad` / `statusOK` colorsets
-        // (W-LIGHT v0.8.0) so the dashed rules de-neon on white in light mode
+        // so the dashed rules de-neon on white in light mode
         // while keeping the Dracula red/green in dark. The dashed stroke style
         // separates them visually from any solid status pill.
         let lightT = UITraitCollection(userInterfaceStyle: .light)
         #expect(TokensRegressionTests.resolvedHex(of: HLChartTints.thresholdHigh, traits: lightT) == 0xB23E3B)
-        #expect(TokensRegressionTests.resolvedHex(of: HLChartTints.thresholdLow, traits: lightT) == 0x2B774B)
+        #expect(TokensRegressionTests.resolvedHex(of: HLChartTints.thresholdLow, traits: lightT) == 0x14720A)
         #expect(TokensRegressionTests.resolvedHex(of: HLChartTints.thresholdHigh, traits: darkT) == 0xFF5555)
         #expect(TokensRegressionTests.resolvedHex(of: HLChartTints.thresholdLow, traits: darkT) == 0x50FA7B)
     }

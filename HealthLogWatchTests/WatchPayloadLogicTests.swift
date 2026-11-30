@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 
-/// **H4 — watch-target logic tests (audit-v0162).**
+/// **Watch-target logic tests.**
 ///
 /// The shared `WatchPayload` contract is compiled into the watch app, its
 /// complication, AND the phone app. The phone side of the contract is tested in
@@ -171,5 +171,30 @@ struct WatchPayloadLogicTests {
         let ack = WatchAck(id: action.id, outcome: .saved, at: Date(timeIntervalSince1970: 1_733_400_000))
         let decodedAck = WatchTransport.decodeAck(WatchTransport.encode(ack: ack))
         #expect(decodedAck == ack)
+    }
+
+    // MARK: - H2: trust in a due dose, as compiled for watchOS
+
+    @Test("H2: a due dose whose state is from more than two hours before its time is not named as next")
+    func dueDoseTrustRule() {
+        let eight = Date(timeIntervalSince1970: 1_733_400_000)
+        let dose = WatchSnapshot.Dose(
+            id: "d8", medicationName: "Med", doseText: "", scheduledAt: eight,
+            isTaken: false, isActionable: true, isInjection: false
+        )
+        let stale = WatchSnapshot(
+            doses: [dose], scheduledCount: 1, takenCount: 0, recentMoodScore: nil, signedIn: true,
+            generatedAt: eight.addingTimeInterval(1800), dosesAsOf: eight.addingTimeInterval(-150 * 60)
+        )
+        #expect(stale.nextOpenDose(now: eight.addingTimeInterval(1800)) == nil)
+        #expect(stale.isDoseStateUntrusted(for: dose, now: eight.addingTimeInterval(1800)))
+
+        let fresh = WatchSnapshot(
+            doses: [dose], scheduledCount: 1, takenCount: 0, recentMoodScore: nil, signedIn: true,
+            generatedAt: eight.addingTimeInterval(1800), dosesAsOf: eight.addingTimeInterval(1700)
+        )
+        #expect(fresh.nextOpenDose(now: eight.addingTimeInterval(1800))?.id == "d8")
+        let decoded = WatchTransport.decodeSnapshot(WatchTransport.encode(snapshot: stale))
+        #expect(decoded?.dosesAsOf == stale.dosesAsOf)
     }
 }

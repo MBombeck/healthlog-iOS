@@ -45,7 +45,7 @@ import Foundation
         /// again immediately, without waiting for the next cold-start.
         func resetAuthDisabledTypes() async
 
-        /// **25-02 (E-2026-08-29 #5)** —
+        /// **25-02** —
         /// `HKHealthStore.getRequestStatusForAuthorization(toShare:read:)`
         /// behind the seam: whether presenting the request sheet is still
         /// necessary for the given sets. The ONE status API that accepts READ
@@ -57,6 +57,13 @@ import Foundation
             toShare: Set<HKSampleType>,
             read: Set<HKObjectType>
         ) async -> HKAuthorizationRequestStatus
+
+        /// The Apple Health sheet is known to be answered for the signed-in
+        /// account: reading opens (``HealthKitReadPermission``) and the
+        /// importers asked for while it was closed start. Called by the sheet
+        /// itself and by the marker's self-healing
+        /// (`HKReadinessStore+MarkerHealing`). Defaulted below.
+        func noteReadingAnswered() async
 
         /// **1.4 / iOS 27** — the earliest date Apple Health lets the app read,
         /// when the person granted a limited window; `nil` otherwise. Defaulted
@@ -93,6 +100,9 @@ import Foundation
         ) async -> HKAuthorizationRequestStatus {
             .unknown
         }
+
+        /// Seams without importers have nothing to start.
+        func noteReadingAnswered() async {}
 
         /// Seams that cannot ask the system report no limit.
         func limitedHistoryStart() async -> Date? {

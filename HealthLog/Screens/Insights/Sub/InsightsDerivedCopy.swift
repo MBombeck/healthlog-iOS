@@ -6,7 +6,7 @@ import Foundation
 /// cards, the re-frame ring cards, `WellnessScoreDetailSheet` and the Insights
 /// customization screen.
 ///
-/// 1.4 B4 — these resolvers used to live on `InsightsDerivedBlock`, the
+/// These resolvers used to live on `InsightsDerivedBlock`, the
 /// "More from your data" text lane. Every derived score became a ring tile, so
 /// that lane rendered nothing and was deleted; the copy it shared with the live
 /// surfaces stayed and moved here.
@@ -14,12 +14,12 @@ enum InsightsDerivedCopy {
     /// Localized display title per derived metric id (web parity copy).
     nonisolated static func title(for metric: String) -> String {
         switch metric {
-        // v0.14.1 §4 — clearer, "wertig" wellness names. "Readiness"/"Strain"
-        // were unclear (operator feedback); renamed to plain "daily condition /
-        // daily load". EN+DE in Localizable.xcstrings. 1.4: German says
-        // "Belastung" like the web, because WHOOP's 0 to 21 day strain is
-        // "Tagesbelastung" and both can sit one tap apart.
-        case "READINESS": String(localized: "Daily condition")
+        // Clearer, "wertig" wellness names. 1.4: German says "Belastung"
+        // like the web, because WHOOP's 0 to 21 day strain is
+        // "Tagesbelastung" and both can sit one tap apart. 1.50: readiness
+        // carries the web glossary's term (Bereitschaft / Readiness), no
+        // longer "Tagesform".
+        case "READINESS": String(localized: "Readiness")
         case "SLEEP_SCORE": String(localized: "Sleep score")
         case "RECOVERY_SCORE": String(localized: "Recovery")
         case "STRESS_SCORE": String(localized: "Stress")
@@ -61,31 +61,31 @@ enum InsightsDerivedCopy {
         }
     }
 
-    /// **W-B187 #29 — provenance-aware honesty caveat.**
+    /// **The caveat for the source the server resolved.**
     ///
-    /// RECOVERY_SCORE flips between a WHOOP-native recovery and the computed HRV
-    /// proxy server-side (v1.17 W2b). The static `caveat(for:)` copy hardcodes the
-    /// computed-proxy framing, which is WRONG once the server resolves a
-    /// WHOOP-native value. This overload reads the server-resolved source from the
-    /// envelope and returns the honest caveat for that source; every other metric
+    /// The static `caveat(for:)` recovery copy frames the computed proxy,
+    /// which is wrong for a device's own recovery. With a device as the
+    /// source (`value.origin` / `value.deviceSource`, server 1.50) the
+    /// caveat names that device's recovery; every other metric and source
     /// delegates unchanged to the string-keyed resolver.
-    nonisolated static func caveat(for dto: DerivedMetricDTO) -> String? {
-        guard dto.metric == "RECOVERY_SCORE" else { return caveat(for: dto.metric) }
-        if WellnessScorePresentation.isWhoopNativeRecovery(dto) {
+    nonisolated static func caveat(for dto: DerivedMetricDTO, source: ScoreSource) -> String? {
+        guard dto.metric == "RECOVERY_SCORE", source.origin == .device else { return caveat(for: dto.metric) }
+        if source.device == .whoop {
             return String(localized: "From your WHOOP recovery — descriptive, not a clinical recovery measure.")
         }
-        return caveat(for: dto.metric)
+        guard let name = WellnessScorePresentation.deviceRecoveryName(source) else { return caveat(for: dto.metric) }
+        return String(localized: "insights.recovery.device.caveat \(name)")
     }
 
     /// The honesty caveat per metric (web `*.caveat` copy). `nil` for metrics
     /// the web does not caveat. RECOVERY_SCORE here is the COMPUTED-proxy framing;
-    /// the provenance-aware ``caveat(for:)-(DerivedMetricDTO)`` overload swaps in
+    /// the source-aware ``caveat(for:source:)`` overload swaps in
     /// the WHOOP-native wording when the server resolved a WHOOP recovery.
     nonisolated static func caveat(for metric: String) -> String? {
         switch metric {
         case "READINESS": String(localized: "A wellness proxy, not a recovery or clinical score.")
         case "RECOVERY_SCORE": String(localized: "A descriptive wellness proxy, not a training-grade or clinical recovery measure.")
-        // 1.4 B2 — STRESS_SCORE carries no caveat any more: "descriptive, not
+        // STRESS_SCORE carries no caveat any more: "descriptive, not
         // clinical" is confirmed once at launch, and its "what is it" already
         // says the number comes from heart-rate variability.
         case "STRAIN_SCORE": String(localized: "A descriptive activity-load proxy, not a clinical or training-grade load measure.")
@@ -105,30 +105,30 @@ enum InsightsDerivedCopy {
         }
     }
 
-    /// **W-B187 #29 — provenance-aware "Was ist Erholung?" explainer.**
+    /// **"Was ist Erholung?" for the source the server resolved.**
     ///
-    /// The static `whatIs(for:)` recovery copy describes the COMPUTED proxy
-    /// ("read mainly from your heart-rate variability"). When the server resolves
-    /// a WHOOP-native recovery, that description is wrong; this overload reads the
-    /// server-resolved source and returns the matching explainer. Every other
-    /// metric delegates unchanged to the string-keyed resolver.
-    nonisolated static func whatIs(for dto: DerivedMetricDTO) -> String? {
-        guard dto.metric == "RECOVERY_SCORE" else { return whatIs(for: dto.metric) }
-        if WellnessScorePresentation.isWhoopNativeRecovery(dto) {
+    /// The static `whatIs(for:)` recovery copy describes the computed proxy
+    /// ("read mainly from your heart-rate variability"). For a device's own
+    /// recovery the explainer names that device's value instead; every other
+    /// metric and source delegates unchanged to the string-keyed resolver.
+    nonisolated static func whatIs(for dto: DerivedMetricDTO, source: ScoreSource) -> String? {
+        guard dto.metric == "RECOVERY_SCORE", source.origin == .device else { return whatIs(for: dto.metric) }
+        if source.device == .whoop {
             return String(
                 localized: "How well your body has bounced back, taken straight from your WHOOP recovery."
             )
         }
-        return whatIs(for: dto.metric)
+        guard let name = WellnessScorePresentation.deviceRecoveryName(source) else { return whatIs(for: dto.metric) }
+        return String(localized: "insights.recovery.device.whatIs \(name)")
     }
 
-    /// v0.14.1 §6 — "Was ist [Metrik]?" explainer body: WHAT the metric IS
+    /// "Was ist [Metrik]?" explainer body: WHAT the metric IS
     /// (plain-language definition), NOT how it's computed. Replaces the boring
     /// "Server-computed from your own data" line on the score-detail sheet. EN+DE
     /// in Localizable.xcstrings. `nil` → the sheet omits the explainer body and
     /// falls back to the existing caveat. RECOVERY_SCORE here is the
     /// COMPUTED-proxy framing; the provenance-aware
-    /// ``whatIs(for:)-(DerivedMetricDTO)`` overload swaps in the WHOOP-native
+    /// ``whatIs(for:source:)`` overload swaps in the WHOOP-native
     /// wording when the server resolved a WHOOP recovery.
     nonisolated static func whatIs(for metric: String) -> String? {
         switch metric {
@@ -159,9 +159,9 @@ enum InsightsDerivedCopy {
     }
 
     /// The provenance transparency line: "From your last N days · <source> data".
-    /// 1.4 B2 — "Aus Tageswerten der letzten 30 Tage" (it read "Aus deinen
+    /// "Aus Tageswerten der letzten 30 Tage" (it read "Aus deinen
     /// letzten 30 Tagen, täglich-Daten").
-    /// 1.4 B4 — a source token this build does not name ("none", or one a
+    /// A source token this build does not name ("none", or one a
     /// newer server adds) reads as the window alone, never as the raw token
     /// ("Aus none der letzten 30 Tage").
     nonisolated static func provenanceLine(for provenance: DerivedMetricDTO.Provenance) -> String {

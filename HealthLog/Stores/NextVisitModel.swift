@@ -64,20 +64,25 @@ final class NextVisitModel {
 
     /// Reads the booked visits, picks the one to show (``visit(toShow:focus:)``)
     /// and, when it carries a window, what stood out in it.
-    func load(focus: String?) async {
+    ///
+    /// Returns whether the read arrived (``LoadFreshness``): the visits or a
+    /// definite answer of the server, not a request that never got one.
+    @discardableResult
+    func load(focus: String?) async -> Bool {
         let upcoming: UpcomingEncounters
         do {
             upcoming = try await fetchUpcoming()
         } catch {
             if let next = Self.phase(after: error, holding: phase) { phase = next }
-            return
+            return LoadFreshness.arrived(despite: error)
         }
         guard let visit = Self.visit(toShow: upcoming.upcoming, focus: focus) else {
             phase = .hidden
-            return
+            return true
         }
         let notable = await notableRows(for: visit, isSoonest: visit.id == upcoming.upcoming.first?.id)
         phase = .loaded(NextVisit(visit: visit, notable: notable))
+        return true
     }
 
     /// The visit named by a push or a hero action when it is still booked,

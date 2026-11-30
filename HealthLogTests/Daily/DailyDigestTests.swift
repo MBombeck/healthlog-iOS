@@ -220,6 +220,33 @@
         }
 
         @MainActor
+        @Test("M2: the hero renews an aged digest and drops yesterday's on a new profile day")
+        func storeRefreshIfStale() async {
+            nonisolated(unsafe) var reads = 0
+            MockURLProtocol.install { req in
+                if req.url?.path == "/api/daily/digest" { reads += 1 }
+                return respond(req, status: 200, body: #"{"data":\#(Self.fullJSON),"error":null}"#)
+            }
+            let clock = DigestClock(Date(timeIntervalSince1970: 1_790_000_000))
+            let store = makeStore()
+            store.now = { clock.value }
+            store.profileTimeZoneProvider = { TimeZone(identifier: "Europe/Berlin")! }
+
+            await store.refreshIfStale()
+            #expect(reads == 1)
+            clock.value += 60
+            await store.refreshIfStale()
+            #expect(reads == 1, "a one-minute-old digest stays")
+            clock.value += 10 * 60
+            await store.refreshIfStale()
+            #expect(reads == 2, "an aged digest is renewed")
+            clock.value += 24 * 60 * 60
+            await store.refreshIfStale(minimumInterval: .infinity)
+            #expect(reads == 3, "a new profile day is renewed whatever the age")
+            #expect(store.digest != nil)
+        }
+
+        @MainActor
         @Test("Optimistic dismiss removes the card immediately")
         func storeOptimisticDismiss() async {
             MockURLProtocol.install { req in
@@ -365,4 +392,11 @@
         """#
     }
 
+    /// A settable clock for the staleness check.
+    private final class DigestClock: @unchecked Sendable {
+        var value: Date
+        init(_ value: Date) {
+            self.value = value
+        }
+    }
 #endif

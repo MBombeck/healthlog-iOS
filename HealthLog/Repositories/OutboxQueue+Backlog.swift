@@ -86,7 +86,10 @@ extension OutboxQueue {
         maxAttempts: Int = OutboxReplayService.defaultMaxAttempts
     ) -> Int {
         let user = currentOwnerProvider()
-        return ops.count { $0.belongs(to: user) && $0.holdReason(maxAttempts: maxAttempts) == nil }
+        // A row whose first send is still running is not waiting for anything.
+        return ops.count {
+            !liveSendIDs.contains($0.id) && $0.belongs(to: user) && $0.holdReason(maxAttempts: maxAttempts) == nil
+        }
     }
 
     /// The signed-in account's held rows, grouped by reason (largest group
@@ -110,11 +113,14 @@ extension OutboxQueue {
         let user = currentOwnerProvider()
         let held = await snapshot.filter { $0.belongs(to: user) && $0.holdReason(maxAttempts: maxAttempts) != nil }
         guard !held.isEmpty else { return 0 }
-        let store = await resolvedStore()
-        var rearmed = 0
-        for op in held {
-            let didRearm = try await store.rearm(id: op.id)
-            rearmed += didRearm ? 1 : 0
+        let ids = held.map(\.id)
+        let rearmed = try await mutateStore(named: "outbox.rearmHeld") { store in
+            var count = 0
+            for id in ids {
+                let didRearm = try await store.rearm(id: id)
+                count += didRearm ? 1 : 0
+            }
+            return count
         }
         await broadcast()
         return rearmed
@@ -124,10 +130,27 @@ extension OutboxQueue {
     /// ``OutboxStore/requeueRetriableRowsOverBudget(maxAttempts:keepingMarkers:)``.
     func requeueRetriableRowsOverBudget(maxAttempts: Int) async throws -> Int {
         let markers = [HealthKitReplayParked.lastErrorPrefix, OutboxReplayService.unconfirmedPrefix]
-        let count = try await resolvedStore().requeueRetriableRowsOverBudget(
-            maxAttempts: maxAttempts,
-            keepingMarkers: markers
-        )
+        let count = try await mutateStore(named: "outbox.requeueOverBudget") {
+            try await $0.requeueRetriableRowsOverBudget(maxAttempts: maxAttempts, keepingMarkers: markers)
+        }
+        if count > 0 { await broadcast() }
+        return count
+    }
+
+    /// The rows of `owner` the store had to delete unread since the last
+    /// call, see ``OutboxStore/discardUnreadable(_:)``.
+    func takeUnreadableDiscards(ownedBy owner: String) async -> [OutboxUnreadableDiscard] {
+        await resolvedStore().takeUnreadableDiscards(ownedBy: owner)
+    }
+
+    /// See ``OutboxStore/resetAttempts(ownedBy:keepingMarkers:)``. Parked and
+    /// unconfirmed rows keep their budget, as in the update path above.
+    @discardableResult
+    func resetAttempts(ownedBy owner: String) async throws -> Int {
+        let markers = [HealthKitReplayParked.lastErrorPrefix, OutboxReplayService.unconfirmedPrefix]
+        let count = try await mutateStore(named: "outbox.resetAttempts") {
+            try await $0.resetAttempts(ownedBy: owner, keepingMarkers: markers)
+        }
         if count > 0 { await broadcast() }
         return count
     }

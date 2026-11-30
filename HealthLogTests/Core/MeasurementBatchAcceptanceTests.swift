@@ -6,7 +6,7 @@ import Testing
     @testable import HealthLog
 #endif
 
-/// Phase 07 / Plan 07-04 — the exact, reason-aware acceptance gate.
+/// The exact, reason-aware acceptance gate.
 ///
 /// Every assertion here is about one question: does this posted index carry
 /// evidence strong enough to move a cursor that can never be rewound? The gate
@@ -80,20 +80,63 @@ struct MeasurementBatchAcceptanceTests {
     @Test("every documented skip reason is terminal")
     func allowlistedSkipReasonsAreTerminal() {
         let allowlist = MeasurementBatchAcceptance.Policy.deployedMeasurementRoute.terminalSkipReasons
-        // X4 (1.3) — plus the three hour-bucket reasons of server v1.43.
+        // Plus the three hour-bucket reasons of server v1.43.
         #expect(allowlist == [
             MeasurementBatchAcceptance.Reason.unmappableIdentifier,
             MeasurementBatchAcceptance.Reason.valueOutOfRange,
             MeasurementBatchAcceptance.Reason.unstableExternalId,
             MeasurementBatchAcceptance.Reason.hourBucketMisaligned,
             MeasurementBatchAcceptance.Reason.hourBucketUnsupportedType,
-            MeasurementBatchAcceptance.Reason.hourBucketTooOld
+            MeasurementBatchAcceptance.Reason.hourBucketTooOld,
+            // Plus the two final reasons of server 1.49.0.
+            MeasurementBatchAcceptance.Reason.deletedInHealthLog,
+            MeasurementBatchAcceptance.Reason.stale,
+            // M1 (1.7): the per-row refusals of `prepare.ts`.
+            "implausible_timestamp",
+            "malformed_hr_bucket_id"
         ])
         for reason in allowlist {
             #expect(
                 Self.accepts(postedCount: 1, Self.response([.init(index: 0, status: .skipped, reason: reason)])),
                 "allowlisted skip reason \(reason) must be terminal"
             )
+        }
+    }
+
+    @Test("M1: a page of 500 with one future-dated row is completely accepted")
+    func oneImplausibleTimestampDoesNotHoldThePage() {
+        var entries = (0 ..< 499).map { HealthKitBatchResponseDTO.EntryResult(index: $0, status: .inserted) }
+        entries.append(.init(index: 499, status: .skipped, reason: "implausible_timestamp"))
+        let response = Self.response(entries, skipped: [.init(index: 499, reason: "implausible_timestamp")])
+        #expect(Self.accepts(postedCount: 500, response), "the other 499 are stored; the one row is final")
+    }
+
+    /// Every `skipped` reason `POST /api/measurements/batch` can answer with,
+    /// read from the server source on `release/v1.50.0` (fbaac8d08):
+    /// `batch-ingest/prepare.ts` (unstable_external_id, unmappable_identifier,
+    /// implausible_timestamp, malformed_hr_bucket_id, the hour-bucket verdicts),
+    /// `entries.ts` (value_out_of_range), `write-measurements.ts` (stale) and the
+    /// 1.49.0 tombstone refusal (deleted_in_healthlog).
+    /// `scripts/check-server-skip-reasons.sh` compares this list with a server
+    /// checkout, so a new reason there fails here before it holds a page.
+    static let serverSkipReasonsV150: Set<String> = [
+        "unstable_external_id",
+        "unmappable_identifier",
+        "value_out_of_range",
+        "implausible_timestamp",
+        "malformed_hr_bucket_id",
+        "hour_bucket_misaligned",
+        "hour_bucket_unsupported_type",
+        "hour_bucket_too_old",
+        "stale",
+        "deleted_in_healthlog"
+    ]
+
+    @Test("M1: every skip reason of the server schema (1.50.0) is classified terminal")
+    func everyServerSkipReasonIsTerminal() {
+        let allowlist = MeasurementBatchAcceptance.Policy.deployedMeasurementRoute.terminalSkipReasons
+        for reason in Self.serverSkipReasonsV150 {
+            #expect(allowlist.contains(reason), "server skip reason \(reason) would hold its page")
         }
     }
 

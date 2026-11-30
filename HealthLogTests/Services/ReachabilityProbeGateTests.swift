@@ -91,4 +91,20 @@ struct ReachabilityProbeGateTests {
         #expect(await reach.confirmedReachable() == false)
         #expect(await box.calls == 2)
     }
+
+    @Test("Callers that ask while a probe is on its way join it: one GET /api/health")
+    func concurrentCallersShareOneProbe() async {
+        let box = ProbeBox(verdict: true)
+        let reach = Reachability(probeTTL: 10)
+        await reach.setProbe {
+            try? await Task.sleep(for: .milliseconds(200))
+            return await box.probe()
+        }
+        async let first = reach.confirmedReachable()
+        async let second = reach.confirmedReachable()
+        async let third = reach.confirmedReachable()
+        let answers = await [first, second, third]
+        #expect(answers == [true, true, true])
+        #expect(await box.calls == 1)
+    }
 }

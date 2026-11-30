@@ -168,6 +168,12 @@ public struct EnvironmentOverviewDTO: Codable, Sendable, Equatable {
     /// server that omits the field falls back to ``defaultAttribution`` so the
     /// required credit can never be lost to deploy skew.
     public let attribution: String
+    /// N16 (bughunt 6): the credit lines the server builds for what is shown
+    /// (weather, plus the air-quality sources while that part is on). Empty on
+    /// an older server; ``attribution`` stands in then.
+    public var attributions: [String] = []
+    /// N16: the background weather fetch kept failing. `nil` when it did not.
+    public var lastFetchFailure: EnvironmentFetchFailureDTO?
 
     /// The canonical Open-Meteo credit string (server
     /// `OPEN_METEO_ATTRIBUTION`). Used as the fallback whenever the wire omits or
@@ -206,10 +212,14 @@ public struct EnvironmentOverviewDTO: Codable, Sendable, Equatable {
         // wire field falls back to the canonical string.
         let wire = try c.decodeIfPresent(String.self, forKey: .attribution)
         attribution = (wire?.isEmpty == false) ? (wire ?? Self.defaultAttribution) : Self.defaultAttribution
+        attributions = (try? c.decodeIfPresent([String].self, forKey: .attributions))?
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty } ?? []
+        lastFetchFailure = try? c.decodeIfPresent(EnvironmentFetchFailureDTO.self, forKey: .lastFetchFailure)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case home, travel, context, attribution
+        case home, travel, context, attribution, attributions, lastFetchFailure
     }
 
     /// Decodes one travel row, yielding `nil` instead of throwing so one bad row
@@ -221,5 +231,27 @@ public struct EnvironmentOverviewDTO: Codable, Sendable, Equatable {
         init(from decoder: Decoder) throws {
             value = try? EnvironmentTravelDTO(from: decoder)
         }
+    }
+}
+
+/// N16 (bughunt 6): `lastFetchFailure` of `GET /api/environment`. No error text
+/// on purpose: the server's message is written for an operator.
+public struct EnvironmentFetchFailureDTO: Codable, Sendable, Equatable {
+    public let lastFailedAt: Date?
+    public let failures: Int
+
+    public init(lastFailedAt: Date?, failures: Int) {
+        self.lastFailedAt = lastFailedAt
+        self.failures = failures
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case lastFailedAt, failures
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        lastFailedAt = try? c.decodeIfPresent(Date.self, forKey: .lastFailedAt)
+        failures = max((try? c.decodeIfPresent(Int.self, forKey: .failures)) ?? 1, 1)
     }
 }

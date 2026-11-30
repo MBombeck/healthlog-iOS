@@ -68,7 +68,7 @@ enum HealthScorePresentation {
         String(localized: String.LocalizationValue(labelKey(for: pillar)))
     }
 
-    // MARK: - Score basis (#103 / #115 · 1.3)
+    // MARK: - Score basis
 
     /// "Based on N of M areas" — the server's `scoreBasis`, rendered verbatim.
     /// A one-area score and a full one share the arithmetic; this line is what
@@ -105,7 +105,7 @@ enum HealthScorePresentation {
 
     // MARK: - Chosen composition (v1.35.0 / GH #83)
 
-    // 25-02 (E-2026-08-29 #3) — the painted provenance mark („Eigene
+    // The painted provenance mark („Eigene
     // Auswahl" / "Your selection") was DELETED, definition site and catalog
     // key together: the operator judged it visual overload on the score
     // tile. The statement survives in its two other carriers — the spoken
@@ -150,6 +150,11 @@ enum HealthScorePresentation {
     /// client string the first time the catalogue moves.
     static func explanation(for reason: HealthScoreBreadthReason) -> String {
         switch reason {
+        case .noPillarsSelected:
+            String(
+                localized: "healthScore.refused.noPillars",
+                comment: "Health Score composition refused: nothing selected (server no_pillars_selected)"
+            )
         case .threeDomainsRequired:
             String(
                 // swiftlint:disable:next line_length
@@ -190,6 +195,8 @@ enum HealthScorePresentation {
         switch reason {
         case .algorithmChanged:
             String(localized: "Calculation changed", comment: "Health Score delta reason")
+        case .configChanged:
+            String(localized: "Selection changed", comment: "Health Score delta reason")
         case .compositionChanged:
             String(localized: "Different basis", comment: "Health Score delta reason")
         case .firstEligibilityWindow:
@@ -207,7 +214,7 @@ enum HealthScorePresentation {
 
     /// The full explanation shown in the detail sheet.
     ///
-    /// `algorithm_changed` gets the most explicit wording of the six: the
+    /// `algorithm_changed` gets the most explicit wording of the seven: the
     /// number moved because the server changed how it counts, and that is a
     /// statement about the measurement, not about the person being measured.
     static func explanation(for reason: HealthScoreDeltaReason) -> String {
@@ -215,6 +222,11 @@ enum HealthScorePresentation {
         case .algorithmChanged:
             String(
                 localized: "The way this score is calculated changed. Any step you see is a change in the method, not a change in you — so this week is not compared with the last one.",
+                comment: "Health Score delta reason explanation"
+            )
+        case .configChanged:
+            String(
+                localized: "No comparison because you changed what counts toward your score.",
                 comment: "Health Score delta reason explanation"
             )
         case .compositionChanged:
@@ -272,10 +284,32 @@ enum HealthScorePresentation {
                 comment: "Health Score rest mode explanation"
             )
         }
-        let date = since.formatted(.dateTime.day().month(.abbreviated))
+        let date = HLDateFormat.dayMonth(since)
         return String(
             localized: "A rest phase has been running since \(date). It frames this score, it does not change it.",
             comment: "Health Score rest mode explanation with onset"
         )
+    }
+}
+
+// MARK: - Pillar rows as the server words them (#203)
+
+extension HealthScorePillarReport.Pillar {
+    /// The server's name where it sent one, else the app's own.
+    var displayName: String {
+        label ?? HealthScorePresentation.label(for: id)
+    }
+}
+
+extension HealthScorePillarReport {
+    /// "Schlaf: Nicht erfasst" for each pillar that did not count for a
+    /// reason no surface branches on, where the server worded it. A code
+    /// this client does not know is shown the same way.
+    var reasonLines: [String] {
+        pillars.compactMap { pillar in
+            guard pillar.score == nil, let reason = pillar.reason, !Self.branchedReasons.contains(reason),
+                  let text = pillar.reasonText else { return nil }
+            return "\(pillar.displayName): \(text)"
+        }
     }
 }

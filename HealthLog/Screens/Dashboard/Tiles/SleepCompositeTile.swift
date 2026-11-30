@@ -30,7 +30,7 @@ public struct SleepCompositeTile: View {
 
     private let metric: DashboardMetric
     private let stages: StagesBreakdown?
-    /// W-IMPL-BACKLOG-CLEANUP (v0.5.5.2) — matched-geometry namespace
+    /// Matched-geometry namespace
     /// forwarded by `DashboardTileRouter`. The composite tile picks the
     /// duration text as the dominant element (mirrors `HLDashboardTile`'s
     /// value-row source) so the sleep tile participates in the same
@@ -42,89 +42,128 @@ public struct SleepCompositeTile: View {
     private let matchedNamespace: Namespace.ID?
     /// 1.5 VERDICTS — the server's verdicts the trend arrow is coloured from.
     private let trendVerdicts: TileTrendVerdicts
-
-    @ScaledMetric(relativeTo: .title2) private var primaryValueSize: CGFloat = 28
+    /// `.row` in Home's closed one row: the shared row grid of
+    /// ``HLDashboardTile/Size/row`` (title, value on one line, unit under
+    /// it, curve at the foot).
+    private let size: HLDashboardTile.Size
 
     public init(
         metric: DashboardMetric,
         stages: StagesBreakdown? = nil,
         matchedNamespace: Namespace.ID? = nil,
-        trendVerdicts: TileTrendVerdicts = .none
+        trendVerdicts: TileTrendVerdicts = .none,
+        size: HLDashboardTile.Size = .compact
     ) {
         self.metric = metric
         self.stages = stages
         self.matchedNamespace = matchedNamespace
         self.trendVerdicts = trendVerdicts
+        self.size = size
     }
+
+    /// The row's sleep value as the web's tile reads it: hours with one
+    /// decimal ("7,2"), the unit "h" under it. "—" without a reading.
+    nonisolated static func rowHours(_ hours: Double?) -> String {
+        guard let hours, hours.isFinite else { return "—" }
+        return HLNumberFormat.decimal(hours, fractionDigits: 1)
+    }
+
+    /// The unit of ``rowHours(_:)``, the hour symbol the web prints too.
+    nonisolated static let rowUnit = "h"
 
     public var body: some View {
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 header
-                value
-                if let stages, stages.total > 0 {
-                    // Stages strip + legend remain coloured: they are
-                    // chart-content (data visualization), not tile chrome.
-                    stagesStrip(stages: stages)
-                    stagesLegend(stages: stages)
-                } else {
-                    // C-1 + C-6 + Theme-2.0 (T2-2): fallback sparkline goes
-                    // monochrome at rest (HLText.tertiary) and pure `.line`
-                    // (HLSparkline default per R2 §Primitive #3). W6b — routes
-                    // through the shared `HLTileSparkline` (single sparkline-row
-                    // code path). Task #36 — pass `.sleep` so the fallback chart
-                    // shares the Insights engine + `inkGraphite` ink.
+                if size == .row {
+                    rowValue
+                    Spacer(minLength: 0)
                     HLTileSparkline(values: metric.sparkline, kind: .sleep)
+                } else {
+                    composite
                 }
             }
+            // Fills the height its grid row offers, so the tiles of a row
+            // stand equally tall; alone in a column it keeps its own height.
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel(combinedLabel)
     }
 
+    /// The value of the row: one line, never wrapped, the unit small under it.
+    private var rowValue: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(Self.rowHours(metric.latestValue))
+                .hlText(.tileValue)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .matchedTileGeometry(id: DashboardMatchedGeometryID.value(for: .sleep), in: matchedNamespace)
+            Text(verbatim: Self.rowUnit)
+                .hlText(.valueUnit)
+                .lineLimit(1)
+        }
+    }
+
+    @ViewBuilder
+    private var composite: some View {
+        value
+        if let stages, stages.total > 0 {
+            // Stages strip + legend remain coloured: they are
+            // chart-content (data visualization), not tile chrome.
+            // The strip stands in the place of the course and the legend
+            // in the place of the meta line, so the tile keeps the anatomy
+            // and the height of the metric tiles beside it.
+            stagesStrip(stages: stages)
+                .frame(height: HLChartStyle.heightCompact)
+            stagesLegend(stages: stages)
+        } else {
+            // C-1 + C-6 + Theme-2.0: fallback sparkline goes
+            // monochrome at rest (HLText.tertiary) and pure `.line`
+            // (HLSparkline default per R2 §Primitive #3). Routes
+            // through the shared `HLTileSparkline` (single sparkline-row
+            // code path). Pass `.sleep` so the fallback chart
+            // shares the Insights engine + `inkGraphite` ink.
+            HLTileSparkline(values: metric.sparkline, kind: .sleep)
+            Text(verbatim: " ")
+                .hlText(.rowSubtitle)
+                .hidden()
+                .accessibilityHidden(true)
+        }
+    }
+
     private var header: some View {
-        let descriptor = MetricKind.sleep.descriptor
-        // W6b — the glyph + title route through the shared `HLMetricTileChrome`
-        // primitives (the single tile-fragment code path). The Sleep header
-        // keeps its OWN composition: the trailing accessory is the descriptor's
-        // `secondaryHint` (none for sleep since #146), not a trend glyph — so it does
-        // not use `HLTileHeaderRow` (which is trend-shaped), but it does share
-        // the glyph + title rendering so the chrome reads identically.
-        return HStack(spacing: HLSpace.xs) {
-            HLTileHeaderGlyph(systemName: descriptor.sfSymbol)
-            HLTileTitleLabel(Text(descriptor.title))
-            Spacer()
-            if let secondary = descriptor.secondaryHint {
-                Text(secondary)
-                    .font(.hlCaption2.weight(.medium))
-                    .foregroundStyle(HLText.tertiary)
-            }
-            // 1.5 VERDICTS — the server's verdict colours the arrow, nothing else.
+        // The shared tile head with the short name on its one line, as on
+        // every metric tile; VoiceOver keeps the full name.
+        HLTileHeaderRow(icon: MetricKind.sleep.descriptor.sfSymbol, title: MetricKind.sleep.descriptor.shortTitleText) {
             TrendChip(trend: metric.dashboardTrend, mode: trendVerdicts.mode(for: metric))
         }
     }
 
+    /// Value and unit on one baseline, the same "7,2 h" the closed row
+    /// shows, so the tile reads one way in both places and like its
+    /// neighbours.
     private var value: some View {
         HStack(alignment: .firstTextBaseline, spacing: HLSpace.xs) {
-            Text(metric.formattedPrimary())
-                .font(.hlMetric(primaryValueSize))
-                .foregroundStyle(HLText.primary)
-                .monospacedDigit()
-                // W-IMPL-BACKLOG-CLEANUP (v0.5.5.2) — shared-element source
-                // matching the chart-detail hero. The destination already
-                // exists in `ChartDetailScreen.HeroStrip` keyed by
-                // `MetricKind.sleep`, so the matched id resolves without
-                // a destination-side change. `matchedNamespace == nil`
-                // (reduce-motion / preview / non-dashboard host) routes
-                // through the identity branch of `matchedTileGeometry`.
+            Text(Self.rowHours(metric.latestValue))
+                .hlText(.tileValue)
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                // Shared-element source matching the chart-detail hero
+                // (`ChartDetailScreen.HeroStrip`, keyed by `MetricKind.sleep`).
+                // Without a namespace (reduce-motion, preview) it is the
+                // identity branch of `matchedTileGeometry`.
                 .matchedTileGeometry(
                     id: DashboardMatchedGeometryID.value(for: .sleep),
                     in: matchedNamespace
                 )
+            Text(verbatim: Self.rowUnit)
+                .hlText(.valueUnit)
+                .lineLimit(1)
         }
     }
 
-    /// Theme-2.0 (T2-2): the four sleep stages now paint a single-accent ramp
+    /// Theme-2.0: the four sleep stages now paint a single-accent ramp
     /// built from `HLChartTints` — deep = full series accent, REM = seriesMid
     /// (70% accent), core = seriesLow (40% accent), awake = `HLColor.statusWarn`
     /// (the awake stage is the only clinically-meaningful stage signal — a
@@ -168,8 +207,9 @@ public struct SleepCompositeTile: View {
                         .fill(entry.1)
                         .frame(width: 6, height: 6)
                     Text(entry.0)
-                        .font(.hlCaption2.weight(.medium))
-                        .foregroundStyle(HLText.secondary)
+                        .hlText(.chartMark)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
             }
         }

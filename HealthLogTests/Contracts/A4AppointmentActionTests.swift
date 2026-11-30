@@ -6,7 +6,7 @@
     @testable import HealthLog
     import Testing
 
-    /// **A4 (iOS 1.4) — the appointment action (#149), required before
+    /// **A4 (iOS 1.4) — the appointment action, required before
     /// server 1.44.0.**
     ///
     /// 1.43.11 keeps `intent: "checkup.view"` and moves `href` to
@@ -46,8 +46,13 @@
             // several open it with the soonest.
             #expect(TodayHeroActionRoute.resolve(intent: actions[0].intent, href: actions[0].href) == .visit(id: "enc_7f3a"))
             #expect(TodayHeroActionRoute.resolve(intent: actions[1].intent, href: actions[1].href) == .checkupsList)
-            // 1.43.11: the old intent with the new href keeps its front door.
-            #expect(TodayHeroActionRoute.resolve(intent: actions[2].intent, href: actions[2].href) == .checkupFrontDoor)
+            // N4 (bughunt 6): the old intent with a visit href opens that visit,
+            // like visit.view, instead of the list without it. Without a visit
+            // in the href it keeps its front door.
+            #expect(TodayHeroActionRoute.resolve(intent: actions[2].intent, href: actions[2].href) == .visit(id: "enc_7f3a"))
+            #expect(TodayHeroActionRoute.resolve(intent: "checkup.view", href: "/checkups") == .checkupFrontDoor)
+            // N4: the item kind has a glyph of its own.
+            #expect(PriorityRailCard.symbol(for: digest.rail[2].kindToken) != nil)
         }
 
         @Test("the other intents route as before")
@@ -70,6 +75,9 @@
         func appointmentPush() {
             #expect(DeepLinkRoute.fromPushPath("/checkups?visit=enc_7f3a") == .checkupsVisit(id: "enc_7f3a"))
             #expect(DeepLinkRoute.fromPushPath("/checkups?view=visits") == .checkups)
+            // Server 1.49.0: the page is `/care`; old `/checkups` links keep working.
+            #expect(DeepLinkRoute.fromPushPath("/care?visit=enc_7f3a") == .checkupsVisit(id: "enc_7f3a"))
+            #expect(DeepLinkRoute.fromPushPath("/care") == .checkups)
             #expect(DeepLinkRoute.fromPushPath("/checkups") == .checkups)
         }
 
@@ -94,8 +102,8 @@
         @Test("de and en carry every new key, its arguments, and none of the banned glyphs")
         func catalog() throws {
             let expected = [
-                "daily.action.viewAppointment": ("Termin ansehen", "View appointment"),
-                "daily.action.viewAppointments": ("Termine ansehen", "View appointments")
+                "daily.action.viewAppointment": ("Termin ansehen", "View visit"),
+                "daily.action.viewAppointments": ("Termine ansehen", "View visits")
             ]
             for locale in ["de", "en"] {
                 let bundle = try #require(Self.bundle(for: locale), "\(locale).lproj")

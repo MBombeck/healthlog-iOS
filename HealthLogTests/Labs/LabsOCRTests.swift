@@ -531,7 +531,7 @@ struct LabsOCRTests {
         #expect(qualitative.isCommittable)
     }
 
-    @Test("Commit rows: a linked row names its marker and its unit, a free row its own range as printed")
+    @Test("Commit rows: a linked row names its marker, its unit and the printed range, a free row its own range")
     func commitRows() {
         var linked = LabScanRow(
             server: LabsOCRRow(analyte: "Ferritin", value: 42, unit: nil, referenceText: "30 - 400", markerUnit: "ng/ml"),
@@ -541,7 +541,9 @@ struct LabsOCRTests {
         let linkedBody = LabScanStore.commitRow(for: linked, takenAt: "2026-11-05T08:00:00Z")
         #expect(linkedBody.biomarkerId == "bm_fe")
         #expect(linkedBody.unit == "ng/ml")
-        #expect(linkedBody.referenceText == nil)
+        // M7 (Bughunt 3): the report's own window travels with a linked row
+        // too; the server stores it on the reading and grades against it.
+        #expect(linkedBody.referenceText == "30 - 400")
 
         let free = LabScanRow(
             server: LabsOCRRow(analyte: "Ferritin", value: 42, unit: "ng/ml", referenceLow: 30, referenceText: "30 - 400"),
@@ -551,6 +553,20 @@ struct LabsOCRTests {
         #expect(freeBody.biomarkerId == nil)
         #expect(freeBody.referenceText == "30 - 400")
         #expect(freeBody.referenceLow == 30)
+    }
+
+    @Test("M7: a linked numeric row keeps the printed bounds the person confirmed")
+    func linkedRowKeepsPrintedBounds() {
+        var linked = LabScanRow(
+            server: LabsOCRRow(analyte: "TSH", value: 2.1, unit: "mU/l", referenceLow: 0.4, referenceText: "0,4 - 4,0"),
+            biomarkerId: "bm_tsh"
+        )
+        linked.referenceHigh = "4"
+        let body = LabScanStore.commitRow(for: linked, takenAt: "2026-11-05T08:00:00Z")
+        #expect(body.biomarkerId == "bm_tsh")
+        #expect(body.referenceLow == 0.4)
+        #expect(body.referenceHigh == 4)
+        #expect(body.referenceText == "0,4 - 4,0")
     }
 
     @Test("400 rows go in one commit, 401 in two")
@@ -638,7 +654,7 @@ struct LabsOCRTests {
         #expect(LabServerScanFlow.failure(for: HLError.offline) == .server(.offline))
     }
 
-    // MARK: - Upload grace (POLISH-A A4)
+    // MARK: - Upload grace
 
     @Test("The upload runs inside a grace window that ends once; the read goes on as before")
     func uploadInsideGraceWindow() async throws {

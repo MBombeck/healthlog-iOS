@@ -3,7 +3,7 @@ import SwiftUI
     import UIKit
 #endif
 
-/// **v0.8.5 WFIX-LA — canonical design tokens for the widget extension.**
+/// **Canonical design tokens for the widget extension.**
 ///
 /// Shared source-membership file (compiled into BOTH `HealthLog` and
 /// `HealthLogWidgets`). The widget extension cannot resolve the app's
@@ -21,11 +21,13 @@ import SwiftUI
 ///
 /// - **Text primary:** `#42403C` light (the app's `#2E2B27 @ 0.90` composited
 ///   over the warm card) / `#EBEBF5` dark (`HLText.primary`).
-/// - **Text secondary:** `UIColor.secondaryLabel` (system-tuned for
-///   legibility on either scheme).
+/// - **Text secondary:** `#676461` light (`#2E2B27 @ 0.72` composited over
+///   the card, 5.5:1) / `#ACADB5` dark (`#EBEBF5 @ 0.70` over `#1A1B1F`,
+///   7.7:1), the app's `HLText.secondary`. The system `secondaryLabel` read
+///   only 3.4:1 on the warm card.
 /// - **Card surface:** `#FAF8F5` light / `#1A1B1F` dark (`HLSurface.secondary`).
-/// - **Status OK (taken):** `#2B774B` light / `#50FA7B` dark (`HLColor.statusOK`).
-/// - **Status warn (snoozed):** `#9B5D10` light / `#FFB86C` dark
+/// - **Status OK (taken):** `#14720A` light / `#50FA7B` dark (`HLColor.statusOK`).
+/// - **Status warn (snoozed):** `#96460F` light / `#FFB86C` dark
 ///   (`HLColor.statusWarn`).
 ///
 /// **No Dracula.** The prior `LAColor` shipped the Dracula purple
@@ -84,12 +86,12 @@ enum LAColor {
     )
 
     private static let statusOK = dynamic(
-        light: RGB(red: 0x2B, green: 0x77, blue: 0x4B),
+        light: RGB(red: 0x14, green: 0x72, blue: 0x0A),
         dark: RGB(red: 0x50, green: 0xFA, blue: 0x7B)
     )
 
     private static let statusWarn = dynamic(
-        light: RGB(red: 0x9B, green: 0x5D, blue: 0x10),
+        light: RGB(red: 0x96, green: 0x46, blue: 0x0F),
         dark: RGB(red: 0xFF, green: 0xB8, blue: 0x6C)
     )
 
@@ -100,16 +102,14 @@ enum LAColor {
         dark: RGB(red: 0xFF, green: 0x55, blue: 0x55)
     )
 
-    /// Secondary text resolves through the system semantic colour so it
-    /// stays legible on either scheme without a hand-tuned pair — exactly
-    /// what `HLText.secondary` (~70 % primary) is calibrated against.
-    private static let textSecondaryColor: Color = {
-        #if canImport(UIKit)
-            Color(uiColor: .secondaryLabel)
-        #else
-            Color.secondary
-        #endif
-    }()
+    /// Secondary text: `HLText.secondary` (`#2E2B27 @ 0.72` light,
+    /// `#EBEBF5 @ 0.70` dark) composited over the card, so it clears WCAG AA
+    /// (4.5:1) like the app. `UIColor.secondaryLabel` read 3.4:1 on the warm
+    /// card in light.
+    private static let textSecondaryColor = dynamic(
+        light: RGB(red: 0x67, green: 0x64, blue: 0x61),
+        dark: RGB(red: 0xAC, green: 0xAD, blue: 0xB5)
+    )
 
     /// Build a scheme-aware `Color` from an explicit light/dark RGB pair.
     /// Uses a `UIColor` dynamic provider so it resolves correctly in the
@@ -137,7 +137,7 @@ enum LAColor {
     }
 }
 
-/// **v0.14 b146 — the canonical widget/Live-Activity "Taken" pill.**
+/// **The canonical widget/Live-Activity "Taken" pill.**
 ///
 /// One source of truth for the dose-confirmation CTA across the widget
 /// extension. Previously the `NextDoseWidget` rolled `.tint(LAColor.accent) +

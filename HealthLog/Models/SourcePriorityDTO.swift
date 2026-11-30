@@ -13,7 +13,7 @@ import Foundation
 ///     it down. Lets the user say "for HRV prefer the watch over the
 ///     ring" even when both rows have `source = APPLE_HEALTH`.
 ///
-/// **Flat-shape backward-compat (W5e):** the server also accepts the
+/// **Flat-shape backward-compat:** the server also accepts the
 /// old flat-keys shape (`{ steps: [...], weight: [...], ... }`). The
 /// nested `metricPriority` wins when both are present. iOS-side the
 /// `metricPriority` is the authoritative read; the flat aliases are
@@ -56,6 +56,68 @@ public struct SourcePriorityDTO: Codable, Sendable, Equatable {
     // Nested (W8c shape).
     public var metricPriority: MetricPriority?
     public var deviceTypePriority: [String: [String]]?
+    /// M1 — every top-level key this build does not model, kept verbatim so
+    /// the REPLACE writes it back (`SourcePriorityDTO+Passthrough.swift`).
+    /// `inUse` is read-only server context and is not kept.
+    public var otherKeys: [String: SourcePriorityJSON] = [:]
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case steps, activeEnergy, walkingRunningDistance, flightsClimbed, sleep, weight, bloodPressure, pulse,
+             bodyFat, bodyTemperature, spo2, hrv, restingHeartRate, respiratoryRate, skinTemperature, vo2Max,
+             recovery
+        case metricPriority, deviceTypePriority
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        steps = try c.decodeIfPresent([String].self, forKey: .steps)
+        activeEnergy = try c.decodeIfPresent([String].self, forKey: .activeEnergy)
+        walkingRunningDistance = try c.decodeIfPresent([String].self, forKey: .walkingRunningDistance)
+        flightsClimbed = try c.decodeIfPresent([String].self, forKey: .flightsClimbed)
+        sleep = try c.decodeIfPresent([String].self, forKey: .sleep)
+        weight = try c.decodeIfPresent([String].self, forKey: .weight)
+        bloodPressure = try c.decodeIfPresent([String].self, forKey: .bloodPressure)
+        pulse = try c.decodeIfPresent([String].self, forKey: .pulse)
+        bodyFat = try c.decodeIfPresent([String].self, forKey: .bodyFat)
+        bodyTemperature = try c.decodeIfPresent([String].self, forKey: .bodyTemperature)
+        spo2 = try c.decodeIfPresent([String].self, forKey: .spo2)
+        hrv = try c.decodeIfPresent([String].self, forKey: .hrv)
+        restingHeartRate = try c.decodeIfPresent([String].self, forKey: .restingHeartRate)
+        respiratoryRate = try c.decodeIfPresent([String].self, forKey: .respiratoryRate)
+        skinTemperature = try c.decodeIfPresent([String].self, forKey: .skinTemperature)
+        vo2Max = try c.decodeIfPresent([String].self, forKey: .vo2Max)
+        recovery = try c.decodeIfPresent([String].self, forKey: .recovery)
+        metricPriority = try c.decodeIfPresent(MetricPriority.self, forKey: .metricPriority)
+        deviceTypePriority = try c.decodeIfPresent([String: [String]].self, forKey: .deviceTypePriority)
+        otherKeys = try SourcePriorityJSON.unknownKeys(
+            in: decoder,
+            known: Set(CodingKeys.allCases.map(\.rawValue) + ["inUse"])
+        )
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        try SourcePriorityJSON.encode(otherKeys, to: encoder)
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(steps, forKey: .steps)
+        try c.encodeIfPresent(activeEnergy, forKey: .activeEnergy)
+        try c.encodeIfPresent(walkingRunningDistance, forKey: .walkingRunningDistance)
+        try c.encodeIfPresent(flightsClimbed, forKey: .flightsClimbed)
+        try c.encodeIfPresent(sleep, forKey: .sleep)
+        try c.encodeIfPresent(weight, forKey: .weight)
+        try c.encodeIfPresent(bloodPressure, forKey: .bloodPressure)
+        try c.encodeIfPresent(pulse, forKey: .pulse)
+        try c.encodeIfPresent(bodyFat, forKey: .bodyFat)
+        try c.encodeIfPresent(bodyTemperature, forKey: .bodyTemperature)
+        try c.encodeIfPresent(spo2, forKey: .spo2)
+        try c.encodeIfPresent(hrv, forKey: .hrv)
+        try c.encodeIfPresent(restingHeartRate, forKey: .restingHeartRate)
+        try c.encodeIfPresent(respiratoryRate, forKey: .respiratoryRate)
+        try c.encodeIfPresent(skinTemperature, forKey: .skinTemperature)
+        try c.encodeIfPresent(vo2Max, forKey: .vo2Max)
+        try c.encodeIfPresent(recovery, forKey: .recovery)
+        try c.encodeIfPresent(metricPriority, forKey: .metricPriority)
+        try c.encodeIfPresent(deviceTypePriority, forKey: .deviceTypePriority)
+    }
 
     public struct MetricPriority: Codable, Sendable, Equatable {
         public var steps: [String]?
@@ -75,6 +137,58 @@ public struct SourcePriorityDTO: Codable, Sendable, Equatable {
         public var skinTemperature: [String]?
         public var vo2Max: [String]?
         public var recovery: [String]?
+        /// M1 — nested ladders this build does not model, kept verbatim.
+        public var otherKeys: [String: SourcePriorityJSON] = [:]
+
+        private enum CodingKeys: String, CodingKey, CaseIterable {
+            case steps, activeEnergy, walkingRunningDistance, flightsClimbed, sleep, weight, bloodPressure,
+                 pulse, bodyFat, bodyTemperature, spo2, hrv, restingHeartRate, respiratoryRate,
+                 skinTemperature, vo2Max, recovery
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            steps = try c.decodeIfPresent([String].self, forKey: .steps)
+            activeEnergy = try c.decodeIfPresent([String].self, forKey: .activeEnergy)
+            walkingRunningDistance = try c.decodeIfPresent([String].self, forKey: .walkingRunningDistance)
+            flightsClimbed = try c.decodeIfPresent([String].self, forKey: .flightsClimbed)
+            sleep = try c.decodeIfPresent([String].self, forKey: .sleep)
+            weight = try c.decodeIfPresent([String].self, forKey: .weight)
+            bloodPressure = try c.decodeIfPresent([String].self, forKey: .bloodPressure)
+            pulse = try c.decodeIfPresent([String].self, forKey: .pulse)
+            bodyFat = try c.decodeIfPresent([String].self, forKey: .bodyFat)
+            bodyTemperature = try c.decodeIfPresent([String].self, forKey: .bodyTemperature)
+            spo2 = try c.decodeIfPresent([String].self, forKey: .spo2)
+            hrv = try c.decodeIfPresent([String].self, forKey: .hrv)
+            restingHeartRate = try c.decodeIfPresent([String].self, forKey: .restingHeartRate)
+            respiratoryRate = try c.decodeIfPresent([String].self, forKey: .respiratoryRate)
+            skinTemperature = try c.decodeIfPresent([String].self, forKey: .skinTemperature)
+            vo2Max = try c.decodeIfPresent([String].self, forKey: .vo2Max)
+            recovery = try c.decodeIfPresent([String].self, forKey: .recovery)
+            otherKeys = try SourcePriorityJSON.unknownKeys(in: decoder, known: Set(CodingKeys.allCases.map(\.rawValue)))
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            try SourcePriorityJSON.encode(otherKeys, to: encoder)
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encodeIfPresent(steps, forKey: .steps)
+            try c.encodeIfPresent(activeEnergy, forKey: .activeEnergy)
+            try c.encodeIfPresent(walkingRunningDistance, forKey: .walkingRunningDistance)
+            try c.encodeIfPresent(flightsClimbed, forKey: .flightsClimbed)
+            try c.encodeIfPresent(sleep, forKey: .sleep)
+            try c.encodeIfPresent(weight, forKey: .weight)
+            try c.encodeIfPresent(bloodPressure, forKey: .bloodPressure)
+            try c.encodeIfPresent(pulse, forKey: .pulse)
+            try c.encodeIfPresent(bodyFat, forKey: .bodyFat)
+            try c.encodeIfPresent(bodyTemperature, forKey: .bodyTemperature)
+            try c.encodeIfPresent(spo2, forKey: .spo2)
+            try c.encodeIfPresent(hrv, forKey: .hrv)
+            try c.encodeIfPresent(restingHeartRate, forKey: .restingHeartRate)
+            try c.encodeIfPresent(respiratoryRate, forKey: .respiratoryRate)
+            try c.encodeIfPresent(skinTemperature, forKey: .skinTemperature)
+            try c.encodeIfPresent(vo2Max, forKey: .vo2Max)
+            try c.encodeIfPresent(recovery, forKey: .recovery)
+        }
 
         public init(
             steps: [String]? = nil,
@@ -162,10 +276,12 @@ public struct SourcePriorityDTO: Codable, Sendable, Equatable {
     /// top-level key (W5e shape) so the caller learns one canonical
     /// answer regardless of which shape the server emits.
     public func ladder(forMetric metric: String) -> [String]? {
-        if let m = metricPriority, let nested = Self.lookup(metric: metric, in: m.dictionary) {
+        if let m = metricPriority,
+           let nested = Self.lookup(metric: metric, in: m.dictionary) ?? m.otherKeys[metric]?.ladder
+        {
             return nested
         }
-        return Self.lookup(metric: metric, in: flatDictionary)
+        return Self.lookup(metric: metric, in: flatDictionary) ?? otherKeys[metric]?.ladder
     }
 
     /// Produces a new DTO with `sources` installed for `metric` on **both**
@@ -184,6 +300,11 @@ public struct SourcePriorityDTO: Codable, Sendable, Equatable {
         next.applyToFlat(metric: metric, sources: sources)
         var nested = next.metricPriority ?? MetricPriority()
         nested.apply(metric: metric, sources: sources)
+        // A ladder the DTO has no property for (M1) lives in the passthrough.
+        if flatDictionary[metric] == nil {
+            next.otherKeys[metric] = .ladder(sources)
+            nested.otherKeys[metric] = .ladder(sources)
+        }
         next.metricPriority = nested
         return next
     }

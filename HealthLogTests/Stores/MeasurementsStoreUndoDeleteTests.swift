@@ -4,7 +4,7 @@ import Testing
 
 // swiftlint:disable force_unwrapping
 
-/// MEDS-QUICK-MARK-UNDO sibling (v0.11 W26) — measurement-delete undo.
+/// MEDS-QUICK-MARK-UNDO sibling — measurement-delete undo.
 ///
 /// `MeasurementListScreen` now routes deletes through
 /// `MeasurementsStore.delete`, which optimistically removes the row, enqueues
@@ -78,7 +78,7 @@ struct MeasurementsStoreUndoDeleteTests {
         #expect(undo.current != nil, "Delete must enqueue a Rückgängig action")
     }
 
-    @Test("undo of a delete re-creates the measurement (new server id)")
+    @Test("undo of a delete restores the measurement on the server (same id)")
     func undoRestoresMeasurement() async throws {
         let api = makeAPI()
         let outbox = try OutboxQueue(inMemory: true)
@@ -95,7 +95,10 @@ struct MeasurementsStoreUndoDeleteTests {
             if req.url?.path.contains("/series") == true {
                 return (Self.response(200, request: req), Data(#"{"data":{"points":[]}}"#.utf8))
             }
-            // Restore POST → server returns the re-created wire row.
+            if req.url?.path == "/api/measurements/restore" {
+                return (Self.response(200, request: req), Data(#"{"data":{"restored":1}}"#.utf8))
+            }
+            // A re-create would get this row back.
             let body = """
             {"data":{"id":"m-restored","type":"WEIGHT","value":72.4,\
             "measuredAt":"2023-11-14T22:13:20Z"}}
@@ -110,9 +113,10 @@ struct MeasurementsStoreUndoDeleteTests {
         await undo.performUndo()
 
         #expect(
-            store.recent.contains { $0.kind == .weight },
-            "Undo must re-create the deleted measurement"
+            store.recent.contains { $0.id == "m-1" && $0.recordedAt == row.recordedAt },
+            "Undo must bring the deleted measurement back as it was"
         )
+        #expect(!store.recent.contains { $0.id == "m-restored" }, "no re-create")
         #expect(undo.current == nil)
     }
 }

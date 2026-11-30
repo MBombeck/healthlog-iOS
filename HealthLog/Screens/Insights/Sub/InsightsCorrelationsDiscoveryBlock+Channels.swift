@@ -23,34 +23,64 @@ extension InsightsCorrelationsDiscoveryBlock {
         localized(isExpanded ? "Expanded" : "Collapsed", locale: locale)
     }
 
-    /// Localized label per curated channel id (the EN source key doubles as the
-    /// xcstrings lookup key). A flat table keeps this resolver linear; the
-    /// catalog carries the EN + DE values.
-    private nonisolated static let channelKeys: [String: String] = [
-        "TIME_IN_DAYLIGHT": "time in daylight",
-        "MOOD": "mood",
+    /// M3 (bughunt 6): the channel keys the server actually sends
+    /// (`correlation-discovery.ts`, `DISCOVERY_BEHAVIOURS` / `_OUTCOMES` and the
+    /// extended channels), each named like the web's
+    /// `insights.correlation.channel.<KEY>`. The app's own table spoke
+    /// `STEPS` and `BODY_MASS` while the server sends `ACTIVITY_STEPS` and
+    /// `WEIGHT`, so most headlines fell back to "activity steps" in English.
+    private nonisolated static let serverChannels: Set<String> = [
+        "WEIGHT", "BLOOD_GLUCOSE", "BLOOD_PRESSURE_SYS", "BLOOD_PRESSURE_DIA", "ACTIVITY_STEPS",
+        "SLEEP_DURATION", "HEART_RATE_VARIABILITY", "RESTING_HEART_RATE", "TIME_IN_DAYLIGHT", "MOOD",
+        "PULSE", "MEDICATION_COMPLIANCE", "SYMPTOM_SEVERITY", "ENV_TEMP_MEAN", "ENV_TEMP_MIN",
+        "ENV_SUNSHINE", "ENV_DAYLIGHT", "ENV_PRECIP", "ENV_PRESSURE_MEAN", "ENV_PRESSURE_DELTA",
+        "ENV_PM25", "ENV_OZONE_8H", "ENV_POLLEN_MAX", "HRV_RMSSD", "HYDRATION", "CAFFEINE",
+        "ENERGY_BALANCE", "ALCOHOL", "WORKOUT_MINUTES", "TRAINING_LOAD", "EXERCISE_MINUTES",
+        "STAND_MINUTES", "MINDFUL_MINUTES", "STATE_OF_MIND_VALENCE", "INDOOR_CO2",
+        "INDOOR_TEMPERATURE", "INDOOR_HUMIDITY"
+    ]
+
+    /// Ids of the app's earlier curated table that the server does not use.
+    /// Kept so a stored pair or an older server still reads in the app's words.
+    private nonisolated static let legacyChannelKeys: [String: String] = [
         "STEPS": "steps",
         "ACTIVE_ENERGY": "active energy",
-        "EXERCISE_MINUTES": "exercise minutes",
         "STAND_HOURS": "stand hours",
-        "SLEEP_DURATION": "sleep duration",
         "SLEEP_EFFICIENCY": "sleep efficiency",
-        "RESTING_HEART_RATE": "resting heart rate",
-        "HEART_RATE_VARIABILITY": "heart rate variability",
         "RESPIRATORY_RATE": "respiratory rate",
         "BODY_MASS": "body weight",
         "VO2_MAX": "cardio fitness",
-        "MINDFUL_MINUTES": "mindful minutes",
-        "CAFFEINE": "caffeine",
-        "ALCOHOL": "alcohol",
         "WATER": "water intake"
     ]
 
-    /// Human-readable label per curated channel id (behaviour OR outcome).
+    /// Rated mood factor (`FACTOR:<name>`) and nutrient (`NUTRIENT:<code>`)
+    /// channels, framed like the web (`channelFactor`, `channelNutrient`).
+    private nonisolated static let factorPrefix = "FACTOR:"
+    private nonisolated static let nutrientPrefix = "NUTRIENT:"
+
+    /// The catalog key for a channel the app can name itself, `nil` otherwise.
+    private nonisolated static func catalogKey(for channel: String) -> String? {
+        if serverChannels.contains(channel) { return "insights.correlation.channel.\(channel)" }
+        return legacyChannelKeys[channel]
+    }
+
+    /// Human-readable label per channel id (behaviour OR outcome).
     /// Unknown ids fall back to a de-snaked form of the raw id so a later
     /// server channel still renders legibly (forward-compatible).
     nonisolated static func label(for channel: String, locale: Locale = .current) -> String {
-        guard let key = channelKeys[channel] else { return prettify(channel) }
+        if channel.hasPrefix(factorPrefix) {
+            let factor = channel.dropFirst(factorPrefix.count)
+                .replacingOccurrences(of: "_", with: " ")
+                .replacingOccurrences(of: "-", with: " ")
+                .lowercased()
+            return localizedFormat("insights.correlation.channelFactor %@", factor, locale: locale)
+        }
+        if channel.hasPrefix(nutrientPrefix) {
+            let code = String(channel.dropFirst(nutrientPrefix.count))
+            let nutrient = NutrientCode(rawValue: code).map(NutrientDisplay.name(for:)) ?? prettify(code)
+            return localizedFormat("insights.correlation.channelNutrient %@", nutrient, locale: locale)
+        }
+        guard let key = catalogKey(for: channel) else { return prettify(channel) }
         return localized(key, locale: locale)
     }
 
@@ -104,10 +134,11 @@ extension InsightsCorrelationsDiscoveryBlock {
         channel: String,
         locale: Locale = .current
     ) -> String {
-        if channelKeys[channel] != nil {
+        if catalogKey(for: channel) != nil {
             return label(for: channel, locale: locale)
         }
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            // Factor, nutrient or an unknown id: the app's own frame.
             return label(for: channel, locale: locale)
         }
         if trimmed.lowercased() == "environment: daylight" {
@@ -128,7 +159,12 @@ extension InsightsCorrelationsDiscoveryBlock {
         )
     }
 
-    // MARK: - C1 — a row that looks pursuable is pursuable
+    /// A one-argument catalog template, resolved in `locale`.
+    private nonisolated static func localizedFormat(_ key: String, _ argument: String, locale: Locale) -> String {
+        String(format: localized(key, locale: locale), locale: locale, argument)
+    }
+
+    // MARK: - A row that looks pursuable is pursuable
 
     /// **C1 (walkthrough 2026-08-22: „es gibt weiterhin Einträge, denen man nicht
     /// weiter nachgehen kann")** — the Insights metric page a correlation channel
@@ -157,6 +193,14 @@ extension InsightsCorrelationsDiscoveryBlock {
     /// `CAFFEINE`, `ALCOHOL`, `WATER`) — and so does every custom metric, whose
     /// ids are not in the curated vocabulary at all.
     private nonisolated static let drillInKinds: [String: MetricKind] = [
+        // M3: the keys the server sends.
+        "ACTIVITY_STEPS": .steps,
+        "WEIGHT": .weight,
+        "HRV_RMSSD": .hrv,
+        "BLOOD_PRESSURE_SYS": .bloodPressure,
+        "BLOOD_PRESSURE_DIA": .bloodPressure,
+        "BLOOD_GLUCOSE": .glucose,
+        "PULSE": .pulse,
         "MOOD": .mood,
         "STEPS": .steps,
         "ACTIVE_ENERGY": .activeEnergy,
@@ -183,7 +227,7 @@ extension InsightsCorrelationsDiscoveryBlock {
         return kinds
     }
 
-    /// **A360 H2 (v0156)** — collapse a discovered pair's two channel ids into a
+    /// Collapse a discovered pair's two channel ids into a
     /// Coach launch scope spanning both, when at least the behaviour maps to a
     /// known scope source. Returns `nil` when neither channel maps (the Coach then
     /// opens against the default all-source snapshot rather than an empty scope).
@@ -196,18 +240,30 @@ extension InsightsCorrelationsDiscoveryBlock {
     /// Maps a server correlation channel id (`STEPS`, `MOOD`, …) to the Coach
     /// scope source token. `nil` for a channel the snapshot has no source for.
     nonisolated static func scopeSource(forChannel channel: String) -> CoachScopeSource? {
-        switch channel {
-        case "MOOD": .mood
-        case "STEPS": .steps
-        case "ACTIVE_ENERGY": .activeEnergy
-        case "TIME_IN_DAYLIGHT": .daylight
-        case "SLEEP_DURATION", "SLEEP_EFFICIENCY": .sleep
-        case "RESTING_HEART_RATE": .restingHR
-        case "HEART_RATE_VARIABILITY": .hrv
-        case "RESPIRATORY_RATE": .respiratoryRate
-        case "BODY_MASS": .weight
-        case "VO2_MAX": .vo2Max
-        default: nil
-        }
+        scopeSources[channel]
     }
+
+    /// Channel id → Coach scope source. M3: the server's keys beside the
+    /// app's earlier ones.
+    private nonisolated static let scopeSources: [String: CoachScopeSource] = [
+        "MOOD": .mood,
+        "STEPS": .steps,
+        "ACTIVITY_STEPS": .steps,
+        "WEIGHT": .weight,
+        "HRV_RMSSD": .hrv,
+        "BLOOD_PRESSURE_SYS": .bp,
+        "BLOOD_PRESSURE_DIA": .bp,
+        "BLOOD_GLUCOSE": .glucose,
+        "PULSE": .pulse,
+        "MEDICATION_COMPLIANCE": .compliance,
+        "ACTIVE_ENERGY": .activeEnergy,
+        "TIME_IN_DAYLIGHT": .daylight,
+        "SLEEP_DURATION": .sleep,
+        "SLEEP_EFFICIENCY": .sleep,
+        "RESTING_HEART_RATE": .restingHR,
+        "HEART_RATE_VARIABILITY": .hrv,
+        "RESPIRATORY_RATE": .respiratoryRate,
+        "BODY_MASS": .weight,
+        "VO2_MAX": .vo2Max
+    ]
 }

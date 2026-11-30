@@ -1,6 +1,6 @@
 import Foundation
 
-/// **v0.7.1 W-APPINTENTS** — minimal dependency resolver for App Intents.
+/// Minimal dependency resolver for App Intents.
 ///
 /// App Intents run **outside** a full app launch — Siri / Spotlight /
 /// Shortcuts invoke `perform()` in a lightweight extension-like context
@@ -24,7 +24,7 @@ import Foundation
 /// no token is present the repo call 401s and the intent surfaces a
 /// "sign in first" dialog rather than silently dropping the write.
 ///
-/// **Outbox (audit-v0162 H2):** `OutboxQueue.makeWithRecovery()` opens the
+/// **Outbox:** `OutboxQueue.makeWithRecovery()` opens the
 /// outbox store in the **shared App Group container**
 /// (`group.dev.healthlog.app`, see `OutboxStore.persistentStoreURL()`). When
 /// this resolver runs inside the widget / Live-Activity extension process, that
@@ -39,13 +39,33 @@ import Foundation
 @MainActor
 enum IntentDependencies {
     /// Resolve the shared dependency bundle for an intent perform. Cached
-    /// for the (short) lifetime of the intent process so two parameter
-    /// resolutions in one invocation don't re-open the Outbox store.
+    /// for the lifetime of the process so two parameter resolutions in one
+    /// invocation don't re-open the Outbox store.
+    ///
+    /// **Befund 2 (BUGHUNT-2-AUTH): the cache follows the server address.**
+    /// The process is not short-lived: the widget extension and the app (Live
+    /// Activity buttons, Siri) keep it for hours. A client built before a server
+    /// change still addressed the old server, met the new server's credential
+    /// binding and discarded the session that had just been signed in. The
+    /// cached bundle is reused only while its origin is the stored one.
     static func resolve() -> Resolved {
         if let testOverride { return testOverride }
-        if let cached { return cached }
-        let keychain = KeychainStore()
+        return resolve(keychain: KeychainStore())
+    }
+
+    /// The resolution itself, with its seams (`resolve()` passes the live
+    /// ones). Tests hand in an in-memory Keychain, a mock transport and an
+    /// in-memory outbox.
+    static func resolve(
+        keychain: KeychainStoring,
+        sessionConfiguration: URLSessionConfiguration = .default,
+        makeOutbox: () -> OutboxQueue = { OutboxQueue.makeWithRecovery() }
+    ) -> Resolved {
         let environment = AppEnvironment.resolve(keychain: keychain)
+        let origin = CredentialHostBinding.origin(of: environment.baseURL)
+        if let cached, cachedOrigin == origin { return cached }
+        // Befund 1: an earlier build's cookie in this process's jar goes too.
+        APIClient.purgeStoredCookies()
         let pinner = CertificatePinner(fromBundle: .main)
 
         // Security audit H1 — dieselbe Bedingung wie im App-Composition-Root
@@ -77,9 +97,12 @@ enum IntentDependencies {
         let api = APIClient(
             environment: environment,
             keychain: keychain,
-            pinner: pinner
+            pinner: pinner,
+            sessionConfiguration: sessionConfiguration
         )
-        let outbox = OutboxQueue.makeWithRecovery()
+        // Built at most once per process, also across a server change: the
+        // outbox is the one shared queue, not bound to a server address.
+        let outbox = cached?.outbox ?? makeOutbox()
         let resolved = Resolved(
             keychain: keychain,
             api: api,
@@ -92,6 +115,7 @@ enum IntentDependencies {
             accountUnits: { accountUnits() }
         )
         cached = resolved
+        cachedOrigin = origin
         return resolved
     }
 
@@ -103,6 +127,14 @@ enum IntentDependencies {
     }
 
     private static var cached: Resolved?
+    /// The origin ``cached`` was built for.
+    private static var cachedOrigin: String?
+
+    /// Test seam: forget the cached bundle.
+    static func resetCacheForTesting() {
+        cached = nil
+        cachedOrigin = nil
+    }
 
     /// **1.5 SHORTCUT** — the SWR cache the custom-metric picker reads when the
     /// network is gone, so a shortcut set up earlier still offers its metrics
@@ -116,7 +148,7 @@ enum IntentDependencies {
         return SWRCoordinator(cacheTask: SWRCache.makeWithRecoveryTask(), reachability: Reachability())
     }
 
-    /// **#115 B5 — the unit a spoken glucose value is in: the account's.**
+    /// **The unit a spoken glucose value is in: the account's.**
     ///
     /// First the account-scoped App-Group mirror (``SharedAccountPrefs``), the
     /// only copy the widget extension can see. Then, for an intent the system
@@ -136,7 +168,7 @@ enum IntentDependencies {
         return appMirror.flatMap(GlucoseUnit.init(rawValue:)) ?? .mgdL
     }
 
-    /// **#115 P2 — the unit system and weight unit a spoken weight or
+    /// **The unit system and weight unit a spoken weight or
     /// temperature is in: the account's.** Same order as the glucose unit: the
     /// account-scoped App-Group mirror, then the app's own mirrors (an intent in
     /// the app process before the first copy), else metric/kg — what every
@@ -175,9 +207,9 @@ enum IntentDependencies {
         let moodRepo: MoodRepository
         /// 1.5 SHORTCUT — the custom-metric write path of ``LogCustomMetricValueIntent``.
         let customMetricsRepo: CustomMetricsRepository
-        /// #115 B5 — the account's glucose unit, read at perform time.
+        /// The account's glucose unit, read at perform time.
         let glucoseUnit: () -> GlucoseUnit
-        /// #115 P2 — the account's unit system + weight unit, read at perform time.
+        /// The account's unit system + weight unit, read at perform time.
         let accountUnits: () -> UnitPreferences
 
         init(

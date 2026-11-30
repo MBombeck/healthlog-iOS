@@ -23,4 +23,24 @@ public struct DerivedBatchResponse: Codable, Sendable, Equatable {
     public init(metrics: [String: DerivedMetricDTO]) {
         self.metrics = metrics
     }
+
+    private enum CodingKeys: String, CodingKey {
+        case metrics
+    }
+
+    /// N9 (bughunt 6): one metric this build cannot read drops on its own.
+    /// The synthesized decoder failed the whole batch and the grid went empty.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let boxes = try c.decode([String: LossyDerivedMetric].self, forKey: .metrics)
+        metrics = boxes.compactMapValues(\.value)
+    }
+}
+
+/// Wraps one batch entry whose decode may fail without failing the batch.
+private struct LossyDerivedMetric: Decodable {
+    let value: DerivedMetricDTO?
+    init(from decoder: Decoder) throws {
+        value = try? DerivedMetricDTO(from: decoder)
+    }
 }

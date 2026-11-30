@@ -1,17 +1,17 @@
 import SwiftUI
 
-/// v0.5.3-F3 — Workouts surface (parity to web `/insights/workouts`).
+/// Workouts surface (parity to web `/insights/workouts`).
 ///
 /// Liste aller Workouts, die der Server nach `pickCanonicalWorkoutRows()`
 /// (v1.4.30 cross-source-dedup) ausliefert. Jede Zeile zeigt Sport-Typ,
 /// Datum, Dauer, Distanz (falls Cardio) und Energie. Tap öffnet das Detail
 /// in derselben Mehr-Tab-NavigationStack.
 ///
-/// **Daten:** `WorkoutsStore` (v0.5.2-A7) → `WorkoutsRepository` →
+/// **Daten:** `WorkoutsStore` → `WorkoutsRepository` →
 /// `GET /api/workouts` mit SWR 60s. Load erst on `.task`, refresh via
 /// Pull-to-Refresh (wieder ab Seite eins, Sportfilter bleibt).
 ///
-/// **Paging (#19):** Der Server liefert 50 Zeilen pro Seite. Kopfzeile zeigt
+/// **Paging:** Der Server liefert 50 Zeilen pro Seite. Kopfzeile zeigt
 /// `meta.total` („50 von 730 Workouts“), die Fußzeile lädt die nächste Seite,
 /// sobald sie in der lazy `List` sichtbar wird, bis `meta.total` erreicht ist.
 ///
@@ -22,26 +22,43 @@ struct WorkoutsScreen: View {
     @Environment(WorkoutsStore.self) private var store
     @State private var refreshTick: Int = 0
 
+    /// The server's feature keys, observed so the filter and the summary
+    /// follow the version answer the moment it arrives.
+    private var featureKeys: String? {
+        ServerFeatureKeys.observed.value
+    }
+
     var body: some View {
         Group {
-            if store.workouts.isEmpty, !store.isLoading, store.error == nil {
-                emptyState
+            // Under a sport filter an empty answer is "no matches", not
+            // "no workouts yet": the list stays, with the way back.
+            if store.workouts.isEmpty, !store.isLoading, store.error == nil, store.currentSportType == nil {
+                HLPage {
+                    SectionRootHeader(LocalizedStringResource(String.LocalizationValue(Layout.navigationTitle)))
+                    emptyState.hlStateFreeArea()
+                }
             } else {
                 list
             }
         }
+        .hlPageActions(pageActions)
+        // Server 1.50: the summary needs both keys; without them nothing is
+        // asked. Re-read when the keys arrive.
+        .task(id: featureKeys) { await store.loadSummary() }
         .hlScreenBackground()
         .hlScrollEdgeSoft()
-        .navigationTitle(LocalizedStringKey(Layout.navigationTitle))
+        // Inline when pushed; as a sidebar tab the page heads itself.
+        .hlSectionRootTitle(Text(LocalizedStringKey(Layout.navigationTitle)))
         .task { await store.revalidateIfStale() }
-        .refreshable {
+        .hlRefresh(in: .list) {
             await store.refresh()
+            await store.loadSummary()
             refreshTick &+= 1
         }
-        // POLISH-SWEEP: success-tick on pull-to-refresh completion.
+        // Success-tick on pull-to-refresh completion.
         .sensoryFeedback(.success, trigger: refreshTick)
-        // K1 — the banner below still presents as this overlay; this
-        // reserves its height at the top so it covers nothing (H2).
+        // The banner below still presents as this overlay; this
+        // reserves its height at the top so it covers nothing.
         .hlReserveErrorBannerSpace(store.error)
         .overlay(alignment: .top) {
             ErrorBanner(error: store.error) {
@@ -52,17 +69,24 @@ struct WorkoutsScreen: View {
 
     private var list: some View {
         List {
-            // 1.4 B2 — "50 von 128 Workouts" is the list's own section header,
+            SectionRootHeader(LocalizedStringResource(String.LocalizationValue(Layout.navigationTitle)), inList: true)
+            if let summary = store.shownSummary {
+                WorkoutsSummarySection(measure: summary.measure, figure: summary.figure)
+            }
+            // "50 von 128 Workouts" is the list's own section header,
             // not a row of its own; the note that duplicates were merged is
             // gone (an implementation detail with nothing to act on).
             Section {
+                // A data row: the whole row opens the workout, no chevron.
                 ForEach(store.workouts) { workout in
-                    NavigationLink {
-                        WorkoutDetailView(workout: workout)
-                    } label: {
-                        WorkoutRow(workout: workout)
-                    }
-                    .accessibilityIdentifier("workouts.row.\(workout.id)")
+                    WorkoutRow(workout: workout)
+                        .hlRowLink(inList: true) {
+                            WorkoutDetailView(workout: workout)
+                        }
+                        .accessibilityIdentifier("workouts.row.\(workout.id)")
+                }
+                if store.workouts.isEmpty, !store.isLoading, store.currentSportType != nil {
+                    noMatchesRow
                 }
             } header: {
                 if store.meta != nil, !store.workouts.isEmpty {
@@ -72,7 +96,8 @@ struct WorkoutsScreen: View {
                         .accessibilityIdentifier("workouts.count")
                 }
             }
-            // #19 — the footer is a lazy row: it only exists once the user
+            .hlFormRowSurface()
+            // The footer is a lazy row: it only exists once the user
             // scrolled to the end, so its task is the "next page" trigger.
             // Keyed on the offset so a page that left the footer on screen
             // asks for the following one; the store drops repeats.
@@ -81,20 +106,70 @@ struct WorkoutsScreen: View {
                     .task(id: store.currentOffset) { await store.loadNextPage() }
             }
             .listRowBackground(Color.clear)
-            // v0.14.8 W2-SYNCUX — canonical sync-status footer (same primitive
+            // Canonical sync-status footer (same primitive
             // as Dashboard/Insights, self-suppressing via empty-section footer).
             Section {} footer: {
                 HLSyncStatusFooter(screenLoading: store.isLoading)
             }
         }
-        .listStyle(.plain)
-        .scrollContentBackground(.hidden)
-        .background(HLSurface.primary)
+        .listStyle(.insetGrouped)
+        .hlPageMargins()
     }
 
-    /// v0.7.0 — adopted `ContentUnavailableView` (iOS 17+) for the
-    /// Workouts empty surface — the canonical `HLEmptyState` lockup
-    /// (audit-01 C1), centered like the system primitive was.
+    /// A filter that matches nothing: one row that says so and lifts it.
+    private var noMatchesRow: some View {
+        HLRowButton {
+            Task { await store.setSportType(nil) }
+        } label: {
+            HLRow(
+                title: Text("No matches"),
+                value: Text("workouts.filter.reset")
+            )
+        }
+        .accessibilityIdentifier("workouts.filter.noMatches")
+    }
+
+    /// The bar: the sport filter (from the server's vocabulary) and the
+    /// page's own setting, the summary. Both only on a server that lists
+    /// their keys; without them the bar stays as before.
+    private var pageActions: HLTabHeaderActions {
+        _ = featureKeys
+        var items: [HLTabHeaderAction] = []
+        let sports = store.sportFilterOptions
+        if !sports.isEmpty {
+            items.append(.filter(
+                label: "workouts.filter.label",
+                identifier: "workouts.filter",
+                isSelected: store.currentSportType != nil
+            ) {
+                Picker(selection: sportSelection) {
+                    Text("workouts.filter.all").tag(String?.none)
+                    ForEach(sports, id: \.sportType) { sport in
+                        Text(WorkoutFormatter.sportTitle(sport.sportType)).tag(Optional(sport.sportType))
+                    }
+                } label: {
+                    Text("workouts.filter.label")
+                }
+                .pickerStyle(.inline)
+            })
+        }
+        if store.summaryContractOpen {
+            items.append(.settingsMenu(label: "workouts.settings.label", identifier: "workouts.settings") {
+                WorkoutsSettingsMenu()
+            })
+        }
+        return HLTabHeaderActions(items)
+    }
+
+    private var sportSelection: Binding<String?> {
+        Binding(
+            get: { store.currentSportType },
+            set: { next in Task { await store.setSportType(next) } }
+        )
+    }
+
+    /// The Workouts empty surface: the canonical `HLEmptyState`, centred in
+    /// the free area of the page.
     private var emptyState: some View {
         HLEmptyState(
             icon: "figure.run",
@@ -102,7 +177,6 @@ struct WorkoutsScreen: View {
             message: LocalizedStringKey(Layout.emptySubtitle)
         )
         .accessibilityIdentifier("workouts.empty")
-        .containerCentered()
     }
 }
 
@@ -116,45 +190,86 @@ extension WorkoutsScreen {
     }
 }
 
+// MARK: - Page settings
+
+/// "Seite anpassen" of the workouts page as a menu, not a sheet: the summary
+/// on or off, what it counts, and the sources the workouts come from (the
+/// web offers the same three). Every choice is saved for the web too.
+struct WorkoutsSettingsMenu: View {
+    @Environment(WorkoutsStore.self) private var store
+
+    var body: some View {
+        let layout = store.summaryLayout ?? .default
+        // A menu entry with its tick, the menu form of a switch.
+        Button {
+            Task { await store.setSummaryShown(!layout.summary) }
+        } label: {
+            if layout.summary {
+                Label("workouts.summary.toggle", systemImage: "checkmark")
+            } else {
+                Text("workouts.summary.toggle")
+            }
+        }
+        .accessibilityIdentifier("workouts.settings.summary")
+        if layout.summary {
+            Picker(selection: Binding(
+                get: { shownMeasure(layout) },
+                set: { measure in Task { await store.setSummaryMeasure(measure) } }
+            )) {
+                ForEach(measures, id: \.self) { measure in
+                    Text(WorkoutsSummaryText.choice(measure)).tag(measure)
+                }
+            } label: {
+                Text("workouts.summary.shows")
+            }
+            .pickerStyle(.menu)
+            .accessibilityIdentifier("workouts.settings.measure")
+        }
+        let sources = store.listSources.map(WorkoutsSourceName.name)
+        if !sources.isEmpty {
+            Section("workouts.sources") {
+                Text(verbatim: sources.formatted(.list(type: .and)))
+            }
+        }
+    }
+
+    /// The measures the month has data for; all three before it is read.
+    private var measures: [WorkoutsSummaryLayout.Measure] {
+        guard let available = store.monthSummary?.available else { return WorkoutsSummaryLayout.Measure.choices }
+        let have = WorkoutsSummaryLayout.Measure.choices.filter { available.has($0) }
+        return have.isEmpty ? WorkoutsSummaryLayout.Measure.choices : have
+    }
+
+    private func shownMeasure(_ layout: WorkoutsSummaryLayout) -> WorkoutsSummaryLayout.Measure {
+        measures.contains(layout.measure) ? layout.measure : (measures.first ?? .steps)
+    }
+}
+
+/// A source code of `sources` as the app names sources elsewhere.
+enum WorkoutsSourceName {
+    static func name(_ code: String) -> String {
+        let source = ServerMeasurementSource(rawValue: code)
+        guard let source, source != .unknown else { return code }
+        return source.toDomain().measurementRowLabel
+    }
+}
+
 // MARK: - Row
 
-/// Single-line row showing the most important workout signals at a glance.
-/// Mirrors the web `<WorkoutList>` row layout — sport name + date on the
-/// leading edge, key metrics on the trailing edge.
+/// One workout in the shared row form: the sport's symbol in the row's
+/// symbol column, sport and "date, distance, energy" on the left, the
+/// duration as the value on the right.
 struct WorkoutRow: View {
     let workout: WorkoutListEntryDTO
 
     var body: some View {
-        HStack(spacing: HLSpace.md) {
-            iconCircle
-            VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                Text(WorkoutFormatter.sportTitle(workout.sportType))
-                    .font(.hlSubhead.weight(.semibold))
-                    .foregroundStyle(HLText.primary)
-                Text(WorkoutFormatter.subtitle(workout))
-                    .font(.hlCaption)
-                    .foregroundStyle(HLText.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: HLSpace.sm)
-            if let duration = WorkoutFormatter.duration(workout.durationSec) {
-                Text(duration)
-                    .font(.hlSubhead.monospacedDigit())
-                    .foregroundStyle(HLText.primary)
-            }
-        }
-        .padding(.vertical, HLSpace.xs)
-        .accessibilityElement(children: .combine)
-    }
-
-    private var iconCircle: some View {
-        ZStack {
-            Circle()
-                .fill(HLSurface.tertiary)
-                .frame(width: 40, height: 40)
-            Image(systemName: WorkoutFormatter.sportSymbol(workout.sportType))
-                .font(.hlIcon(HLIconSize.lg))
-                .foregroundStyle(HLText.secondary)
+        let subtitle = WorkoutFormatter.subtitle(workout)
+        HLRow(
+            title: Text(WorkoutFormatter.sportTitle(workout.sportType)),
+            detail: subtitle.isEmpty ? nil : Text(subtitle),
+            value: WorkoutFormatter.duration(workout.durationSec).map { Text($0) }
+        ) {
+            HLRowGlyph(symbol: WorkoutFormatter.sportSymbol(workout.sportType))
         }
     }
 }
@@ -217,7 +332,7 @@ public enum WorkoutFormatter {
         "dancing": "Dancing",
         "mixedcardio": "Cardio",
         "cardio": "Cardio",
-        // v0.14.8 W-WORKOUT-E2E — the server's locked sport-type enum
+        // The server's locked sport-type enum
         // (`workoutSportTypeEnum`, the tokens our own ingest uploads via
         // `WorkoutHealthKitMapping`) uses these spellings; without them the
         // list rendered raw fallbacks like "Hiit" / "Mindandbody" for rows
@@ -228,11 +343,17 @@ public enum WorkoutFormatter {
         "stairclimber": "Stairs",
         "crosstraining": "Cross-training",
         "dance": "Dancing",
-        // CU-16 (A6) — the server's sport-type enum grew `badminton` after
+        // The server's sport-type enum grew `badminton` after
         // v1.32.8. `sportType` is a raw `String?`, so the row always DECODED;
         // what was missing was a title + icon, so it fell through to the
         // capitalized raw token and the generic cardio glyph.
-        "badminton": "Badminton"
+        "badminton": "Badminton",
+        // The ball and racket sports the server enum carries; without a title
+        // they read as the capitalised English token ("Soccer" under German).
+        "golf": "Golf",
+        "tennis": "Tennis",
+        "basketball": "Basketball",
+        "soccer": "Soccer"
     ]
 
     private static let sportSymbols: [String: String] = [
@@ -251,7 +372,7 @@ public enum WorkoutFormatter {
         "stairs": "figure.stairs",
         "stairclimbing": "figure.stairs",
         "dancing": "figure.dance",
-        // v0.14.8 W-WORKOUT-E2E — server sport-type enum tokens (see
+        // Server sport-type enum tokens (see
         // `sportTitles` note above) + the ball/racket sports the mapper
         // already uploads.
         "strength": "figure.strengthtraining.traditional",
@@ -264,7 +385,7 @@ public enum WorkoutFormatter {
         "tennis": "figure.tennis",
         "basketball": "figure.basketball",
         "soccer": "figure.outdoor.soccer",
-        // CU-16 (A6) — new server sport-type literal (see `sportTitles`).
+        // New server sport-type literal (see `sportTitles`).
         "badminton": "figure.badminton"
     ]
 
@@ -277,7 +398,7 @@ public enum WorkoutFormatter {
     ) -> String {
         var parts: [String] = []
         if let start = workout.startedAt {
-            // b215 — day+month, plus the year when the workout isn't in the
+            // Day+month, plus the year when the workout isn't in the
             // current year, so historical workouts aren't ambiguous ("14. Juni"
             // vs "14. Juni 2024").
             parts.append(HLDateFormat.dayMonth(start, locale: locale))
@@ -300,12 +421,15 @@ public enum WorkoutFormatter {
         if hours > 0 {
             return String(format: "%d:%02d:%02d", hours, minutes, secs)
         }
+        // A stopwatch length ("2:05"), not a time of day: the 12/24-hour
+        // setting does not apply.
+        // swiftlint:disable:next hl_date_via_helper
         return String(format: "%d:%02d", minutes, secs)
     }
 
     /// `< 1000m` rendered as `820 m`, otherwise `12,3 km`.
     ///
-    /// **#115 P2** — on an imperial account (`system`, the account's
+    /// On an imperial account (`system`, the account's
     /// `unitPreference` mirror) the distance reads in miles, `3.1 mi`, like
     /// every other distance in the app.
     public static func distanceLabel(
@@ -324,12 +448,36 @@ public enum WorkoutFormatter {
         return "\(HLNumberFormat.decimal(km, fractionDigits: 1, locale: locale)) km"
     }
 
+    /// A distance as `HLValueText` draws it: number, unit, precision.
+    struct DistanceReading: Equatable {
+        let value: Double
+        let unit: HLUnit
+        let fractionDigits: ClosedRange<Int>
+    }
+
+    /// The same distance as ``distanceLabel(metres:locale:system:)``, for a
+    /// value drawn by `HLValueText`.
+    static func distanceReading(
+        metres: Double,
+        system: HLUnitPreference = .current()
+    ) -> DistanceReading {
+        if system == .imperial {
+            let miles = metres / metresPerMile
+            let digits = miles < 10 ? 2 : 1
+            return DistanceReading(value: miles, unit: .custom("mi"), fractionDigits: digits ... digits)
+        }
+        if metres < 1000 {
+            return DistanceReading(value: metres.rounded(), unit: .meters, fractionDigits: 0 ... 0)
+        }
+        return DistanceReading(value: metres / 1000, unit: .kilometers, fractionDigits: 1 ... 1)
+    }
+
     /// Metres in one statute mile — the unit conversion factor for pace.
     private static let metresPerMile = 1609.344
 
     /// True when pace reads in min/mi.
     ///
-    /// **#115 P2** — the ACCOUNT's unit system decides, not the device locale.
+    /// The ACCOUNT's unit system decides, not the device locale.
     /// Keying off `Locale.measurementSystem` gave a US-locale phone "/mi" pace
     /// next to a "km" distance, and an imperial account on a German phone
     /// "/km" next to every other value in lb and °F.

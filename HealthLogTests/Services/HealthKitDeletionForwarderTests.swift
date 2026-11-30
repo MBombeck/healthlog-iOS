@@ -4,7 +4,7 @@
     @testable import HealthLog
     import Testing
 
-    /// **A5 (1.4, R3 S4)** — which deletions go to the server, in what shape,
+    /// Which deletions go to the server, in what shape,
     /// and what becomes of one that cannot go at once.
     @Suite("Apple Health deletion forwarder (A5)", .serialized, .mockURLSession)
     struct HealthKitDeletionForwarderTests {
@@ -33,10 +33,97 @@
             #expect(forwarded.isDisjoint(with: Self.serverFoldedOrSummed))
             #expect(forwarded.isDisjoint(with: HealthKitCumulativeTypeConfig.cumulativeIdentifiers))
             #expect(forwarded.isSubset(of: HealthLogSampleTypeRegistry.baseIdentifiers))
-            #expect(forwarded.allSatisfy { HealthKitWireConverter.preferredUnit(for: $0) != nil }, "each is sent one row per sample")
-            // A6 — waist circumference (read since B5) is the ninth.
+            // Sleep is a category type: one row per stage sample under its
+            // UUID (`HealthKitWireConverter`), no quantity unit.
+            let sleep = HKCategoryTypeIdentifier.sleepAnalysis.rawValue
+            #expect(
+                forwarded.subtracting([sleep]).allSatisfy { HealthKitWireConverter.preferredUnit(for: $0) != nil },
+                "each is sent one row per sample"
+            )
+            // Waist circumference (read since B5) is the ninth.
             #expect(forwarded.contains(HKQuantityTypeIdentifier.waistCircumference.rawValue))
-            #expect(forwarded.count == 9)
+            #expect(forwarded.count == 13)
+        }
+
+        @Test("N1: deletions of sleep, resting pulse, VO2max and wrist temperature are forwarded")
+        func rawNightAndFitnessTypesAreForwarded() async throws {
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let lease = try CollectorFixture.makeLease(registry: registry)
+            let server = RecordingDeletionServer()
+            let forwarder = HealthSampleDeletionForwarder(server: server, queue: nil)
+            let types = [
+                HKCategoryTypeIdentifier.sleepAnalysis.rawValue,
+                HKQuantityTypeIdentifier.restingHeartRate.rawValue,
+                HKQuantityTypeIdentifier.vo2Max.rawValue,
+                HKQuantityTypeIdentifier.appleSleepingWristTemperature.rawValue
+            ]
+
+            for type in types {
+                #expect(await forwarder.forward(["D-\(type)"], ofType: type, requiring: lease) == nil)
+            }
+
+            #expect(server.sent == types.map { ["D-\($0)"] })
+        }
+
+        @Test("M9: a refused reading deleted in Apple Health leaves the skip register")
+        func deletionPrunesTheSkipRegister() async throws {
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let lease = try CollectorFixture.makeLease(registry: registry)
+            let register = HealthKitSkippedRowRegister(storage: SkipRegisterBacking().storage)
+            let start = Date(timeIntervalSince1970: 1_790_000_000)
+            func entry(_ id: String, _ type: String) -> HealthKitBatchEntryDTO {
+                HealthKitBatchEntryDTO(hkIdentifier: type, value: 0.5, unit: "%", startDate: start, endDate: start, externalId: id)
+            }
+            let spo2 = HKQuantityTypeIdentifier.oxygenSaturation.rawValue
+            try await register.record(
+                [
+                    HealthKitSkippedEntry(entry: entry("W-1", DeletionFixture.weight), reason: "value_out_of_range"),
+                    HealthKitSkippedEntry(entry: entry("S-1", spo2), reason: "value_out_of_range"),
+                    HealthKitSkippedEntry(entry: entry("W-2", DeletionFixture.weight), reason: "value_out_of_range")
+                ],
+                ownerID: lease.ownerID,
+                build: "0"
+            )
+            await HealthKitSkippedRowRegister.$bound.withValue(register) {
+                let forwarder = HealthSampleDeletionForwarder(server: RecordingDeletionServer(), queue: nil)
+                #expect(await forwarder.forward(["W-1"], ofType: DeletionFixture.weight, requiring: lease) == nil)
+                // SpO2 deletions do not go to the server (folded), but the row goes.
+                #expect(await forwarder.forward(["S-1"], ofType: spo2, requiring: lease) == nil)
+            }
+
+            #expect(await register.rows(ownerID: lease.ownerID).compactMap(\.entry?.externalId) == ["W-2"])
+        }
+
+        @Test("a deletion takes a still-queued upload of the same sample out of the outbox first (#5)")
+        func deletionPrunesTheQueuedUpload() async throws {
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let lease = try CollectorFixture.makeLease(registry: registry)
+            let outbox = try DeletionFixture.outbox()
+            let start = Date(timeIntervalSince1970: 1_790_000_000)
+            func weight(_ id: String) -> HealthKitBatchEntryDTO {
+                HealthKitBatchEntryDTO(
+                    hkIdentifier: DeletionFixture.weight, value: 80, unit: "kg",
+                    startDate: start, endDate: start, externalId: id
+                )
+            }
+            // The upload of W-1 failed with a 5xx and waits, beside W-2.
+            try await outbox.enqueueHealthKitBatch(
+                [weight("W-1"), weight("W-2")],
+                encoder: .hlBatch,
+                idempotencyKey: "a5-page",
+                requiringCurrentOwner: DeletionFixture.owner
+            )
+            let server = RecordingDeletionServer()
+
+            let held = await HealthSampleDeletionForwarder(server: server, queue: outbox)
+                .forward(["W-1"], ofType: DeletionFixture.weight, requiring: lease)
+
+            #expect(held == nil)
+            #expect(server.sent == [["W-1"]])
+            let queued = await outbox.snapshot.flatMap { op in
+                (try? JSONDecoder.hlDefault.decode(HealthKitBatchPayload.self, from: op.payload))?.entries.map(\.externalId) ?? []
+            }
+            #expect(queued == ["W-2"], "the deleted reading can no longer be replayed back")
         }
 
         @Test("a large deletion goes out in batches of at most 500, the route's own bound")

@@ -36,6 +36,10 @@ public actor Reachability: ReachabilityProviding {
     private let probeTTL: TimeInterval
     private var lastProbeResult: Bool?
     private var lastProbeAt: Date?
+    /// The probe on its way. An actor lets a second caller in while the
+    /// first awaits the network; it joins this one instead of sending its
+    /// own `GET /api/health` (a slow network used to see two).
+    private var probeInFlight: Task<Bool, Never>?
     private var clock: @Sendable () -> Date
 
     public init(
@@ -126,7 +130,15 @@ public actor Reachability: ReachabilityProviding {
             return result
         }
 
-        let result = await probe()
+        let result: Bool
+        if let running = probeInFlight {
+            result = await running.value
+        } else {
+            let running = Task { await probe() }
+            probeInFlight = running
+            result = await running.value
+            probeInFlight = nil
+        }
         // The path may have flipped while the probe was in flight; only
         // cache a verdict that still matches the current interface state.
         if currentlyOnline {

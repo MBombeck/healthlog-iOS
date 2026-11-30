@@ -4,7 +4,7 @@ import Testing
 
 // swiftlint:disable force_unwrapping file_length type_body_length
 
-/// **1.5 MOVE (#133)** — movement from Dawarich under Environment: the wire
+/// Movement from Dawarich under Environment: the wire
 /// contract of `GET /api/dawarich/status`, the `movement` block of
 /// `GET /api/day/{date}` and the `dawarich` entry of `GET /api/integrations/status`
 /// (server with and without each), the section state (not connected, no
@@ -266,9 +266,28 @@ struct MovementTests {
     @Test("server without the movement block on the first day: no section")
     @MainActor
     func noBlockHides() async {
-        let (store, _) = makeStore(days: { _ in nil })
+        // N17: a missing block is its own signal now, not a `nil` day.
+        let (store, _) = makeStore(days: { _ in throw MovementBlockAbsent() })
         await store.load()
         #expect(store.phase == .hidden)
+    }
+
+    @Test("N17: a connected first day without movement keeps the section and its switcher")
+    @MainActor
+    func nullFirstDayKeepsSection() async {
+        let (store, _) = makeStore(days: { _ in nil })
+        await store.load()
+        #expect(store.phase == .ready)
+        #expect(store.dayPhase == .loaded(nil))
+    }
+
+    @Test("N17: movement null and a missing key decode apart")
+    func nullAndAbsentDecodeApart() throws {
+        let null = try JSONDecoder.hlDefault.decode(DayMovementPayload.self, from: Data(#"{"movement":null}"#.utf8))
+        #expect(null.blockPresent)
+        #expect(null.movement == nil)
+        let absent = try JSONDecoder.hlDefault.decode(DayMovementPayload.self, from: Data(#"{"date":"2026-11-03"}"#.utf8))
+        #expect(!absent.blockPresent)
     }
 
     @Test("a failed status read shows the retry row; retry recovers")

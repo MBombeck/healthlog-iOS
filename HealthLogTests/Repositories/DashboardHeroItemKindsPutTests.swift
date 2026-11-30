@@ -21,7 +21,7 @@ import Testing
 ///    object the transport really produced and assert on key PRESENCE, not just
 ///    on the decoded value — `json["enabledHeroItemKinds"] == nil` alone would
 ///    also hold for an explicit null.
-/// 2. **The write is token-guarded (CU-20).** The same route grew
+/// 2. **The write is token-guarded.** The same route grew
 ///    `baseUpdatedAt` in CU-20, and a `null` token there is a hard `422`. The
 ///    hero-item write must therefore ride the existing guarded path: token
 ///    absent before the first GET, present afterwards, and a `409` re-reads and
@@ -80,9 +80,18 @@ struct DashboardHeroItemKindsPutTests {
             "milestone",
             "ecg_new_recording",
             "tension_window",
-            "same_time_baseline"
+            "same_time_baseline",
+            // Appended on the server with the appointments (migration 0355);
+            // the ask card's switches offer it (server 1.50, #203).
+            "upcoming_visit",
+            // `ASK_ONLY_CATEGORIES`, appended in `HERO_ITEM_KINDS` (server 1.50,
+            // PR #1669): the switch of the feature offers, no rail kind.
+            "feature_offer"
         ])
-        #expect(HeroItemKind.maxSelected == 8)
+        #expect(HeroItemKind.maxSelected == 10)
+        // The "Worth a look" picker keeps its eight rows.
+        #expect(HeroItemKind.railKinds == Array(HeroItemKind.allCases.dropLast(2)))
+        #expect(DailyPriorityItem.Kind(rawValue: HeroItemKind.featureOffer.rawValue) == nil)
         // Every kind the Today rail can RENDER must also be configurable here —
         // otherwise a user could see an item type they have no way to switch off.
         for kind in HeroItemKind.allCases {
@@ -177,7 +186,7 @@ struct DashboardHeroItemKindsPutTests {
         #expect(json["enabledHeroItemKinds"] as? [String] == ["dose_window", "milestone", "same_time_baseline"])
     }
 
-    // MARK: - CU-20: the write carries baseUpdatedAt
+    // MARK: - The write carries baseUpdatedAt
 
     @Test("wire: ohne Token wird baseUpdatedAt WEGGELASSEN (null wäre 422)")
     func wireWithoutTokenOmitsBaseUpdatedAt() async throws {

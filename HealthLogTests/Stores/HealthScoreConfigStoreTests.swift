@@ -8,7 +8,7 @@ import Testing
     @testable import HealthLog
 #endif
 
-/// **GH #83 — Settings → Health Score, the store behind the surface.**
+/// **Settings → Health Score, the store behind the surface.**
 ///
 /// The one behaviour worth defending here is the difference between a *failure*
 /// and a *refusal*. The server answers a too-narrow selection with a `422` and a
@@ -75,6 +75,37 @@ struct HealthScoreConfigStoreTests {
         // silently deselecting something the person never touched.
         #expect(store.offeredPillars.contains(.unknown("VO2MAX_NEXT")))
         #expect(store.isOn(.unknown("VO2MAX_NEXT")))
+    }
+
+    @Test("M9: FITNESS is never offered and never sent, the list comes from the server's answer")
+    func fitnessNeverOffered() async {
+        nonisolated(unsafe) var sent: [String]?
+        MockURLProtocol.install { req in
+            if req.targets(Self.path, method: "PATCH") {
+                let raw = req.bodyOrStream().flatMap { try? JSONSerialization.jsonObject(with: $0) }
+                sent = (raw as? [String: Any])?["pillars"] as? [String]
+            }
+            return Self.ok(req, """
+            {"pillars":["BLOOD_PRESSURE","SLEEP","FITNESS"],"excludedPillars":["ACTIVITY"],\
+            "hasSelection":true,"version":1,"updatedAt":"T0"}
+            """)
+        }
+        let store = makeStore()
+        #expect(!store.offeredPillars.contains(.fitness))
+        await store.load()
+        #expect(store.offeredPillars == [.bloodPressure, .activity, .sleep])
+        store.toggle(.activity, isOn: true)
+        await store.save()
+        #expect(sent?.contains("FITNESS") == false)
+        #expect(sent == ["BLOOD_PRESSURE", "ACTIVITY", "SLEEP"])
+    }
+
+    @Test("M9: the only refusal left (no_pillars_selected) has its own explanation")
+    func noPillarsSelectedReason() {
+        let reason = HealthScoreBreadthReason(rawValue: "no_pillars_selected")
+        #expect(reason == .noPillarsSelected)
+        #expect(HealthScorePresentation.explanation(for: reason)
+            != HealthScorePresentation.explanation(for: HealthScoreBreadthReason.unknown("x")))
     }
 
     @Test("save sends the ticked set in registry order and adopts the echo")

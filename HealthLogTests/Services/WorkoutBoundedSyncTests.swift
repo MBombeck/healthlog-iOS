@@ -76,7 +76,7 @@ import Testing
                 await probe.run(mode: $0)
             }
             await probe.waitForRunCount(1)
-            // 22-02 — same barrier as above: both upgrade callers must have
+            // Same barrier as above: both upgrade callers must have
             // made their join decision before the short pass is released, or
             // one of them races the completion and starts a third pass.
             async let processingOne = coordinator.run(signalling: arrival, partition: "user-A", mode: .processing) {
@@ -114,7 +114,7 @@ import Testing
             #expect(await probe.partitions == ["user-A", "user-B"])
         }
 
-        /// **22-02 (D-14-02-A / D-17-01-A / D-21-EXEC-A) — one mechanism, three
+        /// **One mechanism, three
         /// observations.**
         ///
         /// `WorkoutPassProbe.run` ended in `pendingResults.removeFirst()`. When
@@ -353,6 +353,35 @@ import Testing
             await importer.stop()
         }
 
+        @Test("M5: one workout the route refuses (400) is halved out; the others land and the anchor moves")
+        func refusedWorkoutIsBisectedOut() async throws {
+            let suite = "hl.test.refused-workout.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            let uploader = RefusingWorkoutBatchUploader(refusing: "direct-3")
+            let importer = WorkoutHealthKitImporter(
+                store: HKHealthStore(),
+                repo: uploader,
+                userID: "user-A",
+                defaultsBox: WorkoutDefaultsBox(suiteName: suite),
+                lifecycleStore: ImmediateWorkoutLifecycleStore(),
+                anchoredQuerySource: FixedCountWorkoutAnchoredSource(),
+                directDTOProvider: { Self.seriesFreeDTOs(count: 11) },
+                beforeSeriesFreeAnchorAdvance: { _ in true }
+            )
+
+            let outcome = await importer.runBoundedPage(mode: .processing)
+
+            #expect(outcome.didRun)
+            #expect(
+                HealthKitService.hasPersistedWorkoutAnchor(userID: "user-A", defaults: defaults),
+                "one workout must not hold the anchor"
+            )
+            let landed = await uploader.landed
+            #expect(landed.count == 10)
+            #expect(!landed.contains("direct-3"))
+            await importer.stop()
+        }
+
         @Test("One failed series rejects the whole mapped direct page")
         @available(iOS, deprecated: 18.0, message: "Synthetic HealthKit fixture")
         func failedSeriesRejectsWholeMappedPage() async {
@@ -497,7 +526,7 @@ import Testing
     }
 
     private actor ImmediateWorkoutLifecycleStore: WorkoutHealthKitStore {
-        func executeWorkoutObserver(onUpdate _: @escaping @Sendable () -> Void) async {}
+        func executeWorkoutObserver(onUpdate _: @escaping @Sendable () async -> Void) async {}
         func stopWorkoutObserver() async {}
         func enableWorkoutBackgroundDelivery() async throws {}
         func disableWorkoutBackgroundDelivery() async throws {}
@@ -510,6 +539,34 @@ import Testing
         ) async throws -> WorkoutBatchResponseDTO {
             Issue.record("cancelled direct query unexpectedly reached upload")
             throw CancellationError()
+        }
+    }
+
+    /// Refuses (400, as the route's schema does) any batch carrying `refused`.
+    private actor RefusingWorkoutBatchUploader: WorkoutBatchUploading {
+        let refused: String
+        private(set) var landed: [String] = []
+
+        init(refusing refused: String) {
+            self.refused = refused
+        }
+
+        func uploadBatch(
+            _ workouts: [WorkoutIngestDTO],
+            ownerUserID _: String
+        ) async throws -> WorkoutBatchResponseDTO {
+            if workouts.contains(where: { $0.externalId == refused }) {
+                throw HLError.server(status: 400, code: nil, message: "Validation failed")
+            }
+            landed += workouts.compactMap(\.externalId)
+            return WorkoutBatchResponseDTO(
+                processed: workouts.count,
+                inserted: workouts.count,
+                duplicates: 0,
+                entries: workouts.indices.map {
+                    WorkoutBatchResponseDTO.Entry(index: $0, status: .inserted)
+                }
+            )
         }
     }
 

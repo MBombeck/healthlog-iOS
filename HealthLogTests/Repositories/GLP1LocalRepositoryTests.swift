@@ -161,17 +161,17 @@ struct GLP1SideEffectTests {
             medicationID: GLP1TestHelpers.medID,
             loggedAt: when,
             kind: .nausea,
-            severity: 5, // clamp to 3
+            severity: 9, // clamp to 5
             note: "after dinner"
         )
-        #expect(inserted.severity == 3)
+        #expect(inserted.severity == 5)
         let snapshots = try await repo.sideEffects(
             medicationID: GLP1TestHelpers.medID,
             sinceDays: 365
         )
         #expect(snapshots.count == 1)
         #expect(snapshots[0].kind == .nausea)
-        #expect(snapshots[0].severity == 3)
+        #expect(snapshots[0].severity == 5)
         #expect(snapshots[0].note == "after dinner")
     }
 
@@ -190,7 +190,7 @@ struct GLP1SideEffectTests {
         _ = try await repo.addSideEffect(
             medicationID: GLP1TestHelpers.medID,
             loggedAt: recent,
-            kind: .fatigue,
+            kind: .lowEnergy,
             severity: 1,
             note: nil
         )
@@ -199,7 +199,7 @@ struct GLP1SideEffectTests {
             sinceDays: 30
         )
         #expect(snapshots.count == 1)
-        #expect(snapshots[0].kind == .fatigue)
+        #expect(snapshots[0].kind == .lowEnergy)
     }
 
     @Test("Side-effect sorts newest first")
@@ -215,7 +215,7 @@ struct GLP1SideEffectTests {
         _ = try await repo.addSideEffect(
             medicationID: GLP1TestHelpers.medID,
             loggedAt: Date(timeIntervalSince1970: 1_800_000_000),
-            kind: .fatigue,
+            kind: .lowEnergy,
             severity: 2,
             note: nil
         )
@@ -223,7 +223,7 @@ struct GLP1SideEffectTests {
             medicationID: GLP1TestHelpers.medID,
             sinceDays: 100_000
         )
-        #expect(snapshots.map(\.kind) == [.fatigue, .nausea])
+        #expect(snapshots.map(\.kind) == [.lowEnergy, .nausea])
     }
 
     @Test("Side-effect kind decode handles unknown raw")

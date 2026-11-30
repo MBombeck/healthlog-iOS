@@ -4,7 +4,7 @@
     import SwiftUI
     import WidgetKit
 
-    /// **v0.8.4 WWIDGET-1 / v0.10 W-LiveActivity-POLISH — medication-reminder
+    /// **Medication-reminder
     /// Live Activity widget.**
     ///
     /// Renders ``MedicationActivityAttributes`` on the Lock Screen / banner
@@ -17,9 +17,9 @@
     ///
     /// **Layout (v0.10 / Walkthrough-2):** the Lock Screen header carries the
     /// name (own line) + dose·due-time secondary line on the left, with the loved
-    /// countdown pinned to the TOP-RIGHT corner (LA1). Below it, a primary
+    /// countdown pinned to the TOP-RIGHT corner. Below it, a primary
     /// full-width ≥44 pt ``TakenButton`` — a med-card-style filled
-    /// `RoundedRectangle` (LA3) that is a TWO-STEP tap-confirm (LA2: first tap
+    /// `RoundedRectangle` that is a TWO-STEP tap-confirm (LA2: first tap
     /// arms "Erneut tippen zum Bestätigen", second tap records). On `confirmed`
     /// the action band is replaced by a centered green-check "Genommen um HH:mm".
     ///
@@ -58,13 +58,13 @@
                 } compactLeading: {
                     pillGlyph
                 } compactTrailing: {
-                    compactCountdown(for: context.state)
+                    compactCountdown(for: context)
                 } minimal: {
-                    minimalGlyph(for: context.state)
+                    MinimalGlyph(state: context.state, surface: context.surface)
                 }
                 .keylineTint(LAColor.accent)
             }
-            // v0.12 W8-3 — opt into the `.small` supplemental family so the med
+            // Opt into the `.small` supplemental family so the med
             // countdown + one-tap "Genommen" surface in the watchOS Smart Stack.
             // `supplementalActivityFamilies` is iOS 18.0+ (ships to our floor, no
             // #available); the OS only requests `.small` when a paired Watch is
@@ -82,37 +82,32 @@
                 .accessibilityHidden(true)
         }
 
-        private func minimalGlyph(
-            for state: MedicationActivityAttributes.ContentState
-        ) -> some View {
-            MinimalGlyph(state: state)
-        }
-
         @ViewBuilder
         private func compactCountdown(
-            for state: MedicationActivityAttributes.ContentState
+            for context: ActivityViewContext<MedicationActivityAttributes>
         ) -> some View {
-            let confirmed = state.confirmed || state.status == .taken
-            switch state.status {
-            case _ where confirmed:
+            let state = context.state
+            switch context.surface {
+            case .taken:
                 ConfirmedGlyph(confirmed: state.confirmed)
-            case .pending:
-                Text(timerInterval: countdownRange(to: state.countdownTarget), countsDown: true)
+            case let .resolved(taken):
+                ResolvedGlyph(taken: taken)
+            case .open:
+                LADoseClock(clock: state.clock)
                     .monospacedDigit()
-                    .frame(minWidth: 44)
+                    .frame(minWidth: 44, maxWidth: 64)
                     .multilineTextAlignment(.trailing)
-                    .foregroundStyle(state.isOverdue ? LAColor.danger : LAColor.text)
-                    .accessibilityLabel(LAStrings.countdownAccessibilityLabel(target: state.countdownTarget))
+                    .foregroundStyle(state.isOverdue ? LAColor.warn : LAColor.text)
+                    .accessibilityLabel(LAStrings.dueAt(state.countdownTarget, timeFormatRaw: state.timeFormatRaw))
             case .snoozed:
                 Image(systemName: "clock.badge.fill")
                     .foregroundStyle(LAColor.warn)
-            case .taken:
-                Image(systemName: "checkmark.circle.fill")
-                    .foregroundStyle(LAColor.success)
+            case .unverified:
+                UnverifiedGlyph()
             }
         }
 
-        /// Expanded trailing (LA1): the loved countdown pinned top-right while
+        /// Expanded trailing: the loved countdown pinned top-right while
         /// pending — timer + a small remaining/overdue caption — mirroring the
         /// Lock-Screen corner placement. A green check once confirmed.
         @ViewBuilder
@@ -120,38 +115,19 @@
             for context: ActivityViewContext<MedicationActivityAttributes>
         ) -> some View {
             let state = context.state
-            if state.confirmed || state.status == .taken {
+            switch context.surface {
+            case .taken:
                 ConfirmedGlyph(confirmed: state.confirmed)
-            } else {
-                switch state.status {
-                case .snoozed:
-                    Image(systemName: "clock.badge.fill")
-                        .foregroundStyle(LAColor.warn)
-                default:
-                    expandedCountdown(for: state)
-                }
+            case let .resolved(taken):
+                ResolvedGlyph(taken: taken)
+            case .snoozed:
+                Image(systemName: "clock.badge.fill")
+                    .foregroundStyle(LAColor.warn)
+            case .unverified:
+                UnverifiedGlyph()
+            case .open:
+                ClockWithCaption(state: state)
             }
-        }
-
-        private func expandedCountdown(
-            for state: MedicationActivityAttributes.ContentState
-        ) -> some View {
-            let target = state.countdownTarget
-            // W-B183 — danger styling reads the server-gated flag, NOT
-            // `Date.now > target`. The timer text still counts to `target`.
-            let isOverdue = state.isOverdue
-            return VStack(alignment: .trailing, spacing: 1) {
-                Text(timerInterval: countdownRange(to: target), countsDown: true)
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(isOverdue ? LAColor.danger : LAColor.text)
-                    .multilineTextAlignment(.trailing)
-                Text(isOverdue ? LAStrings.overdueShort : LAStrings.remainingShort)
-                    .font(.caption2)
-                    .foregroundStyle(isOverdue ? LAColor.danger : LAColor.textSecondary)
-            }
-            .frame(minWidth: 52, alignment: .trailing)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(LAStrings.countdownAccessibilityLabel(target: target))
         }
 
         @ViewBuilder
@@ -159,27 +135,30 @@
             for context: ActivityViewContext<MedicationActivityAttributes>
         ) -> some View {
             let state = context.state
-            if state.confirmed || state.status == .taken {
-                confirmationLabel(
-                    takenAt: context.attributes.intakeScheduledFor,
-                    confirmed: state.confirmed,
-                    timeFormatRaw: state.timeFormatRaw
-                )
-                .frame(maxWidth: .infinity)
-            } else {
-                switch state.status {
-                case .snoozed:
-                    Label(LAStrings.snoozed, systemImage: "clock.badge.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(LAColor.warn)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                default:
-                    // LA1: countdown now lives in the expanded trailing region;
-                    // the bottom is the full-width "Genommen" affordance.
+            let surface = context.surface
+            switch surface {
+            case .taken:
+                confirmationLabel(confirmed: state.confirmed)
+                    .frame(maxWidth: .infinity)
+            case let .resolved(taken):
+                ResolvedLabel(taken: taken)
+                    .frame(maxWidth: .infinity)
+            case .snoozed:
+                Label(LAStrings.snoozed, systemImage: "clock.badge.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(LAColor.warn)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            case .open, .unverified:
+                // Countdown now lives in the expanded trailing region;
+                // the bottom is the full-width "Genommen" affordance.
+                if surface.showsAction {
                     TakenButton(
                         attributes: context.attributes,
                         pendingConfirm: state.pendingConfirm
                     )
+                } else {
+                    UnverifiedLabel()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
@@ -208,17 +187,8 @@
             )
         }
 
-        /// Clamp the countdown range so `Text(timerInterval:)` always has a
-        /// valid forward range even if the target slipped into the past.
-        private func countdownRange(to target: Date) -> ClosedRange<Date> {
-            let now = Date.now
-            let lower = min(now, target)
-            let upper = max(now, target)
-            return lower ... max(upper, lower.addingTimeInterval(1))
-        }
-
-        private func confirmationLabel(takenAt: Date, confirmed: Bool, timeFormatRaw: String) -> some View {
-            ConfirmationCheck(takenAt: takenAt, confirmed: confirmed, timeFormatRaw: timeFormatRaw)
+        private func confirmationLabel(confirmed: Bool) -> some View {
+            ConfirmationCheck(confirmed: confirmed)
         }
     }
 
@@ -227,13 +197,13 @@
     /// The Live-Activity "Genommen" button — shared by the Lock Screen + the
     /// Dynamic-Island expanded bottom region.
     ///
-    /// **LA2 (anti-accidental):** when `pendingConfirm` is `false` the button
+    /// When `pendingConfirm` is `false` the button
     /// reads "Genommen"; the FIRST tap fires the intent which flips the
     /// Activity into the armed state, re-rendering this button as "Erneut
     /// tippen zum Bestätigen". Only the SECOND tap (this armed render) records
     /// the intake. One accidental tap therefore never records a dose.
     ///
-    /// **LA3 (visibility):** instead of the prior `.borderedProminent` (white
+    /// Instead of the prior `.borderedProminent` (white
     /// text on a light-gray system fill — barely legible on the dark Lock
     /// Screen), this mirrors the med-card "Genommen" affordance: a filled
     /// `RoundedRectangle` in `LAColor.accent` (the monochrome primary —
@@ -241,12 +211,17 @@
     /// `surface` colour + a hairline border, so it stays legible in the dark
     /// Lock-Screen context. The armed state inverts (accent outline + accent
     /// label on a faint fill) so the two steps read distinctly.
-    struct TakenButton: View {
-        let attributes: MedicationActivityAttributes
+    ///
+    /// Generic over the intent: the relay's Activity uses the same button
+    /// with ``MarkRelayDoseTakenIntent``. `medicationName` is empty where the
+    /// name stays off the lock screen; the hint then names no medication.
+    struct TakenButton<Intent: AppIntent>: View {
+        let intent: Intent
+        let medicationName: String
         let pendingConfirm: Bool
 
         var body: some View {
-            Button(intent: MedicationLiveActivityWidget.confirmIntent(for: attributes)) {
+            Button(intent: intent) {
                 Label(
                     pendingConfirm ? LAStrings.confirmTaken : LAStrings.taken,
                     systemImage: pendingConfirm ? "checkmark.circle" : "checkmark"
@@ -254,7 +229,7 @@
                 .font(.headline)
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
-                // b146 — shared dark-pill construction (extracted to
+                // Shared dark-pill construction (extracted to
                 // `LAMedTakenPillStyle`), now the single source of truth this
                 // and the NextDose widget both apply.
                 .laMedTakenPill(pendingConfirm: pendingConfirm)
@@ -262,7 +237,19 @@
             .buttonStyle(.plain)
             .accessibilityLabel(pendingConfirm ? LAStrings.confirmTaken : LAStrings.taken)
             .accessibilityHint(
-                pendingConfirm ? Text(LAStrings.confirmTakenHint) : Text(LAStrings.takenHint(attributes.medicationName))
+                pendingConfirm
+                    ? Text(LAStrings.confirmTakenHint)
+                    : Text(medicationName.isEmpty ? "" : LAStrings.takenHint(medicationName))
+            )
+        }
+    }
+
+    extension TakenButton where Intent == MarkDoseFromLiveActivityIntent {
+        init(attributes: MedicationActivityAttributes, pendingConfirm: Bool) {
+            self.init(
+                intent: MedicationLiveActivityWidget.confirmIntent(for: attributes),
+                medicationName: attributes.medicationName,
+                pendingConfirm: pendingConfirm
             )
         }
     }
@@ -274,10 +261,11 @@
     /// (bounce suppressed under Reduce Motion).
     private struct MinimalGlyph: View {
         let state: MedicationActivityAttributes.ContentState
+        let surface: MedicationActivityAttributes.ContentState.Surface
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
-            let confirmed = state.confirmed || state.status == .taken
+            let confirmed = surface.isSettled
             Image(systemName: confirmed ? "checkmark.circle.fill" : "pills.fill")
                 .foregroundStyle(confirmed ? LAColor.success : LAColor.accent)
                 .contentTransition(.symbolEffect(.replace))
@@ -309,17 +297,19 @@
     /// The green-check success swap shown on the Lock Screen + expanded DI once a
     /// dose is confirmed. Bounce + scale-up by default; cross-fade under Reduce
     /// Motion. The colour-change + glyph still communicate success without motion.
+    ///
+    /// **Bughunt 5, N8 — no clock in the confirmation.** It read "Taken at"
+    /// with the dose's SCHEDULED time (`intakeScheduledFor`), so a tap at
+    /// 10:37 on the 08:00 dose confirmed "08:00" while the intake was booked
+    /// at 10:37. The Activity does not carry the booking instant, so the
+    /// check says "Taken" without a time.
     private struct ConfirmationCheck: View {
-        let takenAt: Date
         let confirmed: Bool
-        /// W-B187 — the user's resolved time-format preference so the
-        /// "Genommen um HH:mm" confirmation honours 12h/24h/auto.
-        let timeFormatRaw: String
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
         var body: some View {
             Label {
-                Text(LAStrings.takenAt(takenAt, timeFormatRaw: timeFormatRaw))
+                Text(LAStrings.takenConfirmation)
             } icon: {
                 Image(systemName: "checkmark.circle.fill")
             }
@@ -337,23 +327,16 @@
         let context: ActivityViewContext<MedicationActivityAttributes>
         @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-        private var isConfirmed: Bool {
-            context.state.confirmed || context.state.status == .taken
+        private var surface: MedicationActivityAttributes.ContentState.Surface {
+            context.surface
         }
 
-        /// W-B183 — danger styling reads the server-gated flag carried in the
-        /// ContentState (computed in the app process via the same composition the
-        /// in-app card uses), NOT `Date.now > countdownTarget`. The countdown
-        /// timer text still counts to `countdownTarget`; only the red/overdue
-        /// semantics switch to the server-gated truth. This is the Live-Activity
-        /// surface of the Trulicity family of bugs (weekly med, next dose weeks
-        /// away, must read neutral — never "stark überfällig").
-        private var isOverdue: Bool {
-            context.state.isOverdue
+        private var isConfirmed: Bool {
+            surface.isSettled
         }
 
         var body: some View {
-            // v0.12 W8-3 — when the OS requests the supplemental `.small` family
+            // When the OS requests the supplemental `.small` family
             // (watchOS Smart Stack), render the compact countdown + one-tap
             // variant via `SmallFamilyGate`; every other presentation
             // (Lock-Screen / banner / `.medium`) keeps the full layout. The
@@ -367,30 +350,34 @@
             VStack(alignment: .leading, spacing: 12) {
                 header
 
-                if isConfirmed {
-                    ConfirmationCheck(
-                        takenAt: context.attributes.intakeScheduledFor,
-                        confirmed: context.state.confirmed,
-                        timeFormatRaw: context.state.timeFormatRaw
-                    )
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                } else {
-                    switch context.state.status {
-                    case .snoozed:
-                        Label(LAStrings.snoozed, systemImage: "clock.badge.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(LAColor.warn)
-                    default:
+                switch surface {
+                case .taken:
+                    ConfirmationCheck(confirmed: context.state.confirmed)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                case let .resolved(taken):
+                    ResolvedLabel(taken: taken)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 4)
+                case .snoozed:
+                    Label(LAStrings.snoozed, systemImage: "clock.badge.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(LAColor.warn)
+                case .unverified:
+                    // Stale or unknown: "Check status", nothing counts up.
+                    UnverifiedLabel()
+                    if surface.showsAction {
                         actionBand
                     }
+                case .open:
+                    actionBand
                 }
             }
             .padding(16)
         }
 
         /// Header band — name stands alone on the left; the loved countdown is
-        /// pinned to the TOP-RIGHT corner (LA1) so it no longer sits under the
+        /// pinned to the TOP-RIGHT corner so it no longer sits under the
         /// name and the vertical rhythm tightens.
         private var header: some View {
             HStack(alignment: .top, spacing: 12) {
@@ -411,27 +398,17 @@
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if !isConfirmed, context.state.status != .snoozed {
+                if surface.showsClock {
                     cornerCountdown
                 }
             }
         }
 
-        /// LA1 — the countdown in the top-right corner: timer + a small
-        /// "verbleibend"/"überfällig" caption beneath, right-aligned.
+        /// The clock in the top-right corner with its caption beneath,
+        /// right-aligned. An Activity that can no longer vouch for the dose
+        /// shows none (`surface`, #190 5.4).
         private var cornerCountdown: some View {
-            VStack(alignment: .trailing, spacing: 1) {
-                Text(timerInterval: clampedRange, countsDown: true)
-                    .font(.title3.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(isOverdue ? LAColor.danger : LAColor.text)
-                    .multilineTextAlignment(.trailing)
-                Text(isOverdue ? LAStrings.overdueShort : LAStrings.remainingShort)
-                    .font(.caption2)
-                    .foregroundStyle(isOverdue ? LAColor.danger : LAColor.textSecondary)
-            }
-            .frame(minWidth: 52, alignment: .trailing)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(LAStrings.countdownAccessibilityLabel(target: context.state.countdownTarget))
+            ClockWithCaption(state: context.state)
         }
 
         /// Dose · due-time, or just the dose once taken (the due time is moot).
@@ -440,7 +417,8 @@
         /// separator.
         private var metaLine: String {
             let dose = context.attributes.doseText
-            if isConfirmed {
+            // The due time is moot once settled and unknown without a state.
+            if isConfirmed || context.state.status == .unknown {
                 return dose
             }
             let due = LAStrings.dueAt(context.attributes.scheduledFireDate, timeFormatRaw: context.state.timeFormatRaw)
@@ -453,17 +431,41 @@
                 pendingConfirm: context.state.pendingConfirm
             )
         }
+    }
 
-        private var clampedRange: ClosedRange<Date> {
-            let now = Date.now
-            let target = context.state.countdownTarget
-            let lower = min(now, target)
-            let upper = max(now, target)
-            return lower ... max(upper, lower.addingTimeInterval(1))
+    // MARK: - Clock with caption
+
+    /// The clock and its caption, as the Lock Screen corner and the expanded
+    /// Dynamic Island show them. Both come from ``DoseActivityClock``: nothing
+    /// here reads the time of the render, so the pair is right before and
+    /// after the due time without an update.
+    ///
+    /// Danger styling reads the server-gated flag the app computed with the
+    /// same composition the in-app card uses, never `Date.now > target`: a
+    /// weekly medication whose next dose is weeks away must read neutral
+    /// (the Trulicity family of bugs).
+    private struct ClockWithCaption: View {
+        let state: MedicationActivityAttributes.ContentState
+
+        var body: some View {
+            if let clock = state.clock {
+                VStack(alignment: .trailing, spacing: 1) {
+                    LADoseClock(clock: clock)
+                        .font(.title3.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(state.isOverdue ? LAColor.warn : LAColor.text)
+                        .multilineTextAlignment(.trailing)
+                    Text(LAStrings.clockCaption(clock.caption))
+                        .font(.caption2)
+                        .foregroundStyle(state.isOverdue ? LAColor.warn : LAColor.textSecondary)
+                }
+                .frame(minWidth: 52, alignment: .trailing)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(LAStrings.clockAccessibilityLabel(clock, timeFormatRaw: state.timeFormatRaw))
+            }
         }
     }
 
-    // MARK: - v0.12 W8-3 — small supplemental family (watchOS Smart Stack)
+    // MARK: - Small supplemental family (watchOS Smart Stack)
 
     /// Reads the `activityFamily` environment (iOS 18.0+) and routes the
     /// `.small` family to the compact ``SmallFamilyView`` while every other
@@ -490,19 +492,8 @@
     private struct SmallFamilyView: View {
         let context: ActivityViewContext<MedicationActivityAttributes>
 
-        private var isConfirmed: Bool {
-            context.state.confirmed || context.state.status == .taken
-        }
-
-        private var clampedRange: ClosedRange<Date> {
-            let now = Date.now
-            let target = context.state.countdownTarget
-            let lower = min(now, target)
-            let upper = max(now, target)
-            return lower ... max(upper, lower.addingTimeInterval(1))
-        }
-
         var body: some View {
+            let surface = context.surface
             VStack(spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: "pills.fill")
@@ -513,20 +504,29 @@
                         .foregroundStyle(LAColor.text)
                         .lineLimit(1)
                 }
-                if isConfirmed {
+                if case let .resolved(taken) = surface {
+                    ResolvedGlyph(taken: taken)
+                        .font(.title3)
+                } else if surface.isSettled {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.title3)
                         .foregroundStyle(LAColor.success)
                         .accessibilityLabel(LAStrings.taken)
                 } else {
-                    Text(timerInterval: clampedRange, countsDown: true)
-                        .font(.caption.monospacedDigit())
-                        // W-B183 — server-gated overdue flag, not Date.now > target.
-                        .foregroundStyle(
-                            context.state.isOverdue ? LAColor.danger : LAColor.text
-                        )
-                        .multilineTextAlignment(.center)
-                    if context.state.status != .snoozed {
+                    // #188 (6): hidden while snoozed, like every other surface;
+                    // hidden too once the state is stale or unknown.
+                    if surface.showsClock {
+                        LADoseClock(clock: context.state.clock)
+                            .font(.caption.monospacedDigit())
+                            // Server-gated overdue flag, not Date.now > target.
+                            .foregroundStyle(
+                                context.state.isOverdue ? LAColor.warn : LAColor.text
+                            )
+                            .multilineTextAlignment(.center)
+                    } else if surface != .snoozed {
+                        UnverifiedGlyph()
+                    }
+                    if surface.showsAction {
                         Button(intent: MarkDoseFromLiveActivityIntent(
                             medicationId: context.attributes.medicationId,
                             scheduledFor: context.attributes.intakeScheduledFor

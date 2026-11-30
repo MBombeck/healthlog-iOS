@@ -1,6 +1,6 @@
 import Foundation
 
-/// #141 / #126 3.2 — the More-stack screens a link opens. Split out of
+/// The More-stack screens a link opens. Split out of
 /// `AppRouter.swift` (file length and the `applyImmediate` complexity budget):
 /// `healthlog://settings/notifications` and the four screens only a push `url`
 /// names (``DeepLinkRoute/fromPushPath(_:)``) all land on the More tab with the
@@ -16,16 +16,77 @@ extension AppRouter {
             requestSettingsIntegrations()
         case .checkups:
             focusedVisitId = nil
-            openMoreDestination(.checkups)
+            openSidebarDestination(.checkups)
         case let .checkupsVisit(id):
             // VISIT — `/checkups?visit=<id>`: Vorsorge, whose "Nächster
             // Termin" shows that visit while it is booked.
             focusVisit(id)
-            openMoreDestination(.checkups)
+            openSidebarDestination(.checkups)
+        case let .checkupsSeries(id):
+            openSeries(id)
         case .cycle:
-            openMoreDestination(.cycle)
+            openSidebarDestination(.cycle)
+        case .timeline:
+            timeline.noteOpened()
+            openSidebarDestination(.timeline)
+        case .seizures:
+            openSidebarDestination(.seizures)
+        case let .seizureEvent(id):
+            openSidebarDestination(.seizures)
+            appendToSeizures(SeizureEventRoute(id: id))
+        case .labs:
+            openSidebarDestination(.labs)
         default:
-            break
+            applyMoreRowRoute(route)
+        }
+    }
+
+    /// The More rows a link opens directly (#193: "About me", where the
+    /// emergency card's Wallet card is).
+    private func applyMoreRowRoute(_ route: DeepLinkRoute) {
+        guard route == .aboutMe else { return }
+        selectedTab = .more
+        morePath = .init()
+        morePath.append(MoreRoute.aboutMe)
+    }
+
+    /// Pushes `value` onto the stack the diary just opened on: its own
+    /// sidebar tab, or More behind the diary's row.
+    private func appendToSeizures(_ value: some Hashable) {
+        if shellLayout.visibleSections.contains(.seizures) {
+            var path = sectionPath(.seizures)
+            path.append(value)
+            sectionPaths[.seizures] = path
+        } else {
+            morePath.append(value)
+        }
+    }
+
+    /// #195: `/checkups?series=<id>`, Vorsorge with that series on top
+    /// when the server is known to have series.
+    private func openSeries(_ id: String) {
+        focusedVisitId = nil
+        openSidebarDestination(.checkups)
+        if let route = Self.seriesRoute(id: id, seriesAvailable: TreatmentSeriesCapability.isAvailable()) {
+            appendToCheckups(route)
+        }
+    }
+
+    /// #195: the series page a push opens on top of Vorsorge, only when
+    /// the server is known to have the route; otherwise Vorsorge alone.
+    nonisolated static func seriesRoute(id: String, seriesAvailable: Bool) -> TreatmentSeriesRoute? {
+        seriesAvailable ? TreatmentSeriesRoute(id: id) : nil
+    }
+
+    /// Pushes `value` onto the stack Vorsorge just opened on: its own sidebar
+    /// tab, or More behind its row.
+    private func appendToCheckups(_ value: some Hashable) {
+        if shellLayout.visibleSections.contains(.checkups) {
+            var path = sectionPath(.checkups)
+            path.append(value)
+            sectionPaths[.checkups] = path
+        } else {
+            morePath.append(value)
         }
     }
 
@@ -42,12 +103,5 @@ extension AppRouter {
         morePath = .init()
         morePath.append(SettingsRoute.root)
         morePath.append(leaf)
-    }
-
-    /// Mehr, then the clinical-spine screen the More list itself links to.
-    private func openMoreDestination(_ destination: SettingsRoute) {
-        selectedTab = .more
-        morePath = .init()
-        morePath.append(destination)
     }
 }

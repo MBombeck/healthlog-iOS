@@ -144,7 +144,7 @@ extension MetricKindDescriptor {
             kind: .stressScore,
             sfSymbol: "waveform.path.ecg",
             tint: HLSurface.secondary,
-            title: LocalizedStringResource("Stress", comment: "Metric title — stress score"),
+            title: LocalizedStringResource("measurements.typeStressScore", comment: "Metric title — stress score"),
             unitLabel: LocalizedStringResource("", comment: "Unit — score (no label)"),
             trendPolarity: .lowerIsBetter,
             renderHint: .scalar,
@@ -159,7 +159,7 @@ extension MetricKindDescriptor {
             kind: .strainScore,
             sfSymbol: "flame",
             tint: HLSurface.secondary,
-            title: LocalizedStringResource("Strain", comment: "Metric title — normalised 0–100 strain score"),
+            title: LocalizedStringResource("measurements.typeStrainScore", comment: "Metric title — normalised 0–100 strain score"),
             unitLabel: LocalizedStringResource("", comment: "Unit — score (no label)"),
             // More strain is neither good nor bad without training context.
             trendPolarity: .neutral,

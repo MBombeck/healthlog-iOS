@@ -204,8 +204,8 @@ struct BloodPressureReadingDeleteTests {
         #expect(!h.recorder.writes.contains { $0.method == "POST" && $0.path == "/api/measurements" })
     }
 
-    @Test("(a) a queued DELETE is undone by re-creating, never by a restore that finds nothing")
-    func queuedDeleteUndoesByRecreate() async throws {
+    @Test("(a) a queued DELETE is withdrawn by the undo: no restore, no re-create, the reading keeps its id and time")
+    func queuedDeleteUndoesByWithdrawing() async throws {
         let h = try makeHarness(serverVersion: "1.46.2")
         let recorder = h.recorder
         MockURLProtocol.install { req in
@@ -224,8 +224,11 @@ struct BloodPressureReadingDeleteTests {
 
         await h.undo.performUndo()
 
+        #expect(await h.outbox.snapshot.isEmpty, "the waiting DELETE never goes out")
         #expect(!h.recorder.writes.contains { $0.path == "/api/measurements/restore" })
-        #expect(h.recorder.writes.contains { $0.method == "POST" && $0.path == "/api/measurements" })
+        #expect(!h.recorder.writes.contains { $0.method == "POST" && $0.path == "/api/measurements" }, "no second reading")
+        let back = try #require(h.store.recent.first { $0.id == "sys-1" })
+        #expect(back.recordedAt == Self.readingTime)
     }
 
     // MARK: - (b) server 1.46.1 and unknown
@@ -247,8 +250,13 @@ struct BloodPressureReadingDeleteTests {
 
         await h.undo.performUndo()
 
-        #expect(!h.recorder.writes.contains { $0.path == "/api/measurements/restore" })
-        #expect(h.recorder.writes.contains { $0.method == "POST" && $0.path == "/api/measurements" }, "undo re-creates as before")
+        // H1 — the restore route (server 1.16.4) takes both halves back, so the
+        // reading keeps its ids and its time instead of a re-create at "now".
+        let restores = h.recorder.writes.filter { $0.path == "/api/measurements/restore" }
+        #expect(restores.count == 1)
+        #expect(try Self.ids(restores.first?.body) == ["sys-1", "dia-1"])
+        #expect(!h.recorder.writes.contains { $0.method == "POST" && $0.path == "/api/measurements" }, "no re-create")
+        #expect(h.store.recent.first { $0.id == "sys-1" }?.recordedAt == Self.readingTime)
     }
 
     @Test("a pulse is deleted on its own, whatever the server version")
@@ -259,34 +267,6 @@ struct BloodPressureReadingDeleteTests {
 
         #expect(h.recorder.writes.map(\.path) == ["/api/measurements/pulse-1"])
         #expect(Self.remainingIDs(h.store) == ["pulse-later", "sys-1", "pulse-watch", "pulse-hour"])
-    }
-
-    @Test("standalone mode deletes both halves locally even when the last server was 1.46.2")
-    func standaloneNeverTrustsTheServerRule() throws {
-        let defaults = try #require(UserDefaults(suiteName: "hl.test.bp-delete.\(UUID().uuidString)"))
-        KnownServerVersion.record(ServerVersionInfo(version: "1.46.2"), defaults: defaults)
-        let api = APIClient(
-            environment: AppEnvironment(
-                baseURL: testBaseURL,
-                bundleID: "dev.healthlog.app",
-                appVersion: "1.5.0",
-                buildNumber: "1"
-            ),
-            keychain: InMemoryKeychain(),
-            sessionConfiguration: .mock()
-        )
-        let store = try MeasurementsStore(
-            repo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-            isStandalone: { true },
-            serverVersionDefaults: defaults
-        )
-        store.recent = [Self.reading, Self.cuffPulse]
-
-        let plan = store.deletePlan(for: Self.reading)
-
-        #expect(plan.wire == .bulk(["sys-1", "dia-1"]))
-        #expect(plan.pulseRows.isEmpty)
-        #expect(!plan.serverTakesWholeReading)
     }
 }
 

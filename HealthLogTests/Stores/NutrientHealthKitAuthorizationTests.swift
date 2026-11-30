@@ -4,31 +4,27 @@ import Testing
 
 // swiftlint:disable force_unwrapping
 
-/// **N2 — die Lücke, durch die die Nährstoffe nie gefragt wurden.**
+/// **Die Nährstoff-Fläche synchronisiert, sie fragt nicht.**
 ///
 /// Bis N2 stand `requestNutrientAuthorizationIfNeeded()` an genau einer Stelle:
-/// im Moment, in dem jemand den `nutrients`-Schalter umlegt
-/// (`SettingsModulesScreen`). Der Modulzustand liegt aber auf dem **Server**.
-/// Ein Konto mit bereits eingeschaltetem Modul, getroffen auf einem Gerät, auf
-/// dem die App neu installiert wurde, fragt damit nie — und ein nie angefragter
-/// HealthKit-Lesetyp antwortet exakt wie ein leerer: keine Proben, kein Fehler.
-/// Der Koordinator lief, fand nichts und meldete nichts.
+/// im Moment, in dem jemand den `nutrients`-Schalter umlegt. Der Modulzustand
+/// liegt aber auf dem **Server**: ein Konto mit bereits eingeschaltetem Modul,
+/// getroffen auf einem neu installierten Gerät, fragte damit nie. N2 hängte die
+/// Anfrage deshalb an das Öffnen der Nährstoff-Fläche.
 ///
-/// **Genau dieser Ausgangszustand — „Modul serverseitig AN, Gerät hat nie
-/// gefragt" — kam in keinem Szenario vor.** Er ist der Kern dieser Datei.
-///
-/// Die Behebung hängt die Anfrage an den ZUSTAND statt an die Handlung, nach dem
-/// Muster von `CycleStore.refreshGateLifecycle`: Modul an + auf diesem Gerät
-/// noch nichts gefragt ⇒ fragen, und zwar an der Nährstoff-Fläche, die der
-/// Nutzer ohnehin ansteuert (nicht im Koordinator, der auch aus dem
-/// Vordergrund-Sweep und dem Hintergrund-Task läuft — ein Berechtigungsblatt
-/// mitten in einer anderen Tätigkeit wäre schlechter als keins).
+/// Genau das war ab 1.7 der Fehler im Gerätetest: wer die Ernährung öffnete,
+/// bekam das Systemblatt, und nach jedem Server-Update mit neuen Typen wieder.
+/// Die Nährstoff-Typen stehen jetzt im einen Apple-Health-Blatt
+/// (`HealthKitFirstSheet`); eine bestehende Installation wird einmal gesammelt
+/// über die Karte auf „Heute“ gefragt (`HealthKitFirstSheetTests`). Die Fläche
+/// selbst stößt nur noch den ersten Sync an. Fragen darf allein, wer das Modul
+/// gerade selbst einschaltet.
 ///
 /// Getrieben über den echten ``APIClient`` + `MockURLProtocol` (PROJECT_GUIDE.md — nie
 /// ein Mock-Server), damit ein Schema-Drift auf `/api/nutrients` oder
 /// `/api/auth/me/modules` hier auffliegt. `.serialized`, weil
 /// `MockURLProtocol.handler` prozessweit ist.
-@Suite("N2 — Nährstoff-Berechtigung hängt am Zustand, nicht an der Handlung", .serialized, .mockURLSession)
+@Suite("Nährstoff-Fläche: der erste Sync hängt am Zustand, gefragt wird nur beim Einschalten", .serialized, .mockURLSession)
 @MainActor
 struct NutrientHealthKitAuthorizationTests {
     // MARK: - Fixtures
@@ -85,24 +81,22 @@ struct NutrientHealthKitAuthorizationTests {
 
     // MARK: - Der Kern: Modul serverseitig AN, Gerät hat nie gefragt
 
-    @Test("Modul serverseitig AN + auf diesem Gerät nie gefragt ⇒ es wird gefragt und danach synchronisiert")
-    func moduleOnAndNeverAskedRequestsAuthorization() async throws {
+    @Test("Modul serverseitig AN ⇒ die Fläche synchronisiert einmal und öffnet kein Systemblatt")
+    func moduleOnSyncsWithoutAsking() async throws {
         MockURLProtocol.install { Self.emptyWindow($0) }
         let writer = SpyNutrientHealthKitWriter()
         let sync = SpyNutrientSync()
         let (store, _) = try makeStore(moduleEnabled: true, writer: writer, sync: sync)
 
-        // Der Ausgangszustand, der ausgeliefert wurde: das Konto hat das Modul
-        // an, das Gerät hat die Berechtigung noch nie angefragt.
         #expect(store.isModuleEnabled)
-        #expect(!store.hasRequestedAuthorization)
+        #expect(!store.hasPreparedHealthKitAccess)
 
         await store.prepareHealthKitAccessIfNeeded()
 
-        #expect(writer.nutrientAuthorizationRequests == 1, "die Lücke: hier wurde vorher NIE gefragt")
+        #expect(writer.nutrientAuthorizationRequests == 0, "das Öffnen der Fläche fragt Apple Health nichts")
         let syncCount = await sync.triggerCount
-        #expect(syncCount == 1, "eine frisch erteilte Berechtigung holt sofort ihre 30 Tage nach")
-        #expect(store.hasRequestedAuthorization)
+        #expect(syncCount == 1, "der erste Sync dieses Prozesses holt die 30 Tage nach")
+        #expect(store.hasPreparedHealthKitAccess)
         #expect(!store.isPreparingHealthKitAccess, "der Arbeitszustand löst sich auf")
     }
 
@@ -118,11 +112,11 @@ struct NutrientHealthKitAuthorizationTests {
         let syncCount = await sync.triggerCount
         #expect(writer.nutrientAuthorizationRequests == 0)
         #expect(syncCount == 0)
-        #expect(!store.hasRequestedAuthorization)
+        #expect(!store.hasPreparedHealthKitAccess)
     }
 
-    @Test("Zweiter Besuch derselben Fläche fragt nicht erneut — keine Schleife")
-    func repeatedVisitsAskOnlyOnce() async throws {
+    @Test("Zweiter Besuch derselben Fläche synchronisiert nicht erneut und fragt nie")
+    func repeatedVisitsSyncOnlyOnce() async throws {
         MockURLProtocol.install { Self.emptyWindow($0) }
         let writer = SpyNutrientHealthKitWriter()
         let sync = SpyNutrientSync()
@@ -132,7 +126,9 @@ struct NutrientHealthKitAuthorizationTests {
         await store.prepareHealthKitAccessIfNeeded()
         await store.prepareHealthKitAccessIfNeeded()
 
-        #expect(writer.nutrientAuthorizationRequests == 1)
+        let syncCount = await sync.triggerCount
+        #expect(syncCount == 1)
+        #expect(writer.nutrientAuthorizationRequests == 0)
     }
 
     @Test("Eine fehlgeschlagene Anfrage stoppt nichts — der Server bleibt die Wahrheit")
@@ -142,14 +138,16 @@ struct NutrientHealthKitAuthorizationTests {
         let sync = SpyNutrientSync()
         let (store, _) = try makeStore(moduleEnabled: true, writer: writer, sync: sync)
 
-        await store.prepareHealthKitAccessIfNeeded()
+        // Gefragt wird nur noch beim Einschalten; dort darf die Anfrage
+        // scheitern, ohne den Ablauf anzuhalten.
+        await store.enableModuleAndPrepare()
 
         // Genau die CycleStore-Haltung: protokollieren und weiterlaufen. Der
         // Ablauf findet dann eben nichts — er behauptet aber nichts.
         let syncCount = await sync.triggerCount
         #expect(writer.nutrientAuthorizationRequests == 1)
         #expect(syncCount == 1)
-        #expect(store.hasRequestedAuthorization, "gefragt wurde, unabhängig vom Ausgang")
+        #expect(store.hasPreparedHealthKitAccess, "der Ablauf lief, unabhängig vom Ausgang")
         #expect(!store.isPreparingHealthKitAccess)
         // Und: kein „abgelehnt"-Zustand. HealthKit sagt es nicht, also sagt die
         // App es nicht.
@@ -169,7 +167,7 @@ struct NutrientHealthKitAuthorizationTests {
 
         await store.prepareHealthKitAccessIfNeeded()
         store.clearOnLogout()
-        #expect(!store.hasRequestedAuthorization)
+        #expect(!store.hasPreparedHealthKitAccess)
         await store.prepareHealthKitAccessIfNeeded()
 
         // Die Berechtigung selbst bleibt geräteweit entschieden (iOS zeigt kein
@@ -179,9 +177,9 @@ struct NutrientHealthKitAuthorizationTests {
         #expect(syncCount == 2)
     }
 
-    // MARK: - „Noch nie gefragt" wird nicht persistiert
+    // MARK: - Die Merkung wird nicht persistiert
 
-    @Test("Die Merkung ist prozess-lokal — ein neuer Prozess fragt wieder (und iOS bleibt stumm, wenn entschieden)")
+    @Test("Die Merkung ist prozess-lokal: ein neuer Prozess synchronisiert wieder, gefragt wird auch dann nicht")
     func theMemoIsNotPersisted() async throws {
         MockURLProtocol.install { Self.emptyWindow($0) }
         let writer = SpyNutrientHealthKitWriter()
@@ -190,15 +188,13 @@ struct NutrientHealthKitAuthorizationTests {
         let (first, _) = try makeStore(moduleEnabled: true, writer: writer, sync: sync, gate: gate)
         await first.prepareHealthKitAccessIfNeeded()
 
-        // Ein zweiter Store steht für den nächsten App-Start. Eine persistierte
-        // Merkung würde hier schweigen — und damit auch dann schweigen, wenn der
-        // Nutzer die Berechtigung in den iOS-Einstellungen zurückgesetzt hat.
-        // HealthKit verrät den Lesestatus nicht, also darf die App ihn sich
-        // nicht selbst merken.
+        // Ein zweiter Store steht für den nächsten App-Start.
         let (second, _) = try makeStore(moduleEnabled: true, writer: writer, sync: sync, gate: gate)
-        #expect(!second.hasRequestedAuthorization)
+        #expect(!second.hasPreparedHealthKitAccess)
         await second.prepareHealthKitAccessIfNeeded()
-        #expect(writer.nutrientAuthorizationRequests == 2)
+        let syncCount = await sync.triggerCount
+        #expect(syncCount == 2)
+        #expect(writer.nutrientAuthorizationRequests == 0)
     }
 
     // MARK: - Die Einschalt-Schaltfläche des Leerzustands
@@ -305,7 +301,6 @@ private final class SpyNutrientHealthKitWriter: AnyHealthKitWriter, @unchecked S
     func attachUploader(_: MeasurementBatchUploader) async {}
     func attachDeletionReconciler(_: MeasurementDeletionReconciler) async {}
     func setInitialBackfillCutoff(_: Date?) async {}
-    func attachFeatureFlags(_: (any FeatureFlagsServicing)?) async {}
     func stopWorkoutImportObserver() async {}
     func resetWorkoutImportObserver() async {}
 }

@@ -21,30 +21,29 @@ import Foundation
 /// This is intentionally a *pure value* (a `yyyy-MM-dd` string) with no actor
 /// isolation — it is computed on the call-site's thread from a deterministic
 /// `Date` + a fixed `Europe/Berlin` calendar, so it is trivially `Sendable`.
+///
+/// **N6 (bughunt 6):** the server keys these caches by the ACCOUNT's day
+/// (`status-pipeline.ts`, the profile zone), not by Berlin. Outside Berlin the
+/// fixed zone rolled the key over hours off the server's day, so the app kept
+/// yesterday's text for hours. The key now follows the profile zone
+/// (``ProfileTimeZoneBox``); the name stays for its many call sites.
 public enum BerlinDayKey {
-    /// Fixed `Europe/Berlin` Gregorian calendar. Falls back to the device
-    /// calendar's zone only if the (always-present) identifier somehow fails
-    /// to resolve — the fallback keeps the key deterministic-per-process even
-    /// in that impossible case rather than crashing the cache layer.
-    static let calendar: Calendar = {
+    /// The profile zone the server keys the day by.
+    public static func accountTimeZone() -> TimeZone {
+        ProfileTimeZoneBox.shared.current
+    }
+
+    private static func calendar(in timeZone: TimeZone) -> Calendar {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "Europe/Berlin") ?? cal.timeZone
+        cal.timeZone = timeZone
         return cal
-    }()
+    }
 
-    private static let formatter: DateFormatter = {
-        let f = DateFormatter()
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd"
-        return f
-    }()
-
-    /// `yyyy-MM-dd` string for `date` in the Berlin calendar. Stable for any
-    /// instant within the same Berlin day; flips at Berlin local midnight.
-    public static func string(for date: Date = .now) -> String {
-        formatter.string(from: date)
+    /// `yyyy-MM-dd` string for `date` in the account's day. Stable for any
+    /// instant within the same day; flips at local midnight of that zone.
+    public static func string(for date: Date = .now, timeZone: TimeZone = accountTimeZone()) -> String {
+        let parts = calendar(in: timeZone).dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     /// Seconds remaining until the next Berlin local midnight from `date`.
@@ -53,8 +52,11 @@ public enum BerlinDayKey {
     /// won't regenerate again until tomorrow) but never beyond the rollover.
     /// Clamped to `[0, 24h]` so a DST fold can't produce a negative or absurd
     /// interval.
-    public static func secondsUntilNextMidnight(from date: Date = .now) -> TimeInterval {
-        guard let nextMidnight = calendar.nextDate(
+    public static func secondsUntilNextMidnight(
+        from date: Date = .now,
+        timeZone: TimeZone = accountTimeZone()
+    ) -> TimeInterval {
+        guard let nextMidnight = calendar(in: timeZone).nextDate(
             after: date,
             matching: DateComponents(hour: 0, minute: 0, second: 0),
             matchingPolicy: .nextTime

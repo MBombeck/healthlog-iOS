@@ -1,6 +1,6 @@
 import Foundation
 
-/// Build 273 — the persist path and the per-key write generation (A9), split
+/// The persist path and the per-key write generation, split
 /// out of the actor file so its type body stays under the length rule.
 extension SWRCoordinator {
     func writeGeneration(_ key: CacheKey) -> Int {
@@ -9,6 +9,41 @@ extension SWRCoordinator {
 
     func bumpWriteGeneration(_ key: CacheKey) {
         writeGenerations[key.persistentHash, default: 0] += 1
+        // A write or an invalidation is newer than whatever a fetch brought.
+        landed[key.persistentHash] = nil
+    }
+
+    /// **A fetched value that is not on disk yet.**
+    ///
+    /// The revalidation hands its value to the caller and writes the row on a
+    /// low-priority task. Between the two the key was neither in flight nor
+    /// readable, so a second reader in that moment went to the server again
+    /// for what had just arrived. Home runs its tile pass twice on opening
+    /// (the layout landing, then the end of the load); with the main thread
+    /// busy the second pass fell into that moment and every tile series went
+    /// out a second time (#204, the budget test of build 334).
+    ///
+    /// The value stays here until its write has finished, under the same
+    /// freshness rule as a row. A write-through, an invalidation and the
+    /// session fence drop it.
+    struct LandedValue {
+        let write: UUID
+        let value: any Sendable
+        let at: Date
+    }
+
+    /// The value a revalidation of `key` fetched and has not written yet, as
+    /// the row it is about to become; `nil` when there is none, when it is
+    /// stale by the key's own rule, or when it is of another type.
+    func landedRow<T: Sendable>(_ key: CacheKey, as _: T.Type) -> Cached<T>? {
+        guard let entry = landed[key.persistentHash], let value = entry.value as? T else { return nil }
+        let row = Cached(value: value, updatedAt: entry.at)
+        return row.isStale(per: key) ? nil : row
+    }
+
+    func forgetLanded(writtenBy write: UUID) {
+        guard let hash = landed.first(where: { $0.value.write == write })?.key else { return }
+        landed[hash] = nil
     }
 
     func fetchAndWriteThrough<T: Codable & Sendable>(
@@ -19,7 +54,7 @@ extension SWRCoordinator {
     ) async throws -> T {
         let generation = writeGeneration(key)
         let fresh = try await fetch()
-        // A9 — a write-through or invalidate landed while this fetch was in
+        // A write-through or invalidate landed while this fetch was in
         // flight; the fetched payload is older than the disk. Hand the value to
         // the caller, but do not persist it.
         guard generation == writeGeneration(key) else {
@@ -40,7 +75,7 @@ extension SWRCoordinator {
             )
             return fresh
         }
-        // W-PERF-SWR C2 — encode on the actor (cheap, keeps `fresh` off the
+        // Encode on the actor (cheap, keeps `fresh` off the
         // detached closure's Sendable surface), then persist on a detached
         // low-priority task so the on-screen repaint isn't blocked by the
         // SwiftData `save()` flush. Errors are logged inside the task, never
@@ -48,7 +83,8 @@ extension SWRCoordinator {
         // return; the detached write only backfills cold-read correctness.
         do {
             let payload = try JSONEncoder.hlDefault.encode(fresh)
-            schedulePersist(key, payload: payload, cache: cache, epoch: epoch)
+            let write = schedulePersist(key, payload: payload, cache: cache, epoch: epoch)
+            landed[key.persistentHash] = LandedValue(write: write, value: fresh, at: .now)
         } catch {
             // Cache keys are enum-shaped canonical paths (no user data) — operator-grade.
             // swiftlint:disable:next hllog_public_privacy_interpolation
@@ -62,16 +98,21 @@ extension SWRCoordinator {
         payload: Data,
         cache: SWRCache,
         epoch: Int
-    ) {
+    ) -> UUID {
         let id = UUID()
+        let hash = key.persistentHash
+        let generation = writeGeneration(key)
         let task = Task(priority: .utility) { [weak self] in
             // Re-check the epoch on the actor — a purge could have landed after
-            // the synchronous encode but before this detached task ran.
+            // the synchronous encode but before this detached task ran. The
+            // same for the key's own generation: a write-through or an
+            // invalidation since then is newer than this payload.
             guard let self else { return }
-            guard await epochIsCurrent(epoch) else {
+            guard await persistIsCurrent(epoch: epoch, hash: hash, generation: generation) else {
                 await finishPendingWrite(id)
                 return
             }
+            await passPersistGate()
             do {
                 try await cache.write(key, payload: payload)
             } catch {
@@ -82,9 +123,38 @@ extension SWRCoordinator {
             await finishPendingWrite(id)
         }
         pendingWrites[id] = task
+        pendingWriteHashes[id] = hash
+        return id
     }
 
-    func epochIsCurrent(_ epoch: Int) -> Bool {
-        epoch == sessionEpoch
+    func passPersistGate() async {
+        await persistGate?()
+    }
+
+    func setPersistGate(_ gate: (@Sendable () async -> Void)?) {
+        persistGate = gate
+    }
+
+    func persistIsCurrent(epoch: Int, hash: String, generation: Int) -> Bool {
+        epoch == sessionEpoch && generation == writeGenerations[hash, default: 0]
+    }
+
+    /// **A row on its way to disk never lands after something newer.**
+    ///
+    /// A revalidation checked the key's generation when its fetch returned and
+    /// wrote the row later, on a low-priority task. A write-through or an
+    /// invalidation in between touched the disk first and the older row
+    /// arrived after it: an invalidated key was back for its freshness
+    /// window, an optimistic write was replaced by what the server had said
+    /// before it. The generation is bumped first, so a persist that has not
+    /// started drops itself (``persistIsCurrent(epoch:hash:generation:)``);
+    /// one that is already writing is waited for here, and the caller's own
+    /// disk operation comes after it.
+    func settlePendingWrites(for keys: [CacheKey]) async {
+        let hashes = Set(keys.map(\.persistentHash))
+        let writes = pendingWriteHashes.filter { hashes.contains($0.value) }.compactMap { pendingWrites[$0.key] }
+        for write in writes {
+            await write.value
+        }
     }
 }

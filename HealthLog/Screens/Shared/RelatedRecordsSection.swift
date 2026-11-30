@@ -1,7 +1,7 @@
 import Observation
 import SwiftUI
 
-/// #141 (RELATED, 1.5.0) — the "Related" section at the end of a lab
+/// The "Related" section at the end of a lab
 /// result, document, illness episode or medication page.
 ///
 /// The server resolves `related` (v1.43+) and lists only kinds whose module is
@@ -16,103 +16,91 @@ struct RelatedRecordsSection: View {
 
     var body: some View {
         if !links.isEmpty {
-            HLCard {
-                VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    HLSectionLabel("related.title")
-                    ForEach(links) { link in
-                        RelatedRecordRow(link: link)
-                    }
+            HLCard("related.title", layout: .rows) {
+                ForEach(links) { link in
+                    RelatedRecordRow(link: link)
                 }
             }
         }
     }
 }
 
-/// One related record. Navigation is a view push inside whatever stack hosts
-/// the page, so no new `navigationDestination` and no deep-link mapping.
+/// One related record: its kind's symbol, the label, the date as the detail
+/// line. A record with a page opens it as a whole row, without a chevron;
+/// navigation is a view push inside whatever stack hosts the page.
 struct RelatedRecordRow: View {
     let link: RelatedLink
 
     var body: some View {
         if link.kind.opensInApp {
-            NavigationLink {
-                RelatedRecordDestination(link: link)
-            } label: {
-                RelatedRecordRowLabel(link: link, opens: true)
-            }
-            .buttonStyle(.plain)
+            label
+                .hlRowLink { RelatedRecordDestination(link: link) }
+                .accessibilityIdentifier("related.row.\(link.kind.rawValue)")
         } else {
-            RelatedRecordRowLabel(link: link, opens: false)
+            label
+                .accessibilityIdentifier("related.row.\(link.kind.rawValue)")
         }
     }
-}
 
-struct RelatedRecordRowLabel: View {
-    let link: RelatedLink
-    /// Opens a page. Repo standard R8 forbids a hand-drawn chevron outside the
-    /// settings rows, so (like the episode's document rows) an opening row is a
-    /// plain link in primary ink and a visit or vaccination reads secondary.
-    let opens: Bool
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        let stacked = dynamicTypeSize.isAccessibilitySize
-        HStack(spacing: HLSpace.sm) {
-            if !stacked {
-                Image(systemName: link.kind.icon)
-                    .font(.hlSubhead)
-                    .foregroundStyle(HLText.secondary)
-                    .frame(width: 20)
-                    .accessibilityHidden(true)
-            }
-            let layout = stacked
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: HLSpace.xxs))
-                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: HLSpace.sm))
-            layout {
-                Text(verbatim: link.label)
-                    .font(.hlSubhead)
-                    .foregroundStyle(opens ? HLText.primary : HLText.secondary)
-                    .lineLimit(stacked ? nil : 2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                if let date = RelatedRecordFormat.date(link.date) {
-                    Text(verbatim: date)
-                        .font(.hlCaption2)
-                        .foregroundStyle(HLText.tertiary)
-                        .fixedSize()
-                }
-            }
+    private var label: some View {
+        HLRow(
+            title: Text(verbatim: link.label),
+            detail: RelatedRecordFormat.date(link.date, kind: link.kind).map { Text(verbatim: $0) }
+        ) {
+            HLRowGlyph(symbol: link.kind.icon)
         }
-        .padding(.vertical, HLSpace.xxs)
-        .contentShape(Rectangle())
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(verbatim: RelatedRecordFormat.spokenLabel(link)))
-        .accessibilityAddTraits(opens ? .isButton : [])
-        // On the label itself: it is the one accessibility element of the row.
-        .accessibilityIdentifier("related.row.\(link.kind.rawValue)")
     }
 }
 
 /// Pure presentation helpers, kept apart so tests can pin them.
 enum RelatedRecordFormat {
-    /// The row's date in the user's date preference. A day key is read in the
-    /// device calendar (a visit on the 3rd stays on the 3rd in every time
-    /// zone), an instant as the instant. `nil` without a date; an unreadable
-    /// value is shown as sent rather than dropped.
-    static func date(_ raw: String?) -> String? {
+    /// The row's date in the user's date preference. The server sends every
+    /// date as an ISO instant (`related.ts`), but some of them stand for a
+    /// calendar date: a dose date (UTC midnight), a medication's start
+    /// (`@db.Date`), a document's filing date and a lab reading that states
+    /// only its day (noon UTC, older rows UTC midnight). Those show the day
+    /// they state in every zone (``CalendarDate``); read in the device zone
+    /// they fell on the day before west of UTC, and from UTC+12 on the day
+    /// after. A visit and an episode onset are moments and show on their day
+    /// in the device zone. A bare day key is a calendar date. `nil` without a
+    /// date; an unreadable value is shown as sent rather than dropped.
+    static func date(_ raw: String?, kind: RelatedLink.Kind, calendar: Calendar = .current) -> String? {
+        guard let raw, !raw.isEmpty else { return nil }
+        guard let instant = ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw) else {
+            return HLDateFormat.calendarDate(raw, calendar: calendar)
+        }
+        if isCalendarDate(instant, kind: kind) {
+            return HLDateFormat.calendarDate(ofStored: instant, calendar: calendar)
+        }
+        return HLDateFormat.instantDate(instant, calendar: calendar)
+    }
+
+    /// A day key (`YYYY-MM-DD`) as a calendar date, an instant as the instant.
+    /// For values that carry no kind (a nutrient day, an energy day).
+    static func date(_ raw: String?, calendar: Calendar = .current) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         if let instant = ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw) {
-            return HLDateFormat.date(instant, style: .abbreviated)
+            return HLDateFormat.instantDate(instant, calendar: calendar)
         }
-        let parts = raw.split(separator: "-")
-        guard parts.count == 3, let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
-              let local = Calendar.current.date(from: DateComponents(year: year, month: month, day: day)) else { return raw }
-        return HLDateFormat.date(local, style: .abbreviated)
+        return HLDateFormat.calendarDate(raw, calendar: calendar)
+    }
+
+    /// Whether a kind's date names a calendar date rather than a moment.
+    /// A medication or a document without a date of its own falls back to
+    /// its creation instant, so for those (and a lab reading) only an anchor
+    /// reads as a date.
+    static func isCalendarDate(_ instant: Date, kind: RelatedLink.Kind) -> Bool {
+        switch kind {
+        case .vaccination: true
+        case .medication, .document, .labResult: CalendarDate.isAnchor(instant)
+        case .encounter, .conditionEpisode: false
+        }
     }
 
     /// What VoiceOver reads: the kind, the record's label, its date.
     static func spokenLabel(_ link: RelatedLink) -> String {
-        [kindName(link.kind), link.label, date(link.date)]
+        [kindName(link.kind), link.label, date(link.date, kind: link.kind)]
             .compactMap(\.self)
             .filter { !$0.isEmpty }
             .joined(separator: ", ")
@@ -130,7 +118,7 @@ enum RelatedRecordFormat {
     }
 }
 
-/// #141 — the related list for a page whose own read does not carry it
+/// The related list for a page whose own read does not carry it
 /// (an episode and a medication are opened from their list rows). The page
 /// holds this in `@State`, starts ``load(_:)`` from its `.task`, and puts
 /// ``RelatedRecordsLoadedSection`` at its end.
@@ -188,14 +176,10 @@ struct RelatedRecordsLoadedSection: View {
         case let .loaded(links):
             RelatedRecordsSection(links: links)
         case .failed:
-            HLCard {
+            HLCard("related.title") {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    HLSectionLabel("related.title")
-                    Text("related.loadFailed")
-                        .font(.hlSubhead)
-                        .foregroundStyle(HLText.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HLButton("Retry", variant: .secondary, size: .compact) {
+                    HLEmptyNote("related.loadFailed")
+                    HLButton(HLControlWord.retry.key, variant: .secondary) {
                         Task { await model.reload() }
                     }
                     .accessibilityIdentifier("related.retry")

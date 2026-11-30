@@ -4,7 +4,7 @@ import Testing
 
 // swiftlint:disable force_unwrapping
 
-/// **W-B187 (#29) — server unit-at-source for `GET /api/measurements/series`.**
+/// **Server unit-at-source for `GET /api/measurements/series`.**
 ///
 /// Since server v1.16.16 the series payload carries an explicit `unit` token
 /// (glucose `"mg/dL"` | `"mmol/L"`, per the user's preference) and the
@@ -77,6 +77,30 @@ struct MeasurementSeriesUnitTests {
             """
         )
         #expect(series.unit == nil)
+    }
+
+    // MARK: - Cache freshness of an empty answer
+
+    /// #204: a kind without readings (glucose, VO2 max) was asked for
+    /// again every 30 seconds. An empty answer stands for five minutes, a
+    /// series with points keeps the 30-second window.
+    @Test("an empty series stays fresh for five minutes, a full one for thirty seconds")
+    func emptySeriesStaysFreshLonger() {
+        let stats = SeriesStats(mean: 0, min: 0, max: 0, stdDev: 0, count: 0)
+        let empty = MeasurementSeries(kind: .glucose, points: [], stats: stats)
+        let full = MeasurementSeries(
+            kind: .pulse,
+            points: [SeriesPoint(id: "a", at: .now, value: 61, secondary: nil)],
+            stats: stats
+        )
+        let key = CacheKey.measurementSeries(kind: .glucose, days: 30)
+        let now = Date()
+        let aged = { (seconds: TimeInterval) in now.addingTimeInterval(-seconds) }
+        #expect(!Cached(value: empty, updatedAt: aged(120)).isStale(per: key, now: now))
+        #expect(Cached(value: empty, updatedAt: aged(301)).isStale(per: key, now: now))
+        #expect(Cached(value: full, updatedAt: aged(31)).isStale(per: key, now: now))
+        #expect(!Cached(value: full, updatedAt: aged(20)).isStale(per: key, now: now))
+        #expect(CacheKey.insightsTargets.staleAfterWhenEmpty == CacheKey.insightsTargets.staleAfter)
     }
 
     // MARK: - resolvedUnit

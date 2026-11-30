@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// **1.5 MOVE (#133)** — the state behind ``EnvironmentMovementSection``,
+/// The state behind ``EnvironmentMovementSection``,
 /// "Unterwegs" on the environment screen.
 ///
 /// Owned by the section, so it lives as long as the open screen and never
@@ -47,7 +47,6 @@ final class MovementStore {
     @ObservationIgnored private var memo: [String: DayMovement?] = [:]
     /// Set once a day came back with a `movement` block, so a later day
     /// without one reads "no values" rather than "server without movement".
-    @ObservationIgnored private var serverSendsMovement = false
     @ObservationIgnored private let fetchStatus: @Sendable () async throws -> DawarichStatus
     @ObservationIgnored private let fetchDay: @Sendable (String) async throws -> DayMovement?
     @ObservationIgnored private let today: () -> String
@@ -143,13 +142,11 @@ final class MovementStore {
             dayPhase = .loading
         }
         do {
+            // N17: `nil` is a connected day without movement; a server without
+            // the block throws ``MovementBlockAbsent`` and closes the section
+            // ("Fehlt der Block, fehlt der Abschnitt"). A first day without
+            // movement used to close it too.
             let movement = try await fetchDay(day)
-            if movement != nil { serverSendsMovement = true }
-            guard movement != nil || serverSendsMovement else {
-                // "Fehlt der Block, fehlt der Abschnitt."
-                phase = .hidden
-                return
-            }
             memo[day] = .some(movement)
             guard selectedDay == day else { return }
             dayPhase = .loaded(movement)
@@ -172,13 +169,14 @@ final class MovementStore {
     /// or a server without the route closes the section; anything else can
     /// be retried.
     nonisolated static func closesSection(_ error: Error) -> Bool {
+        if error is MovementBlockAbsent { return true }
         switch error as? HLError {
         case .moduleDisabled:
-            true
+            return true
         case let .server(status, _, _) where status == 403 || status == 404:
-            true
+            return true
         default:
-            false
+            return false
         }
     }
 

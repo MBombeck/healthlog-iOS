@@ -13,7 +13,7 @@ import Foundation
 /// came from. `CyclePredictionPinTests` holds the engine against a fixture
 /// recorded from the server's own engine, so the two cannot drift apart quietly.
 ///
-/// **Z1 (#72) — this path FORECASTS, it does not JUDGE.** Dates, bands and the
+/// **This path FORECASTS, it does not JUDGE.** Dates, bands and the
 /// expected next start are fair game on the device. `state`, `phase` and
 /// `overdueDays` are not, and never reach this file: they come from the server
 /// or from the last thing the server said (`CycleStore+Verdict.swift`). The
@@ -24,11 +24,24 @@ extension CycleStore {
     /// Compute the on-device prediction from the cached cycle history. Pure +
     /// deterministic — the 1:1 offline mirror of the server engine.
     ///
-    /// CU-25 (#72): the result is now bridged into ``CycleStore/prediction`` and
+    /// The result is now bridged into ``CycleStore/prediction`` and
     /// labelled. Before that this method wrote only `offlinePrediction`, which
     /// no surface read — the documented offline fallback existed in name only
     /// and the screen silently fell back to "still learning".
-    public func computeOfflinePrediction(today: String = CycleCalendarWindow.todayKey()) async {
+    ///
+    /// `replacingServerForecast`: the server answered without a forecast, so
+    /// with nothing to compute from no forecast stands either (the server's
+    /// last one is not kept).
+    public func computeOfflinePrediction(
+        today: String = CycleCalendarWindow.todayKey(),
+        replacingServerForecast: Bool = false
+    ) async {
+        // H4 — prediction off, raw-chart mode or a paused pregnancy state: the
+        // server withholds the forecast on purpose, the device does too.
+        if CycleForecastPolicy.isWithheld(calendar: calendar, profile: profile) {
+            publishOfflinePrediction(nil, dto: nil, provenance: nil)
+            return
+        }
         let inputs = cycles
             .filter { !$0.isPredicted }
             .map { CyclePredictionEngine.CycleInput(
@@ -39,7 +52,11 @@ extension CycleStore {
                 ovulationConfirmed: $0.ovulationConfirmed
             ) }
         guard !inputs.isEmpty else {
-            publishOfflinePrediction(nil, dto: prediction, provenance: predictionProvenance)
+            if replacingServerForecast {
+                publishOfflinePrediction(nil, dto: nil, provenance: nil)
+            } else {
+                publishOfflinePrediction(nil, dto: prediction, provenance: predictionProvenance)
+            }
             return
         }
         let profileInput = CyclePredictionEngine.CycleProfileInput(

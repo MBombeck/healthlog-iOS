@@ -2,7 +2,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// **CU-31 — how a withheld delta is told, and how the detail sheet explains
+/// **How a withheld delta is told, and how the detail sheet explains
 /// the score.**
 ///
 /// The rule under test: when the server says the delta is missing because *its
@@ -68,7 +68,7 @@ struct HealthScoreDeltaNarrativeTests {
     @Test("each delta reason has its own non-empty short label and explanation")
     func reasonCopyIsDistinct() {
         let reasons: [HealthScoreDeltaReason] = [
-            .algorithmChanged, .compositionChanged, .firstEligibilityWindow,
+            .algorithmChanged, .configChanged, .compositionChanged, .firstEligibilityWindow,
             .belowNoiseFloor, .noPreviousWindow, .noCurrentScore, .unknown("future_reason")
         ]
         let shortLabels = reasons.map(HealthScorePresentation.shortLabel(for:))

@@ -75,7 +75,10 @@ public struct AIInsightResponse: Codable, Sendable, Hashable {
         recommendations = try container.decodeLossyArray(Recommendation.self, forKey: .recommendations)
         citations = try container.decodeLossyArray(Citation.self, forKey: .citations)
         warnings = try container.decodeLossyArray(InsightWarning.self, forKey: .warnings)
-        dailyBriefing = try container.decodeIfPresent(DailyBriefing.self, forKey: .dailyBriefing)
+        // N1 (bughunt 6): a briefing block without `paragraph` (#1499) used to
+        // throw the whole answer, summary and recommendations included. The
+        // block drops alone, like the snapshot path already did.
+        dailyBriefing = try? container.decodeIfPresent(DailyBriefing.self, forKey: .dailyBriefing)
         promptVersion = try container.decodeIfPresent(String.self, forKey: .promptVersion)
         provider = try container.decodeIfPresent(String.self, forKey: .provider)
         // The digest fields sit at the SAME root level as the AI-shaped fields.

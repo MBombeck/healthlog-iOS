@@ -58,32 +58,34 @@ struct HealthScoreProvider: TimelineProvider {
     }
 }
 
-// MARK: - Score band → signal mapping (widget-local, mirrors HLScoreRing)
+// MARK: - Score band → ring tone and spoken word
 
 enum HealthScoreSignal {
-    /// The monochrome ring carries no per-score hue; the single status colour is
-    /// reserved for the centre band word + the accessibility announcement. This
-    /// maps the server band to the sanctioned signal colour, matching
-    /// `HLScoreRing.ScorePresentation`; no server band → neutral (#115 B7).
-    static func color(band: String?) -> Color {
-        switch band {
-        case "green": LAColor.success
-        case "yellow": LAColor.warn
-        case "red": LAColor.danger
-        default: LAColor.textSecondary
-        }
+    /// The ring's tone: the server band in the score rings' scale, neutral
+    /// without one (the app sets no thresholds).
+    static func tone(band: String?) -> HLScoreRingTone {
+        .resolve(serverBand: band, hasValue: true)
     }
 
-    /// Localized band word (Strong / Fair / Low) for the centre label + a11y,
-    /// or `nil` (no word) when the server sent no band. #115 B7 removed the
-    /// 67/34 numeric fallback — a verdict the server never made.
+    /// The band's word, the one every score ring speaks
+    /// (``HLScoreBand/word(isLoad:)``: good, fair, low), or `nil` when the
+    /// server sent no band. The widget keeps no words of its own. #115 B7
+    /// removed the 67/34 numeric fallback, a verdict the server never made.
     static func word(band: String?) -> String? {
-        switch band {
-        case "green": String(localized: "widget.health_score.band.strong")
-        case "yellow": String(localized: "widget.health_score.band.fair")
-        case "red": String(localized: "widget.health_score.band.low")
-        default: nil
-        }
+        tone(band: band).spokenWord()
+    }
+
+    /// The word painted under the number: none, as at every score ring
+    /// (colour and number say the band; `docs/ui-standards.md`, "Score
+    /// rings"). The one line to take back: return `word(band: band)`.
+    static func caption(band _: String?) -> String? {
+        nil
+    }
+
+    /// What VoiceOver reads for the ring: the number, then the band's word
+    /// ("78, gut"), which is spoken and not painted.
+    static func spokenScore(_ score: Int, band: String?) -> String {
+        word(band: band).map { "\(score), \($0)" } ?? "\(score)"
     }
 }
 
@@ -103,30 +105,29 @@ private struct HealthScoreWidgetView: View {
     }
 
     private var homeSmall: some View {
-        VStack(spacing: 8) {
-            Label {
-                Text("widget.health_score.header")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(LAColor.textSecondary)
-            } icon: {
-                Image(systemName: "heart.text.square.fill")
-                    .foregroundStyle(LAColor.accent)
-            }
-            .labelStyle(.titleAndIcon)
+        VStack(spacing: WidgetMetrics.ringStackSpacing) {
+            WidgetHeader(
+                title: Text("widget.health_score.header"),
+                symbol: "heart.text.square.fill",
+                surface: .healthScore
+            )
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if let glance = entry.glance {
                 WidgetRing(
                     progress: glance.fraction,
                     value: "\(glance.score)",
-                    caption: HealthScoreSignal.word(band: glance.band)
+                    caption: HealthScoreSignal.caption(band: glance.band),
+                    surface: .healthScore,
+                    scoreTone: HealthScoreSignal.tone(band: glance.band)
                 )
-                // v1.35.0 (GH #83) — the Home widget is the number and nothing
+                .accessibilityLabel(Text(verbatim: HealthScoreSignal.spokenScore(glance.score, band: glance.band)))
+                // v1.35.0 — the Home widget is the number and nothing
                 // else, so it carries the provenance mark: a chosen composition
                 // is not the default one, and a widget that said nothing would
                 // let a 82 out of five pillars read like a 82 out of eight.
                 // Two words, under the ring, where the small family still has
-                // room. The ring's own caption keeps the band word.
+                // room. The ring itself carries no word; its band is spoken.
                 if glance.configured {
                     Text("widget.health_score.configured")
                         .font(.caption2)
@@ -146,17 +147,21 @@ private struct HealthScoreWidgetView: View {
     private var emptyRing: some View {
         WidgetRing(
             progress: 0,
-            value: "—",
-            caption: String(localized: "widget.health_score.empty")
+            value: HLScoreRingTone.trackOnlyMark,
+            caption: String(localized: "widget.health_score.empty"),
+            surface: .healthScore,
+            scoreTone: .empty
         )
     }
 
     private var accessoryCircular: some View {
         Gauge(value: entry.glance?.fraction ?? 0) {
             Image(systemName: "heart.text.square.fill")
+                .widgetLayer(.statusSymbol, in: .healthScore)
         } currentValueLabel: {
-            Text(entry.glance.map { "\($0.score)" } ?? "—")
+            Text(entry.glance.map { "\($0.score)" } ?? HLScoreRingTone.trackOnlyMark)
                 .minimumScaleFactor(0.5)
+                .widgetLayer(.primaryValue, in: .healthScore)
                 // Lock-screen accessory: redact the health-score value when the
                 // device is locked (QA-b198 Sec-L-3 — PHI on the Lock Screen).
                 .privacySensitive()
@@ -170,9 +175,11 @@ private struct HealthScoreWidgetView: View {
             // The lock-screen accessory has room for a two-digit number and
             // nothing else, so the mark reaches it through VoiceOver only —
             // where it costs no space and still qualifies the number.
-            let base = Text("widget.health_score.header") + Text(": ") + Text("\(glance.score)")
+            // The band's word follows the number, as in every ring's label.
+            let spoken = HealthScoreSignal.spokenScore(glance.score, band: glance.band)
+            let base = Text("\(Text("widget.health_score.header")): \(Text(verbatim: spoken))")
             return glance.configured
-                ? base + Text(verbatim: ". ") + Text("widget.health_score.configured")
+                ? Text("\(base). \(Text("widget.health_score.configured"))")
                 : base
         } else {
             return Text("widget.health_score.empty")
@@ -183,7 +190,7 @@ private struct HealthScoreWidgetView: View {
     /// where the full Personal Health Score lives. The score is a composite, not
     /// a single chartable `MetricKind`, so this deliberately lands on the
     /// Insights root (`.insights(metric: nil)` → pager index 0) rather than a
-    /// per-metric page (W-WIDGET-DEEPLINK).
+    /// per-metric page.
     private static let insightsDeepLink = URL(string: InsightsLatestMeasurementDeepLink.rootURLString)
 }
 

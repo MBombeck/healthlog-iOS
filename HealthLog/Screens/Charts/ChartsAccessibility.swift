@@ -14,16 +14,6 @@ import Foundation
 ///   one was exposed accessibly. We now emit two `AXDataSeriesDescriptor`s for BP so
 ///   VoiceOver users can swipe between both series.
 enum ChartsAccessibility {
-    /// Cached formatter — `DateFormatter` allocation is non-trivial, and accessibility
-    /// descriptors are rebuilt on every render. Locale is read from `Locale.autoupdatingCurrent`
-    /// so OS language switches are respected without app restart.
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.locale = .autoupdatingCurrent
-        f.setLocalizedDateFormatFromTemplate("dMMM") // e.g. "9. Mai" (de), "May 9" (en)
-        return f
-    }()
-
     /// Builds a chart descriptor for a measurement series.
     ///
     /// - Parameters:
@@ -61,14 +51,14 @@ enum ChartsAccessibility {
             range: 0 ... upper,
             gridlinePositions: [],
             valueDescriptionProvider: { value in
-                // C3 fix: VoiceOver previously announced "(empty)" because the provider
+                // VoiceOver previously announced "(empty)" because the provider
                 // returned "". Map the integer index back to the underlying Date and format
                 // it for the user's current locale.
                 let idx = Int(value.rounded())
                 guard points.indices.contains(idx) else {
                     return ""
                 }
-                return dateFormatter.string(from: points[idx].at)
+                return HLDateFormat.dayMonth(points[idx].at)
             }
         )
     }
@@ -77,14 +67,30 @@ enum ChartsAccessibility {
         // Guard against a degenerate min == max range (single value or all-equal points)
         // — `AXNumericDataAxisDescriptor.range` requires lower <= upper, so we widen by 1
         // when needed to keep the descriptor valid.
-        let lower = series.stats.min
-        let upper = series.stats.max > series.stats.min ? series.stats.max : series.stats.min + 1
+        let range = yRange(for: series)
         return AXNumericDataAxisDescriptor(
             title: unit,
-            range: lower ... upper,
+            range: range,
             gridlinePositions: [],
-            valueDescriptionProvider: { "\(Int($0))" }
+            // N5 — "3,9" stays 3,9 (mmol/L, hours of sleep), never "3".
+            valueDescriptionProvider: { spoken($0) }
         )
+    }
+
+    /// A value as VoiceOver says it: up to one decimal, in the locale.
+    static func spoken(_ value: Double) -> String {
+        HLValueFormat.number(value, fractionDigits: 0 ... 1)
+    }
+
+    /// The axis over every drawn value, the diastolic of a blood pressure
+    /// too (the series stats carry the systolic only).
+    static func yRange(for series: MeasurementSeries) -> ClosedRange<Double> {
+        let values = series.points.flatMap { [$0.value] + ($0.secondary.map { [$0] } ?? []) }.filter(\.isFinite)
+        let lower = values.min() ?? series.stats.min
+        let highest = values.max() ?? series.stats.max
+        // `AXNumericDataAxisDescriptor.range` needs lower <= upper; a flat
+        // series is widened by one.
+        return lower ... (highest > lower ? highest : lower + 1)
     }
 
     // MARK: - Series
@@ -97,7 +103,7 @@ enum ChartsAccessibility {
         let hasSecondary = points.contains(where: { $0.secondary != nil })
 
         if kind == .bloodPressure, hasSecondary {
-            // C4 fix: expose BOTH systolic and diastolic as separate accessible series.
+            // Expose BOTH systolic and diastolic as separate accessible series.
             // VoiceOver users can now swipe between the two with the rotor.
             let systolic = AXDataSeriesDescriptor(
                 name: String(localized: "Systolic"),
@@ -136,12 +142,14 @@ enum ChartsAccessibility {
         String(localized: "\(kind.displayName) trend")
     }
 
-    private static func chartSummary(for stats: SeriesStats, unit: String) -> String {
-        let mean = Int(stats.mean.rounded())
-        let lo = Int(stats.min)
-        let hi = Int(stats.max)
-        return String(
-            localized: "Mean \(mean) \(unit), min \(lo), max \(hi)"
+    static func chartSummary(for stats: SeriesStats, unit: String) -> String {
+        // N5 — with the decimal, as the axis says it.
+        String(
+            format: String(localized: "chart.a11y.summary"),
+            spoken(stats.mean),
+            unit,
+            spoken(stats.min),
+            spoken(stats.max)
         )
     }
 
@@ -163,14 +171,12 @@ enum ChartsAccessibility {
         point: SeriesPoint,
         kind: MetricKind
     ) -> String {
-        let dateString = point.at.formatted(
-            .dateTime.weekday(.wide).day().month().hour().minute()
-        )
+        let dateString = "\(HLDateFormat.weekdayDayMonth(point.at)), \(HLTimeFormat.time(point.at))"
         let valueString: String = if let secondary = point.secondary {
             // BP reads naturally — "128 über 82" is what a clinician would say.
             String(localized: "\(Int(point.value.rounded())) over \(Int(secondary.rounded()))")
         } else {
-            point.value.formatted(.number.precision(.fractionLength(0 ... 1)))
+            HLValueFormat.number(point.value, fractionDigits: 0 ... 1)
         }
         return String(
             localized: "\(dateString): \(valueString) \(kind.unit)"

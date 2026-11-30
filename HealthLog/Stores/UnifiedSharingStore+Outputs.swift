@@ -1,6 +1,6 @@
 import Foundation
 
-/// **Phase 18 / 18-02 — the four outputs, from one state.**
+/// **The four outputs, from one state.**
 ///
 /// The unified surface consolidates the *questions*, never the *contracts*.
 /// This file is where that distinction is kept: it turns the one model state
@@ -55,14 +55,16 @@ public extension UnifiedSharingStore {
 
     // MARK: - ZIP
 
-    /// The health-record package request, or `nil` when the form is not the ZIP
-    /// or no scope is resolvable yet.
+    /// The health-record package request, or `nil` when the form is not the ZIP,
+    /// no scope is resolvable yet, or the scope admits nothing: the route has
+    /// no documents-only mode and answers an empty selection with 422
+    /// `export.selection.empty`.
     ///
     /// Same route as the PDF, differing in `format` — which is the whole reason
     /// these two stopped being separate cards. `locale` and `practiceName` are
     /// absent because the package call never sent them.
     func packageRequest() -> HealthRecordExportRequest? {
-        guard outputForm == .zip, let selection = resolvedSelection else { return nil }
+        guard outputForm == .zip, let selection = resolvedSelection, !selection.leaves.isEmpty else { return nil }
         return HealthRecordExportRequest(
             format: .package,
             selection: selection,
@@ -75,8 +77,9 @@ public extension UnifiedSharingStore {
 
     /// The share-link create body, or `nil` when anything the server would
     /// refuse is still true: wrong form, unresolved scope, a label outside
-    /// 1…120, an expiry that is absent / past / more than 90 days out, or a leaf
-    /// this route forbids.
+    /// 1…120, an expiry that is absent / past / more than 90 days out, a leaf
+    /// this route forbids, or an empty scope. The surface picks no documents,
+    /// so an empty selection minted a link that showed the doctor nothing.
     ///
     /// **The period becomes `rangeStart`, and `rangeEnd` stays `nil`.** The old
     /// sheet asked for a from-date plus a rolling-window switch; the unified
@@ -84,7 +87,8 @@ public extension UnifiedSharingStore {
     /// fewer control. A rolling window always ends today, so `nil` is what that
     /// answer has always looked like on the wire.
     func shareLinkBody() -> CreateShareLinkBody? {
-        guard outputForm == .link, let selection = resolvedSelection, let expiresAt else { return nil }
+        guard outputForm == .link, let selection = resolvedSelection, !selection.leaves.isEmpty,
+              let expiresAt else { return nil }
         let trimmed = linkLabel.trimmingCharacters(in: .whitespacesAndNewlines)
         guard Self.linkLabelLength.contains(trimmed.count),
               validateExpiry().isEmpty,

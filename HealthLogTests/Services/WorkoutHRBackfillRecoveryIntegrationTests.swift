@@ -420,6 +420,8 @@ import Testing
             self.keychain = keychain
             try keychain.setString(userID, forKey: KeychainKey.userID)
             try keychain.setString("token-A", forKey: KeychainKey.authToken)
+            // The account has answered its Apple Health sheet: the service reads.
+            HealthKitReadPermission.noteAnswered(userID: userID, defaults: defaults)
             let requests = requests ?? RequestCapture()
             self.requests = requests
 
@@ -603,7 +605,7 @@ import Testing
     }
 
     private actor ImmediateWorkoutLifecycleStore: WorkoutHealthKitStore {
-        func executeWorkoutObserver(onUpdate _: @escaping @Sendable () -> Void) async {}
+        func executeWorkoutObserver(onUpdate _: @escaping @Sendable () async -> Void) async {}
         func stopWorkoutObserver() async {}
         func enableWorkoutBackgroundDelivery() async throws {}
         func disableWorkoutBackgroundDelivery() async throws {}

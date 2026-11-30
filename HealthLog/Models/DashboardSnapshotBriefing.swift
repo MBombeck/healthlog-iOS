@@ -5,7 +5,7 @@ import Foundation
 /// Briefing lifecycle state on `GET /api/dashboard/snapshot` (server
 /// `src/lib/dashboard/snapshot.ts` `BriefingState`).
 ///
-/// **v1.16.x tolerant-first decode (GH issue #15):** the server enum grew
+/// **v1.16.x tolerant-first decode:** the server enum grew
 /// `no-provider` in v1.16.0 and may grow further values. A strict
 /// `String`-raw enum would throw `DecodingError.dataCorrupted` on the first
 /// unknown value and poison the WHOLE snapshot decode — so unknown raw
@@ -67,7 +67,7 @@ public enum DashboardBriefingState: Codable, Sendable, Hashable {
 /// layoutCatalogue / metricStates) is ignored by `Codable`, so an unrelated
 /// snapshot schema change can never break this read.
 ///
-/// **v1.16.x additive contract (GH issue #15):**
+/// **v1.16.x additive contract:**
 /// - `briefingState` decodes tolerantly (see ``DashboardBriefingState``).
 /// - `briefingStale` (required since v1.15.20) decodes with a `false`
 ///   default so the same DTO works against ≤v1.15.19 servers.
@@ -103,7 +103,7 @@ public struct DashboardSnapshotBriefing: Codable, Sendable, Hashable {
     /// `null` when the rollup coverage is cold or the composite is not `ok` —
     /// an honest "no score yet", never a zero.
     public let healthScore: HealthScore?
-    /// **#114 / #115 · 0.2 — the `briefing` capability** (server v1.39
+    /// **The `briefing` capability** (server v1.39
     /// `briefingAi`), applied on every server read after the cache: while it is
     /// unavailable the server nulls `briefing`. `nil` on an older server or an
     /// older cached body.
@@ -120,6 +120,27 @@ public struct DashboardSnapshotBriefing: Codable, Sendable, Hashable {
     /// counts for this person. Empty on an older server and on a block this
     /// build cannot read; a row it cannot read is dropped on its own.
     public let directions: [String: TrendVerdict]
+    /// **#182 A8 (server v1.48)** — `medsToday.scheduledTodayAt`: the slot
+    /// instants of the doses `scheduledToday` counts, ascending (as-needed
+    /// doses and those of a medication paused or ended earlier today left
+    /// out). `nil` when absent: an older server, or a snapshot it cached.
+    public let scheduledTodayAt: [Date]?
+    /// N5 (bughunt 6): `extras: null` on the wire. The server skips the thick
+    /// phase (and with it the Health Score) while the rollups are still
+    /// warming, so a `null` score then means "being prepared", not "not
+    /// enough data". `false` when `extras` is present or absent altogether.
+    public let rollupsWarming: Bool
+    /// **Server 1.50 (HealthLog#1577)** — `tiles.order`: the widget ids of
+    /// Home's tile row, pinned first, then those with something to say, then
+    /// the rest by saved order. `nil` on an older server (Home stays as it
+    /// was) and on a block this build cannot read.
+    public let tileOrder: [String]?
+    /// `tiles.attention`: why a tile moved forward. Empty on an older server;
+    /// a reason this build cannot read is left out on its own.
+    public let tileAttention: [String: DashboardTileAttention]
+    /// `tiles.comparison`: the server's verdict on each tile's two means.
+    /// Empty on an older server; an entry this build cannot read is left out.
+    public let tileComparison: [String: DashboardTileComparison]
 
     public init(
         briefing: DailyBriefing? = nil,
@@ -130,7 +151,12 @@ public struct DashboardSnapshotBriefing: Codable, Sendable, Hashable {
         healthScore: HealthScore? = nil,
         briefingAi: AICapabilityState? = nil,
         weightTrend: WeightTrendJudgement? = .legacyReading,
-        directions: [String: TrendVerdict] = [:]
+        directions: [String: TrendVerdict] = [:],
+        scheduledTodayAt: [Date]? = nil,
+        rollupsWarming: Bool = false,
+        tileOrder: [String]? = nil,
+        tileAttention: [String: DashboardTileAttention] = [:],
+        tileComparison: [String: DashboardTileComparison] = [:]
     ) {
         self.briefing = briefing
         self.briefingState = briefingState
@@ -141,14 +167,24 @@ public struct DashboardSnapshotBriefing: Codable, Sendable, Hashable {
         self.briefingAi = briefingAi
         self.weightTrend = weightTrend
         self.directions = directions
+        self.scheduledTodayAt = scheduledTodayAt
+        self.rollupsWarming = rollupsWarming
+        self.tileOrder = tileOrder
+        self.tileAttention = tileAttention
+        self.tileComparison = tileComparison
     }
 
     private enum CodingKeys: String, CodingKey {
         case briefing, briefingState, briefingUpdatedAt, briefingStale, scoreRings, healthScore, briefingAi, tiles
+        case medsToday, extras
+    }
+
+    private enum MedsTodayKeys: String, CodingKey {
+        case scheduledTodayAt
     }
 
     private enum TilesKeys: String, CodingKey {
-        case weightTrend, directions
+        case weightTrend, directions, order, attention, comparison
     }
 
     public init(from decoder: Decoder) throws {
@@ -179,6 +215,32 @@ public struct DashboardSnapshotBriefing: Codable, Sendable, Hashable {
         briefingAi = try? c.decodeIfPresent(AICapabilityState.self, forKey: .briefingAi)
         weightTrend = Self.decodeWeightTrend(from: c)
         directions = Self.decodeDirections(from: c)
+        scheduledTodayAt = Self.decodeScheduledTodayAt(from: c)
+        rollupsWarming = c.contains(.extras) && ((try? c.decodeNil(forKey: .extras)) ?? false)
+        let tiles = try? c.nestedContainer(keyedBy: TilesKeys.self, forKey: .tiles)
+        tileOrder = try? tiles?.decodeIfPresent([String].self, forKey: .order)
+        tileAttention = ((try? tiles?.decodeIfPresent([String: LossyAttention].self, forKey: .attention)) ?? [:])
+            .compactMapValues(\.value)
+        tileComparison = ((try? tiles?.decodeIfPresent(
+            [String: DashboardTileComparison.Lossy].self, forKey: .comparison
+        )) ?? [:]).compactMapValues(\.value)
+    }
+
+    private struct LossyAttention: Decodable {
+        let value: DashboardTileAttention?
+
+        init(from decoder: Decoder) throws {
+            value = try? DashboardTileAttention(from: decoder)
+        }
+    }
+
+    /// `medsToday.scheduledTodayAt`, tolerant: an absent block or field is
+    /// `nil`, an instant this build cannot parse is left out, and the rest
+    /// stays in the server's order.
+    private static func decodeScheduledTodayAt(from c: KeyedDecodingContainer<CodingKeys>) -> [Date]? {
+        guard let meds = try? c.nestedContainer(keyedBy: MedsTodayKeys.self, forKey: .medsToday),
+              let raw = try? meds.decodeIfPresent([String].self, forKey: .scheduledTodayAt) else { return nil }
+        return raw.compactMap { ISO8601DateFormatter.fractional.date(from: $0) ?? ISO8601DateFormatter.plain.date(from: $0) }
     }
 
     /// `tiles.directions`, row by row: an absent block (a server before v1.43)
@@ -217,10 +279,22 @@ public struct DashboardSnapshotBriefing: Codable, Sendable, Hashable {
         try c.encode(scoreRings, forKey: .scoreRings)
         try c.encodeIfPresent(healthScore, forKey: .healthScore)
         try c.encodeIfPresent(briefingAi, forKey: .briefingAi)
-        if weightTrend != nil || !directions.isEmpty {
+        if weightTrend != nil || !directions.isEmpty || tileOrder != nil || !tileAttention.isEmpty
+            || !tileComparison.isEmpty
+        {
             var tiles = c.nestedContainer(keyedBy: TilesKeys.self, forKey: .tiles)
             try tiles.encodeIfPresent(weightTrend, forKey: .weightTrend)
             if !directions.isEmpty { try tiles.encode(directions, forKey: .directions) }
+            try tiles.encodeIfPresent(tileOrder, forKey: .order)
+            if !tileAttention.isEmpty { try tiles.encode(tileAttention, forKey: .attention) }
+            if !tileComparison.isEmpty { try tiles.encode(tileComparison, forKey: .comparison) }
+        }
+        if let scheduledTodayAt {
+            var meds = c.nestedContainer(keyedBy: MedsTodayKeys.self, forKey: .medsToday)
+            try meds.encode(
+                scheduledTodayAt.map { ISO8601DateFormatter.fractional.string(from: $0) },
+                forKey: .scheduledTodayAt
+            )
         }
     }
 }
@@ -256,7 +330,7 @@ public extension DashboardSnapshotBriefing {
     ///    deterministic fallback — never a spinner the server can't resolve.
     /// 5. Only `preparing` without stale content shows a preparing hint.
     var renderPolicy: DashboardBriefingRenderPolicy {
-        // #115 · 0.2 — the `briefing` capability wins over any text in the
+        // The `briefing` capability wins over any text in the
         // slot: no model prose while it is unavailable (the server maps the
         // state the same way: `no_provider` → deterministic, else hidden).
         if let briefingAi, !briefingAi.isAvailable {
@@ -285,4 +359,14 @@ public extension DashboardSnapshotBriefing {
         if case let .prose(briefing, _, _) = renderPolicy { return briefing }
         return nil
     }
+}
+
+// MARK: - Tile attention (server 1.50)
+
+/// Why a tile moved forward in Home's row (`tiles.attention`), strongest
+/// first: the latest reading lies outside the person's target band, the past
+/// week moved clearly, or a reading arrived today. The server already ordered
+/// the row by it; the app only reads it.
+public enum DashboardTileAttention: String, Codable, Sendable, Hashable, CaseIterable {
+    case range, change, today
 }

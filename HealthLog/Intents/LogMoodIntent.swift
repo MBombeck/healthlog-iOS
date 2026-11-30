@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// **v0.10.0 W-Mood-B** — "Log my mood" Siri / Shortcuts intent.
+/// "Log my mood" Siri / Shortcuts intent.
 ///
 /// Records a single mood check-in through the **same** `MoodRepository.log`
 /// path the in-app capture sheet uses: optimistic server POST with an
@@ -38,11 +38,29 @@ struct LogMoodIntent: AppIntent {
         Summary("Log my mood as \(\.$level)")
     }
 
+    /// Test seam for the M12 outcome marker. Production never sets it.
+    @MainActor static var outcomeStoreOverride: WidgetMoodOutcomeStore?
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await SystemBudget.run { try await performInBudget() }
+    }
+
+    /// The intent's work. It runs in the system's time budget (``SystemBudget``),
+    /// so a write the system cancels stays queued.
+    @MainActor
+    private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
         let deps = IntentDependencies.resolve()
+        // M12 — the mood widget reads this marker, so a tap on a face shows
+        // its result before the app writes a new snapshot.
+        let outcomes = Self.outcomeStoreOverride ?? WidgetMoodOutcomeStore()
         guard IntentDependencies.isSignedIn(deps) else {
+            outcomes.record(score: level.score, kind: .notSaved)
             return .result(dialog: IntentCopy.signInRequired)
+        }
+        // A switched-off module records and answers nothing (``ModuleStateMirror``).
+        guard ModuleStateMirror().isEnabled(.mood) else {
+            return .result(dialog: IntentCopy.moduleOff(.mood))
         }
 
         do {
@@ -51,6 +69,7 @@ struct LogMoodIntent: AppIntent {
                 tags: [],
                 note: nil
             )
+            outcomes.record(score: level.score, kind: .recorded)
             return .result(
                 dialog: IntentDialog(
                     LocalizedStringResource(
@@ -64,8 +83,10 @@ struct LogMoodIntent: AppIntent {
             // will sync on the next app foreground (incl. a transient-refresh
             // 401 the repo durably enqueued). Tell the user it is saved
             // (not lost) so an offline log still feels reliable.
+            outcomes.record(score: level.score, kind: .queued)
             return .result(dialog: IntentCopy.queued(after: error))
         } catch {
+            outcomes.record(score: level.score, kind: .notSaved)
             return .result(dialog: IntentCopy.writeFailed)
         }
     }
@@ -119,7 +140,7 @@ enum MoodLevelAppEnum: String, AppEnum {
 
     /// HealthLog mood score (1…5) for the repository call.
     ///
-    /// Audit B-4 — `serverLevel` is built from a closed App-Intent enum that
+    /// `serverLevel` is built from a closed App-Intent enum that
     /// names five levels, so it is never the sentinel and the score always
     /// resolves; the fallback exists only to keep the type non-optional.
     var score: Int {

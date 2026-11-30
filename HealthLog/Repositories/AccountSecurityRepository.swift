@@ -42,30 +42,52 @@ public actor AccountSecurityRepository {
     ///   caller distinguishes a step-up rejection via ``SecurityStepUp/isRequired(_:)``;
     ///   everything else (wrong current password, too weak, breached, rate
     ///   limited) is server prose meant to be shown as-is.
+    ///
+    /// - Returns: the fresh token pair a server hands a Bearer caller with the
+    ///   change (healthlog-ios-#199, server 1.49.1 and later), `nil` from a
+    ///   server that does not. The change revokes every token of the account,
+    ///   this device's included, so the caller adopts the pair at once.
+    @discardableResult
     public func changePassword(
         current: String,
         new: String,
         confirm: String
-    ) async throws {
+    ) async throws -> AuthSession? {
         let body = ChangePasswordBody(
             currentPassword: current,
             newPassword: new,
             confirmPassword: confirm
         )
-        let req: APIRequest<EmptyPayload> = try .post(
+        let req: APIRequest<Data> = try .post(
             "/api/auth/password",
             body: body,
             maxRetries: 0,
             failFast: true
         )
-        try await api.sendVoid(req)
+        let (data, _) = try await api.download(req)
+        return Self.rotatedSession(in: data)
+    }
+
+    /// The token pair in a password-change answer (#199: `{ changed,
+    /// token, tokenExpiresAt, refreshToken, refreshTokenExpiresAt }`; the
+    /// refresh token only for a native caller that sent `X-Device-Id`, which
+    /// `APIClient` does on every request). A bearer alone is still adopted: the
+    /// old one is revoked either way. Anything else (`{ changed: true }` from
+    /// older servers, an unreadable body) is no pair, and the change itself
+    /// succeeded either way.
+    nonisolated static func rotatedSession(in data: Data) -> AuthSession? {
+        let decoder = JSONDecoder.hlDefault
+        let payload = (try? decoder.decode(APIEnvelope<NativeLoginResponse>.self, from: data))?.data
+            ?? (try? decoder.decode(NativeLoginResponse.self, from: data))
+        guard let payload, payload.token?.isEmpty == false else { return nil }
+        return try? payload.asAuthSession()
     }
 
     // MARK: - Native 2FA management (#57 — step-up elevation contract)
 
     //
     // Verified against server v1.32.9 on 2026-07-24, re-audited against v1.34.3
-    // on 2026-07-31 (CU-22): contract unchanged. Every mutation below carries a
+    // on 2026-07-31: contract unchanged. Every mutation below carries a
     // single-use step-up **elevation** in the `X-Step-Up` header — an explicit
     // per-call parameter, never global `APIClient` state, so an elevation can
     // never leak onto an unrelated request. All are interactive, rate-limited,

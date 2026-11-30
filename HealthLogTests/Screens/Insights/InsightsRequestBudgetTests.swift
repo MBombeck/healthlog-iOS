@@ -1,0 +1,144 @@
+// Hosts the real Insights tab in the test scene; the SPM library build has no
+// app scene and no hermetic fixtures.
+#if !SWIFT_PACKAGE && canImport(UIKit) && DEBUG
+
+    import Foundation
+    @testable import HealthLog
+    import SwiftUI
+    import Testing
+
+    /// **What Insights asks the server for, per screen event (#204).**
+    ///
+    /// The real ``InsightsContainerScreen`` on the ``ScreenBudgetRig``. The
+    /// test walks the events a person produces (open the tab, page to a
+    /// metric, page back, leave the tab and return, push a sub page and pop,
+    /// send the app to the background and bring it back) and counts the
+    /// requests each one costs.
+    ///
+    /// The contract: opening and a first visit cost a bounded number of
+    /// requests, and coming back to something that was just loaded costs
+    /// none. The numbers are printed (`INSIGHTS-BUDGET`), so a regression
+    /// names the route that came back.
+    @MainActor
+    @Suite("Insights request budget per screen event", .serialized, .mockURLSession)
+    struct InsightsRequestBudgetTests {
+        /// The most one landing on a metric may ask for. It builds the page
+        /// and its two neighbours, each with its series, its list, its range
+        /// comparison and its usual-range line.
+        static let firstVisitBudget = 18
+        /// The most the first opening of the tab may ask for, cold.
+        static let openBudget = 31
+
+        @Test("opening, paging, returning and foregrounding stay inside their request budgets")
+        func requestBudgetPerEvent() async throws {
+            let rig = try await ScreenBudgetRig { InsightsContainerScreen() }
+            defer { rig.tearDown() }
+            let router = rig.container.appRouter
+            let stage = rig.stage
+
+            let open = try await rig.measureOpen()
+            #expect(
+                open.requests.contains { $0.hasPrefix("GET /api/insights/comprehensive") },
+                "the overview never loaded: the harness did not reach the server"
+            )
+            let metrics: [MetricKind] = [.bloodPressure, .pulse, .sleep, .weight]
+            var firstVisits: [MetricKind: ScreenEventCost] = [:]
+            for kind in metrics {
+                firstVisits[kind] = try await rig.measure("first visit \(kind.rawValue)") {
+                    router.selectInsightsMetric(kind)
+                }
+            }
+            let backToOverview = try await rig.measure("back to overview") { router.requestInsightsRoot() }
+            let revisit = try await rig.measure("revisit bloodPressure") { router.selectInsightsMetric(.bloodPressure) }
+            _ = try await rig.measure("leave the tab") { stage.tab = 1 }
+            let tabReturn = try await rig.measure("return to the tab") { stage.tab = 0 }
+            _ = try await rig.measure("push timeline") { router.insightsPath.append(InsightsRoute.timeline) }
+            let pop = try await rig.measure("pop timeline") { router.insightsPath.removeLast() }
+            _ = try await rig.measure("background") { stage.phase = .background }
+            let foreground = try await rig.measure("foreground") { stage.phase = .active }
+            rig.printReport("INSIGHTS-BUDGET")
+
+            // Opening: bounded, and no route more than once. #204: the
+            // summaries slice has two readers (availability, and the recovery
+            // family with its own decoder and cache row); they share one
+            // request now.
+            #expect(open.requests.count <= Self.openBudget, "opening Insights asked \(open.requests.count) times")
+            #expect(open.repeated.isEmpty, "opening Insights asked twice for \(open.repeated)")
+            // The year of the mood relations is the answer without `?days`.
+            #expect(
+                !open.requests.contains { $0.contains("/api/mood/insights?days=365") },
+                "opening Insights asked for the mood year on its own"
+            )
+            // A first visit: bounded, no route twice.
+            for kind in metrics {
+                let cost = try #require(firstVisits[kind])
+                #expect(cost.requests.count <= Self.firstVisitBudget, "\(kind) asked \(cost.requests.count) times")
+                #expect(cost.repeated.isEmpty, "\(kind) asked twice for \(cost.repeated)")
+            }
+            #expect(
+                firstVisits.values.contains { $0.requests.contains { $0.contains("/api/measurements/series") } },
+                "no metric page loaded its series: the pager was not reached"
+            )
+            // Coming back to what was just loaded costs nothing.
+            #expect(backToOverview.requests.isEmpty, "back to the overview reloaded \(backToOverview.grouped)")
+            #expect(revisit.requests.isEmpty, "a visited page reloaded \(revisit.grouped)")
+            #expect(tabReturn.requests.isEmpty, "returning to the tab reloaded \(tabReturn.grouped)")
+            #expect(pop.requests.isEmpty, "popping a sub page reloaded \(pop.grouped)")
+            #expect(foreground.requests.isEmpty, "a short background reloaded \(foreground.grouped)")
+        }
+
+        /// #203 (server 1.50): the snapshot carries the score's pillars,
+        /// so the whole `/api/analytics` answer is no longer read for them.
+        @Test("a snapshot with pillars costs no /api/analytics read; without them the read stays")
+        func snapshotPillarsReplaceTheAnalyticsRead() async throws {
+            func analyticsReads(pillars: Bool) async throws -> Int {
+                let rig = try await ScreenBudgetRig(rewrite: pillars ? Self.addingPillars : nil) { InsightsContainerScreen() }
+                defer { rig.tearDown() }
+                let open = try await rig.measureOpen()
+                rig.printReport("INSIGHTS-BUDGET pillars \(pillars)")
+                #expect(rig.container.healthScoreStore.score != nil, "the score never loaded")
+                return open.requests.count { $0 == "GET /api/analytics" }
+            }
+            #expect(try await analyticsReads(pillars: false) == 1, "a 1.49 server reads the pillars from /api/analytics")
+            #expect(try await analyticsReads(pillars: true) == 0)
+        }
+
+        /// The snapshot fixture as server 1.50 sends it.
+        nonisolated static let addingPillars: @Sendable (String, Data) -> Data = { path, body in
+            guard path == "/api/dashboard/snapshot",
+                  var root = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] else { return body }
+            let rows: [[String: Any]] = [
+                ["id": "BLOOD_PRESSURE", "label": "Blutdruck", "value": 82, "reason": NSNull(), "reasonCode": NSNull()],
+                ["id": "ACTIVITY", "label": "Aktivität", "value": 64, "reason": NSNull(), "reasonCode": NSNull()],
+                ["id": "SLEEP", "label": "Schlaf", "value": NSNull(), "reason": "Nicht erfasst", "reasonCode": "not_tracked"]
+            ]
+            func inject(_ object: inout [String: Any]) {
+                guard var score = object["healthScore"] as? [String: Any] else { return }
+                score["pillars"] = rows
+                object["healthScore"] = score
+            }
+            if var data = root["data"] as? [String: Any] {
+                inject(&data)
+                root["data"] = data
+            } else {
+                inject(&root)
+            }
+            return (try? JSONSerialization.data(withJSONObject: root)) ?? body
+        }
+
+        @Test("a data change opens the loads again: the page is not frozen")
+        func dataChangeReloads() async throws {
+            let rig = try await ScreenBudgetRig { InsightsContainerScreen() }
+            defer { rig.tearDown() }
+            let stage = rig.stage
+            _ = try await rig.measureOpen()
+            _ = try await rig.measure("leave the tab") { stage.tab = 1 }
+            await rig.container.swr.invalidate([.insightsComprehensive])
+            let tabReturn = try await rig.measure("return after a change") { stage.tab = 0 }
+            rig.printReport("INSIGHTS-BUDGET change")
+            #expect(!tabReturn.requests.isEmpty, "after a data change nothing was read again on return")
+            #expect(tabReturn.repeated.isEmpty, "the reload asked twice for \(tabReturn.repeated)")
+        }
+    }
+
+#endif

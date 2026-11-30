@@ -10,10 +10,10 @@ extension AppContainer {
     /// `AppContainer` (this just feeds them) so call-sites are unchanged.
     struct IntegrationStoresBundle {
         let passkeyManagement: PasskeyManagementStore
-        /// Parity 2.2 — active sessions. Grouped with the passkey store because
+        /// Active sessions. Grouped with the passkey store because
         /// both back the same account-security surface.
         let sessions: SessionsStore
-        /// Parity 2.3 — forced second-factor enrolment gate.
+        /// Forced second-factor enrolment gate.
         let mfaEnrollmentGate: MfaEnrollmentGateStore
         let withings: WithingsIntegrationStore
         let whoop: WhoopIntegrationStore
@@ -41,6 +41,7 @@ extension AppContainer {
         sessionsRepo: SessionsRepository,
         accountSecurityRepo: AccountSecurityRepository,
         mfaEnrollmentRepo: MfaEnrollmentRepository,
+        mfaEnrollmentHold: MfaEnrollmentHoldControl = .none,
         withingsRepo: WithingsRepository,
         whoopRepo: WhoopRepository,
         whoopBaseURL: URL?,
@@ -66,7 +67,7 @@ extension AppContainer {
                 repo: sessionsRepo,
                 serverVersion: { try await accountSecurityRepo.serverVersion() }
             ),
-            mfaEnrollmentGate: MfaEnrollmentGateStore(repo: mfaEnrollmentRepo),
+            mfaEnrollmentGate: MfaEnrollmentGateStore(repo: mfaEnrollmentRepo, hold: mfaEnrollmentHold),
             withings: WithingsIntegrationStore(repo: withingsRepo),
             // WHOOP connect runs in an in-app `ASWebAuthenticationSession` (B5
             // cookie round-trip — open `/api/whoop/connect` itself as the start URL).
@@ -83,7 +84,7 @@ extension AppContainer {
             fitbit: FitbitIntegrationStore(repo: fitbitRepo),
             strava: StravaIntegrationStore(repo: stravaRepo),
             nightscout: NightscoutIntegrationStore(repo: nightscoutRepo),
-            // v0.8.0 W11 — avatar store. `refreshProfile` re-loads the user
+            // Avatar store. `refreshProfile` re-loads the user
             // profile after an upload / delete so the new `avatarUrl` (with the
             // flipped `?v=` cache-buster) propagates to the display surfaces.
             avatar: AvatarStore(
@@ -93,5 +94,20 @@ extension AppContainer {
                 }
             )
         )
+    }
+}
+
+extension AppContainer {
+    /// Server 1.50 — `APIClient` → ``MfaEnrollmentGateStore``: the first
+    /// `403 auth.mfa.enrollment_required` of a session raises the gate on the
+    /// same tick, wherever it came from (refresh, a sync pass, a screen).
+    /// Detached because the client is an actor and the store `@MainActor`;
+    /// idempotent on the client side (`setMfaEnrollmentHandler` overwrites).
+    static func wireMfaEnrollmentHold(apiClient: APIClient, gate: MfaEnrollmentGateStore) {
+        Task.detached { [gate] in
+            await apiClient.setMfaEnrollmentHandler { @Sendable [weak gate] in
+                await gate?.syncWithHold()
+            }
+        }
     }
 }

@@ -76,6 +76,19 @@ struct EcgStoreTests {
         #expect(!store.loadFailed, "a gate is not a failure")
     }
 
+    @Test("Z3: a failed first read does not settle the session, the next load opens the gate")
+    func failedReadLoadsAgain() async {
+        let store = makeStore()
+        respond(#"{"data":null,"error":{"message":"boom","code":"internal"}}"#, status: 500)
+        await store.load()
+        #expect(store.loadFailed)
+        #expect(!store.hasSettledOnce)
+        respond(twoRecordings)
+        await store.load()
+        #expect(store.hasRecordings)
+        #expect(!store.loadFailed)
+    }
+
     @Test("a recording without a waveform is NOT openable (no dead push)")
     func waveformlessRowNotOpenable() async {
         let store = makeStore()
@@ -130,7 +143,7 @@ struct EcgStoreTests {
             "Keine Anzeichen von Vorhofflimmern"
         ].contains(label))
         // …and it is never shown without naming the device as its author.
-        // 1.4 B2: the attribution is the footer under the result (the same
+        // The attribution is the footer under the result (the same
         // sentence on the list and the detail), not a second line restating it.
         let attribution = String(localized: "insights.ecg.disclaimer")
         #expect(

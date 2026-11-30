@@ -20,9 +20,8 @@ extension HLDashboardTile {
     /// omitted (it already sits on the headline) — matching the web tile, whose
     /// avg sub-rows render the bare number.
     var averagesRow: some View {
-        Text(averagesText)
-            .font(.hlCaption)
-            .foregroundStyle(HLText.tertiary)
+        Text(averagesAttributed)
+            .hlText(.rowSubtitle)
             .lineLimit(1)
             .minimumScaleFactor(0.8)
             .monospacedDigit()
@@ -34,6 +33,36 @@ extension HLDashboardTile {
         // Interpolated into one localized resource so the "·" separator + the
         // two windows translate as a unit (no fragment concatenation).
         String(localized: "7d \(formattedAverage(avg7)) · 30d \(formattedAverage(avg30))")
+    }
+
+    /// The comparison line with each mean in the colour of the band the
+    /// server gave it (1.50). The server's line says it in words, for the
+    /// eye and for VoiceOver (``deviationSpokenClause``).
+    private var averagesAttributed: AttributedString {
+        var text = AttributedString(averagesText)
+        var cursor = text.startIndex
+        for (value, verdict) in [(avg7, deviation.avg7), (avg30, deviation.avg30)] {
+            guard let range = text[cursor...].range(of: formattedAverage(value)) else { continue }
+            if let color = verdict?.band?.color { text[range].foregroundColor = color }
+            cursor = range.upperBound
+        }
+        return text
+    }
+
+    /// The server's line in the band's colour: under the value, in the row
+    /// and in the full tile alike.
+    func deviationLine(_ label: String, color: Color?) -> some View {
+        Text(label)
+            .foregroundStyle(color ?? HLText.secondary)
+            .hlText(.rowSubtitle)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("tile.\(metric.kind.rawValue).deviation")
+    }
+
+    /// The same words for VoiceOver, before the averages.
+    var deviationSpokenClause: String {
+        deviation.line.map { " " + $0 + "." } ?? ""
     }
 
     /// Formats one average through the headline's `formatScalar` (unit-aware),
@@ -54,8 +83,7 @@ extension HLDashboardTile {
             parts.append(String(localized: "30-day avg \(formatScalar(avg30))"))
         }
         if let targetBand {
-            let pct = min(100, max(0, targetBand.pctInRange))
-            parts.append(String(localized: "\(pct) of 30 days in target range"))
+            parts.append(RangeBand.spokenShare(pct: targetBand.pctInRange))
         }
         guard !parts.isEmpty else { return "" }
         return " " + parts.joined(separator: ". ") + "."

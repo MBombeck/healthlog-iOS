@@ -5,7 +5,7 @@ import Testing
 
 // swiftlint:disable force_unwrapping force_try
 
-/// W-INTEGRITY-WRITEPATH G-9 — the recovery open path must distinguish a
+/// The recovery open path must distinguish a
 /// transient/locked open failure (FAIL SOFT, destroy nothing) from genuine
 /// corruption (MOVE ASIDE by rename, never `rm`), so a `BGProcessingTask` wake
 /// before first unlock can't irreversibly delete un-synced writes.
@@ -43,6 +43,49 @@ struct OutboxRecoveryMoveAsideTests {
         try Data("this is not a valid sqlite database".utf8).write(to: url)
         let result = ModelContainerRecovery.classifyOpenFailure(OpenFailure(), storeURL: url)
         #expect(result == .corrupt)
+    }
+
+    // MARK: - M7 (1.7): corrupt only when the contents are provably unreadable
+
+    /// A file that starts like every SQLite database.
+    private func sqliteLookingStore() throws -> URL {
+        let url = try tempStoreURL()
+        var bytes = Data("SQLite format 3\u{0}".utf8)
+        bytes.append(Data(repeating: 0, count: 84))
+        try bytes.write(to: url)
+        return url
+    }
+
+    @Test("M7: busy (5) and full disk (13) on a readable SQLite file are transient; the file keeps its name", arguments: [5, 13])
+    func busyOrFullIsTransient(code: Int) throws {
+        let url = try sqliteLookingStore()
+        let error = NSError(domain: "NSSQLiteErrorDomain", code: code)
+        let wrapped = NSError(domain: NSCocoaErrorDomain, code: 134_060, userInfo: [NSUnderlyingErrorKey: error])
+
+        #expect(ModelContainerRecovery.classifyOpenFailure(error, storeURL: url) == .transient)
+        #expect(ModelContainerRecovery.classifyOpenFailure(wrapped, storeURL: url) == .transient)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test("M7: any other open failure on a readable SQLite file is transient (a schema from a newer build, a migration race)")
+    func unknownFailureOnSQLiteIsTransient() throws {
+        let url = try sqliteLookingStore()
+        #expect(ModelContainerRecovery.classifyOpenFailure(OpenFailure(), storeURL: url) == .transient)
+        let incompatible = NSError(domain: NSCocoaErrorDomain, code: 134_100)
+        #expect(ModelContainerRecovery.classifyOpenFailure(incompatible, storeURL: url) == .transient)
+    }
+
+    @Test("M7: SQLite corruption (11) or not-a-database (26) is corrupt")
+    func corruptionCodesAreCorrupt() throws {
+        let url = try sqliteLookingStore()
+        for code in [11, 26] {
+            let error = NSError(
+                domain: NSCocoaErrorDomain,
+                code: 259,
+                userInfo: [NSUnderlyingErrorKey: NSError(domain: "NSSQLiteErrorDomain", code: code)]
+            )
+            #expect(ModelContainerRecovery.classifyOpenFailure(error, storeURL: url) == .corrupt)
+        }
     }
 
     // MARK: - moveAsideCorruptStore

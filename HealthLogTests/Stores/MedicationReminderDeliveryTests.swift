@@ -1,4 +1,4 @@
-// N1 — `notificationPrefs.medication.clientManaged` was never written.
+// `notificationPrefs.medication.clientManaged` was never written.
 //
 // `NotificationsRepository.setMedicationClientManaged` existed since CU-20 and
 // had no caller, so on an instance that can reach the App Store app over APNs
@@ -517,6 +517,10 @@
             let container = try makeContainer(requests: requests, authorized: true)
 
             await container.authStore.logout()
+            // BUGHUNT-2-AUTH 4 (25.11.): the revoke follows the local wipe on a
+            // detached task, so `logout()` returns before it is sent. Reading the
+            // log without waiting raced it and lost under a loaded parallel run.
+            await container.authStore.auth.revokeTask?.value
 
             let paths = requests.items.map { "\($0.method) \($0.path)" }
             let release = try #require(paths.firstIndex(of: "PATCH \(Self.prefsPath)"))

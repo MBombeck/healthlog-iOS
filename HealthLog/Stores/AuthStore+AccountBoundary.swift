@@ -38,6 +38,11 @@ final class AuthAccountBoundaryTransition {
         owner == .deletedAccount
     }
 
+    /// Nobody holds the boundary and nobody waits for it.
+    var isIdle: Bool {
+        owner == nil && waiters.isEmpty
+    }
+
     /// Returns explicit ownership. A cancelled queued task completes with
     /// `false`; only a `true` result may install a matching `defer release`.
     func acquireOwnership(_ requestedOwner: Owner) async -> Bool {
@@ -112,8 +117,23 @@ extension AuthStore {
         accountBoundaryTransition.release(.deletedAccount)
     }
 
+    /// Takes the account boundary and lets the previous sign-out finish
+    /// talking to the server first.
+    ///
+    /// A sign-out wipes the device and sends its revoke afterwards, without
+    /// waiting for the answer (Befund 4, BUGHUNT-2-AUTH), so the revoke
+    /// outlives the boundary the sign-out held. Whatever crosses the boundary
+    /// next waits for it here: a sign-in that reached the server before the
+    /// revoke met an account still signed in on this device (`409
+    /// devices.register.signed_in_elsewhere` for the new account's
+    /// registration), and a revoke built after that sign-in carried the new
+    /// account's bearer. The revoke is fail-fast and never retried, so the
+    /// wait ends at once without a network and after its timeout at the
+    /// latest. The sign-out itself still waits for nothing.
     func beginAuthenticationTransition() async -> Bool {
-        await accountBoundaryTransition.acquireOwnership(.authentication)
+        guard await accountBoundaryTransition.acquireOwnership(.authentication) else { return false }
+        await auth.revokeTask?.value
+        return true
     }
 
     func finishAuthenticationTransition() {

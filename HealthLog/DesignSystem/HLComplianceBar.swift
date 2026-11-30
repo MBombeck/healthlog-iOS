@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shared medication-compliance bar primitive — **FW1-C (M6).**
+/// Shared medication-compliance bar primitive — **FW1-C.**
 ///
 /// `ComplianceBand` (DesignSystem/ComplianceBand.swift) already unified the
 /// *colour/threshold* contract across the three med surfaces. But the *bar
@@ -15,8 +15,9 @@ import SwiftUI
 /// This primitive owns the one canonical geometry so the two call-sites can
 /// never drift again:
 ///
-/// - **Label row:** `hlCaption` label (secondary) + `hlCaption`-semibold
-///   `"<rate> %"` value (primary, monospaced-digit).
+/// - **Label row:** a fact pair in the roles of ``HLFactRow`` (row title and
+///   row value), so the bar reads as one more
+///   fact row of the card it stands in, with its track underneath.
 /// - **Track:** 6pt-tall capsule, `HLColor.backgroundEleva` empty tone
 ///   (the DRIFT-8 convergence token), `ComplianceBand`-coloured fill, animated
 ///   on `rate` at the shared 0.4 s tempo.
@@ -40,17 +41,27 @@ public struct HLComplianceBar: View {
         ComplianceBand.band(forPercent: rate).color
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// From the accessibility sizes on the rate stands under its label, as
+    /// in ``HLFactRow``, so the label is never squeezed into syllables.
+    public nonisolated static func stacks(at typeSize: DynamicTypeSize) -> Bool {
+        typeSize.isAccessibilitySize
+    }
+
     public var body: some View {
         VStack(alignment: .leading, spacing: HLSpace.xs) {
-            HStack {
-                Text(label)
-                    .font(.hlCaption)
-                    .foregroundStyle(HLText.secondary)
-                Spacer(minLength: HLSpace.sm)
-                Text(HLNumberFormat.percent(rate))
-                    .font(.hlCaption.weight(.semibold))
-                    .foregroundStyle(HLText.primary)
-                    .monospacedDigit()
+            if Self.stacks(at: dynamicTypeSize) {
+                VStack(alignment: .leading, spacing: HLSpace.xxs) {
+                    labelText
+                    rateText
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: HLSpace.sm) {
+                    labelText
+                    Spacer(minLength: HLSpace.sm)
+                    rateText
+                }
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
@@ -79,6 +90,17 @@ public struct HLComplianceBar: View {
             label,
             rate
         )))
+    }
+
+    private var labelText: some View {
+        Text(label)
+            .hlText(HLFactRow.labelRole)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var rateText: some View {
+        Text(HLNumberFormat.percent(rate))
+            .hlText(HLFactRow.valueRole)
     }
 
     private func bandTick(at fraction: CGFloat, width: CGFloat) -> some View {

@@ -1,6 +1,6 @@
 import Foundation
 
-// Phase 07 / Plan 07-04 — the acceptance gate for `POST /api/measurements/batch`.
+// The acceptance gate for `POST /api/measurements/batch`.
 //
 // Split out of `MeasurementBatchUploader.swift` because three production paths
 // now run it and only one of them is the uploader: the online batch POST, the
@@ -29,7 +29,7 @@ public struct MeasurementBatchAcceptanceError: Error, Sendable, Equatable, Custo
 
 /// Exact indexed, reason-aware acceptance gate for `POST /api/measurements/batch`.
 ///
-/// **Phase 07 / Plan 07-04.** HTTP 200 proves that the envelope arrived, nothing
+/// HTTP 200 proves that the envelope arrived, nothing
 /// more. This gate is the only place that decides whether a posted index carried
 /// terminal evidence, and it is deliberately fail-closed: a row this build cannot
 /// classify holds the cursor rather than being assumed accepted.
@@ -71,14 +71,40 @@ public enum MeasurementBatchAcceptance {
         /// X4 (v1.43, #138) — an hourly `stats:` row whose `startDate` is
         /// not the start of that local hour in the account's zone.
         public static let hourBucketMisaligned = "hour_bucket_misaligned"
-        /// X4 — an hourly row for a type or source the hour form does not take.
+        /// An hourly row for a type or source the hour form does not take.
         public static let hourBucketUnsupportedType = "hour_bucket_unsupported_type"
-        /// X4 — an hourly row more than 400 days back.
+        /// An hourly row more than 400 days back.
         public static let hourBucketTooOld = "hour_bucket_too_old"
         /// A2 (1.4, server v1.42) — a `duplicate` whose hour (heart rate, HRV,
         /// SpO2 after 90 days) or day (the mean types after 36 hours) the server
         /// has already folded into a `stats:` row (`folded-window.ts`).
         public static let foldedWindow = "folded_window"
+        /// Server 1.49.0 — the person deleted this Apple Health row in
+        /// HealthLog (web, the app's own delete, MCP). The re-post is refused
+        /// for as long as the tombstone lives; nothing is written.
+        public static let deletedInHealthLog = "deleted_in_healthlog"
+        /// Server 1.49.0 — a `stats:` row whose `computedAt` is older than the
+        /// stored one (another device summed the day later). The newer value
+        /// stays.
+        public static let stale = "stale"
+        /// The sample ends more than five minutes after the server's clock
+        /// (`isPlausibleEntryInstant`). The rest of the batch is stored.
+        public static let implausibleTimestamp = "implausible_timestamp"
+        /// A `stats:HKQuantityTypeIdentifierHeartRate:` bucket id with a
+        /// malformed suffix.
+        public static let malformedHeartRateBucketID = "malformed_hr_bucket_id"
+    }
+
+    /// Skips the server calls final and that say nothing is wrong with the
+    /// row: it is simply not wanted. Such a row is dropped. It is terminal for
+    /// the cursor and it is never written to the skip register, because the
+    /// register offers its rows again with every build and the answer would be
+    /// the same each time.
+    public static let droppedSkipReasons: Set<String> = [Reason.deletedInHealthLog, Reason.stale]
+
+    /// `true` for a skip the caller drops instead of registering.
+    public static func isDropped(skipReason reason: String?) -> Bool {
+        reason.map(droppedSkipReasons.contains) ?? false
     }
 
     /// The prefix of a mutable daily-statistics upsert identity
@@ -110,17 +136,30 @@ public enum MeasurementBatchAcceptance {
         /// separately (see `HealthSampleConsumption`), which keeps a page of 500
         /// from retrying because one row named a type the server cannot map yet.
         ///
-        /// X4 (1.3) — the three hour-bucket reasons are deterministic refusals
+        /// The three hour-bucket reasons are deterministic refusals
         /// of one row (the same row re-sent is skipped the same way), so they
         /// are terminal too. Holding them would re-post a misaligned hour on
         /// every sweep.
+        ///
+        /// `deleted_in_healthlog` and `stale` (server 1.49.0) are final by
+        /// contract. Before they were listed, one such row held its whole page,
+        /// parked it in the outbox for good and counted against the uploader's
+        /// backoff.
         public static let deployedMeasurementRoute = Policy(terminalSkipReasons: [
             Reason.unmappableIdentifier,
             Reason.valueOutOfRange,
             Reason.unstableExternalId,
             Reason.hourBucketMisaligned,
             Reason.hourBucketUnsupportedType,
-            Reason.hourBucketTooOld
+            Reason.hourBucketTooOld,
+            Reason.deletedInHealthLog,
+            Reason.stale,
+            // M1 (1.7): refusals of the one row, the rest of the page is
+            // stored. Held, one future-dated sample kept its page of 500 in the
+            // outbox for good; terminal, it goes to the skip register with its
+            // reason and is offered again later (a late server clock heals).
+            Reason.implausibleTimestamp,
+            Reason.malformedHeartRateBucketID
         ])
     }
 

@@ -5,13 +5,16 @@
     @testable import HealthLog
     import Testing
 
-    /// #113 — the skip register holds health values of the signed-in account;
-    /// every logout reason removes them, like every other account-bound store.
+    /// The skip register holds health values of the signed-in account. M9
+    /// (1.7): it goes with the outbox. A sign-out or an expired session keeps
+    /// it (rows carry their owner, the account's cursors stay, so a sign-in of
+    /// the same account offers them again); account deletion and a server
+    /// switch remove it.
     @MainActor
     @Suite("Skip register logout wipe (#113)", .serialized)
     struct SkipRegisterLogoutWipeTests {
         @Test(
-            "performFullLocalLogout empties the skip register for every reason",
+            "performFullLocalLogout keeps the skip register with the outbox and the cursors",
             arguments: [LogoutReason.userInitiated, .tokenExpired, .accountDeleted, .switchServer]
         )
         func logoutEmptiesTheRegister(reason: LogoutReason) async throws {
@@ -34,7 +37,7 @@
                 endDate: Date(timeIntervalSince1970: 1_726_300_800),
                 externalId: "logout-wipe-\(reason)"
             )
-            // INT-A — nutrient refusals live in the same register and go too.
+            // Nutrient refusals live in the same register and go too.
             let nutrient = NutrientIntakeEntryDTO(day: "2026-09-14", nutrient: .zinc, unit: "mg", amount: 999_999)
             try await HealthKitSkippedRowRegister.shared.record(
                 [
@@ -48,7 +51,12 @@
 
             await container.performFullLocalLogout(reason: reason)
 
-            #expect(await HealthKitSkippedRowRegister.shared.count(ownerID: "account-a") == 0)
+            if reason.clearsOutbox {
+                #expect(await HealthKitSkippedRowRegister.shared.count(ownerID: "account-a") == 0)
+            } else {
+                #expect(await HealthKitSkippedRowRegister.shared.count(ownerID: "account-a") >= 2, "kept for the same account")
+                try await HealthKitSkippedRowRegister.shared.clearAll()
+            }
         }
     }
 

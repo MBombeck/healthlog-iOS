@@ -38,11 +38,11 @@ struct CorrelationsDiscoveryRepositoryTests {
             {"data":{
               "discovered":[
                 {"behaviour":"TIME_IN_DAYLIGHT","outcome":"SLEEP_DURATION","n":34,
-                 "r":0.41,"pValue":0.012,"qValue":0.06,
+                 "r":0.41,"pValue":0.012,"qValue":0.06,"shrunkR":0.32,"tier":"moderate",
                  "interpretation":"On days with more time in daylight, sleep duration the next day tended to be longer.",
                  "lagDays":1},
                 {"behaviour":"MOOD","outcome":"HEART_RATE_VARIABILITY","n":28,
-                 "r":-0.33,"pValue":0.04,"qValue":0.09,
+                 "r":-0.33,"pValue":0.04,"qValue":0.09,"shrunkR":-0.31,"tier":"moderate",
                  "interpretation":"Lower mood days tended to precede lower HRV the next day.",
                  "lagDays":1}
               ],
@@ -64,6 +64,7 @@ struct CorrelationsDiscoveryRepositoryTests {
         #expect(daylight.qValue == 0.06)
         #expect(daylight.lagDays == 1)
         #expect(daylight.direction == .positive)
+        // M5: the strength word is the server's tier, carried as sent.
         #expect(daylight.strength == .moderate)
         let mood = try #require(dto.discovered.first { $0.behaviour == "MOOD" })
         // Sign of r drives direction — descriptive, never causal.
@@ -106,7 +107,7 @@ struct CorrelationsDiscoveryRepositoryTests {
 
     @Test("fetch — 403 + assistant.disabled.correlations → nil (P10 graceful hide)")
     func fetch403AssistantDisabledIsNil() async throws {
-        // v0141 W-DATAPARITY (P10): `requireAssistantSurface("correlations")`
+        // `requireAssistantSurface("correlations")`
         // answers a disabled surface with `403` +
         // `errorCode: "assistant.disabled.correlations"`. `correlations` is not a
         // known iOS `FeatureFlag` surface, so `APIClient` surfaces it as
@@ -151,8 +152,8 @@ struct CorrelationsDiscoveryRepositoryTests {
     }
 
     @MainActor
-    @Test("store — orders strongest association first (|r| descending)")
-    func storeOrdersStrongestFirst() async {
+    @Test("store — keeps the server's order (shrunk r), no re-sort by raw |r|")
+    func storeKeepsServerOrder() async {
         let repo = CorrelationsDiscoveryRepository(api: makeAPI())
         MockURLProtocol.install { req in
             let body = Data(#"""
@@ -171,9 +172,10 @@ struct CorrelationsDiscoveryRepositoryTests {
         let store = CorrelationsDiscoveryStore(repo: repo, patterns: PatternsRepository(api: makeAPI()))
         await store.load()
         #expect(store.hasContent)
-        // |0.55| > |-0.22| → daylight leads.
-        #expect(store.presentable.first?.behaviour == "TIME_IN_DAYLIGHT")
-        #expect(store.presentable.last?.behaviour == "MOOD")
+        // The server ranks by the sample-size-shrunk r; the higher raw |r| of
+        // daylight must not pull it ahead (M5).
+        #expect(store.presentable.first?.behaviour == "MOOD")
+        #expect(store.presentable.last?.behaviour == "TIME_IN_DAYLIGHT")
     }
 
     @Test("block — headline is descriptive, never causal")

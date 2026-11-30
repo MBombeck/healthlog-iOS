@@ -1,6 +1,6 @@
 import Foundation
 
-/// **X4 (1.3, #138 / #77)** — the hourly backfill a pass hands its history
+/// The hourly backfill a pass hands its history
 /// budget to. A separate protocol, so the day-total seam and its test stubs
 /// stay as they are; ``HealthKitStatisticsSyncCoordinator`` is the only
 /// production conformer.
@@ -11,7 +11,7 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
 
 #if canImport(HealthKit)
 
-    /// **X4 — hourly `stats:` rows for the four summed types.**
+    /// **Hourly `stats:` rows for the four summed types.**
     ///
     /// Two halves, both behind the server's `features.cumulativeHourBuckets`
     /// (``KnownServerVersion/supports(_:defaults:)``). Against any other server
@@ -38,8 +38,7 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
         nonisolated static let hourlyBackfillDayOffsets = Array(2 ..< 30)
 
         func hourlyGateOpen() -> Bool {
-            featureFlags.isEnabled(.enableDailyStats)
-                && KnownServerVersion.supports(.cumulativeHourBuckets, defaults: defaultsProvider())
+            KnownServerVersion.supports(.cumulativeHourBuckets, defaults: defaultsProvider())
         }
 
         // MARK: - Live
@@ -65,7 +64,7 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
             let changed = ledger.changedRows(read.rows.filter { openKeys.contains($0.dayKey) })
             var outcome: HourlyStatsOutcome = read.failedTypes > 0 ? .queryFailed : .upToDate
             if !changed.isEmpty {
-                if await postHours(changed, requiring: lease) {
+                if await postHours(changed, requiring: lease, computedAt: now) {
                     ledger.remember(changed)
                     ledger.lastLiveUploadAt = now
                     if outcome != .queryFailed { outcome = .uploaded }
@@ -177,16 +176,22 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
         /// One batch through the shared uploader (same throttle, backoff,
         /// idempotency key and acceptance gate as every measurement batch).
         /// `true` only when every row landed terminally for the same account.
-        /// SYNC-TRIG (1.5) — `asBackfill` marks the batch on the upload call.
+        /// `asBackfill` marks the batch on the upload call. `computedAt` is when
+        /// the hours were summed (``HealthKitStatsComputedAt``); a history
+        /// batch names none and is stamped as it is sent.
         func postHours(
             _ rows: [HealthKitHourlyStatRow],
             requiring lease: HealthSyncAuthenticatedLease,
-            asBackfill: Bool = false
+            asBackfill: Bool = false,
+            computedAt: Date? = nil
         ) async -> Bool {
             do {
                 try lease.requireCurrent()
                 let authLease = try await uploader.captureAuthenticationLeaseIfConfigured()
-                _ = try await uploader.upload(rows.map(\.entry), requiring: authLease, asBackfill: asBackfill)
+                let stamp = computedAt ?? clock()
+                let defaults = defaultsProvider()
+                let entries = rows.map { HealthKitStatsComputedAt.stamp($0.entry, computedAt: stamp, defaults: defaults) }
+                _ = try await uploader.upload(entries, requiring: authLease, asBackfill: asBackfill)
                 try lease.requireCurrent()
                 return true
             } catch {

@@ -110,7 +110,7 @@ struct HealthScoreStoreTests {
         // Network handler must NEVER be hit while offline.
         nonisolated(unsafe) var hits = 0
         MockURLProtocol.install { request in
-            // CU-07: the handler is process-global — `hits == 0` only holds as an
+            // The handler is process-global — `hits == 0` only holds as an
             // assertion if a parallel suite's request cannot raise it.
             if request.targets("/api/dashboard/snapshot") { hits += 1 }
             return (Self.ok(request), Data(Self.snapshotJSON.utf8))
@@ -139,6 +139,27 @@ struct HealthScoreStoreTests {
         #expect(store.lastFetched == nil)
         #expect(store.error == nil)
         #expect(store.isShowingStaleCache == false)
+    }
+
+    @Test("loadHistory keeps the course the score-history route sends, through the real client")
+    @MainActor
+    func historyThroughTheClient() async {
+        let (api, _) = makeAPIClient()
+        MockURLProtocol.install { request in
+            #expect(request.url?.path == "/api/insights/score-history")
+            return (Self.ok(request), Data(Self.historyJSON.utf8))
+        }
+        let store = HealthScoreStore(repo: AnalyticsRepository(api: api))
+        await store.loadHistory()
+        // Four stored days, oldest first: enough for the course on the score's page.
+        #expect(store.history == [58, 60, 61, 62])
+        #expect(ScoreDetailModel.health(HealthScore(score: 62, band: .yellow, delta: nil), report: nil, history: store.history).course?
+            .series == [
+                58,
+                60,
+                61,
+                62
+            ])
     }
 
     @Test("CacheKey.healthScore has 60s staleAfter (SWR TTL contract)")
@@ -174,6 +195,17 @@ struct HealthScoreStoreTests {
             headerFields: ["Content-Type": "application/json"]
         )!
     }
+
+    /// `/api/insights/score-history?score=HEALTH_SCORE&days=30` as beta-day
+    /// (server 1.50) answered build 328: four days, out of order on purpose.
+    private static let historyJSON = """
+    {"data":{"score":"HEALTH_SCORE","days":30,"points":[
+      {"day":"2026-11-25","value":62,"seamBreak":false},
+      {"day":"2026-11-22","value":58,"seamBreak":false},
+      {"day":"2026-11-23","value":60,"seamBreak":false},
+      {"day":"2026-11-24","value":61,"seamBreak":false}],
+     "band":null},"error":null}
+    """
 
     /// Production-shape envelope from `/api/dashboard/snapshot` — the flat
     /// `healthScore` DTO rides on the snapshot slot since server v1.34.0

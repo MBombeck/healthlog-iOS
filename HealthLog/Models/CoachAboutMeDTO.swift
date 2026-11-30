@@ -18,7 +18,7 @@ import Foundation
 // (`CoachAboutMeWrite.aboutMe` is a non-optional `String` that is always sent,
 // and neither `CoachAboutMeStore.save()` nor `AboutMeScreen` gates on it).
 //
-// **PUT concurrency (CU-20 / #69):** the write carries `baseUpdatedAt` — see
+// **PUT concurrency:** the write carries `baseUpdatedAt` — see
 // `CoachAboutMeRepository.update(_:)`. This route is the only one of the eight
 // guarding its OWN column (`UserHealthProfile.updatedAt`) rather than the
 // shared `User.updatedAt`.
@@ -85,6 +85,53 @@ public struct CoachAboutMeWrite: Encodable, Sendable, Equatable {
         self.allergies = allergies
         self.coachFocus = coachFocus
     }
+}
+
+/// M8 (bughunt 6): the fields the person actually changed, and only those.
+/// The server leaves an omitted field untouched, so a field edited on the web
+/// meanwhile survives a save from the app.
+public struct CoachAboutMeFieldChanges: Encodable, Sendable, Equatable {
+    public var aboutMe: String?
+    public var conditions: String?
+    public var allergies: String?
+    public var coachFocus: String?
+
+    public init(aboutMe: String? = nil, conditions: String? = nil, allergies: String? = nil, coachFocus: String? = nil) {
+        self.aboutMe = aboutMe
+        self.conditions = conditions
+        self.allergies = allergies
+        self.coachFocus = coachFocus
+    }
+
+    /// The changes from `base` to `draft`, field by field.
+    public init(from base: CoachAboutMeWrite, to draft: CoachAboutMeWrite) {
+        aboutMe = draft.aboutMe == base.aboutMe ? nil : draft.aboutMe
+        conditions = draft.conditions == base.conditions ? nil : draft.conditions
+        allergies = draft.allergies == base.allergies ? nil : draft.allergies
+        coachFocus = draft.coachFocus == base.coachFocus ? nil : draft.coachFocus
+    }
+
+    public var isEmpty: Bool {
+        aboutMe == nil && conditions == nil && allergies == nil && coachFocus == nil
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case aboutMe, conditions, allergies, coachFocus
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encodeIfPresent(aboutMe, forKey: .aboutMe)
+        try c.encodeIfPresent(conditions, forKey: .conditions)
+        try c.encodeIfPresent(allergies, forKey: .allergies)
+        try c.encodeIfPresent(coachFocus, forKey: .coachFocus)
+    }
+}
+
+/// M8: a guarded save lost the race. Nothing was written; `fresh` is the
+/// current state the editor rebases on.
+public struct CoachAboutMeConflict: Error, Sendable {
+    public let fresh: CoachAboutMeDTO
 }
 
 // MARK: - Clarifying-question loop (server v1.16.4 / v1.16.8 — COACH-3)

@@ -20,15 +20,15 @@ import Observation
 /// gate went in server v1.38.24, the module gate in v1.39, and the app gates the
 /// page on the recordings alone (an older server's `403` still reads as
 /// "gated") — the call site
-/// additionally gates on a cloud surface being available so nothing appears in
-/// standalone / no-server.
+/// additionally gates on a cloud surface being available so nothing appears without
+/// a server.
 @MainActor
 @Observable
 public final class EcgStore {
     /// The decoded recording list, or `nil` when the read is gated / absent.
     public private(set) var list: EcgListDTO?
     public private(set) var isLoading: Bool = false
-    /// `true` once a load has settled at least once this session.
+    /// `true` once a load has had an answer (records or a gate) this session.
     public private(set) var hasSettledOnce: Bool = false
     /// `true` when the last read threw a genuine transport error. A gate is not
     /// a failure and never sets this.
@@ -74,13 +74,14 @@ public final class EcgStore {
 
     private func fetch() async {
         isLoading = true
-        defer {
-            isLoading = false
-            hasSettledOnce = true
-        }
+        defer { isLoading = false }
         do {
             list = try await repo.fetchList()
             loadFailed = false
+            // Z3 — only an answer settles the session. A failed read left the
+            // pill gate shut until the next app start, because the only other
+            // refresh sits on the page the pill opens.
+            hasSettledOnce = true
         } catch {
             // Keep whatever is already painted (a transport blip must not wipe
             // a visible list), but remember the failure for the calm note.

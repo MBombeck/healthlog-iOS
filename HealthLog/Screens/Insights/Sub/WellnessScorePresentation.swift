@@ -1,11 +1,11 @@
 import Foundation
 
-/// **I-2 — pure presentation model for the wellness-score rings + detail sheet.**
+/// **Pure presentation model for the wellness-score rings + detail sheet.**
 ///
 /// Maps a server `DerivedMetricDTO` onto the inputs `HLScoreRing` + the score
 /// cards + the detail sheet need, WITHOUT any view dependency, so the
 /// archetype/fraction/band/contributor resolution is unit-testable off the main
-/// actor. HONEST-ONLY: every field derives from the server envelope; nothing is
+/// actor. Every field derives from the server envelope; nothing is
 /// fabricated. The confidence gate is explicit (``isInsufficient``).
 enum WellnessScorePresentation {
     /// The render archetype for a derived metric — picks the ring shape + which
@@ -73,22 +73,13 @@ enum WellnessScorePresentation {
         return base
     }
 
-    /// **W-B187 #29 — recovery source authority (server-resolved).**
+    /// **A WHOOP recovery on a server before `insights.score-origin`.**
     ///
-    /// `true` when the server resolved this `RECOVERY_SCORE` headline from a
-    /// WHOOP-native recovery (vs the computed HRV proxy). The server v1.17 W2b
-    /// decision makes WHOOP-native recovery canonical when a WHOOP recovery
-    /// exists for the night, falling back to the computed proxy otherwise; iOS
-    /// stays a thin renderer (no recompute) and only READS which source the
-    /// server picked so the copy + explainer don't lie ("computed proxy" framing
-    /// would be wrong on a WHOOP-native value).
-    ///
-    /// **Tolerant detection.** The server tags the backing inputs in
-    /// `provenance.inputs`; a WHOOP-native recovery carries a WHOOP marker in
-    /// that list. We match case-insensitively on a `WHOOP` substring so a future
-    /// token spelling (`WHOOP_RECOVERY`, `WHOOP`) still reads as native, and an
-    /// older server that omits the marker simply reads as the computed proxy
-    /// (today's behaviour) — never fabricated, never misattributed.
+    /// Read only by ``originBeforeContract(_:)``: a server with the key says
+    /// whose number a recovery is in `value.origin` and `value.deviceSource`,
+    /// and nothing is inferred there. Before the key the only hint was a
+    /// WHOOP marker in `provenance.inputs`, matched case-insensitively; a
+    /// payload without it reads as the computed proxy, never misattributed.
     nonisolated static func isWhoopNativeRecovery(_ dto: DerivedMetricDTO) -> Bool {
         guard dto.metric == "RECOVERY_SCORE" else { return false }
         return dto.provenance.inputs.contains { $0.uppercased().contains("WHOOP") }
@@ -97,7 +88,7 @@ enum WellnessScorePresentation {
     /// The 0…1 ring fill for a 0–100 composite score, or `nil` when there is no
     /// score (re-frames / counts). Clamped, never extrapolated.
     nonisolated static func ringFraction(_ dto: DerivedMetricDTO) -> Double? {
-        guard let score = dto.value?.score else { return nil }
+        guard !isStale(dto), let score = dto.value?.score else { return nil }
         return max(0, min(1, score / 100))
     }
 
@@ -118,7 +109,7 @@ enum WellnessScorePresentation {
         return max(0, min(1, (vo2 - lo) / (hi - lo)))
     }
 
-    /// v0.14.9 §2 — the 0…1 ring fill for the HRV-balance band ring. HRV balance
+    /// The 0…1 ring fill for the HRV-balance band ring. HRV balance
     /// carries NO 0–100 score, only a server band (`low` / `balanced` /
     /// `unbalanced`); the ring fill positions that band on the arc so "balanced"
     /// reads as a comfortable centred fill, `low`/`unbalanced` as off-centre.
@@ -133,7 +124,7 @@ enum WellnessScorePresentation {
         }
     }
 
-    /// v0.14.9 §2 — the SHORT centre word for the HRV-balance ring. Kept terse so
+    /// The SHORT centre word for the HRV-balance ring. Kept terse so
     /// it fits the ring centre at the big metric font without truncating ("Even" /
     /// "High" / "Low"); the full band sentence is on the detail sheet + a11y. The
     /// short word maps the server band, never reinterprets it. `nil` ⇒ no band.
@@ -146,7 +137,7 @@ enum WellnessScorePresentation {
         }
     }
 
-    /// v0.14.9 §2 — the 0…1 ring fill for the vascular-age years-delta ring,
+    /// The 0…1 ring fill for the vascular-age years-delta ring,
     /// mirroring the Cardio-Fitness placement: a delta of 0 sits mid-arc, younger
     /// (negative) below, older (positive) above, with ±15 yr mapped to the arc
     /// ends so the fill reads the direction at a glance. HONEST: the delta is the
@@ -160,23 +151,74 @@ enum WellnessScorePresentation {
         return max(0, min(1, 0.5 - years / (2 * span)))
     }
 
-    /// The signal dot for a metric — derived from the server band where present,
-    /// else from the 0–100 banding. `nil` ⇒ pure-mono ring (no dot).
-    nonisolated static func signal(_ dto: DerivedMetricDTO) -> HLScoreRing.HLSignal? {
-        if let band = dto.value?.band,
-           let mapped = HLScoreRing.ScorePresentation.signal(forBand: band)
-        {
-            return mapped
-        }
-        if let score = dto.value?.score {
-            return HLScoreRing.ScorePresentation.wellness(score: score).signal
-        }
-        return nil
+    /// What a score's ring shows: the server band, and only the server band.
+    /// A score without enough data shows the empty ring, one that is not
+    /// about today (``isStale(_:)``) the same track, spoken "not from
+    /// today"; a score the server sent no band for the neutral one. The app sets no thresholds of its own:
+    /// stress and strain read the other way round, and a vendor's number
+    /// keeps the vendor's band, which only the server knows (server 1.50
+    /// band rule).
+    nonisolated static func ringTone(_ dto: DerivedMetricDTO) -> HLScoreRingTone {
+        .resolve(serverBand: dto.value?.band, hasValue: !isInsufficient(dto), isFromToday: !isStale(dto))
     }
 
-    /// The big centre value text for a score ring ("84"), or `nil`.
+    /// `true` for a load (stress, strain): the server bands it the other way
+    /// round, and its band word reads low to high.
+    nonisolated static func isLoad(_ dto: DerivedMetricDTO) -> Bool {
+        InsightsScoreCardsBlock.estimateIDs.contains(dto.metric)
+    }
+
+    /// `true` when the server says the score rests on an earlier day
+    /// (`fresh == false`, server 1.50 `ReadinessValue`, and for the sleep
+    /// score `SleepScoreValue`: not the night that ended this morning). Such a score is no
+    /// statement about today: the ring shows its empty face, without number
+    /// and band, there is no assessment, and only ``lastOnText(_:calendar:language:)``
+    /// names the number with its day. A server without the field (1.49)
+    /// reads as before.
+    nonisolated static func isStale(_ dto: DerivedMetricDTO) -> Bool {
+        dto.value?.fresh == false
+    }
+
+    /// The line under a stale score's ring, "Zuletzt 81 am 24.11." /
+    /// "Last 81 on Nov 24", or `nil` for a score about today, a server
+    /// without the field, or a day key it cannot read.
+    nonisolated static func lastOnText(
+        _ dto: DerivedMetricDTO,
+        calendar: Calendar = .current,
+        language: AppLanguage = .current
+    ) -> String? {
+        guard isStale(dto),
+              let score = dto.value?.score,
+              let day = dto.value?.restsOnDay.flatMap({ shortDayText($0, calendar: calendar, language: language) }) else { return nil }
+        return String(localized: "insights.score.lastOn \(String(Int(score.rounded()))) \(day)")
+    }
+
+    /// The heading over a stale score's contributor rows, "Werte vom 24.11."
+    /// / "Values from Nov 24", so the rows read as that day's and never as
+    /// today's. `nil` for a score about today or a day key it cannot read;
+    /// the sheet then keeps its usual heading.
+    nonisolated static func contributorsHeading(
+        _ dto: DerivedMetricDTO,
+        calendar: Calendar = .current,
+        language: AppLanguage = .current
+    ) -> String? {
+        guard isStale(dto),
+              let day = dto.value?.restsOnDay.flatMap({ shortDayText($0, calendar: calendar, language: language) }) else { return nil }
+        return String(localized: "insights.score.valuesFrom \(day)")
+    }
+
+    /// A `YYYY-MM-DD` day as the language's short day without a year
+    /// ("24.11.", "Nov 24"), read as a calendar day (no zone shift).
+    nonisolated static func shortDayText(_ dayKey: String, calendar: Calendar, language: AppLanguage) -> String? {
+        guard let date = TimelineRepository.date(fromDayKey: dayKey, calendar: calendar) else { return nil }
+        return HLDateFormat.shortDayMonth(date, language: language, calendar: calendar)
+    }
+
+    /// The big centre value text for a score ring ("84"), or `nil`. A stale
+    /// score has none: its number is named only in ``lastOnText(_:calendar:language:)``.
     nonisolated static func scoreValueText(_ dto: DerivedMetricDTO) -> String? {
-        dto.value?.score.map { "\(Int($0.rounded()))" }
+        guard !isStale(dto) else { return nil }
+        return dto.value?.score.map { "\(Int($0.rounded()))" }
     }
 
     /// The ranked contributor rows for a `scoreWithBreakdown` metric, ordered
@@ -189,9 +231,9 @@ enum WellnessScorePresentation {
         return raw
             .compactMap { row -> Contributor? in
                 if row.value != nil { return Contributor(key: row.key, value: row.value, weight: row.weight) }
-                // v0.14.3 F4 — honest-only: a null contributor the server gives
+                // Honest-only: a null contributor the server gives
                 // no reason for stays hidden, so no empty "—" row shows.
-                // #145 — a withheld sleep sub-score whose `gap` the server
+                // A withheld sleep sub-score whose `gap` the server
                 // names keeps its row and says why, in place of its weight.
                 guard let reason = SleepScoreGap(rawValue: row.gap ?? "")?.reasonLine(nights: nights, minimum: minimum) else {
                     return nil
@@ -214,7 +256,7 @@ enum WellnessScorePresentation {
         let key: String
         let value: Double?
         let weight: Double
-        /// #145 — why a withheld sub-score has no value, shown in its row
+        /// Why a withheld sub-score has no value, shown in its row
         /// instead of the weight. `nil` on every scored row.
         var gapReason: String?
         var id: String {
@@ -224,11 +266,6 @@ enum WellnessScorePresentation {
         /// 0…1 ring fill for the compact contributor dot, or `nil` (no data).
         var fraction: Double? {
             value.map { max(0, min(1, $0 / 100)) }
-        }
-
-        /// The signal dot for the compact contributor ring.
-        var signal: HLScoreRing.HLSignal? {
-            value.map { HLScoreRing.ScorePresentation.wellness(score: $0).signal }
         }
 
         /// Localized contributor label (READINESS + SLEEP_SCORE keys).
@@ -282,6 +319,8 @@ enum WellnessScorePresentation {
         let contributing: [String]
         /// Total banded vitals checked today.
         let checked: Int
+        /// N8: an active illness explains the deviations.
+        var illnessExplained = false
 
         var contributingCount: Int {
             contributing.count
@@ -294,11 +333,12 @@ enum WellnessScorePresentation {
         return DeviationSummary(
             fired: value.fired ?? false,
             contributing: (value.contributing ?? []).map(\.type),
-            checked: (value.vitals ?? []).count
+            checked: (value.vitals ?? []).count,
+            illnessExplained: value.illnessExplained ?? false
         )
     }
 
-    /// **v0.14.8 Item-3 (b184 M4) — the single "Signale des Tages" show predicate.**
+    /// **v0.14.8 Item-3 — the single "Signale des Tages" show predicate.**
     ///
     /// `deviationSummary` resolves to a non-nil summary even for the CALM state
     /// (`fired == false` / zero contributing vitals — the "all within range"

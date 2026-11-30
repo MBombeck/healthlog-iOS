@@ -53,6 +53,23 @@ public struct HealthScore: Codable, Sendable, Hashable {
     /// explanation of *which* signal set the colour, never a verdict. `nil`
     /// when the mean's band stands on its own.
     public let bandSetter: HealthScorePillar?
+    /// **Server 1.50 (HealthLog#1562)** — the ``bandSetter`` pillar's own
+    /// band, `yellow` or `red`; `nil` without a setter and on a 1.49 server.
+    /// Since HealthLog#1575 ``band`` is again the worse of the number's band
+    /// and this one; ``displayBand`` still takes the worse of the two, so a
+    /// payload from the short window where ``band`` followed the number never
+    /// reads lighter than it is.
+    public let bandSetterBand: HealthScoreBand?
+    /// **Server 1.50 (#203, HealthLog#1575)** — the band of the number
+    /// alone (green from 70, yellow from 50). Differs from ``band`` exactly
+    /// when ``bandSetter`` is set. Optional: an older server or a cached
+    /// snapshot has none, and ``ringBand`` then falls back to ``band``.
+    public let numberBand: HealthScoreBand?
+    /// **Server 1.50 (HealthLog#1562)** — the line naming the ``bandSetter``
+    /// pillar, worded by the server in the response language ("Blutdruck:
+    /// außerhalb des Referenzbereichs"). Shown under the ring wherever the
+    /// score stands; `nil` without a setter and on a 1.49 server.
+    public let bandSetterLine: String?
     /// Rest-mode annotation — frames the score ("you were resting in this
     /// window"), never changes it. `nil` when no episode is active; the server
     /// omits the annotation entirely rather than sending `active: false`.
@@ -69,6 +86,20 @@ public struct HealthScore: Codable, Sendable, Hashable {
     /// stored day. `nil` when absent or already dismissed server-side state is
     /// not known.
     public let compositionNotice: HealthScoreCompositionNotice?
+    /// **Server v1.21.2 — the Tension Verdict** (`tension`): the readiness
+    /// signals pull both ways today. Named on the panel as the web does;
+    /// `nil` on a coherent day, under a clinical red flag, and on a cached
+    /// cell or server without the field.
+    public let tension: HealthScoreTension?
+    /// #203 (server 1.50, HealthLog#1557): every pillar the score
+    /// considered, in registry order, with its value or the worded reason it
+    /// did not count. `nil` on an older server and in a snapshot cached
+    /// before it; the store then reads the pillars from `/api/analytics`.
+    public let pillars: [SnapshotScorePillar]?
+    /// The score's one-line name for a compact tile, a string on the score
+    /// object (#203, feature `insights.scores-short-labels`). `nil` on a
+    /// server without the field and in a snapshot cached before it.
+    public let shortLabel: String?
 
     public init(
         score: Int,
@@ -82,7 +113,13 @@ public struct HealthScore: Codable, Sendable, Hashable {
         bandSetter: HealthScorePillar? = nil,
         restMode: RestModeAnnotation? = nil,
         scoreBasis: HealthScoreBasis? = nil,
-        compositionNotice: HealthScoreCompositionNotice? = nil
+        compositionNotice: HealthScoreCompositionNotice? = nil,
+        tension: HealthScoreTension? = nil,
+        bandSetterBand: HealthScoreBand? = nil,
+        bandSetterLine: String? = nil,
+        pillars: [SnapshotScorePillar]? = nil,
+        numberBand: HealthScoreBand? = nil,
+        shortLabel: String? = nil
     ) {
         self.score = score
         self.band = band
@@ -96,12 +133,19 @@ public struct HealthScore: Codable, Sendable, Hashable {
         self.restMode = restMode
         self.scoreBasis = scoreBasis
         self.compositionNotice = compositionNotice
+        self.tension = tension
+        self.bandSetterBand = bandSetterBand
+        self.bandSetterLine = bandSetterLine
+        self.pillars = pillars
+        self.numberBand = numberBand
+        self.shortLabel = shortLabel
     }
 
     private enum CodingKeys: String, CodingKey {
         case score, band, delta, confidence, composition, configured
         case deltaReason, scoreVersion, bandSetter, restMode
-        case scoreBasis, compositionNotice
+        case scoreBasis, compositionNotice, tension, pillars
+        case bandSetterBand, bandSetterLine, numberBand, shortLabel
     }
 
     /// Strictly optional past the three contractual fields. A malformed
@@ -124,18 +168,46 @@ public struct HealthScore: Codable, Sendable, Hashable {
         restMode = try? c.decodeIfPresent(RestModeAnnotation.self, forKey: .restMode)
         scoreBasis = try? c.decodeIfPresent(HealthScoreBasis.self, forKey: .scoreBasis)
         compositionNotice = try? c.decodeIfPresent(HealthScoreCompositionNotice.self, forKey: .compositionNotice)
+        tension = try? c.decodeIfPresent(HealthScoreTension.self, forKey: .tension)
+        bandSetterBand = try? c.decodeIfPresent(HealthScoreBand.self, forKey: .bandSetterBand)
+        bandSetterLine = (try? c.decodeIfPresent(String.self, forKey: .bandSetterLine))
+            .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
+        numberBand = try? c.decodeIfPresent(HealthScoreBand.self, forKey: .numberBand)
+        // A short name of another shape is none, never a lost score.
+        shortLabel = try? c.decodeIfPresent(String.self, forKey: .shortLabel)
+        // One row that does not decode is dropped, never the score.
+        pillars = (try? c.decodeIfPresent([LossyPillar].self, forKey: .pillars))?.compactMap(\.row)
     }
 
-    /// **W-B187 / #27 — the band that drives the UI colour + label.**
+    private struct LossyPillar: Decodable {
+        let row: SnapshotScorePillar?
+        init(from decoder: Decoder) throws {
+            row = try? SnapshotScorePillar(from: decoder)
+        }
+    }
+
+    /// **The band of the day, and of every surface without the setter line.**
     ///
-    /// The server-authoritative ``band`` token, so the Dashboard tile and the
-    /// Insights score surfaces agree ("one engine"). `nil` when the server sent
-    /// no band (older server, unknown token): the surfaces then stay neutral.
+    /// The worse of the server's ``band`` and ``bandSetterBand``. Since
+    /// HealthLog#1575 ``band`` already is that worse band; the second read
+    /// keeps a payload from the HealthLog#1562 window, where ``band``
+    /// followed the number, from being painted or worded over as "all good". Without
+    /// a setter band (1.49, no setter) this is ``band`` exactly as before.
+    /// `nil` when the server sent neither: the surfaces then stay neutral.
     ///
-    /// **#115 B7:** until B7 a missing band fell back to iOS-side thresholds
+    /// Until B7 a missing band fell back to iOS-side thresholds
     /// (green ≥ 67, yellow ≥ 34) — a verdict the server never made.
     public var displayBand: HealthScoreBand? {
-        band
+        HealthScoreBand.worse(band, bandSetterBand)
+    }
+
+    /// **The band the ring and its word stand in where ``bandSetterLine``
+    /// stands under them** (#203, HealthLog#1575, as on the web): the
+    /// number's own band, ``band`` on a payload without ``numberBand``. A
+    /// surface without the setter line (widget, watch) and every sentence
+    /// about the day keep reading ``displayBand``.
+    public var ringBand: HealthScoreBand? {
+        numberBand ?? band
     }
 }
 
@@ -216,7 +288,7 @@ public struct HealthScoreBasis: Codable, Sendable, Hashable {
     }
 }
 
-/// `compositionNotice` (#103): pillars that left / joined since the last
+/// `compositionNotice`: pillars that left / joined since the last
 /// stored day. Dismissal goes through the server's notice path; the app only
 /// renders a notice the server still reports as not dismissed.
 public struct HealthScoreCompositionNotice: Codable, Sendable, Hashable {
@@ -247,6 +319,29 @@ public enum HealthScoreBand: String, Codable, Sendable {
 }
 
 public extension HealthScoreBand {
+    /// green < yellow < red.
+    private var severity: Int {
+        switch self {
+        case .green: 0
+        case .yellow: 1
+        case .red: 2
+        }
+    }
+
+    /// The worse of two bands; a missing one never lightens the other.
+    static func worse(_ lhs: HealthScoreBand?, _ rhs: HealthScoreBand?) -> HealthScoreBand? {
+        guard let lhs else { return rhs }
+        guard let rhs else { return lhs }
+        return rhs.severity > lhs.severity ? rhs : lhs
+    }
+
+    /// The worse of two raw band tokens (`green` / `yellow` / `red`), for the
+    /// digest's string bands. An unknown or missing token never lightens the
+    /// other; with neither known, `nil`.
+    static func worse(raw lhs: String?, _ rhs: String?) -> HealthScoreBand? {
+        worse(lhs.flatMap { HealthScoreBand(rawValue: $0.lowercased()) }, rhs.flatMap { HealthScoreBand(rawValue: $0.lowercased()) })
+    }
+
     /// Case-insensitive decode. An unknown token throws so the tolerant
     /// `try?` at the ``HealthScore`` call site maps it to `nil`.
     init(from decoder: Decoder) throws {
@@ -332,7 +427,68 @@ public enum HealthScoreConfidenceBand: Codable, Sendable, Hashable {
 
 // MARK: - Pillars
 
-/// **The eight score pillars (server `SCORE_PILLAR_IDS`).**
+/// One row of `healthScore.pillars` on the snapshot (server 1.50,
+/// `DashboardScorePillar`). `label` and `reason` arrive in the reader's
+/// language and are shown as sent; `reasonCode` is for branching only.
+public struct SnapshotScorePillar: Codable, Sendable, Hashable {
+    public let id: String
+    public let label: String?
+    /// The pillar's own 0 to 100 score when it counted.
+    public let value: Double?
+    /// Why it did not count, worded; `nil` when it counted.
+    public let reason: String?
+    public let reasonCode: String?
+    /// The pillar's share of the score, 0 to 1 (server 1.50, feature
+    /// `insights.score-origin`); `nil` when it did not count and in a
+    /// snapshot from before the field.
+    public let weight: Double?
+    /// The pillar's own band (`green`, `yellow`, `red`), resolved on the
+    /// server (HealthLog#1629, feature `insights.score-origin`); `nil` when
+    /// the pillar did not count, on an older server and in a snapshot cached
+    /// before the field. Never worked out from the value here.
+    public let band: String?
+
+    public init(
+        id: String,
+        label: String?,
+        value: Double?,
+        reason: String?,
+        reasonCode: String?,
+        weight: Double? = nil,
+        band: String? = nil
+    ) {
+        self.id = id
+        self.label = label
+        self.value = value
+        self.reason = reason
+        self.reasonCode = reasonCode
+        self.weight = weight
+        self.band = band
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, value, reason, reasonCode, weight, band
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        label = try c.decodeIfPresent(String.self, forKey: .label)
+        value = try c.decodeIfPresent(Double.self, forKey: .value)
+        reason = try c.decodeIfPresent(String.self, forKey: .reason)
+        reasonCode = try c.decodeIfPresent(String.self, forKey: .reasonCode)
+        // A weight this client cannot read is no weight, never a lost row.
+        weight = try? c.decodeIfPresent(Double.self, forKey: .weight)
+        // A band of another shape is no band, never a lost row.
+        band = try? c.decodeIfPresent(String.self, forKey: .band)
+    }
+}
+
+/// **The score pillars (server `SCORE_PILLAR_IDS`).**
+///
+/// M9 (bughunt 6): the server dropped `FITNESS` in 1.35.2 and its PATCH schema
+/// is a closed enum, so offering it earned a 422. The case stays so a cached
+/// score that still names it decodes, but it is no longer in ``known``.
 ///
 /// Used for both ``HealthScore/composition`` and ``HealthScore/bandSetter``.
 /// Tolerant with an ``unknown(_:)`` arm: the server may grow a ninth pillar,
@@ -350,12 +506,15 @@ public enum HealthScorePillar: Codable, Sendable, Hashable {
     /// A pillar id this client does not know yet.
     case unknown(String)
 
-    /// The eight known ids in the server's registry order — the order
-    /// ``HealthScore/composition`` always arrives in.
+    /// The seven ids the server's catalogue offers, in its registry order —
+    /// the order ``HealthScore/composition`` always arrives in.
     public static let known: [HealthScorePillar] = [
         .bloodPressure, .glycaemia, .activity, .sleep,
-        .adiposity, .wellbeing, .fitness, .lipids
+        .adiposity, .wellbeing, .lipids
     ]
+
+    /// Ids the server still reads back but refuses in a write.
+    public static let retired: Set<HealthScorePillar> = [.fitness]
 
     public init(rawValue: String) {
         switch rawValue {
@@ -408,6 +567,9 @@ public enum HealthScoreDeltaReason: Codable, Sendable, Hashable {
     /// The server changed how it computes the score; the first delta across
     /// that seam is suppressed on purpose.
     case algorithmChanged
+    /// The person changed which pillars count (the stored row's
+    /// `configVersion`); the two numbers are not like-for-like either.
+    case configChanged
     /// A different set of pillars backed the score than last week — the two
     /// numbers are not like-for-like.
     case compositionChanged
@@ -425,6 +587,7 @@ public enum HealthScoreDeltaReason: Codable, Sendable, Hashable {
     public init(rawValue: String) {
         switch rawValue {
         case "algorithm_changed": self = .algorithmChanged
+        case "config_changed": self = .configChanged
         case "composition_changed": self = .compositionChanged
         case "first_eligibility_window": self = .firstEligibilityWindow
         case "below_noise_floor": self = .belowNoiseFloor
@@ -437,6 +600,7 @@ public enum HealthScoreDeltaReason: Codable, Sendable, Hashable {
     public var rawValue: String {
         switch self {
         case .algorithmChanged: "algorithm_changed"
+        case .configChanged: "config_changed"
         case .compositionChanged: "composition_changed"
         case .firstEligibilityWindow: "first_eligibility_window"
         case .belowNoiseFloor: "below_noise_floor"
@@ -447,13 +611,13 @@ public enum HealthScoreDeltaReason: Codable, Sendable, Hashable {
     }
 
     /// `true` when the missing delta is about the **measurement**, not the
-    /// person: the algorithm changed under the number, the pillar set changed,
-    /// the first eligible window has no predecessor, or the move sat inside
-    /// the noise floor. Surfaces must not narrate these as a change in the
+    /// person: the algorithm changed under the number, the person's selection
+    /// or the pillar set changed, the first eligible window has no
+    /// predecessor, or the move sat inside the noise floor. Surfaces must not narrate these as a change in the
     /// user's health.
     public var isMeasurementArtefact: Bool {
         switch self {
-        case .algorithmChanged, .compositionChanged,
+        case .algorithmChanged, .configChanged, .compositionChanged,
              .firstEligibilityWindow, .belowNoiseFloor:
             true
         case .noPreviousWindow, .noCurrentScore, .unknown:
@@ -513,5 +677,29 @@ public struct RestModeAnnotation: Codable, Sendable, Hashable {
         case active
         case since
         case episodeCount
+    }
+}
+
+// MARK: - Tension Verdict
+
+/// The readiness contributors that pull the score both ways (snapshot
+/// `healthScore.tension`). Keys are the readiness contributor keys
+/// (`rhr`, `hrv`, `sleep`, `respiratory`, `mood`), mapped to labels by the
+/// surface. Unknown keys pass through as sent.
+public struct HealthScoreTension: Codable, Sendable, Hashable {
+    public let band: String?
+    public let positive: [String]
+    public let negative: [String]
+
+    public init(band: String? = nil, positive: [String], negative: [String]) {
+        self.band = band
+        self.positive = positive
+        self.negative = negative
+    }
+
+    /// The line is shown only with a real disagreement on both sides, as on
+    /// the web panel.
+    public var isShown: Bool {
+        !positive.isEmpty && !negative.isEmpty
     }
 }

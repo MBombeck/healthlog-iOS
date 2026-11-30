@@ -52,6 +52,13 @@
                 return (200, Data(#"{"doseChanges":[],"recentIntakes":[]}"#.utf8))
             case "efficacy" where id == lisinoprilID:
                 return (200, Data(efficacyJSON.utf8))
+            // An empty side-effect logbook and supply list, in the server's
+            // list shape. The shared default `[]` decodes as neither, and the
+            // logbook's failure put the red banner over every GLP-1 detail.
+            case "side-effects":
+                return (200, Data(#"{"data":{"items":[],"meta":{"total":0}},"error":null}"#.utf8))
+            case "inventory":
+                return (200, Data(#"{"data":{"items":[],"summary":null,"meta":{"total":0}},"error":null}"#.utf8))
             default:
                 return nil
             }
@@ -149,7 +156,7 @@
 
         /// `GET /api/medications/intake?scope=today` — today's rows, taken only
         /// once their time has passed.
-        private static func todayIntakes() -> [[String: Any]] {
+        static func todayIntakes() -> [[String: Any]] {
             let calendar = Calendar.current
             let now = Date.now
             return [lisinoprilID, naproxenID, trulicityID].flatMap { id -> [[String: Any]] in
@@ -157,7 +164,9 @@
                 return plan(medicationID: id, day: today, offset: 0, calendar: calendar).compactMap { dose in
                     guard let slot = calendar.date(bySettingHour: dose.hour, minute: 0, second: 0, of: today) else { return nil }
                     let takenAt = slot.addingTimeInterval(300)
-                    let taken = takenAt <= now
+                    // `-uitest-home-d`: the dose the ask card names is still
+                    // open, so the medication pages count the same day.
+                    let taken = takenAt <= now && !(HomeDHermeticFixtures.isActive && id == lisinoprilID)
                     return [
                         "id": "area-today-\(id)-\(dose.hour)",
                         "medicationId": id,
@@ -208,7 +217,9 @@
             func display(_ window: [String: Any]) -> [String: Any] {
                 let taken = window["taken"] as? Int ?? 0
                 let missed = window["missed"] as? Int ?? 0
-                return ["rate": window["rate"] ?? 0, "taken": taken, "expected": taken + missed]
+                // `missed` as the server sends it since 1.15.9: the detail
+                // page's sentence reads it (server 1.50, #205).
+                return ["rate": window["rate"] ?? 0, "taken": taken, "expected": taken + missed, "missed": missed]
             }
             return [
                 "compliance7": window(all, days: 7, now: now),
@@ -253,7 +264,8 @@
         /// a little lower in the weeks after the start than before it.
         static var efficacyJSON: String {
             let label = AppLanguage.current.pick(
-                de: "Systolischer Blutdruck", en: "Systolic blood pressure", nl: "Systolische bloeddruk"
+                de: "Systolischer Blutdruck", en: "Systolic blood pressure", nl: "Systolische bloeddruk",
+                ko: "수축기 혈압", es: "Presión arterial sistólica"
             )
             let before = [141, 139, 140, 138, 137, 139]
             let after = [135, 133, 131, 132, 130, 129, 130, 128]

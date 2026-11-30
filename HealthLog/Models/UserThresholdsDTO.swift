@@ -19,18 +19,30 @@ import Foundation
 /// metrics) and echoes the merged `{ overrides }`. Server validates each band
 /// against the metric's physiological bounds + `min < max` and 422s on bad
 /// input (multi-issue Zod envelope).
+///
+/// **M2 (Bughunt 3) — the shape of `effective`.** The server sends one
+/// `EffectiveRange` per metric, `{ range, isOverride, default, bounds }`, each
+/// band a `TrafficRange` (`greenMin`, `greenMax`, `orangeMin`, `orangeMax`;
+/// `src/lib/analytics/effective-range.ts`). The editable `{ min, max }` is the
+/// green band. The old decoder expected `{ min, max }` under `try?` and so
+/// always came back empty. Each entry now decodes on its own: an entry this
+/// build cannot read is dropped, never the map.
 public struct UserThresholdsResponseDTO: Decodable, Sendable, Equatable {
-    /// Resolved (default + override) range per metric key.
+    /// Resolved (default + override) green band per metric key.
     public let effective: [String: ThresholdRange]
     /// User-set overrides only (subset of `effective`).
     public let overrides: [String: ThresholdRange]
+    /// The server's own default green band per metric, what a reset returns to.
+    public let defaults: [String: ThresholdRange]
 
     public init(
         effective: [String: ThresholdRange] = [:],
-        overrides: [String: ThresholdRange] = [:]
+        overrides: [String: ThresholdRange] = [:],
+        defaults: [String: ThresholdRange] = [:]
     ) {
         self.effective = effective
         self.overrides = overrides
+        self.defaults = defaults
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -43,8 +55,45 @@ public struct UserThresholdsResponseDTO: Decodable, Sendable, Equatable {
         // `effective` may carry extra non-range shapes for metrics the iOS
         // editor doesn't surface — decode leniently, dropping unparseable
         // entries rather than failing the whole payload.
-        effective = (try? c.decodeIfPresent([String: ThresholdRange].self, forKey: .effective)) ?? [:]
+        let entries = (try? c.decodeIfPresent([String: EffectiveThresholdEntry].self, forKey: .effective)) ?? [:]
+        effective = entries.compactMapValues(\.range)
+        defaults = entries.compactMapValues(\.defaultRange)
         overrides = (try? c.decodeIfPresent([String: ThresholdRange].self, forKey: .overrides)) ?? [:]
+    }
+}
+
+/// One `EffectiveRange` entry, read leniently: every part is optional, and a
+/// `{ min, max }` value (an older or simpler server) reads as its own range.
+struct EffectiveThresholdEntry: Decodable, Sendable {
+    let range: ThresholdRange?
+    let defaultRange: ThresholdRange?
+
+    private struct TrafficRange: Decodable {
+        let greenMin: Double
+        let greenMax: Double
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case range
+        case defaultRange = "default"
+        case min, max
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let green = { (key: CodingKeys) -> ThresholdRange? in
+            (try? c.decodeIfPresent(TrafficRange.self, forKey: key)).flatMap { $0 }
+                .map { ThresholdRange(min: $0.greenMin, max: $0.greenMax) }
+        }
+        if let lo = try? c.decodeIfPresent(Double.self, forKey: .min),
+           let hi = try? c.decodeIfPresent(Double.self, forKey: .max)
+        {
+            range = ThresholdRange(min: lo, max: hi)
+            defaultRange = nil
+        } else {
+            range = green(.range)
+            defaultRange = green(.defaultRange)
+        }
     }
 }
 

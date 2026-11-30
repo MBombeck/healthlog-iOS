@@ -5,24 +5,23 @@ import Foundation
 
 #if canImport(HealthKit)
 
-    /// **GH #48 / server v1.28 — nutrient read-authorization.**
+    /// **GH #48 / server v1.28: nutrient read authorization.**
     ///
-    /// The 26 dietary `Dietary*` catalog types (24 vitamins/minerals + water +
-    /// caffeine) are deliberately kept OUT of `defaultReadTypes` (the always-on
-    /// onboarding sheet) — exactly like the cycle reproductive types. A user is
-    /// only prompted for them once the opt-in `nutrients` module is ENABLED, so a
-    /// user who never switches nutrients on is never asked for these permissions.
+    /// The dietary types (24 vitamins and minerals, water, caffeine, energy
+    /// and the macros) are part of the one Apple Health sheet
+    /// (``HealthKitFirstSheet``), so someone who connected in 1.7 or later has
+    /// answered them already and this opens nothing. It stays for the moment
+    /// somebody switches the `nutrients` module on with an installation from
+    /// before: their own act, one sheet.
     ///
-    /// Read-only: we never WRITE dietary samples back, so `toShare` is empty and
-    /// these types stay out of `defaultWriteTypes`.
+    /// Read-only: dietary samples are never written back.
     public extension HealthKitService {
-        /// Request read authorization for the full nutrient catalog. Only reached
-        /// once the `nutrients` module is on (mirrors `requestCycleAuthorization`).
+        /// Request read authorization for the full nutrient catalog, macros
+        /// included whether or not the server takes them yet, so a later
+        /// server update asks nobody a second time.
         func requestNutrientAuthorization() async throws {
-            let readTypes = Set(NutrientCatalog.all.compactMap { item -> HKObjectType? in
-                HKObjectType.quantityType(
-                    forIdentifier: HKQuantityTypeIdentifier(rawValue: item.hkIdentifier)
-                )
+            let readTypes = Set(HealthKitFirstSheetIdentifiers.nutrients.compactMap { identifier -> HKObjectType? in
+                HKObjectType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: identifier))
             })
             guard !readTypes.isEmpty else { return }
             try await store.requestAuthorization(toShare: [], read: readTypes)

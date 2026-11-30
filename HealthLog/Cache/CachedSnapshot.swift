@@ -67,6 +67,13 @@ public struct Cached<T: Sendable>: Sendable {
     }
 
     public func isStale(per key: CacheKey, now: Date = .now) -> Bool {
-        now.timeIntervalSince(updatedAt) > key.staleAfter
+        let isEmpty = (value as? any EmptyCacheAnswer)?.isEmptyAnswer == true
+        return now.timeIntervalSince(updatedAt) > (isEmpty ? key.staleAfterWhenEmpty : key.staleAfter)
     }
+}
+
+/// A cached answer that can hold nothing (a series without points). Its row
+/// stays fresh for ``CacheKey/staleAfterWhenEmpty``.
+public protocol EmptyCacheAnswer {
+    var isEmptyAnswer: Bool { get }
 }

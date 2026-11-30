@@ -79,7 +79,7 @@ public actor AppleHealthImportService {
     ///     method owns the security-scoped access for exactly the copy, and
     ///     releases it before the upload begins — see ``prepareBody(source:boundary:)``.
     public func upload(fileURL: URL) async throws -> AppleHealthImportKickoffDTO {
-        // Phase 09 Wave 0 — preparation and transport are measured separately,
+        // Preparation and transport are measured separately,
         // because this plan replaces the first and must not be able to hide its
         // cost in the second.
         let magnitude = Self.magnitude(ofFileAt: fileURL)
@@ -182,11 +182,20 @@ public actor AppleHealthImportService {
             try writer.write(contentsOf: header)
             while true {
                 try Task.checkCancellation()
-                guard let chunk = try reader.read(upToCount: Self.maxCopyChunkBytes),
-                      !chunk.isEmpty else { break }
-                try writer.write(contentsOf: chunk)
-                sourceBytes += chunk.count
-                copyObserver.observe(chunkBytes: chunk.count)
+                // One autorelease pool per chunk. `read(upToCount:)` hands back
+                // an autoreleased buffer, and this loop has no suspension point,
+                // so without a pool of its own every chunk would stay alive
+                // until the whole copy returned: the archive's full size in
+                // memory, which is what got large exports killed.
+                let moved: Int? = try autoreleasepool {
+                    guard let chunk = try reader.read(upToCount: Self.maxCopyChunkBytes),
+                          !chunk.isEmpty else { return nil }
+                    try writer.write(contentsOf: chunk)
+                    return chunk.count
+                }
+                guard let moved else { break }
+                sourceBytes += moved
+                copyObserver.observe(chunkBytes: moved)
             }
             try writer.write(contentsOf: trailer)
             try writer.synchronize()
@@ -297,7 +306,7 @@ public actor AppleHealthImportService {
     }
 }
 
-/// **Phase 09 / plan 09-02 — the security-scope seam.**
+/// **The security-scope seam.**
 ///
 /// The document picker hands back a URL the app may read only between a
 /// balanced `startAccessingSecurityScopedResource()` /
@@ -333,7 +342,7 @@ public struct SecurityScopedAccess: Sendable {
     )
 }
 
-/// **Phase 09 / plan 09-02 — the copy ledger seam.**
+/// **The copy ledger seam.**
 ///
 /// Records the byte count of every chunk the archive copy moves. This is the
 /// only honest way a simulator test can bound the import's peak incremental

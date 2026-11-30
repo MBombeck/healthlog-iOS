@@ -39,6 +39,10 @@ public final class CoachLiveTrail {
             case answered(accept: Bool)
             /// A fact the Coach saved without asking (not a health fact).
             case saved
+            /// M7 (bughunt 6): a newer answer followed. The server takes a
+            /// decision only for its latest answer and runs an older one through
+            /// the model as plain text, saving nothing, so the offer closes.
+            case lapsed
         }
 
         public let kind: Kind
@@ -117,7 +121,7 @@ public final class CoachLiveTrail {
         } else {
             running.append(activity)
         }
-        // POLISH-B B9 — past the Coach's reach: its own sentence, not "nothing here".
+        // Past the Coach's reach: its own sentence, not "nothing here".
         var line = activity.label
         if let reach = CoachReachReason.sentence(for: activity.reason, defaults: defaults) {
             line = reach
@@ -130,12 +134,14 @@ public final class CoachLiveTrail {
     }
 
     /// Text that may be shown, or `nil` when there is none or the filter trips.
+    @concurrent
     nonisolated static func screened(_ text: String?, filter: MDRSafetyFilter) async -> String? {
         guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return await filter.containsForbiddenPattern(in: trimmed) ? nil : trimmed
     }
 
     /// A plan is offered only when every piece of its wording passes.
+    @concurrent
     nonisolated static func planIsClean(_ plan: CoachServerService.CoachPlanProposal, filter: MDRSafetyFilter) async -> Bool {
         for part in [plan.ifCue, plan.thenAction] + (plan.target.map { [$0] } ?? []) {
             guard await screened(part, filter: filter) != nil else { return false }
@@ -150,6 +156,10 @@ public final class CoachLiveTrail {
         }
         running = []
         defer { settledRevision &+= 1 }
+        // M7: only the latest answer's offer can still be taken.
+        for (id, proposal) in proposals where id != entityID && proposal.state == .open {
+            proposals[id]?.state = .lapsed
+        }
         guard let messageID = reply.messageId else { return }
         if let plan = reply.planProposal, await Self.planIsClean(plan, filter: filter) {
             proposals[entityID] = Proposal(kind: .plan(plan), messageID: messageID, state: .open)
@@ -244,7 +254,7 @@ public extension CoachConversationStore {
     /// Load the trail of one answer. Only ever called from the tap.
     func loadTrail(for entityID: UUID) async {
         guard let serverService, let conversationID = serverConversationID,
-              let messageID = feedback.messageID(forEntity: entityID) else
+              let messageID = messageIndex.messageID(forEntity: entityID) else
         {
             live.trails[entityID] = .empty
             return

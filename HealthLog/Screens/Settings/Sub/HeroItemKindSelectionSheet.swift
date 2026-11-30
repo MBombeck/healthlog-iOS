@@ -20,92 +20,77 @@ import SwiftUI
 struct HeroItemKindSelectionSheet: View {
     /// The kinds currently enabled, used to pre-check the rows.
     let initialSelection: [HeroItemKind]
+    /// The kinds this sheet offers, in the order of its rows: the eight of
+    /// "Worth a look", or the ask card's five categories (server 1.50).
+    let offered: [HeroItemKind]
+    /// The ask card's switches: its title, and the note about what always asks.
+    let asksCard: Bool
     /// Called with the new set when the user saves. May be EMPTY — see above.
     let onSave: ([HeroItemKind]) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var selection: Set<HeroItemKind>
 
-    init(initialSelection: [HeroItemKind], onSave: @escaping ([HeroItemKind]) -> Void) {
+    init(
+        initialSelection: [HeroItemKind],
+        offered: [HeroItemKind] = HeroItemKind.railKinds,
+        asksCard: Bool = false,
+        onSave: @escaping ([HeroItemKind]) -> Void
+    ) {
         self.initialSelection = initialSelection
+        self.offered = offered
+        self.asksCard = asksCard
         self.onSave = onSave
         _selection = State(initialValue: Set(initialSelection))
     }
 
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: HLSpace.md) {
-                    // UI-Standard R3 — der einleitende Satz ist gefallen. Er
-                    // trug denselben Katalogschlüssel wie der Karten-Subtitle
-                    // auf „Aussehen", der dieses Sheet öffnet: der Nutzer las
-                    // ihn zweimal in derselben Interaktion. Die Heimat ist die
-                    // Karte *vor* der Entscheidung, nicht das Sheet danach.
-                    VStack(spacing: HLSpace.sm) {
-                        ForEach(HeroItemKind.allCases, id: \.self) { kind in
-                            row(for: kind)
-                        }
-                    }
+    /// What a save stores: the offered kinds as chosen, every other kind as
+    /// it was. A kind the sheet does not show is never switched by it.
+    nonisolated static func saved(
+        selection: Set<HeroItemKind>,
+        offered: [HeroItemKind],
+        stored: [HeroItemKind]
+    ) -> [HeroItemKind] {
+        let shown = Set(offered)
+        let kept = Set(stored).subtracting(shown)
+        return HeroItemKind.allCases.filter { shown.contains($0) ? selection.contains($0) : kept.contains($0) }
+    }
 
-                    footnotes
-                }
-                .padding(.horizontal, HLSpace.lg)
-                .padding(.vertical, HLSpace.lg)
-            }
-            .hlScreenBackground()
-            .hlScrollEdgeSoft()
-            // 1.4 B4 — short enough for the bar between Abbrechen and
-            // Fertig; "Highlights für heute" was cut.
-            .navigationTitle(Text("settings.dashboard.heroItems.sheetTitle"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Done")) {
-                        onSave(HeroItemKind.allCases.filter(selection.contains))
-                        dismiss()
+    var body: some View {
+        HLSheetScaffold(
+            asksCard ? "daily.morning.toDo" : "settings.dashboard.heroItems.sheetTitle",
+            size: .standard,
+            action: .save {
+                onSave(Self.saved(selection: selection, offered: offered, stored: initialSelection))
+                return true
+            },
+            isDirty: selection != Set(initialSelection)
+        ) {
+            HLPage {
+                // UI-Standard R3 — der einleitende Satz ist gefallen. Er
+                // trug denselben Katalogschlüssel wie der Karten-Subtitle
+                // auf „Aussehen", der dieses Sheet öffnet: der Nutzer las
+                // ihn zweimal in derselben Interaktion. Die Heimat ist die
+                // Karte *vor* der Entscheidung, nicht das Sheet danach.
+                HLCard(layout: .rows) {
+                    ForEach(offered, id: \.self) { kind in
+                        row(for: kind)
                     }
-                    .accessibilityIdentifier("settings.heroItems.done")
                 }
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(String(localized: "Cancel")) { dismiss() }
-                }
+
+                footnotes
             }
         }
     }
 
-    @ViewBuilder
     private func row(for kind: HeroItemKind) -> some View {
         let isSelected = selection.contains(kind)
-        Button {
+        return HLChoiceRow(title: Text(kind.label), isSelected: isSelected, mode: .multiple) {
             if isSelected {
                 selection.remove(kind)
             } else {
                 selection.insert(kind)
             }
-        } label: {
-            HLCard {
-                HStack(spacing: HLSpace.md) {
-                    Text(kind.label)
-                        .font(.hlSubhead.weight(.medium))
-                        .foregroundStyle(HLText.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: HLSpace.sm)
-                    Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                        .font(.hlIcon(HLIconSize.md, weight: .semibold))
-                        .foregroundStyle(isSelected ? HLText.primary : HLText.tertiary)
-                        .accessibilityHidden(true)
-                }
-                .contentShape(Rectangle())
-            }
         }
-        .buttonStyle(.plain)
-        .hlPressable()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(kind.label))
-        .accessibilityValue(Text(isSelected
-                ? String(localized: "Selected")
-                : String(localized: "Not selected")))
-        .accessibilityHint(Text(String(localized: "Double-tap to toggle")))
         .accessibilityIdentifier("settings.heroItems.\(kind.rawValue)")
     }
 
@@ -121,13 +106,19 @@ struct HeroItemKindSelectionSheet: View {
     /// nichts.
     @ViewBuilder
     private var footnotes: some View {
-        if selection.isEmpty {
+        if asksCard {
+            // What the switches cannot switch off, as the web says it.
+            Text("settings.dashboard.asks.alwaysShown")
+                .hlText(.rowSubtitle)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, HLSpace.sm)
+                .accessibilityIdentifier("settings.heroItems.alwaysShownNote")
+        } else if selection.isEmpty {
             Text(String(
                 localized: "With nothing selected, Today shows no highlights at all.",
                 comment: "Today hero item picker — empty-selection note"
             ))
-            .font(.hlCaption)
-            .foregroundStyle(HLText.secondary)
+            .hlText(.rowSubtitle)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.top, HLSpace.sm)
             .accessibilityIdentifier("settings.heroItems.emptyNote")

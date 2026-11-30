@@ -20,7 +20,7 @@ public enum ChangePasswordOutcome: Equatable, Sendable {
     /// step-up that a Bearer client cannot produce. Distinct from `.failure`
     /// because the remedy is different and specific.
     case stepUpRequired
-    /// **B5 (1.4)** — the current password did not match. The server answers
+    /// The current password did not match. The server answers
     /// that with a 401 whose prose is English only ("Current password is
     /// incorrect"), so the sheet shows its own sentence. The session stays:
     /// `APIClient` surfaces this 401 instead of refreshing and signing out
@@ -42,18 +42,30 @@ public final class AccountSecurityStore {
     public private(set) var outcome: ChangePasswordOutcome?
 
     private let repo: AccountSecurityRepository
+    /// Stores the token pair a password change hands back (#199) and
+    /// registers the device for push again: the change revoked this device's
+    /// tokens and removed its push binding. Without a pair the next request
+    /// ends the session through the 401 bridge, as on servers before 1.49.1.
+    /// Set by the composition root after `init` (`AppContainer+Wiring`).
+    var adoptSession: (@Sendable (AuthSession) async -> Void)?
     #if canImport(AuthenticationServices)
         private let stepUp: StepUpElevationService?
     #endif
 
     #if canImport(AuthenticationServices)
-        public init(repo: AccountSecurityRepository, stepUp: StepUpElevationService? = nil) {
+        public init(
+            repo: AccountSecurityRepository,
+            stepUp: StepUpElevationService? = nil,
+            adoptSession: (@Sendable (AuthSession) async -> Void)? = nil
+        ) {
             self.repo = repo
             self.stepUp = stepUp
+            self.adoptSession = adoptSession
         }
     #else
-        public init(repo: AccountSecurityRepository) {
+        public init(repo: AccountSecurityRepository, adoptSession: (@Sendable (AuthSession) async -> Void)? = nil) {
             self.repo = repo
+            self.adoptSession = adoptSession
         }
     #endif
 
@@ -73,7 +85,9 @@ public final class AccountSecurityStore {
         defer { isSaving = false }
 
         do {
-            try await repo.changePassword(current: current, new: new, confirm: confirm)
+            if let rotated = try await repo.changePassword(current: current, new: new, confirm: confirm) {
+                await adoptSession?(rotated)
+            }
             outcome = .success
         } catch let err as HLError {
             outcome = Self.classify(err)
@@ -92,7 +106,7 @@ public final class AccountSecurityStore {
     /// `@MainActor` hop or a live repository.
     nonisolated static func classify(_ err: HLError) -> ChangePasswordOutcome {
         if SecurityStepUp.isRequired(err) { return .stepUpRequired }
-        // B5 (1.4) — every other 401 that reaches here is the server refusing
+        // Every other 401 that reaches here is the server refusing
         // the current password: a refusal of the session never arrives as
         // `.server(401, …)` from this route (`APIClient.isCredentialCheckRefusal`).
         if case .server(401, _, _) = err { return .wrongCurrentPassword }
@@ -122,7 +136,7 @@ public final class AccountSecurityStore {
         pendingTotpSetup = nil
     }
 
-    // MARK: - Native 2FA management (#57)
+    // MARK: - Native 2FA management
 
     /// The 2FA card's status, resolved server-side.
     public enum TwoFactorState: Equatable, Sendable {
@@ -162,7 +176,7 @@ public final class AccountSecurityStore {
         return false
     }
 
-    /// R2 / #115 A3 — whether the account holds a second factor (a confirmed
+    /// Whether the account holds a second factor (a confirmed
     /// authenticator or a registered security key), the server's
     /// `hasSecondFactorEnrolled`. Decides whether a step-up for adding a factor
     /// or for a record action may come from the password (no) or must come from

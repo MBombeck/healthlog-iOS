@@ -37,6 +37,25 @@ struct InsightsPagerTransitionTests {
     func interactiveInstantUnderReduceMotion() {
         #expect(InsightsPagerModel.pageScrollTransition(source: .interactive, reduceMotion: true) == .instant)
     }
+
+    /// #204: a pill tap slides only to the page beside the current one.
+    /// Further away the slide drew every built page on the way and dropped
+    /// frames for the whole tap, so it jumps like a deep link.
+    @Test("interactive source to a page further than the next → instant jump")
+    func interactiveJumpsPastTheNextPage() {
+        #expect(InsightsPagerModel.pageScrollTransition(source: .interactive, reduceMotion: false, pageDistance: 1) == .animated)
+        #expect(InsightsPagerModel.pageScrollTransition(source: .interactive, reduceMotion: false, pageDistance: 2) == .instant)
+        #expect(InsightsPagerModel.pageScrollTransition(source: .interactive, reduceMotion: false, pageDistance: 7) == .instant)
+    }
+
+    @Test("page distance counts steps in the pager, an unknown page is far")
+    func pageDistance() {
+        let pages = InsightsPagerPage.pages(from: [.overview, .metric(.bloodPressure), .metric(.weight), .metric(.pulse)])
+        let ids = pages.map(\.scrollIdentity)
+        #expect(InsightsPagerModel.pageDistance(from: ids[0], to: ids[1], in: pages) == 1)
+        #expect(InsightsPagerModel.pageDistance(from: ids[3], to: ids[0], in: pages) == 3)
+        #expect(InsightsPagerModel.pageDistance(from: nil, to: ids[2], in: pages) == Int.max)
+    }
 }
 
 /// V0150 (RCA-insights-swipe) — the FROZEN pager-order reconcile policy. The pager
@@ -216,7 +235,7 @@ struct InsightsPagerOrderReconcileTests {
 @Suite("Insights flat category-aware pager (v0152 I1)")
 struct InsightsFlatCategoryPagerTests {
     private let overview = InsightsTabSelection.overview
-    /// Parity Build 4 — `weight` is one of the web's five PINNED slugs, so it is
+    /// `weight` is one of the web's five PINNED slugs, so it is
     /// the flat standalone here (BMI moved into the `body` group).
     private let weight = InsightsTabSelection.metric(.weight)
     /// Three `.heart` members, consecutive in the fixture order.

@@ -4,7 +4,7 @@
     @testable import HealthLog
     import Testing
 
-    /// **1.4 B4 — the Lock Screen grades the dose in the card's zone.**
+    /// **The Lock Screen grades the dose in the card's zone.**
     ///
     /// Since B4-c the medication card grades its dose window in the account
     /// zone the server keeps (`/me`, `MedicationsStore.profileTimeZone`). The
@@ -115,8 +115,9 @@
                 contentsOf: root.appendingPathComponent("HealthLog/Stores/AppContainer+LiveActivity.swift"),
                 encoding: .utf8
             )
-            // The intake callback, the medication callback and the background hook.
-            #expect(wiring.components(separatedBy: "timeZone: medicationsStore.profileTimeZone").count == 4)
+            // The intake callback, the medication callback, the background hook
+            // and the wake's confirmed and remove-only reconcile.
+            #expect(wiring.components(separatedBy: "timeZone: medicationsStore.profileTimeZone").count == 6)
             let widgets = try String(
                 contentsOf: root.appendingPathComponent("HealthLog/Stores/AppContainer+Widgets.swift"),
                 encoding: .utf8
@@ -155,5 +156,8 @@
         func endAll(dismissalPolicy _: ActivityUIDismissalPolicy) async {
             endedAll += 1
         }
+
+        /// One medication in these cases: nothing else runs to end.
+        func endAll(except _: String, dismissalPolicy _: ActivityUIDismissalPolicy) async {}
     }
 #endif

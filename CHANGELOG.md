@@ -2,9 +2,46 @@
 
 > This changelog resumes at v0.6.2; earlier detailed release notes are not included in this repository.
 
+## 1.7.0 (unreleased)
+
+This source release corresponds to build 341; the App Store release follows. It is the first public source since 1.5.0, so it also carries 1.5.1 and 1.6.0, which only went to TestFlight (their own entries follow below). From 1.6 on the app needs iOS 26 or later; iPhones on iOS 18 to 25 keep 1.5. Several parts need HealthLog server 1.50 and are marked so; on an older server the app keeps its earlier pages. Built with Xcode 27.2 against the iOS 27 SDK.
+
+- iPad. HealthLog is a universal app now, at no extra cost. In a wide window a sidebar holds every section, grouped into Journal and Findings, and the plus for logging sits at the top right. Home, Insights, metric pages, labs and documents use the width, narrow windows look like the iPhone, and the pointer and a hardware keyboard work. The iPad is a server client: Apple Health stays on the iPhone, and local reminders are planned on the iPad only when no iPhone on the account has been seen for seven days, unless you turn them on there.
+- Home, rebuilt like the web's start page. The score rings and a sentence from the daily briefing at the top, "To do today" with the next dose by name and swipe actions to do or put off a row, then the tiles you picked in one row and the charts under it. The server can ask for what it needs in one line at the top. Tile row, charts and asks need server 1.50.
+- A page for every score. Readiness, sleep score, health score, recovery, strain and stress open on their own page with the ring, the parts in their bands and the course over 30 days, 90 days or everything. Insights starts with one compact row of all scores. A score counts only for its own day; nothing is carried over midnight. Needs server 1.50.
+- Imaging. Exams (X-ray, CT, MRI, ultrasound, mammography) with body part, side, clinic and their reports, on a page beside the lab results. Needs server 1.50.
+- Emergency card in Apple Wallet. The card you set up on your server goes into Wallet with one tap; the app keeps the pass current and asks before it removes a withdrawn one. Needs server 1.50.
+- Timeline. Conditions, medications with their dose changes, vaccinations, visits and your own values on one time axis, from a week to everything. On the iPhone it turns sideways in full screen. It needs a server that offers it.
+- Push notifications for your own server, opt-in. A self-hosted server can send reminders, confirmations and the dose Live Activity through the HealthLog push relay. Pushes are sealed on your server and opened only on the phone, the relay's keys are pinned in `Config/push-relay/`, and a dose recorded anywhere shows as taken in the app, the widget and the Live Activity. Needs server 1.49 or later.
+- Modules. A module switched off on the server or under Settings disappears from tab, sidebar, links, widgets, Shortcuts and reminders; a link that still points at it lands on Home and says why.
+- App icons. Light, Holiday, Cyber and Gold besides the default, under Settings > Appearance.
+- Apple Health, more of it. Symptoms land in the symptom diary, together with heart events, macros, resting energy and lab results from health records where your server takes them. The app asks for all access once during setup. Deleting a workout, an ECG or a State of Mind entry in Apple Health removes it on your server too.
+- Setup for new accounts follows the server's steps (server 1.50), the workouts page uses the server's sport names, and the profile takes an insurance number by country.
+- Korean and Spanish. Korean was contributed by @aucun6352 in #34. Thank you. The translation was carried onto the 1.6 code and the release commit credits him as co-author. Medical wording in both languages stays marked for review until a native speaker has read it. Translations are made in Tolgee at [translate.healthlog.dev](https://translate.healthlog.dev) ([docs/localization.md](docs/localization.md)).
+- Repository: CONTRIBUTING.md, SECURITY.md, PRIVACY.md, a code of conduct, issue templates, [docs/third-party-licenses.md](docs/third-party-licenses.md) and [docs/ui-standards.md](docs/ui-standards.md), the rules every screen is built by.
+
+## 1.6.0 (TestFlight only)
+
+Less app under the same screens. 1.6 went to TestFlight only; its changes reach the App Store with 1.7.
+
+- HealthLog needs iOS 26 or later. On iOS 18 to 25 the installed 1.5 keeps working but gets no further updates. The Apple Watch app still runs from watchOS 11.
+- The mode without a server is gone. Welcome leads straight to the server address; a device that still holds data from that mode starts on Welcome and says so.
+- The same building blocks everywhere: one row form, one period choice above each chart, one gap between cards. Hint cards swipe away, a taken dose or saved value is confirmed with a drawn check, blood pressure series differ by shape as well as color, and large text no longer gets cut off.
+- 164 tests that searched source text are gone or replaced by behaviour tests, and comments describe the code instead of its history.
+
+## 1.5.1 (TestFlight only)
+
+A correction release on top of 1.5.0, TestFlight only; its changes reach the App Store with 1.7.
+
+- A write is on disk before it leaves. Every write the server can recognise is stored before the request goes out and removed once the server has answered, so nothing shows as saved that exists nowhere.
+- No double entries after a cut-off send. A create that may have landed is held back and shown to you instead of going out a second time, and a Keychain that does not answer no longer wipes the queue.
+- Only a real 401 from the server signs you out, not a proxy's 403.
+- A dose recorded anywhere silences its local reminder, and Undo brings it back. The watch never shows another day as today, Live Activities stay with their dose, and widgets say what a tap did.
+- Edits and deletes reach the copy HealthLog wrote to Apple Health, forms ask before throwing away what you typed, and lab values keep every digit.
+
 ## 1.5.0 (302) - 2026-11-07
 
-This source release corresponds to build 302, which goes to public TestFlight once Apple's beta review is through; the App Store release follows. HealthLog Companion App 1.5.0 brings sync that never waits for a restart, Dutch as a third language, and the server's v1.44 to v1.47 contract on the surfaces the app already has. It also brings the access headers of 1.4.1 to the App Store; 1.4.1 (299) went to TestFlight only. Features that need a newer server appear once your server offers them. Built with Xcode 27.2 against the iOS 27 SDK; iOS 18 stays the minimum.
+HealthLog Companion App 1.5.0 is available on the [App Store](https://apps.apple.com/app/id6769501341). This source release corresponds to the published build 302. HealthLog Companion App 1.5.0 brings sync that never waits for a restart, Dutch as a third language, and the server's v1.44 to v1.47 contract on the surfaces the app already has. It also brings the access headers of 1.4.1 to the App Store; 1.4.1 (299) went to TestFlight only. Features that need a newer server appear once your server offers them. Built with Xcode 27.2 against the iOS 27 SDK; iOS 18 stays the minimum.
 
 - Sync no longer hangs. The heart rate pass waited for Apple Health without a deadline, and when iOS paused the app in the middle every later pass queued behind it until a restart. Every step on that path now has a deadline and a real cancel: a pass that runs longer than two minutes is dropped and started fresh, and pull to refresh waits 20 seconds at most. After a day that fell back to single heart rate readings, 10-minute values come back the next day.
 - History catch-up is labelled as one. Older Apple Health history goes out as `backfill` wherever the server understands it, so the server's "last received" stays the last real new value, and Sync Diagnostics shows per type when history was last filled in (#25). A batch that waited offline is sent again in a form the server accepts, even after a server rollback.

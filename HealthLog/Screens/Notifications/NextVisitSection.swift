@@ -21,22 +21,19 @@ import SwiftUI
 struct NextVisitSection<PageContent: View>: View {
     @ViewBuilder let pageContent: () -> PageContent
 
-    @Environment(BackendAvailability.self) private var backend
     @Environment(AppRouter.self) private var router
     @Environment(\.appContainer) private var appContainer
     @State private var model: NextVisitModel?
     @State private var attempt = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HLSpace.lg) {
-            if backend.hasServer {
-                content
-            }
+        VStack(alignment: .leading, spacing: HLLayout.cardGap) {
+            content
             pageContent()
         }
-        .task(id: LoadKey(focus: router.focusedVisitId, attempt: attempt, hasServer: backend.hasServer)) {
-            guard backend.hasServer, let model = resolvedModel() else { return }
-            await model.load(focus: router.focusedVisitId)
+        .hlFreshTask(id: LoadKey(focus: router.focusedVisitId, attempt: attempt)) {
+            guard let model = resolvedModel() else { return false }
+            return await model.load(focus: router.focusedVisitId)
         }
     }
 
@@ -46,22 +43,18 @@ struct NextVisitSection<PageContent: View>: View {
         case .loading, .hidden:
             EmptyView()
         case let .loaded(next):
-            NextVisitCard(next: next)
+            NextVisitCard(next: next) { attempt += 1 }
         case let .disabled(reason):
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                HLSectionLabel("visit.next.title")
+            VStack(alignment: .leading, spacing: HLLayout.cardGap) {
+                HLSectionHeader("visit.next.title")
                 FeatureDisabledCard(variant: .inline, reason: reason)
             }
             .accessibilityIdentifier("visit.next.disabled")
         case .failed:
-            HLCard {
+            HLCard("visit.next.title") {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    HLSectionLabel("visit.next.title")
-                    Text("visit.next.loadFailed")
-                        .font(.hlSubhead)
-                        .foregroundStyle(HLText.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HLButton("Retry", variant: .secondary, size: .compact) { attempt += 1 }
+                    HLEmptyNote("visit.next.loadFailed")
+                    HLButton(HLControlWord.retry.key, variant: .secondary) { attempt += 1 }
                         .accessibilityIdentifier("visit.next.retry")
                 }
             }
@@ -80,37 +73,45 @@ struct NextVisitSection<PageContent: View>: View {
     private struct LoadKey: Equatable {
         let focus: String?
         let attempt: Int
-        let hasServer: Bool
     }
 }
 
 /// The loaded section: one card.
 struct NextVisitCard: View {
     let next: NextVisitModel.NextVisit
+    /// #195: the visit's series changed; the section reads again.
+    var onChanged: () -> Void = {}
+
+    @Environment(\.appContainer) private var appContainer
+    /// #195: the series choice shows only on a server known to have series.
+    /// Through ``ObservedDefaultsString``, not `@AppStorage`: the dotted key
+    /// ran this view on every write to the user defaults.
+    private var seriesCapability: String? {
+        TreatmentSeriesCapability.observed.value
+    }
+
+    @State private var editingSeries = false
 
     var body: some View {
         let visit = next.visit
-        HLCard {
+        HLCard("visit.next.title") {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
-                HLSectionLabel("visit.next.title")
-                    .accessibilityAddTraits(.isHeader)
-                VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                    Text(verbatim: HLDateFormat.dateTime(visit.occurredAt))
-                        .font(.hlHeadline)
-                        .foregroundStyle(HLText.primary)
-                    if let practice = NextVisitFormat.practiceLine(visit.practitioner) {
-                        Text(verbatim: practice)
-                            .font(.hlSubhead)
-                            .foregroundStyle(HLText.secondary)
-                    }
-                }
-                .fixedSize(horizontal: false, vertical: true)
+                // When and where, as one row: the date is the title, the
+                // practice its line.
+                HLRow(
+                    title: Text(verbatim: HLDateFormat.dateTime(visit.occurredAt)),
+                    detail: NextVisitFormat.practiceLine(visit.practitioner).map { Text(verbatim: $0) }
+                )
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("visit.next.when")
+                if let session = NextVisitFormat.seriesLine(visit.series) {
+                    Text(verbatim: session)
+                        .hlText(.rowSubtitle)
+                        .accessibilityIdentifier("visit.next.series")
+                }
                 if let preparation = visit.preparation {
                     Text(verbatim: NextVisitFormat.sinceLine(preparation))
-                        .font(.hlCaption)
-                        .foregroundStyle(HLText.secondary)
+                        .hlText(.rowSubtitle)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("visit.next.since")
                 }
@@ -120,35 +121,48 @@ struct NextVisitCard: View {
                 if let preparation = visit.preparation, let window = ReportWindow(preparation: preparation) {
                     reportLink(window)
                 }
+                if TreatmentSeriesCapability.isAvailable(in: seriesCapability) {
+                    seriesRow(visit)
+                }
             }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("visit.next")
+        .sheet(isPresented: $editingSeries, onDismiss: onChanged) {
+            if let api = appContainer?.api {
+                SeriesVisitSheet(
+                    repository: TreatmentSeriesRepository(api: api),
+                    editing: visit,
+                    seriesId: visit.series?.id,
+                    kind: nil
+                )
+            }
+        }
     }
 
+    /// #195: which series this visit is a session of; a tap chooses
+    /// another or none.
+    private func seriesRow(_ visit: EncounterDTO) -> some View {
+        HLRowButton { editingSeries = true } label: {
+            HLRow(
+                "series.form.series",
+                value: Text(verbatim: visit.series.map { TreatmentSeriesWording.title($0.title) }
+                    ?? String(localized: "series.form.seriesNone"))
+            )
+        }
+        .accessibilityIdentifier("visit.next.chooseSeries")
+    }
+
+    /// What stood out since the window began: one row each, the sentence as
+    /// the title and its day under it.
     private func notable(_ rows: [NextVisitModel.NotableRow]) -> some View {
-        VStack(alignment: .leading, spacing: HLSpace.xs) {
-            Text("visit.next.notable.title")
-                .font(.hlCaption.weight(.semibold))
-                .foregroundStyle(HLText.secondary)
-                .accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 0) {
+            HLSectionHeader("visit.next.notable.title")
             ForEach(rows) { row in
                 let date = NextVisitFormat.day(row.date)
-                // Date above the sentence: a date column of varying width
-                // left the sentences ragged.
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(verbatim: date)
-                        .font(.hlCaption)
-                        .foregroundStyle(HLText.secondary)
-                        .monospacedDigit()
-                    Text(verbatim: row.text)
-                        .font(.hlSubhead)
-                        .foregroundStyle(HLText.primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Text(verbatim: "\(date), \(row.text)"))
+                HLRow(title: Text(verbatim: row.text), detail: Text(verbatim: date))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: "\(date), \(row.text)"))
             }
         }
         .padding(.top, HLSpace.xxs)
@@ -156,31 +170,27 @@ struct NextVisitCard: View {
         .accessibilityIdentifier("visit.next.notable")
     }
 
+    /// The doctor report for exactly this window: a page of its own, so a
+    /// menu row with its chevron.
     private func reportLink(_ window: ReportWindow) -> some View {
-        NavigationLink {
-            UnifiedSharingScreen(preselectedForm: .pdf, presetWindow: window)
-        } label: {
-            HStack(spacing: HLSpace.xs) {
-                Image(systemName: "doc.text")
-                    .font(.hlIcon(HLIconSize.sm))
-                    .accessibilityHidden(true)
-                Text("visit.next.report")
-                    .font(.hlSubhead.weight(.semibold))
-                    .fixedSize(horizontal: false, vertical: true)
+        HLRow("visit.next.report", accessory: .chevron)
+            .hlRowLink {
+                UnifiedSharingScreen(preselectedForm: .pdf, presetWindow: window)
             }
-            .foregroundStyle(HLText.secondary)
-            .frame(minHeight: 44)
-            .frame(maxWidth: .infinity)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityIdentifier("visit.next.report")
+            .accessibilityIdentifier("visit.next.report")
     }
 }
 
 // MARK: - Wording (pure, testable)
 
 enum NextVisitFormat {
+    /// #195: "Physiotherapie, Sitzung 3 von 6" for a visit that is a
+    /// session of a series; `nil` for one that is not (and from 1.49).
+    static func seriesLine(_ series: EncounterSeriesRef?) -> String? {
+        guard let series else { return nil }
+        return HLRowDetail.joined([TreatmentSeriesWording.title(series.title), TreatmentSeriesWording.session(series)])
+    }
+
     /// A day key in the user's date preference, read in the device calendar
     /// (the 3rd stays the 3rd in every zone); an unreadable key as sent.
     static func day(_ key: String, calendar: Calendar = .current) -> String {
@@ -266,6 +276,24 @@ extension NotableWording {
             case "pauseEnd": return String(localized: "visit.notable.resumed \(label)")
             case "illnessOnset": return String(localized: "visit.notable.illnessBegan \(label)")
             case "illnessResolved": return String(localized: "visit.notable.illnessResolved \(label)")
+            // N12 (bughunt 6): these four came through as a bare name, and a
+            // vaccination or procedure without a name as an empty row.
+            case "doseChange":
+                return label.isEmpty
+                    ? String(localized: "visit.notable.doseChanged.unnamed")
+                    : String(localized: "visit.notable.doseChanged \(label)")
+            case "vaccination":
+                return label.isEmpty
+                    ? String(localized: "visit.notable.vaccination.unnamed")
+                    : String(localized: "visit.notable.vaccination \(label)")
+            case "procedure":
+                return label.isEmpty
+                    ? String(localized: "visit.notable.procedure.unnamed")
+                    : String(localized: "visit.notable.procedure \(label)")
+            case "labResult":
+                return label.isEmpty
+                    ? String(localized: "visit.notable.labResult.unnamed")
+                    : String(localized: "visit.notable.labResult \(label)")
             default: return label
             }
         },
@@ -294,6 +322,6 @@ extension NotableWording {
     /// "August 2026" for the `since` of an extreme, in the interface language.
     static func monthYear(_ key: String?, calendar: Calendar = .current) -> String? {
         guard let key, let parts = ReportWindow.dayComponents(key), let date = calendar.date(from: parts) else { return nil }
-        return date.formatted(.dateTime.month(.wide).year().locale(AppLanguage.current.formattingLocale))
+        return HLDateFormat.monthYear(date, locale: AppLanguage.current.formattingLocale)
     }
 }

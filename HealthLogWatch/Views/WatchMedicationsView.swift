@@ -9,17 +9,27 @@ struct WatchMedicationsView: View {
 
     var body: some View {
         NavigationStack {
-            content
-                .navigationTitle("Today")
+            // Re-rendered at midnight and when the snapshot ages out, so a screen
+            // left open never offers yesterday's doses as today's.
+            let now = Date()
+            // H2: and at each dose time where its state stops being trusted.
+            let boundaries = client.snapshot.todayBoundaries(after: now) + client.snapshot.doseTrustBoundaries(after: now)
+            TimelineView(.explicit([now] + boundaries.sorted())) { context in
+                content(now: context.date)
+            }
+            .navigationTitle("Today")
         }
     }
 
     @ViewBuilder
-    private var content: some View {
+    private func content(now: Date) -> some View {
         if !client.hasReceived {
             WatchMessageState(title: "Syncing…", systemImage: "arrow.triangle.2.circlepath")
         } else if !client.signedIn {
             WatchMessageState(title: "Sign in on your iPhone", systemImage: "iphone")
+        } else if client.snapshot.isStaleForToday(now: now) {
+            // Yesterday's doses must not read as today's, nor be tappable.
+            WatchMessageState(title: "Open HealthLog on your iPhone", systemImage: "iphone")
         } else {
             List {
                 complianceHeader
@@ -29,12 +39,16 @@ struct WatchMedicationsView: View {
                 } else {
                     ForEach(actionableDoses) { dose in
                         Button { pendingChoice = dose } label: {
-                            DoseRow(dose: dose, actionState: client.intakeActions[dose.id])
+                            DoseRow(
+                                dose: dose,
+                                actionState: client.intakeActions[dose.id],
+                                untrustedAsOf: untrustedAsOf(dose, now: now)
+                            )
                         }
                     }
                 }
                 if !takenDoses.isEmpty {
-                    Section("Taken") {
+                    Section(MedicationDosePhase.taken.title) {
                         ForEach(takenDoses) { dose in
                             DoseRow(dose: dose, takenStyle: true, actionState: client.intakeActions[dose.id])
                         }
@@ -46,10 +60,14 @@ struct WatchMedicationsView: View {
                 isPresented: choiceBinding,
                 titleVisibility: .visible
             ) {
+                // Term list (#191): actions as verbs, the snooze with the
+                // account's span the phone sent.
                 if let dose = pendingChoice {
-                    Button("Taken") { client.markIntake(dose, status: .taken) }
-                    Button("Later") { client.markIntake(dose, status: .snoozed) }
-                    Button("Skipped", role: .destructive) { client.markIntake(dose, status: .skipped) }
+                    Button(MedicationDoseWords.take) { client.markIntake(dose, status: .taken) }
+                    Button(MedicationDoseWords.snooze(minutes: client.snapshot.snoozeMinutes)) {
+                        client.markIntake(dose, status: .snoozed)
+                    }
+                    Button(MedicationDoseWords.skip, role: .destructive) { client.markIntake(dose, status: .skipped) }
                 }
             }
         }
@@ -65,6 +83,7 @@ struct WatchMedicationsView: View {
     private var complianceHeader: some View {
         HStack {
             Text("\(client.snapshot.takenCount) of \(client.snapshot.scheduledCount) taken")
+                .privacySensitive()
                 .font(.hlCaption)
                 .foregroundStyle(
                     client.snapshot.scheduledCount > 0 && client.snapshot.complianceFraction >= 1
@@ -78,6 +97,13 @@ struct WatchMedicationsView: View {
     /// Actionable = not yet taken/skipped, and not optimistically just-acted.
     private var actionableDoses: [WatchSnapshot.Dose] {
         client.snapshot.doses.filter { $0.isActionable && !client.pendingIntakeIDs.contains($0.id) }
+    }
+
+    /// H2: the time the dose state is from, when a due dose may have been
+    /// taken elsewhere since (``WatchSnapshot/isDoseStateUntrusted(for:now:)``).
+    /// The row stays tappable; the phone answers "already taken".
+    private func untrustedAsOf(_ dose: WatchSnapshot.Dose, now: Date) -> Date? {
+        client.snapshot.isDoseStateUntrusted(for: dose, now: now) ? client.snapshot.dosesAsOf : nil
     }
 
     private var takenDoses: [WatchSnapshot.Dose] {
@@ -98,13 +124,17 @@ private struct DoseRow: View {
     /// WW/F2,F6 — the honest state of a watch-originated mark for this dose,
     /// or `nil` if none is in flight.
     var actionState: WatchConnectivityClient.ActionState?
+    /// H2 — set when the dose is due but its state is older than the trust
+    /// rule allows: the row names the time the state is from.
+    var untrustedAsOf: Date?
 
     var body: some View {
-        HStack(spacing: HLSpace.sm) {
+        HStack(spacing: WatchMetrics.rowSpacing) {
             Image(systemName: takenStyle ? "checkmark.circle.fill" : (dose.isInjection ? "syringe" : "pills"))
                 .font(.body)
                 .foregroundStyle(takenStyle ? LAColor.success : LAColor.text)
-            VStack(alignment: .leading, spacing: 2) {
+                .frame(width: WatchMetrics.rowIconSide, height: WatchMetrics.rowIconSide)
+            VStack(alignment: .leading, spacing: HLSpace.xxs) {
                 Text(dose.medicationName)
                     .font(.hlBody)
                     .foregroundStyle(LAColor.text)
@@ -120,6 +150,9 @@ private struct DoseRow: View {
                 .foregroundStyle(LAColor.textSecondary)
                 .lineLimit(1)
             }
+            // Name, dose and time are redacted with the wrist down (Always
+            // On), like the complications.
+            .privacySensitive()
             Spacer(minLength: 0)
             statusGlyph
         }
@@ -129,9 +162,12 @@ private struct DoseRow: View {
     @ViewBuilder
     private var statusLabel: some View {
         switch actionState {
-        case .queued: Text("· will sync")
-        case .failed: Text("· not saved")
-        default: EmptyView()
+        case .queued: Text("(will sync)")
+        case .failed: Text("(not saved)")
+        default:
+            if let untrustedAsOf {
+                Text("As of \(untrustedAsOf.formatted(date: .omitted, time: .shortened))")
+            }
         }
     }
 

@@ -12,9 +12,15 @@ enum TodayHeroActionRoute: Equatable {
     case coachKeep(planId: String)
     case coachLetGo(planId: String)
     case coach
-    /// The upcoming-intakes sheet (Wave 2 / 2.5).
+    /// The upcoming-intakes sheet.
     case intakes
     case integrations
+    /// #198 (server 1.50) — `sync.open` / `sync.reconnect` of a quiet
+    /// source (`/settings/integrations#apple-health`): the Apple Health page.
+    case appleHealthSettings
+    /// `sync.open` / `sync.reconnect` of a source that has a page of its own
+    /// (`/settings/integrations#oura`). One without stays ``integrations``.
+    case integration(IntegrationRoute)
     /// `checkup.view`: straight to doing the due check-up where it can be
     /// captured, else the Vorsorge list (Wave 2 / 2.6, v1.39.2).
     case checkupFrontDoor
@@ -42,8 +48,18 @@ enum TodayHeroActionRoute: Equatable {
         // seed hand-off is a follow-up).
         case "coach.checkin.adjust": return .coach
         case "dose.log": return .intakes
-        case "sync.reconnect": return .integrations
-        case "checkup.view": return .checkupFrontDoor
+        // HealthLog#1560 (server 1.50): the quiet-source row now rides
+        // `sync.reconnect` too, with its source in the href, so both intents
+        // lead by the href. No source named, the integrations list. The two
+        // `sync_issue` rows differ by `status` / `labelKey`, never by intent.
+        case "sync.reconnect", "sync.open":
+            return syncOpen(href: href)
+        case "checkup.view":
+            // N4 (bughunt 6): the upcoming-visit item keeps this intent but
+            // names its visit in `href` (`/checkups?visit=<id>`); open that
+            // visit rather than the list without it.
+            if case let .checkupsVisit(id) = DeepLinkRoute.fromPushPath(href ?? "") { return .visit(id: id) }
+            return .checkupFrontDoor
         case "visit.view":
             if case let .checkupsVisit(id) = DeepLinkRoute.fromPushPath(href ?? "") { return .visit(id: id) }
             return .checkupsList
@@ -53,6 +69,16 @@ enum TodayHeroActionRoute: Equatable {
         default:
             return insightsSlug(from: href).map { .insights(slug: $0) } ?? .none
         }
+    }
+
+    /// #198 / HealthLog#1560: where `sync.open` and `sync.reconnect`
+    /// lead, from the source in the href's fragment
+    /// (`/settings/integrations#<source>`); without one, the list.
+    static func syncOpen(href: String?) -> TodayHeroActionRoute {
+        guard let href, let hash = href.firstIndex(of: "#") else { return .integrations }
+        let source = String(href[href.index(after: hash)...])
+        if source == SyncStalledPush.appleHealthSource { return .appleHealthSettings }
+        return IntegrationRoute(source: source).map { .integration($0) } ?? .integrations
     }
 
     /// The plan id appended after a mutating coach intent's prefix.

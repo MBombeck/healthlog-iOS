@@ -1,6 +1,6 @@
 import Foundation
 
-// Phase 07 Wave 3 — the dose-import half of the Apple-Health medication sweep.
+// The dose-import half of the Apple-Health medication sweep.
 //
 // An extension rather than a second type: this is the same transaction, and the
 // mirror half above it is what decides whether a dose is routable at all. It
@@ -14,7 +14,7 @@ extension AppleHealthMedicationImporter {
     struct PreparedDose {
         let identity: String
         let entry: MedicationsRepository.BulkIntakeEntry
-        /// A2 (1.4) — when the dose was logged: it decides live or history.
+        /// When the dose was logged: it decides live or history.
         var recordedAt: Date = .distantPast
     }
 
@@ -26,6 +26,8 @@ extension AppleHealthMedicationImporter {
         /// `true` when the sweep must stop without attempting later chunks.
         /// Their doses stay pending, which is what makes the stop recoverable.
         let stop: Bool
+        /// The route refused the chunk as a whole, without a code it names.
+        var refusedWhole = false
     }
 
     func importDoses(
@@ -33,10 +35,14 @@ extension AppleHealthMedicationImporter {
         doses: [AppleHealthDoseRecord],
         ledger: AppleHealthDoseLedger,
         readWindow: HealthReadWindow = .unlimited,
+        knownConcepts: Set<String>? = nil,
         maxChunks: Int? = nil,
         requiring lease: HealthSyncAuthenticatedLease
     ) async -> AppleHealthMedicationSyncSummary {
         var summary = summaryIn
+        // Doses the trailing re-read sees again after they landed: observed and
+        // accounted for, never sent a second time.
+        let alreadySettled = ledger.settledIdentities()
 
         // Every dose this sweep saw, with the instant it was recorded at. This
         // is what lets the ledger keep a hole open behind a moving horizon.
@@ -49,8 +55,15 @@ extension AppleHealthMedicationImporter {
         // not mirrored are held back (source-exclusive) — never sent, and never
         // accounted for, so the next sweep resumes at the oldest of them.
         var prepared: [PreparedDose] = []
+        let bounds = Self.takenAtBounds(now: clock())
         for dose in doses {
-            observed[dose.eventUUID] = dose.recordedAt
+            guard Self.admit(dose, within: bounds, observed: &observed, accountedFor: &accountedFor, summary: &summary) else {
+                continue
+            }
+            if alreadySettled.contains(dose.eventUUID) {
+                accountedFor.insert(dose.eventUUID)
+                continue
+            }
             guard let medId = registry.medicationId(forConcept: dose.conceptIdentifier) else {
                 summary.dosesHeldBackNotMirrored += 1
                 continue
@@ -68,10 +81,10 @@ extension AppleHealthMedicationImporter {
             prepared.append(PreparedDose(identity: dose.eventUUID, entry: entry, recordedAt: dose.recordedAt))
         }
 
-        // W3 (1.3) — a short wake posts at most `maxChunks` chunks. The rest is
+        // A short wake posts at most `maxChunks` chunks. The rest is
         // observed but not accounted for, so the ledger keeps it pending.
         //
-        // A2 (1.4, #138) — doses of the live window (two days, as for the
+        // Doses of the live window (two days, as for the
         // sample streams) go first and under the pass's trigger; older ones
         // are history and go out as `backfill` where the server takes it, so
         // a first import of years of doses does not read as a fresh arrival.
@@ -83,7 +96,7 @@ extension AppleHealthMedicationImporter {
         let budget = maxChunks.map { max(0, $0) } ?? chunks.count
         summary.dosesDeferredToNextSweep += chunks.dropFirst(budget).reduce(0) { $0 + $1.doses.count }
         for (chunk, backfill) in chunks.prefix(budget) {
-            let outcome = await transmit(chunk, backfill: backfill, into: summary, requiring: lease)
+            let outcome = await transmitBisecting(chunk, backfill: backfill, into: summary, requiring: lease)
             summary = outcome.summary
             accountedFor.formUnion(outcome.settled)
             if outcome.stop { break }
@@ -94,11 +107,77 @@ extension AppleHealthMedicationImporter {
         // was: the next sweep re-offers the same doses and the server folds the
         // repeat on the dose UUID.
         do {
-            try ledger.commit(observed: observed, accountedFor: accountedFor, readWindow: readWindow, requiring: lease)
+            try ledger.commit(
+                observed: observed,
+                accountedFor: accountedFor,
+                readWindow: readWindow,
+                knownConcepts: knownConcepts,
+                requiring: lease
+            )
         } catch {
             HLLog.healthKit.error("APPLE-MED dose ledger not committed — sweep holds its window")
+            summary.doseLedgerHeld = true
         }
         return summary
+    }
+
+    /// M3 (1.7) — one dose outside the server's `takenAt` bounds failed the
+    /// whole bulk call, every sweep. A dose ahead of the clock is not observed
+    /// (it would carry the horizon into the future) and is read again once its
+    /// time has come; one older than five years is refused for good, so it is
+    /// settled and counted. `true` for a dose the import goes on with.
+    static func admit(
+        _ dose: AppleHealthDoseRecord,
+        within bounds: ClosedRange<Date>,
+        observed: inout [String: Date],
+        accountedFor: inout Set<String>,
+        summary: inout AppleHealthMedicationSyncSummary
+    ) -> Bool {
+        if let takenAt = dose.takenAt, takenAt > bounds.upperBound {
+            summary.dosesDeferredToNextSweep += 1
+            return false
+        }
+        observed[dose.eventUUID] = dose.recordedAt
+        if let takenAt = dose.takenAt, takenAt < bounds.lowerBound {
+            summary.dosesRefusedByServerBounds += 1
+            accountedFor.insert(dose.eventUUID)
+            return false
+        }
+        return true
+    }
+
+    /// The server's `takenAt` window (`boundedTakenAtSchema`: five years
+    /// back, five minutes of clock skew ahead), one minute narrower on each
+    /// side so a dose at the edge never crosses it on the way.
+    static func takenAtBounds(now: Date) -> ClosedRange<Date> {
+        let fiveYears: TimeInterval = 5 * 365 * 24 * 60 * 60
+        return now.addingTimeInterval(-fiveYears + 60) ... now.addingTimeInterval(4 * 60)
+    }
+
+    /// ``transmit(_:backfill:into:requiring:)``, halving a chunk the route
+    /// refused as a whole without a code it names (422 or 400): one dose must
+    /// not keep every other dose out. A single dose refused that way is
+    /// settled and counted, since the same bytes meet the same refusal.
+    private func transmitBisecting(
+        _ chunk: [PreparedDose],
+        backfill: Bool,
+        into summaryIn: AppleHealthMedicationSyncSummary,
+        requiring lease: HealthSyncAuthenticatedLease
+    ) async -> ChunkOutcome {
+        let outcome = await transmit(chunk, backfill: backfill, into: summaryIn, requiring: lease)
+        guard outcome.refusedWhole else { return outcome }
+        var summary = outcome.summary
+        guard chunk.count > 1 else {
+            summary.failedBatches -= 1
+            summary.dosesRefusedByServerBounds += 1
+            return ChunkOutcome(summary: summary, settled: Set(chunk.map(\.identity)), stop: false)
+        }
+        summary.failedBatches -= 1
+        let middle = chunk.count / 2
+        let first = await transmitBisecting(Array(chunk[..<middle]), backfill: backfill, into: summary, requiring: lease)
+        guard !first.stop else { return first }
+        let second = await transmitBisecting(Array(chunk[middle...]), backfill: backfill, into: first.summary, requiring: lease)
+        return ChunkOutcome(summary: second.summary, settled: first.settled.union(second.settled), stop: second.stop)
     }
 
     /// Sends one chunk and reports exactly which identities the server settled.
@@ -167,6 +246,9 @@ extension AppleHealthMedicationImporter {
                     "APPLE-MED bulk import failed: \(LogSanitizer.redact(String(describing: error)), privacy: .public)"
                 )
                 summary.failedBatches += 1
+                if Self.isWholeChunkValidationRefusal(error) {
+                    return ChunkOutcome(summary: summary, settled: [], stop: true, refusedWhole: true)
+                }
             }
             return ChunkOutcome(summary: summary, settled: [], stop: true)
         }
@@ -181,7 +263,8 @@ extension AppleHealthMedicationImporter {
     /// (`inserted`/`updated`/`duplicate`), or the server refused it for a
     /// deterministic reason a retry can never fix: an unstable external id, or
     /// (v1.42) `intake_not_tracked`, a dose against a medication kept as a
-    /// record only. Before, that one was re-sent on every sync.
+    /// record only. Before, that one was re-sent on every sync. See
+    /// ``finalSkipReasons``.
     private static func settledIdentities(
         in response: MedicationsRepository.AppleHealthBulkIntakeResponse,
         of identities: [String]
@@ -191,15 +274,34 @@ extension AppleHealthMedicationImporter {
             guard identities.indices.contains(entry.index) else { continue }
             settled.insert(identities[entry.index])
         }
-        let finalReasons: Set<String> = [
-            AppleHealthConceptKey.unstableExternalIDReason,
-            HLError.medicationIntakeNotTrackedReason
-        ]
-        for skip in response.skipped where finalReasons.contains(skip.reason) {
+        for skip in response.skipped where finalSkipReasons.contains(skip.reason) {
             guard identities.indices.contains(skip.index) else { continue }
             settled.insert(identities[skip.index])
         }
         return settled
+    }
+
+    /// The bulk skips that settle a dose for good. `deleted_in_healthlog`
+    /// (server 1.49.0): the person deleted the dose in HealthLog, the server
+    /// refuses the re-post and takes no stock. Up to build 321 it was not
+    /// listed and the dose went out again with every sweep.
+    ///
+    /// Deliberately a list and not "every skip": the route also answers
+    /// `skipped` for a write that failed (a short reason text) and for
+    /// `medication_not_found`, and both can change with the next attempt.
+    static let finalSkipReasons: Set<String> = [
+        AppleHealthConceptKey.unstableExternalIDReason,
+        HLError.medicationIntakeNotTrackedReason,
+        deletedInHealthLogReason
+    ]
+
+    static let deletedInHealthLogReason = "deleted_in_healthlog"
+
+    /// A schema refusal of the whole bulk body: 400 or 422 without
+    /// `apple_health_not_mirrored`. Module, auth and server errors are not.
+    static func isWholeChunkValidationRefusal(_ error: Error) -> Bool {
+        guard case let HLError.server(status, code, _) = error else { return false }
+        return (status == 400 || status == 422) && code != notMirroredErrorCode
     }
 }
 

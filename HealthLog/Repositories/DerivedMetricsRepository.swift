@@ -52,14 +52,11 @@ public actor DerivedMetricsRepository {
     public func fetch(
         metric: String,
         type: String? = nil,
+        day: String? = nil,
         cached: Bool = true
     ) async throws -> DerivedMetricDTO? {
         let api = api
-        let query: [(String, String)] = {
-            var q: [(String, String)] = [("metric", metric)]
-            if let type { q.append(("type", type)) }
-            return q
-        }()
+        let query = Self.query(metric: metric, type: type, day: day)
         @Sendable func networkFetch() async throws -> DerivedMetricDTO {
             let req: APIRequest<DerivedMetricDTO> = .get("/api/insights/derived", query: query)
             return try await api.send(req)
@@ -67,7 +64,7 @@ public actor DerivedMetricsRepository {
         // The cache token mirrors the server's own batch token grammar
         // (`<metric>` or `<metric>:<type>`) so a typed read never collides with
         // the untyped one.
-        let cacheToken = type.map { "\(metric):\($0)" } ?? metric
+        let cacheToken = (type.map { "\(metric):\($0)" } ?? metric) + (day.map { "@\($0)" } ?? "")
         do {
             if cached, let swr {
                 return try await swr.fetchCachingFirst(
@@ -84,7 +81,7 @@ public actor DerivedMetricsRepository {
         }
     }
 
-    /// **CU-30 / C5.** Fetches the Same-Time-Baseline envelope for one of the
+    /// Fetches the Same-Time-Baseline envelope for one of the
     /// four cumulative types (`GET /api/insights/derived?metric=SAME_TIME_BASELINE&type=…`).
     ///
     /// Deliberately the SINGLE route, uncached: the batch route is served from
@@ -178,6 +175,51 @@ public actor DerivedMetricsRepository {
                 if let result { out.append(result) }
             }
             return out
+        }
+    }
+}
+
+// MARK: - The score page "Verlauf" (insights.score-detail-v2)
+
+public extension DerivedMetricsRepository {
+    /// The query of the single route. `day` (`YYYY-MM-DD`, today and the 29
+    /// days before) asks for the score page of that day (feature
+    /// `insights.score-detail-v2`, #203).
+    nonisolated static func query(metric: String, type: String?, day: String?) -> [(String, String)] {
+        var query: [(String, String)] = [("metric", metric)]
+        if let type { query.append(("type", type)) }
+        if let day { query.append(("day", day)) }
+        return query
+    }
+
+    /// The score page of `metric` on `day` (`detail` on the single route,
+    /// never the batch; `nil` for the newest scored day). Read fresh, never
+    /// from the daily cache: the page is about one day and the picker moves.
+    /// `nil` on a `404`, and on the `422` of a day outside the window.
+    func fetchDetail(metric: String, day: String?) async throws -> ScoreDetail? {
+        let req: APIRequest<ScoreDetailEnvelope> = .get(
+            "/api/insights/derived",
+            query: Self.query(metric: metric, type: nil, day: day)
+        )
+        do {
+            return try await api.send(req).detail
+        } catch let HLError.server(status, _, _) where status == 404 || status == 422 {
+            return nil
+        }
+    }
+
+    /// One score's stored days over the last `days` (30, 90 or 3650),
+    /// oldest first (`GET /api/insights/score-history`, the five scores of
+    /// the page). Empty when the server has none; `nil` on a `404`/`422`.
+    func scoreHistory(score: String, days: Int) async throws -> [ScoreDayPoint]? {
+        let req: APIRequest<ScoreHistoryEnvelope> = .get(
+            "/api/insights/score-history",
+            query: [("score", score), ("days", String(days))]
+        )
+        do {
+            return try await api.send(req).dayPoints
+        } catch let HLError.server(status, _, _) where status == 404 || status == 422 {
+            return nil
         }
     }
 }

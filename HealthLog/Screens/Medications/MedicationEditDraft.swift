@@ -1,6 +1,6 @@
 import Foundation
 
-/// **R1 — what the medication editor sends, as a value.**
+/// **What the medication editor sends, as a value.**
 ///
 /// The edit sheet's `save()` used to assemble its `MedicationPatch` inline from
 /// two dozen `@State` values, so the one question that matters for a server
@@ -23,6 +23,9 @@ import Foundation
 struct MedicationEditDraft: Equatable {
     var name: String
     var dose: String
+    /// #174 — the note as edited, and as it opened. Sent only when changed.
+    var note: String
+    var noteBaseline: String
     var times: [TimeOfDay]
     /// `nil` = the stored category is one this build has no row for.
     var category: MedicationCategoryOption?
@@ -30,6 +33,8 @@ struct MedicationEditDraft: Equatable {
     var treatmentClass: MedicationTreatmentClassOption
     var treatmentClassBaseline: MedicationTreatmentClassOption
     var dosesPerUnitText: String
+    /// M5 — the pack size as it opened; emptying a stored one clears it.
+    var dosesPerUnitTextBaseline: String
     var unitsPerDose: MedicationUnitsPerDose
     var unitsPerDoseBaseline: MedicationUnitsPerDose
     var notificationsEnabled: Bool
@@ -40,7 +45,11 @@ struct MedicationEditDraft: Equatable {
     var cadenceSub: CadenceSubControls
     var startsOn: Date?
     var endsOn: Date?
-    var isOneShot: Bool
+    /// Read from the cadence picker, the one handle for "one-time" (H1).
+    var isOneShot: Bool {
+        cadenceKind == .oneShot
+    }
+
     /// `nil` when the grace switch is off.
     var graceMinutes: Int?
     /// The resolved raw per-slot doses (baseline merged with the edits).
@@ -58,12 +67,15 @@ struct MedicationEditDraft: Equatable {
     init(prefill state: EditMedicationFormState) {
         name = state.name
         dose = state.dose
+        note = state.note
+        noteBaseline = state.note
         times = state.times
         category = state.category
         categoryBaseline = state.category
         treatmentClass = state.treatmentClass
         treatmentClassBaseline = state.treatmentClass
         dosesPerUnitText = state.dosesPerUnitText
+        dosesPerUnitTextBaseline = state.dosesPerUnitText
         unitsPerDose = state.unitsPerDose
         unitsPerDoseBaseline = state.unitsPerDose
         notificationsEnabled = state.notificationsEnabled
@@ -74,7 +86,6 @@ struct MedicationEditDraft: Equatable {
         cadenceSub = state.cadenceSub
         startsOn = state.startsOn
         endsOn = state.endsOn
-        isOneShot = state.isOneShot
         graceMinutes = state.graceMinutes
         slotUnitsPerDose = state.slotUnitsPerDose
         intake = MedicationTrackIntakeFormValue(tracked: state.trackIntake, server: state.serverTrackIntake)
@@ -91,7 +102,7 @@ struct MedicationEditDraft: Equatable {
             times: state.times,
             startsOn: state.startsOn,
             endsOn: state.endsOn,
-            isOneShot: state.isOneShot,
+            isOneShot: state.cadenceKind == .oneShot,
             graceMinutes: state.graceMinutes,
             slotUnitsPerDose: state.slotUnitsPerDose
         )
@@ -123,7 +134,11 @@ struct MedicationEditDraft: Equatable {
     /// The `PUT /api/medications/{id}` body for this draft.
     func patch(for medication: Medication) -> MedicationsRepository.MedicationPatch {
         let value = MedicationCadenceLogic.encode(cadenceKind, cadenceSub)
-        let scheduleChanged = scheduleDidChange
+        // H3 — rows the one-cadence editor cannot hold are never rebuilt; a
+        // course edit still travels, the rows stay as the server has them.
+        let entries = medication.displaySchedule.entries
+        let courseChanged = scheduleDidChange
+        let scheduleChanged = courseChanged && MedicationScheduleRows.isEditableAsOne(entries)
         // A rebuild echoes the decoded per-dose windows and raw per-slot doses
         // for every surviving dose time (a `schedules` REPLACE resets omitted
         // ones), and carries `asNeeded` with `schedules` as one value (the
@@ -133,8 +148,9 @@ struct MedicationEditDraft: Equatable {
                 value: value,
                 times: scheduleTimes,
                 graceMinutes: graceMinutes,
-                existingDoseWindows: medication.displaySchedule.entries.compactMap(\.doseWindows).flatMap { $0 },
-                slotUnitsPerDose: slotUnitsPerDose
+                existingDoseWindows: entries.compactMap(\.doseWindows).flatMap { $0 },
+                slotUnitsPerDose: slotUnitsPerDose,
+                slotEchoes: MedicationScheduleRows.slotEchoes(from: entries)
             )
             : nil
         var patch = MedicationsRepository.MedicationPatch(
@@ -148,8 +164,8 @@ struct MedicationEditDraft: Equatable {
             notificationsEnabled: notificationsEnabled,
             schedules: write?.schedules,
             oneShot: scheduleChanged ? value.oneShot : nil,
-            startsOn: scheduleChanged ? startsOn.map { MedicationCadenceLogic.courseDay($0) } : nil,
-            endsOn: scheduleChanged && !value.oneShot ? endsOn.map { MedicationCadenceLogic.courseDay($0) } : nil,
+            startsOn: courseChanged ? startsOn.map { MedicationCadenceLogic.courseDay($0) } : nil,
+            endsOn: courseChanged && !value.oneShot ? endsOn.map { MedicationCadenceLogic.courseDay($0) } : nil,
             deliveryForm: deliveryForm.wireValue,
             liveActivityEnabled: liveActivityEnabled,
             criticalAlarmEnabled: criticalAlarmEnabled,
@@ -163,7 +179,14 @@ struct MedicationEditDraft: Equatable {
             asNeeded: write?.asNeeded,
             trackIntake: MedicationTrackIntakeWrite.value(intake, scheduleChanged: scheduleChanged)
         )
+        // M5 — "No end date" and an emptied pack size are a `null`, not an
+        // omitted key: the server keeps the stored value for an absent one.
+        patch.clearsEndsOn = scheduleChanged && !value.oneShot && endsOn == nil && scheduleBaseline?.endsOn != nil
+        patch.clearsDosesPerUnit = MedicationFormLogic.isDosesPerUnitCleared(
+            dosesPerUnitText, baseline: dosesPerUnitTextBaseline
+        )
         patch.autoMarkTaken = autoMarkTaken.write
+        patch.note = MedicationNoteWrite.value(edited: note, baseline: noteBaseline)
         return patch
     }
 }

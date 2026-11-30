@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// **b182 (AUDIT-COACH-PARITY F1) — Insights "Enable the coach" re-engage card.**
+/// **Insights "Enable the coach" re-engage card.**
 ///
 /// Rendered on the Insights overview when the Coach is currently SUPPRESSED
 /// (`aiMode == .none`) but a server provider IS configured and consent is merely
@@ -16,32 +16,36 @@ import SwiftUI
 ///
 /// Monochrome by doctrine — the AI-brand colour moment is reserved for the
 /// consented hero; an opt-in prompt stays neutral.
+///
+/// **Server 1.50.0 (`account.dismissed-hints`).** The web shows the same
+/// request as a tile on its Insights overview that can be put away ("Not
+/// now"), remembered on the account as `ai-consent-request`. With the key the
+/// card offers the same close (`onDismiss`) and stays away once it is closed
+/// on any device. Putting it away is no answer to the consent question.
 struct CoachReengageCard: View {
     let action: () -> Void
+    /// Puts the card away for the account; `nil` on a server that keeps no
+    /// closed hints, where the card has no close.
+    var onDismiss: (() -> Void)?
 
     var body: some View {
-        HLCard {
+        // The title is the promise, the button the action; the title used
+        // to repeat the button.
+        HLCard("coach.reengage.title", trailing: {
+            if let onDismiss {
+                HLDismissButton(label: "coach.reengage.dismiss", action: onDismiss)
+                    .accessibilityIdentifier("InsightsScreen.coachReengageCard.dismiss")
+            }
+        }, content: {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
-                HStack(spacing: HLSpace.sm) {
-                    Image(systemName: "sparkles")
-                        .font(.hlIcon(HLIconSize.lg))
-                        .symbolRenderingMode(.hierarchical)
-                        .foregroundStyle(HLText.primary)
-                        .accessibilityHidden(true)
-                    // 1.4 B2-c — the title is the promise, the button the
-                    // action; the title used to repeat the button.
-                    Text("coach.reengage.title")
-                        .font(.hlHeadline)
-                        .foregroundStyle(HLText.primary)
-                }
                 Text("coach.reengage.body")
                     .font(.hlSubhead)
                     .foregroundStyle(HLText.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                HLButton(String(localized: "Enable the coach"), variant: .primary, size: .regular, action: action)
+                HLButton("Enable the coach", variant: .primary, action: action)
                     .accessibilityIdentifier("InsightsScreen.coachReengageCard.button")
             }
-        }
+        })
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("InsightsScreen.coachReengageCard")
     }

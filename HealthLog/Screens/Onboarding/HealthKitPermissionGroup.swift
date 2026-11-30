@@ -121,6 +121,15 @@ public struct HealthKitPermissionGroup: Identifiable, Sendable, Equatable {
             title: String(localized: "onboarding.healthkit.row.daylight"),
             directionLabel: String(localized: "onboarding.healthkit.direction.read"),
             categoryId: "environment"
+        ),
+        // The one sheet also lists the dietary types and the symptom diary
+        // (`HealthKitFirstSheet`), so the step names them before iOS does.
+        .init(
+            id: "nutrition",
+            symbolName: "fork.knife",
+            title: String(localized: "onboarding.healthkit.row.nutrition"),
+            directionLabel: String(localized: "onboarding.healthkit.direction.read"),
+            categoryId: "metabolic"
         )
     ]
 

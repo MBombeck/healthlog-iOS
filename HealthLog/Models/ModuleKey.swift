@@ -17,7 +17,7 @@ import Foundation
 /// born-gating and made it a normal default-ON toggle — see the addendum.)
 ///
 /// The cases below mirror the server registry's `MODULE_KEYS`
-/// (`src/lib/modules/registry.ts`) **1:1** — 18 keys. The only always-on CORE
+/// (`src/lib/modules/registry.ts`) **1:1** — 22 keys. The only always-on CORE
 /// domains are `weight` / `bloodPressure` / `pulse`, and those are *not*
 /// `ModuleKey`s at all (server `CORE_DOMAIN_KEYS`); they never appear in the
 /// map and have no case here.
@@ -81,6 +81,21 @@ public enum ModuleKey: String, CaseIterable, Sendable, Identifiable {
     /// surface onto the health record, so it must be switched on deliberately.
     /// The `/mcp` endpoint answers 404 until this is on.
     case mcp
+    /// The immunization log (server v1.38.0). Default-ON. The app has no
+    /// vaccination screen yet (design contract D24), so nothing gates on it
+    /// and the switchboard does not offer it (``withoutAppSurface``); the
+    /// case exists so the key is known, not dropped.
+    case vaccinations
+    /// The life timeline (server v1.42). **Opt-in / default-OFF**: the app
+    /// shows it only when the map names the key and says `true`.
+    case timeline
+    /// The seizure diary (server v1.48.0). **Opt-in / default-OFF**, like
+    /// ``timeline`` (``SeizuresModule/isAvailable(modules:)``).
+    case seizures
+    /// Imaging exams (server 1.50.0, `records.imaging`). Default-ON and
+    /// surface-gated: with it off the page, its entry and the report leaf go,
+    /// the `/api/imaging*` routes keep answering (``ImagingModule``).
+    case imaging
 
     public var id: String {
         rawValue
@@ -104,6 +119,20 @@ public enum ModuleKey: String, CaseIterable, Sendable, Identifiable {
     /// deleted) as the seam for the next CORE→toggle transition.
     public static let coreNonToggleable: Set<ModuleKey> = []
 
+    /// Keys the server marks `optIn: true`: OFF until the person switches
+    /// them on.
+    public static let optIn: Set<ModuleKey> = [.mcp, .nutrients, .timeline, .seizures]
+
+    /// Keys a server older than the module does not send at all. For these an
+    /// absent key is "this server has no such module", not "default-on": the
+    /// switchboard offers no toggle the server would refuse. `imaging` is
+    /// default-on, but a server before 1.50 has no exams (its surface also
+    /// waits for the `records.imaging` feature key, ``ImagingModule``).
+    public static let offeredOnlyWhenNamed: Set<ModuleKey> = [.timeline, .seizures, .imaging]
+
+    /// Modules the app has no surface for. Their switch lives on the web.
+    public static let withoutAppSurface: Set<ModuleKey> = [.vaccinations]
+
     /// Whether this module may be sent in a `PATCH /api/auth/me/modules` body.
     /// Excludes DELEGATED (cycle/coach) keys the server would `422` on. This is
     /// the canonical "offer a toggle" set for the settings switchboard.
@@ -126,21 +155,33 @@ public enum ModuleKey: String, CaseIterable, Sendable, Identifiable {
     }
 
     /// The dashboard `MetricKind`s that belong to this module. When the module
-    /// is OFF, ``DashboardScreen`` drops tiles for these kinds. Core metric
-    /// kinds (weight / blood pressure / pulse) are intentionally absent — they
-    /// are never gated. Modules without a dedicated metric tile (coach,
-    /// insights, achievements, doctorReport, workouts, recovery, mood, labs,
-    /// illness, medications) return an empty set; their surfaces are gated
-    /// structurally elsewhere. (`medications` has no dedicated `MetricKind`;
-    /// `illness` is a journal, not a metric tile.)
+    /// is OFF, ``DashboardScreen`` drops tiles for these kinds and Insights
+    /// drops their pages. Core metric kinds (weight / blood pressure / pulse)
+    /// are intentionally absent — they are never gated.
+    ///
+    /// The sets follow the web's one surface map (`src/lib/modules/surface.ts`,
+    /// `widget:` / `summary:` / `insights-page:`): the breathing-disturbance
+    /// index is the sleep module's, blood ketones and insulin ride glucose,
+    /// the HealthKit recovery metrics and the nightly RMSSD series are the
+    /// recovery module's, and the mood tile is the mood module's. The resting
+    /// heart rate stays out on purpose: on Home it can stand in the pulse
+    /// slot (``DashboardPulseTileSource``), and pulse is core.
+    ///
+    /// Modules without a metric tile (coach, insights, achievements,
+    /// doctorReport, workouts, labs, illness, medications …) return an empty
+    /// set; their surfaces are gated structurally elsewhere (the compliance
+    /// card on Home reads the medications key itself).
     public var dashboardMetricKinds: Set<MetricKind> {
         switch self {
-        case .sleep: [.sleep]
-        case .glucose: [.glucose]
-        case .cycle, .mood, .workouts, .recovery, .labs,
+        case .sleep: [.sleep, .breathingDisturbances]
+        case .glucose: [.glucose, .bloodKetones, .insulinDelivery]
+        case .recovery: [.cardioRecovery, .sixMinuteWalk, .stairAscentSpeed, .stairDescentSpeed, .hrvRMSSD]
+        case .mood: [.mood]
+        case .cycle, .workouts, .labs,
              .achievements, .coach, .insights, .doctorReport,
              .illness, .inboundDocuments, .nutrients, .medications,
-             .environment, .mentalHealth, .mcp:
+             .environment, .mentalHealth, .mcp,
+             .vaccinations, .timeline, .seizures, .imaging:
             []
         }
     }

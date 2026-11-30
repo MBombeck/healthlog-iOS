@@ -1,5 +1,7 @@
 # HealthLog iOS — Design Handbook v1
 
+> **Superseded in parts (27 Nov 2026).** The binding rules for every surface now live in [ui-standards.md](ui-standards.md), in the same section order as the server's standard. Its section 28 lists which parts of this handbook it replaces. This handbook is kept for its history, its palette (§1.1, §1.2), haptics and animations (§4.3, §4.4) and the approved colour exceptions (§5.9). Where the two differ, ui-standards.md is right.
+
 **Status:** Locked specification, v0.6.1 onwards.
 **Owner:** HealthLog maintainer.
 **Origin:** Y0 research (2026-05-23) — derived from operator verdict "Startseite gefällt mir sehr gut. Akzentfarbe Weiß, Layout Karten, Erscheinungsbild Dunkel. Das ist mein Standard." plus full code-audit of every screen in `HealthLog/Screens/`.
@@ -67,6 +69,8 @@ These hex anchors and shapes **must not appear on any in-app surface** after Y1 
 
 ### 1.3 Typography
 
+> **Superseded (27 Nov 2026):** ui-standards.md section 5. Screens name a text role with `.hlText(role)`; the `Font.hl…` ladder below is internal to the design system.
+
 Dynamic-Type-aware via Apple's semantic styles. Pixel sizes below are at "Large" setting.
 
 | Token | Style | Pixel @ L | Usage |
@@ -90,6 +94,8 @@ Dynamic-Type-aware via Apple's semantic styles. Pixel sizes below are at "Large"
 - `.hlBody` (17pt) is **never** smaller than the title above it. The Settings Integrations "Lese-/Schreibzugriff relativ" footer needs to upgrade out of `.hlCaption` → `.hlSubhead` to clear this rule.
 
 ### 1.4 Spacing rhythm
+
+> **Superseded (27 Nov 2026):** ui-standards.md section 2. Screens use `HLLayout` (`pageMargin`, `cardGap`, `cardInset`, …); the page frame is `HLPage`, not `.padding(.horizontal, HLSpace.lg)`.
 
 `HLSpace` (4pt grid + named subgrid). **No raw `CGFloat` padding in views.**
 
@@ -117,6 +123,8 @@ Dynamic-Type-aware via Apple's semantic styles. Pixel sizes below are at "Large"
 
 ### 1.5 Corner radii
 
+> **Superseded (27 Nov 2026):** ui-standards.md section 2. A card is `HLRadius.card` (20), a tile `HLRadius.tile` (16); `lg` 18 is no longer the card default.
+
 | Token | pt | Canonical use |
 |---|---|---|
 | `HLRadius.xs` | 6 | Pill/chip backgrounds, sparkline cells |
@@ -137,6 +145,8 @@ Dynamic-Type-aware via Apple's semantic styles. Pixel sizes below are at "Large"
 ## 2. Components
 
 ### 2.1 HLDashboardTile — the canonical compact card
+
+> **Superseded (27 Nov 2026):** ui-standards.md sections 5 and 21.
 
 **Reference:** `HealthLog/Screens/Dashboard/Tiles/HLDashboardTile.swift:84-106`.
 
@@ -169,6 +179,8 @@ Locked rules:
 
 ### 2.2 HLCard — the canonical card
 
+> **Superseded (27 Nov 2026):** ui-standards.md section 1.
+
 `HealthLog/DesignSystem/HLCard.swift:1-45`.
 
 ```swift
@@ -184,6 +196,8 @@ Locked behaviour:
 - Ghost: hairline stroke `HLColor.separator`, no fill.
 
 ### 2.3 HLButton
+
+> **Superseded (27 Nov 2026):** ui-standards.md section 12. `.ghost` and `.restrained` are retired.
 
 `HealthLog/DesignSystem/HLButton.swift`.
 
@@ -211,6 +225,8 @@ Sizes:
 - `HLRing` (Compliance, HealthScore): tint comes from band-derivation (`statusOK/Warn/Bad`), **not** from user-picker. Stroke width matches HLSpace.sm.
 
 ### 2.9 HLMetricTile — the unified metric tile (v0.10.0 W-Insights)
+
+> **Superseded (27 Nov 2026):** ui-standards.md section 21. `HLMetricTile` was deleted in #115 B7.
 
 **Reference:** `HealthLog/DesignSystem/HLMetricTile.swift` + `HLRangeBand.swift`.
 
@@ -281,6 +297,8 @@ Locked usage:
 
 ### 2.6 Bottom-sheet — Home-Compliance pattern (canonical)
 
+> **Superseded (27 Nov 2026):** ui-standards.md section 23 (`HLSheetScaffold`).
+
 **Reference:** `AnstehendeEinnahmenSheet.swift`.
 
 Locked rules:
@@ -298,6 +316,8 @@ Locked rules:
 
 ### 2.7 Empty states
 
+> **Superseded (27 Nov 2026):** ui-standards.md section 22.
+
 Pattern: small SF Symbol (28pt, `.regular` weight, `HLText.tertiary`) + headline (`.hlHeadline`, `HLText.primary`) + body (`.hlSubhead`, `HLText.secondary`) + optional CTA (`HLButton(.primary)`).
 
 Reference: `EmptyMedicationsState` in `MedicationsScreen.swift:291-325`.
@@ -308,6 +328,8 @@ Rules:
 - Always frame the message as a guide forward ("Erfasse dein erstes …").
 
 ### 2.8 Charts — time-range pills + Min/Max/Median pills
+
+> **Superseded (27 Nov 2026):** ui-standards.md section 19. A chart page has one floating period control; cards carry no range pills.
 
 Pattern reference: `ChartDetailScreen.swift` (StatsRow, RangePicker, Chart marks).
 
@@ -321,6 +343,8 @@ Locked rules:
 ---
 
 ## 3. Layout patterns
+
+> **Superseded (27 Nov 2026):** ui-standards.md sections 2, 13, 20 and 21.
 
 ### 3.1 Screen header
 
@@ -413,6 +437,8 @@ Insights screen (v0.10.0 W-Insights — the four-zone IA):
 
 ### 4.1 Sheet presentation
 
+> **Superseded (27 Nov 2026):** ui-standards.md section 23.
+
 Three classes of sheets in the app, listed in priority of "use the Home-Compliance pattern" affinity:
 
 1. **Lightweight contextual sheets** — AnstehendeEinnahmenSheet, MoodQuickEntrySheet, CapturePickerSheet, AIConsentSheet, AchievementDetailSheet, BenchmarkSourceSheet. **All convert to the Home-Compliance pattern in Y2.** No `Abbrechen`, no X-button, no `Fertig` — drag-indicator only.
@@ -422,6 +448,8 @@ Three classes of sheets in the app, listed in priority of "use the Home-Complian
 3. **Full-screen-equivalent sheets** — DeleteAccountScreen, HealthScoreDetailSheet, MiniCoachSheet, AskCoachSheet, PhotoOfMedSheet. These should adopt Home-Compliance dismissal (drag-only) **unless** they require an explicit confirm action (DeleteAccount: keeps "Schließen" because of the destructive flow). Y2 sweeps these case-by-case.
 
 ### 4.2 Navigation
+
+> **Superseded (27 Nov 2026):** ui-standards.md section 10.
 
 - Tabs: native iOS-18 `TabView` (in `AuthenticatedShell`). Center tab is the Erfassen-sheet trigger.
 - Push: `NavigationLink(value:)` + `.navigationDestination(for:)` (typed routes — `MoreRoute`, `AppRouter.morePath`).
@@ -557,6 +585,8 @@ mono per AP-001 / AP-003.
 ---
 
 ## 6. Per-screen drift matrix
+
+> **Superseded (27 Nov 2026):** closed. The findings below are from May 2026 and largely resolved; the current review is kept with the maintainer, outside the repository.
 
 Format: `FINDING-ID — file:line — drift type — fix direction`.
 
@@ -703,6 +733,8 @@ Format: `FINDING-ID — file:line — drift type — fix direction`.
 ---
 
 ## 7. Implementation wave dependency
+
+> **Superseded (27 Nov 2026):** closed, kept as history.
 
 Each wave is one feat-branch / one PR.
 

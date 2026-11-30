@@ -3,7 +3,7 @@
     import Foundation
 
     extension AppContainer {
-        /// **v0.8.4 WWIDGET-1 — drive the medication Live Activity from the
+        /// **Drive the medication Live Activity from the
         /// store.**
         ///
         /// Chains onto `MedicationsStore.onIntakesDidChange` (without
@@ -27,6 +27,21 @@
             // server can later start Live Activities remotely. No-op until
             // the OS delivers a token; harmless when Activities are off.
             controller.observePushToStartToken()
+            controller.isSlotResolved = { [weak medicationsStore] medicationId, slot in
+                guard let medicationsStore else { return false }
+                return MedicationLiveActivityPlan.isResolved(
+                    medicationId: medicationId,
+                    scheduledFor: slot,
+                    intakes: medicationsStore.liveActivityIntakes(),
+                    calendar: MedicationLiveActivityPlan.calendar(in: medicationsStore.profileTimeZone)
+                )
+            }
+            // #188 (2): an Activity that outlived the process has no token
+            // listener after a cold start. Subscribe the running ones again and
+            // drop the tokens of every Activity that is gone.
+            _Concurrency.Task { @MainActor [weak controller] in
+                await controller?.resubscribeRunningActivities()
+            }
 
             // Compose with any pre-existing closure (badge refresh) so both
             // fire — single-slot callback, so we capture + call through.
@@ -37,13 +52,13 @@
                 Self.reconcileMedicationLiveActivity(
                     controller: controller,
                     medications: medicationsStore.medications,
-                    intakes: medicationsStore.todayIntakes,
+                    intakes: medicationsStore.liveActivityIntakes(),
                     timeZone: medicationsStore.profileTimeZone,
                     isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
                 )
             }
 
-            // v0.14.1 — also reconcile on medication mutations (not only intake
+            // Also reconcile on medication mutations (not only intake
             // changes). Enabling a medication's per-med "Live-Aktivität" toggle
             // saves via `store.update(...)` → `onMedicationsDidChange`, which
             // previously did NOT touch the Live Activity, so the banner only
@@ -56,10 +71,29 @@
             medicationsStore.onMedicationsDidChange = { [weak controller, weak medicationsStore, weak deliveryPreferences] medications in
                 previousMeds?(medications)
                 guard let controller, let medicationsStore, let deliveryPreferences else { return }
+                // 1.7: a cached list painted before today's doses are confirmed
+                // must not start an Activity for a dose taken elsewhere; the
+                // settle fires `onIntakesDidChange`, which reconciles.
+                guard !medicationsStore.isDoseStateUnconfirmed else { return }
+                // 1.7: a wake's top-up without a confirmed dose state only
+                // ends what is resolved; it starts and confirms nothing.
+                if medicationsStore.wakeReconcileRemovesOnly {
+                    let removal = Self.liveActivityRemoval(
+                        medications: medicationsStore.medications,
+                        intakes: medicationsStore.liveActivityIntakes(),
+                        now: .now,
+                        timeZone: medicationsStore.profileTimeZone,
+                        isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
+                    )
+                    _Concurrency.Task { @MainActor in
+                        await Self.applyLiveActivityRemoval(removal, controller: controller)
+                    }
+                    return
+                }
                 Self.reconcileMedicationLiveActivity(
                     controller: controller,
                     medications: medicationsStore.medications,
-                    intakes: medicationsStore.todayIntakes,
+                    intakes: medicationsStore.liveActivityIntakes(),
                     timeZone: medicationsStore.profileTimeZone,
                     isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
                 )
@@ -71,7 +105,7 @@
         /// dose's Activity as resolved (ending it shortly), and clears the
         /// Activity when nothing qualifies.
         ///
-        /// **1.4 B4 — `timeZone` is the account zone** (`/me`, the store's
+        /// **`timeZone` is the account zone** (`/me`, the store's
         /// `profileTimeZone`), the zone the medication card grades its window
         /// in. Read in the device zone, the Lock Screen could say "due" while
         /// the card, after travel or with a zone set on the web, said late.
@@ -166,6 +200,92 @@
             )
         }
 
+        /// **1.7 — what a reconcile without a confirmed dose state may do.**
+        /// Nothing in the window: every Activity ends, as in the full
+        /// reconcile. Otherwise only the Activity of a medication that has a
+        /// resolved dose today and no open one in the window ends.
+        struct LiveActivityRemoval: Equatable {
+            var endsAll = false
+            var endMedicationIDs: [String] = []
+        }
+
+        /// Pure: the removal for `intakes`. It never names a start.
+        static func liveActivityRemoval(
+            medications: [Medication],
+            intakes: [MedicationIntake],
+            now: Date,
+            timeZone: TimeZone = .current,
+            isLiveActivityEnabled: (String) -> Bool = { _ in true }
+        ) -> LiveActivityRemoval {
+            let calendar = MedicationLiveActivityPlan.calendar(in: timeZone)
+            func surfaces(_ medications: [Medication]) -> Bool {
+                MedicationLiveActivityPlan.doseToSurface(
+                    medications: medications,
+                    intakes: intakes,
+                    now: now,
+                    calendar: calendar,
+                    isLiveActivityEnabled: isLiveActivityEnabled
+                ) != nil
+            }
+            guard surfaces(medications) else { return LiveActivityRemoval(endsAll: true) }
+            let resolved = Set(intakes.filter { $0.status == .taken || $0.status == .skipped }.map(\.medicationId))
+            let ids = medications.map(\.id).filter { id in
+                resolved.contains(id) && !surfaces(medications.filter { $0.id == id })
+            }
+            return LiveActivityRemoval(endMedicationIDs: ids)
+        }
+
+        @MainActor
+        static func applyLiveActivityRemoval(
+            _ removal: LiveActivityRemoval,
+            controller: any MedicationLiveActivityReconciling,
+            now: Date = .now
+        ) async {
+            guard controller.areActivitiesEnabled else { return }
+            if removal.endsAll {
+                await controller.endAll(dismissalPolicy: .immediate)
+            }
+            for medicationId in removal.endMedicationIDs {
+                await controller.end(
+                    medicationId: medicationId,
+                    finalStatus: .taken,
+                    countdownTarget: now,
+                    dismissalPolicy: .default
+                )
+            }
+        }
+
+        /// The wake's Live Activity reconcile against the store: the full
+        /// reconcile with a confirmed dose state, the removal without one.
+        @MainActor
+        static func reconcileMedicationLiveActivityForWake(
+            controller: any MedicationLiveActivityReconciling,
+            medicationsStore: MedicationsStore,
+            now: Date = .now,
+            isLiveActivityEnabled: (String) -> Bool
+        ) async {
+            let intakes = medicationsStore.liveActivityIntakes()
+            guard medicationsStore.isDoseStateConfirmed(now: now) else {
+                let removal = liveActivityRemoval(
+                    medications: medicationsStore.medications,
+                    intakes: intakes,
+                    now: now,
+                    timeZone: medicationsStore.profileTimeZone,
+                    isLiveActivityEnabled: isLiveActivityEnabled
+                )
+                await applyLiveActivityRemoval(removal, controller: controller, now: now)
+                return
+            }
+            await reconcileMedicationLiveActivityAwaiting(
+                controller: controller,
+                medications: medicationsStore.medications,
+                intakes: intakes,
+                now: now,
+                timeZone: medicationsStore.profileTimeZone,
+                isLiveActivityEnabled: isLiveActivityEnabled
+            )
+        }
+
         /// Shared ActivityKit mutation step for both reconcile paths: applies
         /// the resolved plan decision (`dose` + whether today's intakes already
         /// resolved it) to the controller. Awaits inline so the background
@@ -199,12 +319,17 @@
                     dismissalPolicy: .default
                 )
             } else {
+                // 1.7: one dose owns the Activity. A dose of another medication
+                // taken on the web or another device is no longer surfaced, so
+                // nothing above names it; without this its Activity stayed on
+                // the Lock Screen and counted up as overdue.
+                await controller.endAll(except: dose.medicationId, dismissalPolicy: .immediate)
                 await controller.start(
                     medicationId: dose.medicationId,
                     medicationName: dose.medicationName,
                     doseText: dose.doseText,
                     scheduledFireDate: dose.scheduledFireDate,
-                    // W-B183 — carry the server-gated overdue verdict the
+                    // Carry the server-gated overdue verdict the
                     // pure plan computed (mirrors the in-app card) so the
                     // widget renders danger styling from the SAME truth, not
                     // its own `Date.now > countdownTarget`.
@@ -214,7 +339,7 @@
             }
         }
 
-        /// **v0.16.1 W-LA-BG** — wire the background Live-Activity reconcile hook.
+        /// Wire the background Live-Activity reconcile hook.
         ///
         /// On every guaranteed-sync `BGProcessingTask` wakeup (after the
         /// med-store reconcile force-loads the current intakes) this reconciles
@@ -250,11 +375,11 @@
             deliveryPreferences: DeliveryPreferencesStore?
         ) async {
             guard let controller, let medicationsStore, let deliveryPreferences else { return }
-            await reconcileMedicationLiveActivityAwaiting(
+            // First the relay's Activities (enumerate, report), then the own.
+            await controller.relayPass?()
+            await reconcileMedicationLiveActivityForWake(
                 controller: controller,
-                medications: medicationsStore.medications,
-                intakes: medicationsStore.todayIntakes,
-                timeZone: medicationsStore.profileTimeZone,
+                medicationsStore: medicationsStore,
                 isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
             )
         }

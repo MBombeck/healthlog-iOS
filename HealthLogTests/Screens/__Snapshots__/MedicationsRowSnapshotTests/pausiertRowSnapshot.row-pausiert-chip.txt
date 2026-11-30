@@ -17,6 +17,8 @@
     - autoMarkTaken: nil
     - courseCount: nil
     - previousCourseEndedOn: nil
+    - reorderLeadDays: nil
+    - lowStockTriggerDays: nil
     - dosesPerUnit: nil
     - unitsPerDose: nil
     ▿ schedule: HealthLog.MedicationSchedule
@@ -75,4 +77,5 @@
     - runwayDays: nil
     - courseStatus: nil
     - intakeActionable: nil
+    - note: nil
   - displayState: HealthLog.ActiveMedicationDisplayState.pausiert

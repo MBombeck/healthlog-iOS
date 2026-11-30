@@ -17,7 +17,9 @@
             "daily.action.checkinAdjust", "daily.action.checkinKeep", "daily.action.checkinLetGo",
             "daily.action.logDose", "daily.action.reconnect", "daily.action.viewAppointment",
             "daily.action.viewAppointments", "daily.action.viewCheckups", "daily.action.viewEcg",
-            "daily.action.viewMilestone", "daily.action.viewPulse", "daily.action.viewSteps"
+            "daily.action.viewMilestone", "daily.action.viewPulse", "daily.action.viewSteps",
+            // #198 (server 1.50): the quiet-source item's `sync.open`.
+            "daily.action.openSource"
         ]
 
         private static func bundle(for locale: String) -> Bundle? {
@@ -44,6 +46,28 @@
             #expect(label != "daily.action.someFutureThing")
             #expect(label == TodayHeroCopy.actionLabel(TodayHeroCopy.fallbackActionKey))
             #expect(!TodayHeroCopy.actionLabel(String()).isEmpty)
+        }
+
+        @Test("sync.open opens the quiet source: Apple Health, a provider page, else the list")
+        func syncOpenRoute() {
+            #expect(TodayHeroActionRoute.resolve(intent: "sync.open", href: "/settings/integrations#apple-health")
+                == .appleHealthSettings)
+            #expect(TodayHeroActionRoute.resolve(intent: "sync.open", href: "/settings/integrations#oura")
+                == .integration(.oura))
+            #expect(TodayHeroActionRoute.resolve(intent: "sync.open", href: "/settings/integrations#garmin")
+                == .integrations)
+            #expect(TodayHeroActionRoute.resolve(intent: "sync.open", href: nil) == .integrations)
+            let en = Bundle(for: AppContainer.self).path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:))
+            #expect(en?.localizedString(forKey: "daily.action.openSource", value: nil, table: nil) == "Open")
+        }
+
+        @Test("a provider page lands behind Settings and Integrations")
+        @MainActor
+        func integrationBackStack() {
+            let router = AppRouter()
+            router.requestIntegration(.withings)
+            #expect(router.selectedTab == .more)
+            #expect(router.morePath.count == 3)
         }
 
         @Test("steps.view opens the steps insight")

@@ -38,6 +38,10 @@ public struct EncounterDTO: Decodable, Sendable, Equatable, Identifiable {
     /// The window before this visit. Only on a booked visit of the list read,
     /// and only from v1.43.11; `nil` otherwise.
     public let preparation: EncounterPreparation?
+    /// Server 1.50 B (#195): the treatment series this visit is one
+    /// session of, resolved ("session 3 of 6"); `nil` when it belongs to none
+    /// and from a server before 1.50, which never sends the key.
+    public let series: EncounterSeriesRef?
 
     public struct Practitioner: Decodable, Sendable, Equatable {
         public let name: String?
@@ -57,7 +61,8 @@ public struct EncounterDTO: Decodable, Sendable, Equatable, Identifiable {
         status: String? = "PLANNED",
         kind: String? = nil,
         practitioner: Practitioner? = nil,
-        preparation: EncounterPreparation? = nil
+        preparation: EncounterPreparation? = nil,
+        series: EncounterSeriesRef? = nil
     ) {
         self.id = id
         self.occurredAt = occurredAt
@@ -65,10 +70,11 @@ public struct EncounterDTO: Decodable, Sendable, Equatable, Identifiable {
         self.kind = kind
         self.practitioner = practitioner
         self.preparation = preparation
+        self.series = series
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, occurredAt, status, kind, practitioner, preparation
+        case id, occurredAt, status, kind, practitioner, preparation, series
     }
 
     public init(from decoder: Decoder) throws {
@@ -79,6 +85,7 @@ public struct EncounterDTO: Decodable, Sendable, Equatable, Identifiable {
         kind = try? c.decodeIfPresent(String.self, forKey: .kind)
         practitioner = try? c.decodeIfPresent(Practitioner.self, forKey: .practitioner)
         preparation = try? c.decodeIfPresent(EncounterPreparation.self, forKey: .preparation)
+        series = try? c.decodeIfPresent(EncounterSeriesRef.self, forKey: .series)
     }
 }
 

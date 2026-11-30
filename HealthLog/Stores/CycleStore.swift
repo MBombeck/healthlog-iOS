@@ -6,19 +6,22 @@ import Observation
 /// Loads calendar / cycles / profile via ``CycleRepository`` (SWR cache-first)
 /// and exposes the server-authoritative ``CycleVerdictDTO`` + ``CyclePredictionDTO``.
 ///
-/// **Z1 (#72) — forecast and judgement part ways here.** Offline the on-device
+/// **Forecast and judgement part ways here.** Offline the on-device
 /// ``CyclePredictionEngine`` still fills the FORECAST (labelled `.onDevice`);
 /// the VERDICT is restored from the last one the server sent, dated, and never
 /// recomputed — see `CycleStore+Verdict.swift`.
 ///
 /// **Gated.** Every load is a no-op unless ``CycleGate/isCycleTrackingAvailable``
-/// is true (which is itself hard-gated behind `FeatureFlag.cycleTracking`,
-/// default OFF). A `403 cycle.disabled` flips ``isDisabled`` so the surface can
-/// render a clean disabled state instead of an error. No UI is wired yet.
+/// is true. A `403 cycle.disabled` flips ``isDisabled`` so the surface can
+/// render a clean disabled state instead of an error.
 @MainActor
 @Observable
 public final class CycleStore {
     public private(set) var calendar: CycleCalendarResponse?
+    /// M14 — the month the calendar grid shows (`nil` = the current one), and
+    /// the window the last successful load covered.
+    public private(set) var shownMonth: Date?
+    public private(set) var loadedWindow: CycleCalendarWindow?
     public private(set) var cycles: [MenstrualCycleDTO] = []
     public private(set) var stats: CycleStatsDTO?
     public private(set) var profile: CycleProfileDTO?
@@ -30,7 +33,7 @@ public final class CycleStore {
     public private(set) var insightsError: String?
     public private(set) var isLoadingInsights = false
     private var hasAttemptedInsights = false
-    /// **Z1 (#72) — the cycle VERDICT the UI renders, and when the server made
+    /// **The cycle VERDICT the UI renders, and when the server made
     /// it.** Always server-computed: `state`, `phase` and `overdueDays` are
     /// never derived on the device (the server resolves "today" from the profile
     /// timezone, which this device may not have). Offline this holds the last
@@ -47,15 +50,15 @@ public final class CycleStore {
     /// next start). It may not produce a ``verdict`` — that is the Z1 cut
     /// between forecast and judgement.
     public private(set) var prediction: CyclePredictionDTO?
-    /// CU-25 (#72) — where ``prediction`` came from; `nil` when there is none.
+    /// Where ``prediction`` came from; `nil` when there is none.
     /// See ``CyclePredictionProvenance``.
     public private(set) var predictionProvenance: CyclePredictionProvenance?
-    /// On-device prediction (offline / standalone parity path). Set when the
+    /// On-device prediction (offline parity path). Set when the
     /// server prediction is unavailable, and — since CU-25 — actually bridged
     /// into ``prediction`` (labelled) rather than computed and rendered by
     /// nothing.
     public private(set) var offlinePrediction: CyclePredictionEngine.Prediction?
-    /// CU-25 (#72) — day keys the user answered "no, not a period start" for.
+    /// Day keys the user answered "no, not a period start" for.
     /// In memory only: a date on which someone declined a period prompt is
     /// cycle data, and `UserDefaults` is for UI prefs, not health data.
     public private(set) var flowReconciliationDeclined: Set<String> = []
@@ -105,12 +108,20 @@ public final class CycleStore {
 
     /// Refresh the gate, then drive the cycle HealthKit lifecycle to match.
     ///
-    /// When eligible: request reproductive-category authorization (once) and
-    /// start the foreign-sample importer (idempotent). When ineligible: stop
-    /// the importer. This is the call that actually DRIVES the C2 importer /
-    /// authorization the C2 report left "constructable but not yet driven".
-    /// Call on app-foreground + after the opt-in toggle flips.
-    public func refreshGateLifecycle() async {
+    /// When eligible: start the foreign-sample importer (idempotent). When
+    /// ineligible: stop the importer. Call on app-foreground and after the
+    /// opt-in toggle flips.
+    ///
+    /// The foreground call asks Apple Health for nothing. The reproductive
+    /// types are part of the one Apple Health sheet where the gate is open
+    /// (``HealthKitFirstSheet``), and an installation that owes an answer is
+    /// asked once from the dashboard card, together with everything else that
+    /// is open. Up to 1.6 the foreground itself opened the system sheet.
+    ///
+    /// - Parameter requestingAuthorization: `true` only from the opt-in
+    ///   toggle: switching cycle tracking on is the person's own act and asks
+    ///   there, in one sheet.
+    public func refreshGateLifecycle(requestingAuthorization: Bool = false) async {
         await gate.refreshAsync()
         guard gate.isCycleTrackingAvailable else {
             if importerActive {
@@ -119,24 +130,41 @@ public final class CycleStore {
             }
             return
         }
+        if requestingAuthorization {
+            do {
+                try await healthKit?.requestCycleAuthorizationIfNeeded()
+            } catch {
+                // Auth denied / unavailable: log and continue. The server
+                // remains the source of truth; the importer finds nothing.
+                HLLog.healthKit.error(
+                    "cycle HK auth failed: \(LogSanitizer.redact(String(describing: error)), privacy: .public)"
+                )
+            }
+            // An importer started before the answer holds observers iOS
+            // refused; it starts again below.
+            if importerActive {
+                await healthKit?.stopCycleImportObserver()
+                importerActive = false
+            }
+        }
         guard !importerActive else { return }
         importerActive = true
-        do {
-            try await healthKit?.requestCycleAuthorizationIfNeeded()
-        } catch {
-            // Auth denied / unavailable — log + still continue: the server
-            // remains the source of truth; the importer simply finds nothing.
-            HLLog.healthKit.error(
-                "cycle HK auth failed: \(LogSanitizer.redact(String(describing: error)), privacy: .public)"
-            )
-        }
         await healthKit?.startCycleImportIfEligible(repo: repository, userID: userIDProvider())
+    }
+
+    /// The collected Apple Health sheet was just answered: start the importer
+    /// again so it sees what was allowed.
+    public func restartImporterAfterAuthorization() async {
+        guard importerActive else { return }
+        await healthKit?.stopCycleImportObserver()
+        importerActive = false
+        await refreshGateLifecycle()
     }
 
     /// Stop + reset the cycle importer on logout / user-change so the next user
     /// starts from a clean anchor — AND drop the in-memory cycle state.
     ///
-    /// **v0.14.8 W3 (AUDIT-SECURITY-B175 H-1):** this method existed but was
+    /// This method existed but was
     /// never called from `performFullLocalLogout`, so the cycle HK import
     /// observer kept running under the next user's token (device cycle samples
     /// uploaded into the wrong account) and the long-lived container store kept
@@ -162,7 +190,7 @@ public final class CycleStore {
     /// logout-path sweep — the store previously survived logout fully
     /// populated).
     ///
-    /// N5.6 — this store holds NO long-lived tasks today; if a revalidate-task
+    /// This store holds NO long-lived tasks today; if a revalidate-task
     /// pattern is ever added, hold + cancel the handle here (copy the
     /// `DerivedInsightsStore.clearOnLogout()` shape).
     public func clearOnLogout() {
@@ -175,6 +203,8 @@ public final class CycleStore {
     /// reproductive-health data painted on the next sign-in.
     private func resetInMemoryState() {
         calendar = nil
+        shownMonth = nil
+        loadedWindow = nil
         cycles = []
         stats = nil
         profile = nil
@@ -344,13 +374,19 @@ public final class CycleStore {
     }
 
     public func dayLog(date: String) async -> CycleDayLogDTO? {
+        try? await loadDayLog(date: date)
+    }
+
+    /// The day's log, throwing when the read fails (M1): a failed read is
+    /// not an empty day, and the capture form must not save over it.
+    public func loadDayLog(date: String) async throws -> CycleDayLogDTO? {
         guard gate.isCycleTrackingAvailable else { return nil }
         do {
             return try await repository.dayLog(date: date)
         } catch {
             if CycleRepository.isCycleDisabled(error) { isDisabled = true }
             lastError = LogSanitizer.redact(String(describing: error))
-            return nil
+            throw error
         }
     }
 
@@ -505,14 +541,17 @@ public final class CycleStore {
 
     /// Load all cycle surfaces. No-op while the gate is closed. Falls back to the
     /// on-device engine when the server is unreachable or returns no prediction.
-    public func load(window: CycleCalendarWindow = .default, cyclesLimit: Int = 24) async {
+    public func load(window requested: CycleCalendarWindow? = nil, cyclesLimit: Int = 24) async {
         guard gate.isCycleTrackingAvailable else { return }
+        // M14 — every reload, also the one after a save, keeps the month the
+        // grid shows inside the window.
+        let window = requested ?? shownMonth.map { CycleCalendarWindow.covering(month: $0, timeZone: .current) } ?? .default
         isLoading = true
         defer { isLoading = false }
 
-        // Offline / standalone → skip the network entirely. The FORECAST is
+        // Offline → skip the network entirely. The FORECAST is
         // recomputed on-device (labelled); the VERDICT is not — it is restored
-        // from the last one the server sent, dated (Z1 / #72).
+        // from the last one the server sent, dated.
         if availability?.isReachable == false {
             await restoreStoredVerdict()
             await computeOfflinePrediction()
@@ -525,6 +564,7 @@ public final class CycleStore {
             async let prof = repository.profile()
             let (calendar, list2, profile) = try await (cal, list, prof)
             self.calendar = calendar
+            loadedWindow = window
             cycles = list2.cycles
             stats = list2.stats
             self.profile = profile
@@ -541,9 +581,11 @@ public final class CycleStore {
                 // Server returned no prediction (e.g. still learning) — mirror
                 // on-device so the surface still has the band/phase to draw. The
                 // result is LABELLED `.onDevice`, never passed off as the record.
-                prediction = nil
-                predictionProvenance = nil
-                await computeOfflinePrediction()
+                // Written once, not cleared first: clearing it and writing the
+                // same forecast back made every reload two changes for the
+                // cycle card, the dial and the whole cycle page (Alex, 29 Nov
+                // 2026, "die Zyklus-Karte ruckelt").
+                await computeOfflinePrediction(replacingServerForecast: true)
             }
         } catch {
             if CycleRepository.isCycleDisabled(error) {
@@ -565,7 +607,18 @@ public final class CycleStore {
         }
     }
 
-    // MARK: - Verdict plumbing (Z1 / #72)
+    /// **M14 — page the grid to `month`.** Loads the window that holds it
+    /// when the loaded one does not; the server serves up to 400 days per read.
+    public func showMonth(_ month: Date) async {
+        shownMonth = month
+        let target = CycleCalendarWindow.covering(month: month, timeZone: .current)
+        guard let loaded = loadedWindow, loaded.from <= target.from, loaded.to >= target.to else {
+            await load(window: target)
+            return
+        }
+    }
+
+    // MARK: - Verdict plumbing
 
     /// The single publishing seam for the cycle verdict, so the plumbing can
     /// live in `CycleStore+Verdict.swift` (file-length discipline) without
@@ -575,7 +628,7 @@ public final class CycleStore {
         verdictIsRestored = restored
     }
 
-    /// CU-25 (#72) — the single publishing seam for the on-device forecast, so
+    /// The single publishing seam for the on-device forecast, so
     /// ``computeOfflinePrediction(today:)`` can live in its own file without
     /// relaxing `private(set)` on the app's most sensitive store.
     func publishOfflinePrediction(
@@ -588,7 +641,7 @@ public final class CycleStore {
         predictionProvenance = provenance
     }
 
-    /// CU-25 (#72) — remember a declined period prompt for `date` (in memory
+    /// Remember a declined period prompt for `date` (in memory
     /// only, see ``flowReconciliationDeclined``).
     public func declineFlowReconciliation(for date: String) {
         flowReconciliationDeclined.insert(date)

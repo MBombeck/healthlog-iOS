@@ -29,7 +29,7 @@ public enum ScoreRingID: String, Codable, Sendable, CaseIterable, Hashable {
     /// the Insights score cards read the same names.
     public var label: String {
         switch self {
-        case .readiness: String(localized: "Daily condition")
+        case .readiness: String(localized: "Readiness")
         case .recovery: String(localized: "Recovery")
         case .sleepScore: String(localized: "Sleep score")
         case .medCompliance: String(localized: "Medication")
@@ -109,12 +109,27 @@ public struct DashboardScoreRing: Codable, Sendable, Equatable, Hashable, Identi
     public let id: ScoreRingID
     /// Server-rounded 0..100 score (dose progress for MED_COMPLIANCE).
     public let score: Int
-    /// Server band token — `green` / `yellow` / `red`. Rendered as-is via the
-    /// signal-dot mapping; MED_COMPLIANCE never emits `red`.
-    public let band: String
+    /// Server band token, `green` / `yellow` / `red`, rendered as-is via the
+    /// signal-dot mapping; MED_COMPLIANCE never emits `red`. `nil` on a
+    /// READINESS or SLEEP_SCORE ring that is not fresh (server 1.50: a band is a statement
+    /// about today) and on any off-contract value; such a ring stays, it
+    /// only carries no colour (``shownBand``).
+    public let band: String?
     /// MED_COMPLIANCE only — today's dose tally behind the progress score, for a
     /// "taken/scheduled" ring label (e.g. 1/3). `nil` on the derived rings.
     public let doses: Doses?
+    /// READINESS and SLEEP_SCORE (server 1.50): `false` when the score rests
+    /// on an earlier day (for the sleep score: an older night). `nil` on the other rings and on a 1.49 server, which
+    /// reads as before (a ring about today).
+    public let fresh: Bool?
+    /// READINESS and SLEEP_SCORE (server 1.50): the local calendar day
+    /// (`YYYY-MM-DD`) the score rests on, the wake day for the sleep score,
+    /// for "Zuletzt 81 am 24.11.".
+    public let asOfDay: String?
+    /// RECOVERY_SCORE only (server 1.50): the raw source of the row the
+    /// ring shows (`WHOOP`, `OURA`, `COMPUTED`, ...), so a renderer can name
+    /// the device the way the device-values card does.
+    public let source: String?
 
     public struct Doses: Codable, Sendable, Equatable, Hashable {
         public let taken: Int
@@ -126,16 +141,67 @@ public struct DashboardScoreRing: Codable, Sendable, Equatable, Hashable, Identi
         }
     }
 
-    public init(id: ScoreRingID, score: Int, band: String, doses: Doses? = nil) {
+    public init(
+        id: ScoreRingID,
+        score: Int,
+        band: String?,
+        doses: Doses? = nil,
+        fresh: Bool? = nil,
+        asOfDay: String? = nil,
+        source: String? = nil
+    ) {
         self.id = id
         self.score = score
         self.band = band
         self.doses = doses
+        self.fresh = fresh
+        self.asOfDay = asOfDay
+        self.source = source
+    }
+
+    /// `id` and `score` stay strict (no ring without them); everything the
+    /// ring only describes itself with decodes tolerantly, so a `null` band
+    /// or a mistyped 1.50 field never drops the ring through ``SkipUnknown``.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(ScoreRingID.self, forKey: .id)
+        score = try c.decode(Int.self, forKey: .score)
+        band = try? c.decodeIfPresent(String.self, forKey: .band)
+        doses = try? c.decodeIfPresent(Doses.self, forKey: .doses)
+        fresh = try? c.decodeIfPresent(Bool.self, forKey: .fresh)
+        asOfDay = try? c.decodeIfPresent(String.self, forKey: .asOfDay)
+        source = try? c.decodeIfPresent(String.self, forKey: .source)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, score, band, doses, fresh, asOfDay, source
+    }
+
+    /// `true` when the server says the score rests on an earlier day
+    /// (`fresh == false`), the same reading as
+    /// `WellnessScorePresentation.isStale`. A server without the field reads
+    /// as a ring about today.
+    public var isStale: Bool {
+        fresh == false
+    }
+
+    /// The number the ring may show in its centre: none for a stale score,
+    /// whose number belongs only in the "Zuletzt 81 am 24.11." line.
+    public var shownScore: Int? {
+        isStale ? nil : score
+    }
+
+    /// The band the ring may carry: only a score about today has one. `nil`
+    /// means a neutral ring without colour, never a dropped ring.
+    public var shownBand: String? {
+        isStale ? nil : band
     }
 
     /// 0…1 ring fill (`score ÷ 100`, clamped). Never extrapolated.
+    /// A stale score has no fill: its ring is the empty track.
     public var fraction: Double {
-        max(0, min(1, Double(score) / 100))
+        guard let score = shownScore else { return 0 }
+        return max(0, min(1, Double(score) / 100))
     }
 
     /// The short label under the ring.

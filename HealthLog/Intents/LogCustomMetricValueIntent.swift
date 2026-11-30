@@ -1,7 +1,7 @@
 import AppIntents
 import Foundation
 
-/// **1.5 SHORTCUT (#155, public #1295)** — log a value for one of the
+/// Log a value for one of the
 /// person's own metrics from Shortcuts, Siri or the Action button, without
 /// opening the app.
 ///
@@ -59,6 +59,13 @@ struct LogCustomMetricValueIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        try await SystemBudget.run { try await performInBudget() }
+    }
+
+    /// The intent's work. It runs in the system's time budget (``SystemBudget``),
+    /// so a write the system cancels stays queued.
+    @MainActor
+    private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
         let outcome = await LogCustomMetricValue.run(
             metric: metric,
             value: value,

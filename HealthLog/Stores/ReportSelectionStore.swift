@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// The report-selection panel's state (CU-11): the **live** leaf vocabulary, the
+/// The report-selection panel's state: the **live** leaf vocabulary, the
 /// user's chosen scope, and the saved-profile round-trip behind it.
 ///
 /// **Since 18-03 there is exactly one consumer**, and that is the point of it.
@@ -84,10 +84,18 @@ public final class ReportSelectionStore {
 
     private let capabilities: ServerCapabilitiesRepository
     private let profiles: ReportSelectionRepository
+    /// Whether a leaf's own surface module is on (``ReportLeafModule``): a
+    /// leaf whose module is off is not offered, as the web drops it.
+    private let leafShown: @MainActor (String) -> Bool
 
-    public init(capabilities: ServerCapabilitiesRepository, profiles: ReportSelectionRepository) {
+    public init(
+        capabilities: ServerCapabilitiesRepository,
+        profiles: ReportSelectionRepository,
+        leafShown: @escaping @MainActor (String) -> Bool = { _ in true }
+    ) {
         self.capabilities = capabilities
         self.profiles = profiles
+        self.leafShown = leafShown
     }
 
     // MARK: - Derived
@@ -137,7 +145,7 @@ public final class ReportSelectionStore {
             phase = .unavailable(.noVocabulary)
             return
         }
-        vocabulary = caps.share.leaves
+        vocabulary = caps.share.leaves.filter(leafShown)
         groups = caps.share.groups
 
         // A profile read that fails must not take the panel down — the
@@ -239,7 +247,7 @@ public final class ReportSelectionStore {
             )
             adopt(saved)
         } catch let ReportSelectionError.unknownLeaves(ids) {
-            // #110 — the server names the refused ids; narrow by them too, so a
+            // The server names the refused ids; narrow by them too, so a
             // leaf the capabilities vocabulary still lists but this PUT refuses
             // cannot keep the panel in a save → refuse → rebuild loop.
             await rebuildFromCapabilities(refusing: Set(ids))

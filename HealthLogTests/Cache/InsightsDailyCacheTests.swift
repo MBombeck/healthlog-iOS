@@ -74,11 +74,14 @@ struct BerlinDayKeyTests {
         let afterMidnight = try #require(iso.date(from: "2026-06-02T22:30:00Z"))
         let earlierSameDay = try #require(iso.date(from: "2026-06-02T07:00:00Z"))
 
-        #expect(BerlinDayKey.string(for: lateNight) == "2026-06-02")
-        #expect(BerlinDayKey.string(for: earlierSameDay) == "2026-06-02")
-        #expect(BerlinDayKey.string(for: afterMidnight) == "2026-06-03")
+        // N6: the key follows the account zone; this case pins a Berlin account.
+        let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
+        #expect(BerlinDayKey.string(for: lateNight, timeZone: berlin) == "2026-06-02")
+        #expect(BerlinDayKey.string(for: earlierSameDay, timeZone: berlin) == "2026-06-02")
+        #expect(BerlinDayKey.string(for: afterMidnight, timeZone: berlin) == "2026-06-03")
         // Rollover proven: same instant-cluster, different day strings.
-        #expect(BerlinDayKey.string(for: lateNight) != BerlinDayKey.string(for: afterMidnight))
+        #expect(BerlinDayKey.string(for: lateNight, timeZone: berlin)
+            != BerlinDayKey.string(for: afterMidnight, timeZone: berlin))
     }
 
     @Test("secondsUntilNextMidnight is bounded to (0, 24h]")
@@ -248,11 +251,9 @@ struct InsightsPrefetchServiceTests {
         let coordinator = SWRCoordinator(cache: cache, reachability: StubReach())
         let api = makeStubClient()
         let metricRepo = MetricInsightsRepository(api: api, swr: coordinator)
-        let targetsRepo = InsightsTargetsRepository(api: api, swr: coordinator)
         let insightsRepo = InsightsRepository(api: api)
         return InsightsPrefetchService(
             metricInsightsRepo: metricRepo,
-            targetsRepo: targetsRepo,
             insightsRepo: insightsRepo,
             shouldWarm: shouldWarm,
             resolveLocale: { "de" }
@@ -271,7 +272,7 @@ struct InsightsPrefetchServiceTests {
         #expect(log.total == 0, "a gated warm must never fire a doomed fetch")
     }
 
-    @Test("shouldWarm == true → warms targets + comprehensive + status, never the briefing generate")
+    @Test("shouldWarm == true → warms comprehensive + status, never the targets or the briefing generate")
     func openWarmFansOut() async throws {
         let log = RequestLog()
         MockURLProtocol.install { req in
@@ -290,9 +291,12 @@ struct InsightsPrefetchServiceTests {
         let service = try await makeService(shouldWarm: { true }, log: log)
         await service.warmAndAwait()
 
-        #expect(log.count(matching: "/api/insights/targets") == 1)
+        // #204: the targets leg asked on every launch and foreground
+        // and nobody kept its answer; the targets store asks when a page
+        // needs them.
+        #expect(log.count(matching: "/api/insights/targets") == 0)
         #expect(log.count(matching: "/api/insights/comprehensive") >= 1)
-        // 1.2 V5 — the warm used to POST `/api/insights/generate` on every
+        // The warm used to POST `/api/insights/generate` on every
         // foreground, ungated and uncached (production: 429 bursts). The
         // briefing is the DailyBriefingStore's to load.
         #expect(log.count(matching: "/api/insights/generate") == 0)

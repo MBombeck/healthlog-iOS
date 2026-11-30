@@ -1,6 +1,6 @@
 import Foundation
 
-// MARK: - 21-03 (D-14-06-C) — the bounded attach
+// MARK: - The bounded attach
 
 /// The machinery behind `RefreshIntent.userInitiated`, in its own file.
 ///
@@ -69,7 +69,10 @@ extension SWRCoordinator {
         let deadline = clock.now.advanced(by: bound)
         while clock.now < deadline {
             if let outcome = box.take() { return try outcome.get() }
-            try? await Task.sleep(for: .milliseconds(20))
+            // Throwing, not `try?`: a cancelled caller's sleep returns at once,
+            // and swallowing that turned the rest of the bound into a busy
+            // loop on one core. A cancelled caller has nobody left to answer.
+            try await Task.sleep(for: .milliseconds(20))
         }
         // One last look: the winner may have landed inside the final interval.
         if let outcome = box.take() { return try outcome.get() }
