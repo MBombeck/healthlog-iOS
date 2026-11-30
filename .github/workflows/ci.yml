@@ -51,7 +51,9 @@ jobs:
     # core build after the tests. 2026-11-23: the hosted xcode-27 runner
     # (public repo, forks) is about 2.5x slower: 23 min build + 48 min tests,
     # then the Release link gate ran past the 120-minute limit; it gets 240.
-    timeout-minutes: ${{ (!github.event.repository.private || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && 240 || 120 }}
+    # 2026-11-30: with 1.7 the hosted Release link gate alone runs past two
+    # hours and the job hit 240; the hosted path gets GitHub's maximum, 360.
+    timeout-minutes: ${{ (!github.event.repository.private || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository)) && 360 || 120 }}
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
