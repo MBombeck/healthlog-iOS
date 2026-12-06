@@ -37,7 +37,7 @@
         /// validated wording for German and Korean (and English); Dutch and
         /// Spanish read the English original.
         private static var offeredLocale: String {
-            AppLanguage.current.pick(de: "de", en: "en", nl: "en", ko: "ko", es: "en")
+            AppLanguage.current.pick(de: "de", en: "en", nl: "en", ko: "ko", es: "en", ru: "en")
         }
 
         static func route(path: String, method: String, body: [String: Any]) -> (Int, String)? {
@@ -102,10 +102,10 @@
 
         private static func instrument() -> String {
             let language = AppLanguage.current.rawValue
-            let wording = AppLanguage.current.pick(de: german, en: english, nl: english, ko: korean, es: english)
+            let wording = AppLanguage.current.pick(de: german, en: english, nl: english, ko: korean, es: english, ru: english)
             let drink = AppLanguage.current.pick(
                 de: germanDrink, en: englishDrink, nl: dutchDrink, ko: koreanDrink, es: spanishDrink
-            )
+            , ru: englishDrink)
             let items = wording.map { stem, options in
                 let list = options.enumerated().map { #"{"value":\#($0.offset),"label":"\#($0.element)"}"# }
                 return #"{"stem":"\#(stem)","options":[\#(list.joined(separator: ","))]}"#

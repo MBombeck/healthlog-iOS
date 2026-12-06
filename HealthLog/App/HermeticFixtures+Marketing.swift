@@ -236,7 +236,7 @@
             // The bundle's resolved localization, like the citations overlay:
             // it is what `Text()` renders from, so dose and chrome agree.
             // German, Dutch and Spanish write a decimal comma, English and Korean a point.
-            AppLanguage.current.pick(de: "1,5 mg", en: "1.5 mg", nl: "1,5 mg", ko: "1.5 mg", es: "1,5 mg")
+            AppLanguage.current.pick(de: "1,5 mg", en: "1.5 mg", nl: "1,5 mg", ko: "1.5 mg", es: "1,5 mg", ru: "1,5 мг")
         }
 
         /// `/api/dashboard/summary` with the empty salutation, re-dated to the

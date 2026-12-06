@@ -55,7 +55,10 @@ extension MDRSafetyFilter {
                 // Spanish, accents optional. "Dosis" is in the German arm.
                 + #"\b(dosificaci[oó]n|pastillas?|comprimidos?|tabletas?|c[aá]psulas?|inyecci[oó]n\w*|"#
                 + #"medicaci[oó]n|medicamentos?|f[aá]rmacos?|tratamientos?|terapias?|insulina|pauta)\b|"#
-                + #"\d+\s*(ui|unidades)\b"#,
+                + #"\d+\s*(ui|unidades)\b|"#
+                // Russian: the same objects, with a dose by number or unit.
+                + #"\b(доз\w*|дозировк\w*|таблетк\w*|капсул\w*|инъекци\w*|укол\w*|препарат\w*|"#
+                + #"лекарств\w*|терапи\w*|лечени\w*|инсулин\w*)\b|\d+\s*(мг|мкг|ме|ед|единиц\w*)\b"#,
             options: .caseInsensitive
         )
 
@@ -97,7 +100,11 @@ extension MDRSafetyFilter {
                 + #"\brecomendaci[oó]n(es)?\s+de\s+(la|las|el|los)\s+[\w-]*(gu[ií]as?|directrices|ESH|ESC|AHA|ACC|ADA|OMS|"#
                 + #"WHO|EMA|SEH-LELHA|semFYC)\b|"#
                 + #"\bseg[uú]n\s+((la|las|el|los)\s+)?[\w-]*(gu[ií]as?|directrices|ESH|ESC|AHA|ACC|ADA|OMS|WHO|EMA|SEH-LELHA|semFYC)\b"#
-                + #"[^.!?]{0,60}?\b(recomiend(a|an)|recomendad[oa]s?|recomendable|recomendaci[oó]n(es)?|aconsejan?|aconsejable)\b"#,
+                + #"[^.!?]{0,60}?\b(recomiend(a|an)|recomendad[oa]s?|recomendable|recomendaci[oó]n(es)?|aconsejan?|aconsejable)\b|"#
+                // Russian: the body as subject ("Клинические рекомендации ESH
+                // советуют …"), the noun phrase, and "согласно рекомендациям".
+                + #"\b(клиническ\w+\s+)?(рекомендаци\w+|гайдлайн\w+|ESH|ESC|AHA|ACC|ADA|ВОЗ|WHO|EMA|Минздрав)\b"#
+                + #"[^.!?]{0,40}?\b(рекоменду\w+|совету\w+|рекомендован\w*)\b"#,
             options: .caseInsensitive
         )
 
@@ -142,7 +149,15 @@ extension MDRSafetyFilter {
                 + #"especialista|cardi[oó]log[oa]|equipo\s+m[eé]dico)\b|"#
                 + #"\bal\s+(m[eé]dico|doctor|especialista|cardi[oó]logo)\b|"#
                 + #"\b(consulta|valoraci[oó]n|revisi[oó]n)\s+m[eé]dica\b|"#
-                + #"\b(tu|su)\s+pr[oó]xima\s+(consulta|cita))"#,
+                + #"\b(tu|su)\s+pr[oó]xima\s+(consulta|cita)|"#
+                // Russian: the hand-off verb first ("обсудите это с врачом",
+                // "спросите врача", "обратитесь к врачу"), then the doctor on
+                // its own after a preposition, then the next appointment.
+                + #"\b(обсуд\w+|поговор\w+|спрос\w+|уточн\w+|покаж\w+|обрат\w+|проконсульт\w+)\b"#
+                + #"[^.!?]{0,30}?\b(врач\w*|доктор\w*|кардиолог\w*|терапевт\w*|эндокринолог\w*|"#
+                + #"специалист\w*|медицинск\w+\s+(осмотр|обследовани\w+))|"#
+                + #"\b(у|к)\s+(вашего|вашему|вашим|своего|своему|своим|лечащего|лечащему)\s+(врача|врачу|врачом)\b|"#
+                + #"\bна\s+приём\w*\s+(у|к)\s+врач\w*)"#,
             options: .caseInsensitive
         )
 

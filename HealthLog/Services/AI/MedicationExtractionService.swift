@@ -289,7 +289,24 @@ enum MedicationExtractionPrompt {
             """
         case .es:
             spanishPrompt(rawText: rawText)
+        case .ru:
+            russianPrompt(rawText: rawText)
         }
+    }
+
+    /// The Russian prompt, outside ``build(rawText:locale:)`` to keep that function short.
+    private static func russianPrompt(rawText: String) -> String {
+        """
+        OCR-текст с фотографии упаковки лекарства:
+        \"\"\"
+        \(rawText)
+        \"\"\"
+
+        Извлеки: название продукта, дозировку, форму выпуска, подсказку о производителе. \
+        Используй ТОЛЬКО те фрагменты, которые дословно есть в тексте, и ничего не переводи. \
+        Если поле не видно явно, оставь его пустым. \
+        НЕ делай выводов о назначении препарата, показаниях или клиническом действии.
+        """
     }
 
     /// The Spanish prompt, outside ``build(rawText:locale:)`` to keep that function short.
@@ -320,7 +337,8 @@ enum MedicationExtractionPrompt {
             en: englishInstructions,
             nl: dutchInstructions,
             ko: koreanInstructions,
-            es: spanishInstructions
+            es: spanishInstructions,
+            ru: russianInstructions
         )
     }
 
@@ -379,6 +397,22 @@ enum MedicationExtractionPrompt {
     - Als een veld niet duidelijk herkenbaar is, laat het leeg.
 
     STIJL: lexicaal, niet adviserend. Je bent een kopieerfunctie, geen arts.
+    """
+
+    private static let russianInstructions = """
+    Ты инструмент лексического извлечения для медицинского дневника. \
+    Твоя единственная задача: скопировать четыре поля из OCR-текста: название продукта, \
+    дозировку, форму выпуска, подсказку о производителе.
+
+    НЕОБСУЖДАЕМО:
+    - Выводи только те фрагменты, которые дословно есть в тексте, и ничего не переводи.
+    - Никогда не придумывай и не переформулируй название препарата.
+    - Никогда не объясняй, что делает препарат.
+    - Не ставь диагноз, ничего не предсказывай и ничего не назначай.
+    - Не упоминай болезнь, симптом или показание.
+    - Если поле не видно явно, оставь его пустым.
+
+    СТИЛЬ: лексика, а не совет. Ты функция копирования, а не врач.
     """
 
     private static let koreanInstructions = """

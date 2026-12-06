@@ -33,6 +33,12 @@
             "state": "translated",
             "value": "Abre HealthLog directamente para registrar algo."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открывает HealthLog сразу на записи."
+          }
         }
       }
     },
@@ -67,6 +73,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запись"
           }
         }
       }
@@ -103,6 +115,12 @@
             "state": "translated",
             "value": "Registrar"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запись"
+          }
         }
       }
     },
@@ -137,6 +155,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abre el selector de estado de ánimo de HealthLog."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открывает выбор настроения в HealthLog."
           }
         }
       },
@@ -174,6 +198,12 @@
             "state": "translated",
             "value": "Registrar ánimo"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать настроение"
+          }
         }
       },
       "comment": "Log-mood control — name shown in the controls gallery"
@@ -209,6 +239,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrar ánimo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать настроение"
           }
         }
       },
@@ -246,6 +282,12 @@
             "state": "translated",
             "value": "Marca tu próxima dosis pendiente como tomada."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отмечает следующую дозу как принятую."
+          }
         }
       }
     },
@@ -280,6 +322,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Próxima dosis: tomada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующая доза: принята"
           }
         }
       }
@@ -316,6 +364,12 @@
             "state": "translated",
             "value": "Tomar"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принять"
+          }
         }
       }
     },
@@ -349,6 +403,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tomada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принято"
           }
         }
       }
@@ -385,6 +445,12 @@
             "state": "translated",
             "value": "Tomada"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принято"
+          }
         }
       }
     },
@@ -419,6 +485,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toca de nuevo para confirmar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите ещё раз для подтверждения"
           }
         }
       }
@@ -455,6 +527,12 @@
             "state": "translated",
             "value": "Toca de nuevo para confirmar la toma"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите ещё раз, чтобы подтвердить приём"
+          }
         }
       }
     },
@@ -488,6 +566,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registra %@ como tomada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отмечает %@ как принятое"
           }
         }
       }
@@ -524,6 +608,12 @@
             "state": "translated",
             "value": "a las %@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "приём в %@"
+          }
         }
       }
     },
@@ -557,6 +647,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "atrasada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Просрочено"
           }
         }
       }
@@ -593,6 +689,12 @@
             "state": "translated",
             "value": "Recordatorio pospuesto"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Напоминание отложено"
+          }
         }
       }
     },
@@ -627,6 +729,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tomada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принято"
           }
         }
       }
@@ -663,6 +771,12 @@
             "state": "translated",
             "value": "La adherencia a la medicación de hoy en un anillo."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приверженность приёму лекарств за сегодня в виде кольца."
+          }
         }
       }
     },
@@ -697,6 +811,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Adherencia"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приверженность"
           }
         }
       }
@@ -733,6 +853,12 @@
             "state": "translated",
             "value": "Adherencia de hoy"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приверженность за сегодня"
+          }
         }
       }
     },
@@ -767,6 +893,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "hoy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сегодня"
           }
         }
       }
@@ -804,6 +936,12 @@
             "state": "translated",
             "value": "Tu selección"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш выбор"
+          }
         }
       }
     },
@@ -838,6 +976,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Muestra tu puntuación de salud actual en un anillo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывает текущий балл здоровья в виде кольца."
           }
         }
       }
@@ -874,6 +1018,12 @@
             "state": "translated",
             "value": "Sin datos"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нет данных"
+          }
         }
       }
     },
@@ -908,6 +1058,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Puntuación"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "балл"
           }
         }
       }
@@ -944,6 +1100,12 @@
             "state": "translated",
             "value": "Puntuación de salud"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Балл здоровья"
+          }
         }
       }
     },
@@ -978,6 +1140,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Muestra tu medición más reciente."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывает последнее измерение."
           }
         }
       }
@@ -1014,6 +1182,12 @@
             "state": "translated",
             "value": "Aún no hay mediciones"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Измерений пока нет"
+          }
         }
       }
     },
@@ -1048,6 +1222,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Medición"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Измерение"
           }
         }
       }
@@ -1084,6 +1264,12 @@
             "state": "translated",
             "value": "Última medición"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последнее измерение"
+          }
         }
       }
     },
@@ -1118,6 +1304,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrar ánimo: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отметить настроение: %@"
           }
         }
       },
@@ -1155,6 +1347,12 @@
             "state": "translated",
             "value": "Mira tu último estado de ánimo y registra uno nuevo con un toque."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Смотрите последнее настроение и отмечайте новое одним касанием."
+          }
         }
       },
       "comment": "Mood widget — configuration description"
@@ -1190,6 +1388,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sin registro hoy"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сегодня не отмечено"
           }
         }
       },
@@ -1227,6 +1431,12 @@
             "state": "translated",
             "value": "Ánimo"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроение"
+          }
         }
       },
       "comment": "Mood widget — header label"
@@ -1262,6 +1472,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrado a las %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отмечено %@"
           }
         }
       },
@@ -1299,6 +1515,12 @@
             "state": "translated",
             "value": "¿Cómo estás?"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как вы?"
+          }
         }
       },
       "comment": "Mood widget — quick-log prompt above the face row"
@@ -1334,6 +1556,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toca para registrar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нажмите, чтобы отметить"
           }
         }
       },
@@ -1371,6 +1599,12 @@
             "state": "translated",
             "value": "Estado de ánimo"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроение"
+          }
         }
       },
       "comment": "Mood widget — configuration display name"
@@ -1407,6 +1641,12 @@
             "state": "translated",
             "value": "Tu próximo medicamento programado con un botón «Tomar» de un toque."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующее запланированное лекарство с кнопкой «Принять» в одно касание."
+          }
         }
       }
     },
@@ -1441,6 +1681,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "a las %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "к %@"
           }
         }
       }
@@ -1477,6 +1723,12 @@
             "state": "translated",
             "value": "Nada pendiente"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ничего не предстоит"
+          }
         }
       }
     },
@@ -1511,6 +1763,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Próxima dosis"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующая доза"
           }
         }
       }
@@ -1547,6 +1805,12 @@
             "state": "translated",
             "value": "Tomada"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принято"
+          }
         }
       }
     },
@@ -1582,6 +1846,12 @@
             "state": "translated",
             "value": "Próxima dosis"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующая доза"
+          }
         }
       }
     },
@@ -1616,6 +1886,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Desactualizado, abre la app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Данные устарели, откройте приложение"
           }
         }
       }
@@ -1653,6 +1929,12 @@
             "state": "needs_review",
             "value": "Tomada, guardado"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принято, сохранено"
+          }
         }
       }
     },
@@ -1688,6 +1970,12 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Tomada, se sincronizará"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принято, синхронизируется"
           }
         }
       }
@@ -1725,6 +2013,12 @@
             "state": "needs_review",
             "value": "No se guardó. Abre HealthLog."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не сохранено. Откройте HealthLog."
+          }
         }
       }
     },
@@ -1760,6 +2054,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Última medición"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "последнее измерение"
           }
         }
       }
@@ -1797,6 +2097,12 @@
             "state": "translated",
             "value": "Métrica"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показатель"
+          }
         }
       }
     },
@@ -1832,6 +2138,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Métrica"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показатель"
           }
         }
       }
@@ -1869,6 +2181,12 @@
             "state": "translated",
             "value": "Muestra la métrica que elijas con su tendencia."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показывает выбранный показатель и его динамику."
+          }
         }
       }
     },
@@ -1904,6 +2222,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aún no hay mediciones de %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пока нет данных: %@"
           }
         }
       }
@@ -1941,6 +2265,12 @@
             "state": "translated",
             "value": "Tendencia de %lld días con mediciones"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Динамика за %lld дней с данными"
+          }
         }
       }
     },
@@ -1976,6 +2306,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ya tomada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже принято"
           }
         }
       }
@@ -2013,6 +2349,12 @@
             "state": "translated",
             "value": "Ya tomada"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже принято"
+          }
         }
       }
     },
@@ -2048,6 +2390,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ya tomada a las %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже принято в %@"
           }
         }
       }
@@ -2085,6 +2433,12 @@
             "state": "translated",
             "value": "Ya tomada a las %1$@ (%2$@)"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уже принято в %1$@ (%2$@)"
+          }
         }
       }
     },
@@ -2121,6 +2475,12 @@
             "state": "translated",
             "value": "web"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Веб"
+          }
         }
       }
     },
@@ -2153,6 +2513,12 @@
           }
         },
         "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram"
+          }
+        },
+        "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Telegram"
@@ -2193,6 +2559,12 @@
             "state": "translated",
             "value": "iPhone"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iPhone"
+          }
         }
       }
     },
@@ -2228,6 +2600,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "pastillero o dispositivo conectado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "таблетница или подключённое устройство"
           }
         }
       }
@@ -2265,6 +2643,12 @@
             "state": "translated",
             "value": "automático"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Автоматически"
+          }
         }
       }
     },
@@ -2300,6 +2684,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "tomada a las %1$@ (%2$@)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "принято в %1$@ (%2$@)"
           }
         }
       }
@@ -2337,6 +2727,12 @@
             "state": "translated",
             "value": "Esta dosis se cambió mientras tanto en otro dispositivo, así que no se deshizo nada."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эту дозу тем временем изменили на другом устройстве, поэтому отмена не выполнена."
+          }
         }
       }
     },
@@ -2369,6 +2765,12 @@
           }
         },
         "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple Health"
+          }
+        },
+        "ru": {
           "stringUnit": {
             "state": "translated",
             "value": "Apple Health"
@@ -2409,6 +2811,12 @@
             "state": "translated",
             "value": "importación"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Импорт"
+          }
         }
       }
     },
@@ -2444,6 +2852,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "otro dispositivo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "другое устройство"
           }
         }
       }
@@ -2481,6 +2895,12 @@
             "state": "translated",
             "value": "Tomar"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принять"
+          }
         }
       }
     },
@@ -2516,6 +2936,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omitir"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропустить"
           }
         }
       }
@@ -2553,6 +2979,12 @@
             "state": "translated",
             "value": "Deshacer"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отменить"
+          }
         }
       }
     },
@@ -2588,6 +3020,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Recordar más tarde (%lld min)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Напомнить позже (%lld мин)"
           }
         }
       }
@@ -2625,6 +3063,12 @@
             "state": "translated",
             "value": "Pendiente"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ожидается"
+          }
         }
       }
     },
@@ -2660,6 +3104,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Es la hora"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Срок"
           }
         }
       }
@@ -2697,6 +3147,12 @@
             "state": "translated",
             "value": "Atrasada"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Просрочено"
+          }
         }
       }
     },
@@ -2732,6 +3188,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tomada"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принято"
           }
         }
       }
@@ -2769,6 +3231,12 @@
             "state": "translated",
             "value": "Tomada tarde"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принято с опозданием"
+          }
         }
       }
     },
@@ -2804,6 +3272,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omitida"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропущено"
           }
         }
       }
@@ -2841,6 +3315,12 @@
             "state": "translated",
             "value": "Perdida"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропущено"
+          }
         }
       }
     },
@@ -2876,6 +3356,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Si la tomas ahora, aún cuenta, como tardía."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Если принять сейчас, это засчитается как опоздание."
           }
         }
       }
@@ -2913,6 +3399,12 @@
             "state": "translated",
             "value": "Recordatorio pospuesto hasta las %@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Напоминание отложено до %@"
+          }
         }
       }
     },
@@ -2948,6 +3440,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrar toma"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать приём"
           }
         }
       }
@@ -2985,6 +3483,12 @@
             "state": "translated",
             "value": "%1$@: tomada, %2$@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: принято, %2$@"
+          }
         }
       }
     },
@@ -3020,6 +3524,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@: omitida"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@: пропущено"
           }
         }
       }
@@ -3057,6 +3567,12 @@
             "state": "translated",
             "value": "Comprueba el estado"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверьте статус"
+          }
         }
       }
     },
@@ -3092,6 +3608,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tu dosis"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваша доза"
           }
         }
       }
@@ -3129,6 +3651,12 @@
             "state": "translated",
             "value": "Es la hora"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Срок"
+          }
         }
       }
     },
@@ -3164,6 +3692,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Omitida"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропущено"
           }
         }
       }
@@ -3201,6 +3735,12 @@
             "state": "translated",
             "value": "Pésimo"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ужасно"
+          }
         }
       }
     },
@@ -3236,6 +3776,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mal"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Плохое"
           }
         }
       }
@@ -3273,6 +3819,12 @@
             "state": "translated",
             "value": "Normal"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Нормально"
+          }
         }
       }
     },
@@ -3309,6 +3861,12 @@
             "state": "translated",
             "value": "Bien"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хорошее"
+          }
         }
       }
     },
@@ -3344,6 +3902,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Genial"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отлично"
           }
         }
       }
@@ -3447,6 +4011,46 @@
             "state": "translated",
             "value": "%1$lld de %2$lld dosis"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld из %#@scheduled@"
+          },
+          "substitutions": {
+            "scheduled": {
+              "variations": {
+                "plural": {
+                  "one": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дозы"
+                    }
+                  },
+                  "few": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg доз"
+                    }
+                  },
+                  "many": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg доз"
+                    }
+                  },
+                  "other": {
+                    "stringUnit": {
+                      "state": "translated",
+                      "value": "%arg дозы"
+                    }
+                  }
+                }
+              },
+              "argNum": 2,
+              "formatSpecifier": "lld"
+            }
+          }
         }
       }
     },
@@ -3482,6 +4086,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "respecto a la hora"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "от времени приёма"
           }
         }
       }
@@ -3519,6 +4129,12 @@
             "state": "translated",
             "value": "bueno"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Хорошее"
+          }
         }
       }
     },
@@ -3554,6 +4170,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "medio"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "удовлетворительно"
           }
         }
       }
@@ -3591,6 +4213,12 @@
             "state": "translated",
             "value": "bajo"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Низкая"
+          }
         }
       }
     },
@@ -3626,6 +4254,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Los medicamentos están desactivados"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Лекарства отключены"
           }
         }
       }
@@ -3663,6 +4297,12 @@
             "state": "translated",
             "value": "El estado de ánimo está desactivado"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроение отключено"
+          }
         }
       }
     },
@@ -3699,6 +4339,12 @@
             "state": "translated",
             "value": "Esta parte de HealthLog está desactivada"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Этот раздел HealthLog отключён"
+          }
         }
       }
     },
@@ -3734,6 +4380,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Actívalo en HealthLog, Ajustes, Módulos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Включите его в HealthLog, Настройки, Модули."
           }
         }
       }

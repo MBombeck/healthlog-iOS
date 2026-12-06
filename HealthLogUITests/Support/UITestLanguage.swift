@@ -17,16 +17,18 @@ enum UITestLanguage: String, CaseIterable {
     case nl
     case ko
     case es
+    case ru
     case pseudoDouble
 
     /// Reads a rig's environment value (`HL_SWEEP_LANG`, `HL_MARKETING_LANG`):
-    /// `de`, `en`, `nl`, `ko`, `es`, or `pseudo`. Anything else, or nothing, is English.
+    /// `de`, `en`, `nl`, `ko`, `es`, `ru`, or `pseudo`. Anything else, or nothing, is English.
     init(environmentValue: String?) {
         switch environmentValue?.lowercased() {
         case "de": self = .de
         case "nl": self = .nl
         case "ko": self = .ko
         case "es": self = .es
+        case "ru": self = .ru
         case "pseudo", "pseudodouble": self = .pseudoDouble
         default: self = .en
         }
@@ -40,6 +42,7 @@ enum UITestLanguage: String, CaseIterable {
         case .nl: "nl"
         case .ko: "ko"
         case .es: "es"
+        case .ru: "ru"
         }
     }
 
@@ -51,10 +54,11 @@ enum UITestLanguage: String, CaseIterable {
         case .nl: "nl_NL"
         case .ko: "ko_KR"
         case .es: "es_ES"
+        case .ru: "ru_RU"
         }
     }
 
-    /// Short tag for file and folder names (`de`, `en`, `nl`, `ko`, `es`, `pseudo`).
+    /// Short tag for file and folder names (`de`, `en`, `nl`, `ko`, `es`, `ru`, `pseudo`).
     var tag: String {
         switch self {
         case .pseudoDouble: "pseudo"

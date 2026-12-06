@@ -87,12 +87,14 @@
                 "a1",
                 "thinking",
                 "done",
-                lang.pick(de: "Denkt nach…", en: "Thinking…", nl: "Nadenken…", ko: "생각하는 중…", es: "Pensando…"),
+                lang.pick(de: "Denkt nach…", en: "Thinking…", nl: "Nadenken…", ko: "생각하는 중…", es: "Pensando…", ru: "Думает…"),
                 title: lang.pick(
                     de: "Schlaf der letzten Woche ansehen",
                     en: "Look at last week's sleep",
                     nl: "Slaap van de afgelopen week bekijken",
                     ko: "지난주 수면 살펴보기", es: "Ver el sueño de la semana pasada"
+                ,
+                    ru: "Посмотреть сон за прошлую неделю"
                 )
             )
                 + activity(
@@ -100,6 +102,8 @@
                     lang.pick(
                         de: "Holt Schlaf, 7 Tage…", en: "Fetching sleep, 7 days…",
                         nl: "Slaap ophalen, 7 dagen…", ko: "수면 가져오는 중, 7일…", es: "Obteniendo el sueño, 7 días…"
+                    ,
+                        ru: "Загружаю сон, 7 дней…"
                     )
                 )
             let answer = lang.pick(
@@ -108,12 +112,16 @@
                 nl: "Je nachten duurden deze week gemiddeld 6 uur en 40 minuten, iets korter dan de weken ervoor. In het weekend sliep je langer.",
                 ko: "이번 주 밤 수면 시간은 평균 6시간 40분으로, 그전 몇 주보다 조금 짧았어요. 주말에는 더 오래 잤어요.",
                 es: "Esta semana tus noches duraron de media 6 horas y 40 minutos, algo menos que las semanas anteriores. El fin de semana dormiste más."
+            ,
+                ru: "В эту неделю ваш сон в среднем длился 6 часов 40 минут, чуть меньше, чем в предыдущие недели. На выходных вы спали дольше."
             )
             var tail = activity(
                 "a2", "fetch", "done",
                 lang.pick(
                     de: "7 Werte aus 1 Bereich", en: "7 readings from 1 area",
                     nl: "7 metingen uit 1 gebied", ko: "1개 영역에서 값 7개", es: "7 valores de 1 área"
+                ,
+                    ru: "7 значений из 1 области"
                 )
             )
                 + activity(
@@ -121,6 +129,8 @@
                     lang.pick(
                         de: "Schreibt die Antwort…", en: "Writing the answer…",
                         nl: "Antwoord schrijven…", ko: "답변을 쓰는 중…", es: "Escribiendo la respuesta…"
+                    ,
+                        ru: "Пишу ответ…"
                     )
                 )
             for word in answer.split(separator: " ") {
@@ -128,10 +138,12 @@
             }
             tail += frame(["type": "planProposal", "proposal": [
                 "planId": "pl-hermetic", "metric": "sleep", "reviewInDays": 14,
-                "ifCue": lang.pick(de: "es 22 Uhr ist", en: "it is 10 pm", nl: "het 22.00 uur is", ko: "밤 10시가 되면", es: "son las 22:00"),
+                "ifCue": lang.pick(de: "es 22 Uhr ist", en: "it is 10 pm", nl: "het 22.00 uur is", ko: "밤 10시가 되면", es: "son las 22:00", ru: "сейчас 22:00"),
                 "thenAction": lang.pick(
                     de: "lege ich das Handy weg", en: "I put my phone away",
                     nl: "leg ik mijn telefoon weg", ko: "휴대폰을 내려놓아요", es: "dejo el móvil a un lado"
+                ,
+                    ru: "я убираю телефон"
                 )
             ]])
             tail += frame(["type": "done", "conversationId": "c-hermetic", "messageId": "m-hermetic"])
@@ -148,6 +160,8 @@
                         en: "Look at last week's sleep",
                         nl: "Slaap van de afgelopen week bekijken",
                         ko: "지난주 수면 살펴보기", es: "Ver el sueño de la semana pasada"
+                    ,
+                        ru: "Посмотреть сон за прошлую неделю"
                     ),
                     "text": lang.pick(
                         de: "Die Frage betrifft die Schlafdauer, also zuerst die letzten sieben Nächte.",
@@ -155,6 +169,8 @@
                         nl: "De vraag gaat over slaapduur, dus eerst de afgelopen zeven nachten.",
                         ko: "수면 시간에 관한 질문이라서 먼저 최근 7일 밤을 살펴봐요.",
                         es: "La pregunta trata de la duración del sueño, así que primero las últimas siete noches."
+                    ,
+                        ru: "Вопрос о длительности сна, поэтому сначала последние семь ночей."
                     )
                 ],
                 ["id": "a2"],
@@ -166,6 +182,8 @@
                         lang.pick(
                             de: "Läuft lieber morgens", en: "Prefers running in the morning",
                             nl: "Loopt liever 's ochtends", ko: "아침에 달리기를 더 좋아해요", es: "Prefiere correr por la mañana"
+                        ,
+                            ru: "Предпочитает бегать утром"
                         )
                     ]],
                     "ai": ["available": true]

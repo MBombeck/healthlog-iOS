@@ -33,6 +33,12 @@
             "state" : "translated",
             "value" : "Recordatorio de medicación"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Напоминание о лекарстве"
+          }
         }
       }
     },
@@ -67,6 +73,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Es hora de tu medicación."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пора принять лекарство."
           }
         }
       }
@@ -104,6 +116,12 @@
             "state" : "translated",
             "value" : "Toma registrada"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приём записан"
+          }
         }
       }
     },
@@ -139,6 +157,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Se registró una dosis como tomada en otro lugar."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доза отмечена как принятая в другом месте."
           }
         }
       }
@@ -176,6 +200,12 @@
             "state" : "translated",
             "value" : "Tomada a las %@"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Принято в %@"
+          }
         }
       }
     },
@@ -211,6 +241,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tomada a las %1$@ (%2$@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Принято в %1$@ (%2$@)"
           }
         }
       }
@@ -248,6 +284,12 @@
             "state" : "translated",
             "value" : "web"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Веб"
+          }
         }
       }
     },
@@ -280,6 +322,12 @@
           }
         },
         "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telegram"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Telegram"
@@ -320,6 +368,12 @@
             "state" : "translated",
             "value" : "iPhone"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iPhone"
+          }
         }
       }
     },
@@ -352,6 +406,12 @@
           }
         },
         "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HealthLog"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "HealthLog"
@@ -392,6 +452,12 @@
             "state" : "translated",
             "value" : "Notificación nueva. Abre HealthLog para verla."
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новое уведомление. Откройте HealthLog, чтобы посмотреть."
+          }
         }
       }
     },
@@ -427,6 +493,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Toma omitida"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приём пропущен"
           }
         }
       }
@@ -464,6 +536,12 @@
             "state" : "translated",
             "value" : "Se registró una dosis como omitida en otro lugar."
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доза отмечена как пропущенная на другом устройстве."
+          }
         }
       }
     },
@@ -499,6 +577,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "pastillero o dispositivo conectado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "таблетница или подключённое устройство"
           }
         }
       }
@@ -536,6 +620,12 @@
             "state" : "translated",
             "value" : "automático"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автоматически"
+          }
         }
       }
     },
@@ -568,6 +658,12 @@
           }
         },
         "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple Health"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apple Health"
@@ -608,6 +704,12 @@
             "state" : "translated",
             "value" : "importación"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Импорт"
+          }
         }
       }
     },
@@ -643,6 +745,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "otro dispositivo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "другое устройство"
           }
         }
       }
@@ -680,6 +788,12 @@
             "state" : "translated",
             "value" : "Abre HealthLog para que se programen tus próximos recordatorios."
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Откройте HealthLog, чтобы запланировать следующие напоминания."
+          }
         }
       }
     },
@@ -712,6 +826,12 @@
           }
         },
         "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "HealthLog"
+          }
+        },
+        "ru" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "HealthLog"
@@ -752,6 +872,12 @@
             "state" : "translated",
             "value" : "Tienes un recordatorio pendiente"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Пора выполнить напоминание"
+          }
         }
       }
     },
@@ -787,6 +913,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hay nuevos datos de salud"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новые данные о здоровье"
           }
         }
       }
@@ -824,6 +956,12 @@
             "state" : "translated",
             "value" : "Nueva notificación"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новое уведомление"
+          }
         }
       }
     },
@@ -859,6 +997,12 @@
             "state" : "translated",
             "value" : "Quedan pocas existencias"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запас подходит к концу"
+          }
         }
       }
     },
@@ -893,6 +1037,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Te quedan pocas existencias de un medicamento. Es hora de reponer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запас одного из лекарств подходит к концу. Пора пополнить."
           }
         }
       }
@@ -930,6 +1080,12 @@
             "state" : "translated",
             "value" : "Toma deshecha"
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Приём отменён"
+          }
         }
       }
     },
@@ -966,6 +1122,12 @@
             "state" : "translated",
             "value" : "Una dosis vuelve a estar pendiente."
           }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Доза снова открыта."
+          }
         }
       }
     },
@@ -1001,6 +1163,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Notificación de prueba. El relay la ha entregado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тестовое уведомление. Push-ретранслятор его доставил."
           }
         }
       }

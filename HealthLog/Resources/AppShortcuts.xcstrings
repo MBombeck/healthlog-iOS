@@ -32,6 +32,12 @@
             "state": "translated",
             "value": "Registrar glucosa en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать глюкозу крови в ${applicationName}"
+          }
         }
       }
     },
@@ -65,6 +71,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anotar mi azúcar en sangre en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать сахар в крови в ${applicationName}"
           }
         }
       }
@@ -100,6 +112,12 @@
             "state": "translated",
             "value": "Añadir una medición de glucosa a ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить измерение глюкозы в ${applicationName}"
+          }
         }
       }
     },
@@ -133,6 +151,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrar mi azúcar en sangre con ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать сахар в крови с помощью ${applicationName}"
           }
         }
       }
@@ -168,6 +192,12 @@
             "state": "translated",
             "value": "Registrar una medición en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать измерение в ${applicationName}"
+          }
         }
       }
     },
@@ -201,6 +231,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anotar una medición en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Внести измерение в ${applicationName}"
           }
         }
       }
@@ -236,6 +272,12 @@
             "state": "translated",
             "value": "Registrar ${kind} en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать ${kind} в ${applicationName}"
+          }
         }
       }
     },
@@ -269,6 +311,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Añadir una medición de ${kind} a ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить измерение ${kind} в ${applicationName}"
           }
         }
       }
@@ -304,6 +352,12 @@
             "state": "translated",
             "value": "Registrar mi peso en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать вес в ${applicationName}"
+          }
         }
       }
     },
@@ -337,6 +391,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrar un valor en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать значение в ${applicationName}"
           }
         }
       }
@@ -372,6 +432,12 @@
             "state": "translated",
             "value": "Registrar ${metric} en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать ${metric} в ${applicationName}"
+          }
         }
       }
     },
@@ -405,6 +471,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Añadir un valor a ${metric} en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить значение в ${metric} в ${applicationName}"
           }
         }
       }
@@ -440,6 +512,12 @@
             "state": "translated",
             "value": "Registrar la presión arterial en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать АД в ${applicationName}"
+          }
         }
       }
     },
@@ -473,6 +551,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Anotar mi presión arterial en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать моё АД в ${applicationName}"
           }
         }
       }
@@ -508,6 +592,12 @@
             "state": "translated",
             "value": "Añadir una medición de presión arterial a ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить измерение АД в ${applicationName}"
+          }
         }
       }
     },
@@ -541,6 +631,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrar mi estado de ánimo en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать настроение в ${applicationName}"
           }
         }
       }
@@ -576,6 +672,12 @@
             "state": "translated",
             "value": "Anotar cómo me siento en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать самочувствие в ${applicationName}"
+          }
         }
       }
     },
@@ -609,6 +711,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Añadir un registro de estado de ánimo a ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Добавить запись настроения в ${applicationName}"
           }
         }
       }
@@ -644,6 +752,12 @@
             "state": "translated",
             "value": "Cómo me siento en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Как я себя чувствую в ${applicationName}"
+          }
         }
       }
     },
@@ -677,6 +791,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Marcar medicación como tomada en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отметить приём лекарства в ${applicationName}"
           }
         }
       }
@@ -712,6 +832,12 @@
             "state": "translated",
             "value": "Me he tomado la medicación en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Я принял лекарство в ${applicationName}"
+          }
         }
       }
     },
@@ -745,6 +871,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Registrar una dosis en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записать дозу в ${applicationName}"
           }
         }
       }
@@ -780,6 +912,12 @@
             "state": "translated",
             "value": "Me he tomado hoy la medicación en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принял ли я лекарство сегодня в ${applicationName}"
+          }
         }
       }
     },
@@ -813,6 +951,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar mi adherencia en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показать приверженность в ${applicationName}"
           }
         }
       }
@@ -848,6 +992,12 @@
             "state": "translated",
             "value": "Me he tomado las pastillas en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принял ли я лекарства в ${applicationName}"
+          }
         }
       }
     },
@@ -881,6 +1031,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Comprobar mi adherencia a la medicación en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить приверженность лечению в ${applicationName}"
           }
         }
       }
@@ -916,6 +1072,12 @@
             "state": "translated",
             "value": "Cuál es mi tasa de adherencia en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Какова моя приверженность в ${applicationName}"
+          }
         }
       }
     },
@@ -949,6 +1111,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Me he tomado el ${medication} en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принял ли я ${medication} в ${applicationName}"
           }
         }
       }
@@ -984,6 +1152,12 @@
             "state": "translated",
             "value": "Me he tomado ${medication} en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принял ли я ${medication} в ${applicationName}"
+          }
         }
       }
     },
@@ -1018,6 +1192,12 @@
             "state": "translated",
             "value": "Comprobar si me he tomado ${medication} en ${applicationName}"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Проверить, принял ли я ${medication} в ${applicationName}"
+          }
         }
       }
     },
@@ -1051,6 +1231,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Me he tomado hoy el ${medication} en ${applicationName}"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Принял ли я ${medication} сегодня в ${applicationName}"
           }
         }
       }

@@ -12,14 +12,16 @@ struct InsightsTargetStatusLabelTests {
     func interfaceLanguageLabels() {
         let language = AppLanguage.current
         #expect(InsightsTargetStatusLabel.label(for: "Overweight")
-            == language.pick(de: "Übergewicht", en: "Overweight", nl: "Overgewicht", ko: "과체중", es: "Sobrepeso"))
+            == language.pick(de: "Übergewicht", en: "Overweight", nl: "Overgewicht", ko: "과체중", es: "Sobrepeso", ru: "Избыточный вес"))
         #expect(InsightsTargetStatusLabel.label(for: "Hypertension Grade 1")
             == language.pick(
                 de: "Hypertonie Grad 1", en: "Hypertension Grade 1", nl: "Hypertensie graad 1", ko: "고혈압 1기",
                 es: "Hipertensión grado 1"
+            ,
+                ru: "Гипертония 1 степени"
             ))
         #expect(InsightsTargetStatusLabel.label(for: "Optimal")
-            == language.pick(de: "Optimal", en: "Optimal", nl: "Optimaal", ko: "최적", es: "Óptima"))
+            == language.pick(de: "Optimal", en: "Optimal", nl: "Optimaal", ko: "최적", es: "Óptima", ru: "Оптимально"))
     }
 
     @Test("an unknown token stays as the server sent it")

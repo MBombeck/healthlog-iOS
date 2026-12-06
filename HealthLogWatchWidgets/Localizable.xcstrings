@@ -32,6 +32,12 @@
             "state": "translated",
             "value": "Todo hecho"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Всё готово"
+          }
         }
       }
     },
@@ -65,6 +71,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Puntuación de salud"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Балл здоровья"
           }
         }
       }
@@ -100,6 +112,12 @@
             "state": "translated",
             "value": "Última medición"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Последнее измерение"
+          }
         }
       }
     },
@@ -133,6 +151,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Próxima dosis"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующая доза"
           }
         }
       }
@@ -168,6 +192,12 @@
             "state": "translated",
             "value": "Aún no hay mediciones"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Измерений пока нет"
+          }
         }
       }
     },
@@ -201,6 +231,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Abrir la app del iPhone"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть приложение на iPhone"
           }
         }
       }
@@ -236,6 +272,12 @@
             "state": "translated",
             "value": "Tu puntuación de salud personal más reciente."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш последний балл здоровья."
+          }
         }
       }
     },
@@ -270,6 +312,12 @@
             "state": "translated",
             "value": "Tu medición más reciente."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваше последнее измерение."
+          }
         }
       }
     },
@@ -303,6 +351,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tu próxima dosis de medicación y la adherencia de hoy."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Следующая доза лекарства и приверженность за сегодня."
           }
         }
       }

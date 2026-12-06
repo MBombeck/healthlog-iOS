@@ -34,6 +34,12 @@
             "state": "needs_review",
             "value": "Todos los medicamentos (%1$lld): %2$lld de %3$lld tomadas (%4$@) en %5$lld días"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Все лекарства (%1$lld): принято %2$lld из %3$lld (%4$@) за %5$lld дн."
+          }
         }
       }
     },
@@ -69,6 +75,12 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "%1$@: %2$lld de %3$lld tomadas (%4$@) en %5$lld días"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%1$@: принято %2$lld из %3$lld (%4$@) за %5$lld дн."
           }
         }
       }
@@ -106,6 +118,12 @@
             "state": "needs_review",
             "value": "%@: sin pauta en HealthLog, sin tasa de adherencia"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@: нет расписания в HealthLog, приверженность не рассчитана"
+          }
         }
       }
     },
@@ -141,6 +159,12 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Adherencia de los últimos %lld días, calculada por el servidor de HealthLog a partir de la pauta de dosificación."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Приверженность за последние %lld дн., рассчитана сервером HealthLog по расписанию приёма."
           }
         }
       }
@@ -178,6 +202,12 @@
             "state": "needs_review",
             "value": "Adherencia"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Приверженность"
+          }
         }
       }
     },
@@ -213,6 +243,12 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Adherencia no disponible: no se pudo conectar con el servidor de HealthLog al crear este informe."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Приверженность недоступна: при создании отчёта сервер HealthLog был недоступен."
           }
         }
       }
@@ -250,6 +286,12 @@
             "state": "needs_review",
             "value": "El servidor no ofrece adherencia para el periodo del informe de %1$lld días; se muestran los últimos %2$lld días."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Сервер не предоставляет приверженность за период отчёта %1$lld дн.; показаны последние %2$lld дн."
+          }
         }
       }
     },
@@ -285,6 +327,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@: %2$lld puntos de datos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: точек данных: %2$lld"
           }
         }
       }
@@ -322,6 +370,12 @@
             "state": "translated",
             "value": "Gráficos"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Графики"
+          }
         }
       }
     },
@@ -357,6 +411,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Versión de la app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Версия приложения"
           }
         }
       }
@@ -394,6 +454,12 @@
             "state": "translated",
             "value": "Nombre completo"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Полное имя"
+          }
         }
       }
     },
@@ -429,6 +495,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Generado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сформировано"
           }
         }
       }
@@ -466,6 +538,12 @@
             "state": "translated",
             "value": "Número de asegurado"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Номер страховки"
+          }
         }
       }
     },
@@ -501,6 +579,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seguro médico"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Страховщик"
           }
         }
       }
@@ -538,6 +622,12 @@
             "state": "translated",
             "value": "Paciente"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пациент"
+          }
         }
       }
     },
@@ -573,6 +663,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Periodo del informe"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Период отчёта"
           }
         }
       }
@@ -610,6 +706,12 @@
             "state": "needs_review",
             "value": "Exportación local, sin servidor, generada en el dispositivo, no es un documento médico"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Локальный экспорт, без участия сервера, создан на устройстве, не является медицинским документом"
+          }
         }
       }
     },
@@ -645,6 +747,12 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Tomados anteriormente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ранее принимались"
           }
         }
       }
@@ -682,6 +790,12 @@
             "state": "needs_review",
             "value": "Medicamentos"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Лекарства"
+          }
         }
       }
     },
@@ -717,6 +831,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld registros, media %.1f / 5"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записей: %lld, средняя оценка %.1f / 5"
           }
         }
       }
@@ -754,6 +874,12 @@
             "state": "translated",
             "value": "Etiquetas principales"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Преобладающие метки"
+          }
         }
       }
     },
@@ -789,6 +915,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Estado de ánimo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроение"
           }
         }
       }
@@ -826,6 +958,12 @@
             "state": "translated",
             "value": "Del %1$@ al %2$@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "с %1$@ по %2$@"
+          }
         }
       }
     },
@@ -861,6 +999,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Informe médico"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отчёт для врача"
           }
         }
       }
@@ -898,6 +1042,12 @@
             "state": "translated",
             "value": "Cantidad"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Количество"
+          }
         }
       }
     },
@@ -933,6 +1083,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Máx."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Макс"
           }
         }
       }
@@ -970,6 +1126,12 @@
             "state": "translated",
             "value": "Media"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Среднее"
+          }
         }
       }
     },
@@ -1005,6 +1167,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mediana"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Медиана"
           }
         }
       }
@@ -1042,6 +1210,12 @@
             "state": "translated",
             "value": "Métrica"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показатель"
+          }
         }
       }
     },
@@ -1077,6 +1251,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mín."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мин"
           }
         }
       }
@@ -1114,6 +1294,12 @@
             "state": "needs_review",
             "value": "Constantes vitales"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Показатели жизнедеятельности"
+          }
         }
       }
     },
@@ -1149,6 +1335,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Número de grupo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Номер группы"
           }
         }
       }

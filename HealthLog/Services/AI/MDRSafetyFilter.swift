@@ -63,7 +63,8 @@ public actor MDRSafetyFilter {
     /// softeners; 9 = reflective-suggestive condition floating) close
     /// gaps the conversational surface re-opens that the briefing
     /// (one-shot, no user echo) didn't have.
-    private static let patterns: [Pattern] = basePatterns + dutchPatterns + koreanPatterns + spanishPatterns
+    private static let patterns: [Pattern] =
+        basePatterns + dutchPatterns + koreanPatterns + spanishPatterns + russianPatterns
 
     private static let basePatterns: [Pattern] = // swiftlint:disable force_try
         [
@@ -403,6 +404,7 @@ public actor MDRSafetyFilter {
         case .nl: dutchPatterns
         case .ko: koreanPatterns
         case .es: spanishPatterns
+        case .ru: russianPatterns
         }
     }
 

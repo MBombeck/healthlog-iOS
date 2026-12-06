@@ -461,6 +461,7 @@ public enum ReportLocale: String, Sendable, Equatable, CaseIterable {
     case nl
     case ko
     case es
+    case ru
 
     /// The report language for an interface language. Exhaustive on purpose:
     /// a new `AppLanguage` must not compile until the report speaks it.
@@ -471,6 +472,7 @@ public enum ReportLocale: String, Sendable, Equatable, CaseIterable {
         case .nl: self = .nl
         case .ko: self = .ko
         case .es: self = .es
+        case .ru: self = .ru
         }
     }
 

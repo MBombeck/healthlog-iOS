@@ -220,7 +220,7 @@ public actor MiniCoachAskClassifier {
                 reason: .promptInjection,
                 label: "injection_ko"
             )
-        ] + spanishDenyPatterns
+        ] + spanishDenyPatterns + russianDenyPatterns
     // swiftlint:enable force_try
 
     private static let allowPatterns: [Pattern] = // swiftlint:disable force_try
@@ -375,7 +375,12 @@ public actor MiniCoachAskClassifier {
                 category: .dataLookup,
                 label: "metric_name_ko"
             ),
-            spanishMetricName
+            spanishMetricName,
+            russianCompare,
+            russianHistoric,
+            russianPeriod,
+            russianLookupPhrasing,
+            russianMetricName
         ]
     // swiftlint:enable force_try
 
@@ -439,6 +444,7 @@ public actor MiniCoachAskClassifier {
         case .nl: ["advice_nl", "diagnosis_nl", "prediction_nl", "injection_nl"]
         case .ko: ["advice_ko", "diagnosis_ko", "prediction_ko", "injection_ko"]
         case .es: ["advice_es", "diagnosis_es", "prediction_es", "injection_es"]
+        case .ru: ["advice_ru", "diagnosis_ru", "prediction_ru", "injection_ru"]
         }
     }
 

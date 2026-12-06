@@ -477,6 +477,7 @@ targets:
           - nl
           - ko
           - es
+          - ru
         # No server identity is compiled into the distributed app. HTTPS uses
         # system trust and the user enters a server during onboarding.
     settings:
@@ -822,6 +823,7 @@ targets:
           - nl
           - ko
           - es
+          - ru
         # The extension follows the same operator-neutral system-trust posture
         # as the host app and carries no compiled server identity.
         # WidgetKit extension point — without this the extension never
@@ -916,6 +918,7 @@ targets:
           - nl
           - ko
           - es
+          - ru
         HLPushKeychainGroup: $(AppIdentifierPrefix)dev.healthlog.app.push
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
@@ -996,6 +999,7 @@ targets:
           - nl
           - ko
           - es
+          - ru
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.healthlog.app.watchkitapp
@@ -1071,6 +1075,7 @@ targets:
           - nl
           - ko
           - es
+          - ru
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:

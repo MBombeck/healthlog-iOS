@@ -3,7 +3,7 @@ import Foundation
 /// **The language the app's own interface renders in.**
 ///
 /// iOS resolves `Bundle.main.preferredLocalizations` against the languages the
-/// app ships (`CFBundleLocalizations`: de, en, nl, ko, es), so its first entry is the
+/// app ships (`CFBundleLocalizations`: de, en, nl, ko, es, ru), so its first entry is the
 /// language every catalogue string on screen is in. `Locale.current` is the
 /// DEVICE language and can name one the app does not ship: a French phone
 /// renders the English interface, yet `Locale.current.language.languageCode`
@@ -22,6 +22,7 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     case nl
     case ko
     case es
+    case ru
 
     /// Tests only: pins ``current`` for the running task and its child tasks,
     /// so a request capture can run the same code under every interface
@@ -115,7 +116,7 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     public func chatServerCode(serverAcceptsEveryLanguage: Bool) -> String? {
         switch self {
         case .de, .en: rawValue
-        case .nl, .ko, .es: serverAcceptsEveryLanguage ? rawValue : nil
+        case .nl, .ko, .es, .ru: serverAcceptsEveryLanguage ? rawValue : nil
         }
     }
 
@@ -180,6 +181,7 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         case .nl: "nl_NL"
         case .ko: "ko_KR"
         case .es: "es_ES"
+        case .ru: "ru_RU"
         }
     }
 
@@ -198,6 +200,8 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         // the spelled-out styles in Korean.
         case .ko: Locale(identifier: "en_GB")
         case .es: Locale(identifier: "es_ES")
+        // Russian orders a numeric date day first: 17.06.2026.
+        case .ru: Locale(identifier: "ru_RU")
         }
     }
 
@@ -206,7 +210,7 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     var shortDayMonthTemplate: String {
         switch self {
         case .de: "dM"
-        case .en, .nl, .ko, .es: "dMMM"
+        case .en, .nl, .ko, .es, .ru: "dMMM"
         }
     }
 }

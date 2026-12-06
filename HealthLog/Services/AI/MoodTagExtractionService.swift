@@ -296,7 +296,8 @@ enum MoodTagExtractionPrompt {
                 en: "\n\nTags already on the entry (do NOT repeat): \(joined)",
                 nl: "\n\nTags die al bij de registratie staan (NIET herhalen): \(joined)",
                 ko: "\n\n이 기록에 이미 붙은 태그(반복하지 마라): \(joined)",
-                es: "\n\nEtiquetas que ya tiene el registro (NO repetir): \(joined)"
+                es: "\n\nEtiquetas que ya tiene el registro (NO repetir): \(joined)",
+                ru: "\n\nТеги, которые уже стоят у записи (НЕ повторять): \(joined)"
             )
         }
         switch language {
@@ -342,7 +343,26 @@ enum MoodTagExtractionPrompt {
             return koreanPrompt(rawNote: rawNote, existingClause: existingClause)
         case .es:
             return spanishPrompt(rawNote: rawNote, existingClause: existingClause)
+        case .ru:
+            return russianPrompt(rawNote: rawNote, existingClause: existingClause)
         }
+    }
+
+    /// The Russian user turn, outside `build` to keep that body under the
+    /// function-length limit.
+    private static func russianPrompt(rawNote: String, existingClause: String) -> String {
+        """
+        Свободная заметка человека, который ведёт дневник настроения:
+        \"\"\"
+        \(rawNote)
+        \"\"\"\(existingClause)
+
+        Извлеки до 5 коротких тегов (по 1-2 слова, без предложений), которые называют темы, \
+        о которых человек написал. \
+        Используй только нейтральные описательные теги по-русски. \
+        НЕ ставь диагноз. НИЧЕГО не рекомендуй. НИЧЕГО не предсказывай. \
+        Если извлечь ничего нельзя, верни пустой список.
+        """
     }
 
     /// The Spanish user turn, outside `build` to keep that body under the
@@ -390,7 +410,8 @@ enum MoodTagExtractionPrompt {
             en: englishInstructions,
             nl: dutchInstructions,
             ko: koreanInstructions,
-            es: spanishInstructions
+            es: spanishInstructions,
+            ru: russianInstructions
         )
     }
 
@@ -452,6 +473,22 @@ enum MoodTagExtractionPrompt {
     - Als er niets zuiver uit te halen is, geef dan een lege lijst terug en verzin GEEN labels.
 
     STIJL: lexicaal, niet adviserend. Je haalt onderwerpen uit tekst, je bent geen arts.
+    """
+
+    private static let russianInstructions = """
+    Ты инструмент лексического извлечения для дневника настроения. \
+    Твоя единственная задача: вытащить короткие теги из свободной заметки о настроении. \
+    Пиши теги ВСЕГДА по-русски.
+
+    НЕОБСУЖДАЕМО:
+    - Выводи только короткие теги (по 1-2 слова, никогда не предложения).
+    - Не ставь диагноз, ничего не предсказывай и ничего не назначай.
+    - Не называй болезнь, симптом или показание клиническим термином.
+    - Ничего не рекомендуй делать.
+    - Не утверждай причинно-следственных связей между показателями.
+    - Если извлечь ничего нельзя, верни пустой список и НЕ придумывай теги.
+
+    СТИЛЬ: лексика, а не совет. Ты извлекаешь темы из текста, а не лечишь.
     """
 
     private static let koreanInstructions = """

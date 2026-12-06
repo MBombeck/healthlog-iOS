@@ -1,8 +1,8 @@
 {
   "_doc": "Questionnaire wording copied from the HealthLog server. Do not edit: run scripts/l10n/sync-questionnaire-wording.py --server-ref <tag>. See docs/localization.md.",
   "language": "nl",
-  "serverRef": "v1.46.6",
-  "serverCommit": "2c8140a50270a39852b57103785fc867bc2d47f6",
+  "serverRef": "ru-1.46.7",
+  "serverCommit": "c6372bde943492f10b5f8e4f7beccd16c03e4e14",
   "generator": "scripts/l10n/sync-questionnaire-wording.py",
   "punctuation": [
     {

@@ -1,0 +1,228 @@
+{
+  "_doc": "Questionnaire wording copied from the HealthLog server. Do not edit: run scripts/l10n/sync-questionnaire-wording.py --server-ref <tag>. See docs/localization.md.",
+  "language": "ru",
+  "serverRef": "ru-1.46.7",
+  "serverCommit": "c6372bde943492f10b5f8e4f7beccd16c03e4e14",
+  "generator": "scripts/l10n/sync-questionnaire-wording.py",
+  "punctuation": [
+    {
+      "instrument": "PHQ9",
+      "field": "items[7]",
+      "printed": "обычного — или, наоборот",
+      "shown": "обычного, или, наоборот",
+      "reason": "The em dash before \"или\" becomes a comma, the same change as in the English and Dutch item 7 (R2 3.4)."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.duration.1",
+      "printed": "46–60 мин",
+      "shown": "46 до 60 мин",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.duration.2",
+      "printed": "31–45 мин",
+      "shown": "31 до 45 мин",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.duration.3",
+      "printed": "16–30 мин",
+      "shown": "16 до 30 мин",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.duration.4",
+      "printed": "0–15 мин",
+      "shown": "0 до 15 мин",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.nights.0",
+      "printed": "5–7",
+      "shown": "5 до 7",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.nights.4",
+      "printed": "0–1",
+      "shown": "0 до 1",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.problemDuration.1",
+      "printed": "7–12 месяцев",
+      "shown": "7 до 12 месяцев",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.problemDuration.2",
+      "printed": "3–6 месяцев",
+      "shown": "3 до 6 месяцев",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    },
+    {
+      "instrument": "SCI",
+      "field": "anchors.problemDuration.3",
+      "printed": "1–2 месяца",
+      "shown": "1 до 2 месяца",
+      "reason": "A range between two numbers reads with the range word \"до\" instead of an en dash."
+    }
+  ],
+  "instruments": {
+    "PHQ9": {
+      "serverFile": "src/lib/mental-health/wording/phq9/ru.ts",
+      "serverBlob": "b2ffba23db0517c1a7f3efabbc0fa2dce41bc9c9",
+      "validated": false,
+      "source": null,
+      "stems": {
+        "period": "За последние 2 недели как часто вас беспокоили следующие проблемы?"
+      },
+      "items": [
+        "Вам было неинтересно или не приносило удовольствия то, что вы делали",
+        "Вы чувствовали подавленность, угнетённость или безысходность",
+        "Вам было трудно заснуть, вы плохо спали или спали слишком много",
+        "Вы чувствовали усталость или упадок сил",
+        "У вас был плохой аппетит или вы переедали",
+        "Вы плохо думали о себе, считали себя неудачником или подводили себя и свою семью",
+        "Вам было трудно сосредоточиться, например читать или смотреть телевизор",
+        "Вы двигались или говорили заметно медленнее обычного, или, наоборот, были настолько суетливы и беспокойны, что двигались больше обычного",
+        "Вам приходили мысли, что вам лучше умереть, или о том, чтобы причинить себе вред"
+      ],
+      "anchors": {
+        "all": {
+          "0": "Совсем нет",
+          "1": "Несколько дней",
+          "2": "Больше половины дней",
+          "3": "Почти каждый день"
+        }
+      },
+      "functional": {
+        "title": "Если вы отметили какие-либо проблемы, насколько они затрудняли вам работу, домашние дела или общение с другими людьми?",
+        "anchors": {
+          "0": "Совсем не затрудняли",
+          "1": "Несколько затрудняли",
+          "2": "Сильно затрудняли",
+          "3": "Очень сильно затрудняли"
+        }
+      }
+    },
+    "GAD7": {
+      "serverFile": "src/lib/mental-health/wording/gad7/ru.ts",
+      "serverBlob": "59e1155a8680c98749440ab6d8cdb675d87a04cf",
+      "validated": false,
+      "source": null,
+      "stems": {
+        "period": "За последние 2 недели как часто вас беспокоили следующие проблемы?"
+      },
+      "items": [
+        "Вы чувствовали нервозность, тревогу или напряжённость",
+        "Вам не удавалось остановить или сдержать беспокойство",
+        "Вы слишком много беспокоились о разных вещах",
+        "Вам было трудно расслабиться",
+        "Вы были настолько беспокойны, что трудно было усидеть на месте",
+        "Вы легко раздражались",
+        "Вы боялись, что может случиться что-то ужасное"
+      ],
+      "anchors": {
+        "all": {
+          "0": "Совсем нет",
+          "1": "Несколько дней",
+          "2": "Больше половины дней",
+          "3": "Почти каждый день"
+        }
+      }
+    },
+    "WHO5": {
+      "serverFile": "src/lib/mental-health/wording/who5/ru.ts",
+      "serverBlob": "8a178e0dad13d6732155c943cc85b01cf0730f5f",
+      "validated": false,
+      "source": null,
+      "stems": {
+        "period": "За последние две недели…"
+      },
+      "items": [
+        "Я чувствовал(а) себя бодрым(ой) и в хорошем настроении",
+        "Я чувствовал(а) себя спокойно и расслабленно",
+        "Я чувствовал(а) себя активным(ой) и полным(ой) сил",
+        "Я просыпался(-ась) свежим(ей) и отдохнувшим(ей)",
+        "Моя повседневная жизнь была наполнена тем, что мне интересно"
+      ],
+      "anchors": {
+        "all": {
+          "0": "Ни разу",
+          "1": "Иногда",
+          "2": "Меньше половины времени",
+          "3": "Больше половины времени",
+          "4": "Большую часть времени",
+          "5": "Всё время"
+        }
+      }
+    },
+    "SCI": {
+      "serverFile": "src/lib/mental-health/wording/sci/ru.ts",
+      "serverBlob": "6e79b9c65f58702cc03d2f15025a4945348f74a6",
+      "validated": false,
+      "source": null,
+      "stems": {
+        "finally": "И последнее…",
+        "impact": "Думая о прошедшем месяце, в какой степени плохой сон…",
+        "night": "Думая об обычной ночи за последний месяц…"
+      },
+      "items": [
+        "… сколько времени вам нужно, чтобы заснуть?",
+        "… если вы просыпаетесь ночью, сколько времени вы бодрствуете в сумме? (сложите все пробуждения)",
+        "… сколько ночей в неделю у вас есть проблема со сном?",
+        "… как бы вы оценили качество своего сна?",
+        "… влиял на ваше настроение, энергию или отношения?",
+        "… влиял на вашу концентрацию, продуктивность или способность бодрствовать?",
+        "… беспокоил вас в целом?",
+        "… как давно у вас есть проблема со сном?"
+      ],
+      "anchors": {
+        "duration": {
+          "0": "≥ 61 мин",
+          "1": "46 до 60 мин",
+          "2": "31 до 45 мин",
+          "3": "16 до 30 мин",
+          "4": "0 до 15 мин"
+        },
+        "impact": {
+          "0": "Очень сильно",
+          "1": "Сильно",
+          "2": "Умеренно",
+          "3": "Немного",
+          "4": "Совсем нет"
+        },
+        "nights": {
+          "0": "5 до 7",
+          "1": "4",
+          "2": "3",
+          "3": "2",
+          "4": "0 до 1"
+        },
+        "problemDuration": {
+          "0": "> 1 года",
+          "1": "7 до 12 месяцев",
+          "2": "3 до 6 месяцев",
+          "3": "1 до 2 месяца",
+          "4": "Проблемы нет / < 1 месяца"
+        },
+        "quality": {
+          "0": "Очень плохое",
+          "1": "Плохое",
+          "2": "Среднее",
+          "3": "Хорошее",
+          "4": "Очень хорошее"
+        }
+      }
+    }
+  }
+}

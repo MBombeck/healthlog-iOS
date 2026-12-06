@@ -161,12 +161,14 @@ public enum MedicationDraftHeuristic {
     /// answer here (an empty own list is a valid, deliberate answer).
     static func doseFormLexicon(for language: AppLanguage) -> [String] {
         switch language {
-        case .de, .en: doseFormKeywords + dutchDoseFormKeywords + spanishDoseFormKeywords
-        case .nl: dutchDoseFormKeywords + doseFormKeywords + spanishDoseFormKeywords
+        case .de, .en:
+            doseFormKeywords + dutchDoseFormKeywords + spanishDoseFormKeywords + russianDoseFormKeywords
+        case .nl: dutchDoseFormKeywords + doseFormKeywords + spanishDoseFormKeywords + russianDoseFormKeywords
         // No Korean lexicon yet: the German, English and Dutch keywords still
         // catch the Latin dose forms a Korean pack prints next to the Hangul.
-        case .ko: doseFormKeywords + dutchDoseFormKeywords + spanishDoseFormKeywords
-        case .es: spanishDoseFormKeywords + doseFormKeywords + dutchDoseFormKeywords
+        case .ko: doseFormKeywords + dutchDoseFormKeywords + spanishDoseFormKeywords + russianDoseFormKeywords
+        case .es: spanishDoseFormKeywords + doseFormKeywords + dutchDoseFormKeywords + russianDoseFormKeywords
+        case .ru: russianDoseFormKeywords + doseFormKeywords + dutchDoseFormKeywords + spanishDoseFormKeywords
         }
     }
 
@@ -225,6 +227,31 @@ public enum MedicationDraftHeuristic {
     /// words only: a pack prints the plural ("comprimidos recubiertos"), and
     /// only the singular stem is a substring of it. None of them is a
     /// substring of a German or Dutch keyword or the other way round.
+    /// Russian packs print the form in Cyrillic ("таблетки, покрытые
+    /// оболочкой", "раствор для инъекций"), so the lexicon is the Russian
+    /// stems, searched first under a Russian interface.
+    static let russianDoseFormKeywords: [String] = [
+        "Таблетк",
+        "Капсул",
+        "Драже",
+        "Раствор",
+        "Сироп",
+        "Суспензи",
+        "Капли",
+        "Мазь",
+        "Крем",
+        "Гель",
+        "Спрей",
+        "Порошок",
+        "Саше",
+        "Ампул",
+        "Свечи",
+        "Суппозитори",
+        "Пластыр",
+        "Инъекц",
+        "Шипучи"
+    ]
+
     static let spanishDoseFormKeywords: [String] = [
         "Comprimido",
         "Cápsula",

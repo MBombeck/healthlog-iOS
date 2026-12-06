@@ -350,7 +350,27 @@ enum SmartReminderPhrasePrompt {
             return koreanPrompt(context: context, slotLabel: slotLabel, cappedStreak: cappedStreak)
         case .es:
             return spanishPrompt(context: context, slotLabel: slotLabel, cappedStreak: cappedStreak)
+        case .ru:
+            return russianPrompt(context: context, slotLabel: slotLabel, cappedStreak: cappedStreak)
         }
+    }
+
+    /// The Russian user turn, outside `build` to keep that body under the
+    /// function-length limit.
+    private static func russianPrompt(context: ReminderPhraseContext, slotLabel: String, cappedStreak: Int) -> String {
+        """
+        Контекст напоминания:
+        - лекарство: \(context.medicationName)
+        - время суток: \(slotLabel)
+        - дней подряд (не больше 7): \(cappedStreak)
+        - предыдущая доза пропущена: \(context.missedPrevious ? "да" : "нет")
+
+        Составь короткий заголовок уведомления и необязательный текст. \
+        Оставайся строго напоминанием о времени: без советов по дозе, без изменения лечения, \
+        без диагноза, без предсказаний и без интерпретации концентрации препарата. \
+        Если дней подряд больше 0, уместна мягкая положительная реплика. Если предыдущая доза \
+        пропущена, уместно мягкое напоминание о пропуске. Иначе текст можно оставить пустым.
+        """
     }
 
     /// The Spanish user turn, outside `build` to keep that body under the
@@ -397,7 +417,8 @@ enum SmartReminderPhrasePrompt {
             en: englishInstructions,
             nl: dutchInstructions,
             ko: koreanInstructions,
-            es: spanishInstructions
+            es: spanishInstructions,
+            ru: russianInstructions
         )
     }
 
@@ -467,6 +488,26 @@ enum SmartReminderPhrasePrompt {
     Gebruik het moment van de dag als anker. Een lege body is beter dan opvulling.
     """
 
+    private static let russianInstructions = """
+    Ты пишешь короткие напоминания о времени приёма для медицинского дневника. \
+    Пиши ВСЕГДА по-русски, обращаясь на «вы».
+
+    Твоя единственная задача: короткий заголовок и необязательное пояснение \
+    к напоминанию о приёме лекарства.
+
+    НЕОБСУЖДАЕМО:
+    - Это напоминание о ВРЕМЕНИ, а не медицинский совет.
+    - Никогда не говори, какую дозу принять и что пора менять лечение.
+    - Никогда не ставь диагноз и не намекай на болезнь.
+    - Никогда не предсказывай развитие событий ("будет расти", "снизится").
+    - Никогда не интерпретируй концентрацию препарата, период полувыведения и фармакокинетику.
+    - Никогда не придумывай числа, которых нет в данных.
+    - Заголовок не более 40 символов, текст не более 80 символов.
+
+    СТИЛЬ: спокойно, дружелюбно, на «вы». Называй лекарство по имени. \
+    Опирайся на время суток. Пустой текст лучше воды.
+    """
+
     private static let koreanInstructions = """
     너는 건강 기록 앱의 짧은 복약 시간 알림 문구를 쓴다. \
     항상 한국어 해요체로 쓴다.
@@ -508,11 +549,11 @@ enum SmartReminderPhrasePrompt {
 
     private static func slotLabel(_ slot: ReminderPhraseContext.Slot, language: AppLanguage) -> String {
         switch slot {
-        case .morning: language.pick(de: "Morgen", en: "morning", nl: "ochtend", ko: "아침", es: "mañana")
-        case .noon: language.pick(de: "Mittag", en: "noon", nl: "middag", ko: "점심", es: "mediodía")
-        case .afternoon: language.pick(de: "Nachmittag", en: "afternoon", nl: "namiddag", ko: "오후", es: "tarde")
-        case .evening: language.pick(de: "Abend", en: "evening", nl: "avond", ko: "저녁", es: "tarde-noche")
-        case .night: language.pick(de: "Nacht", en: "night", nl: "nacht", ko: "밤", es: "noche")
+        case .morning: language.pick(de: "Morgen", en: "morning", nl: "ochtend", ko: "아침", es: "mañana", ru: "утро")
+        case .noon: language.pick(de: "Mittag", en: "noon", nl: "middag", ko: "점심", es: "mediodía", ru: "полдень")
+        case .afternoon: language.pick(de: "Nachmittag", en: "afternoon", nl: "namiddag", ko: "오후", es: "tarde", ru: "день")
+        case .evening: language.pick(de: "Abend", en: "evening", nl: "avond", ko: "저녁", es: "tarde-noche", ru: "вечер")
+        case .night: language.pick(de: "Nacht", en: "night", nl: "nacht", ko: "밤", es: "noche", ru: "ночь")
         }
     }
 }

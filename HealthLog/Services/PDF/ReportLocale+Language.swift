@@ -15,6 +15,7 @@ public extension ReportLocale {
         case .nl: .nl
         case .ko: .ko
         case .es: .es
+        case .ru: .ru
         }
     }
 
@@ -40,6 +41,11 @@ public extension ReportLocale {
     /// the app asks no older server for it.
     static let spanishExportMinimumServerVersion = koreanExportMinimumServerVersion
 
+    /// The first server that takes `ru` there. Russian joined the server's
+    /// `locales` with the healthstack build `ru-1.46.7`; a server older than
+    /// that answers 422 to it, so the app asks for English instead.
+    static let russianExportMinimumServerVersion = "1.46.7"
+
     /// The `locale` for the server-rendered report. German and English always;
     /// Dutch only from ``dutchExportMinimumServerVersion``, Korean only from
     /// ``koreanExportMinimumServerVersion`` and Spanish only from
@@ -48,13 +54,15 @@ public extension ReportLocale {
     func exportServerCode(
         serverAcceptsDutch: Bool,
         serverAcceptsKorean: Bool = false,
-        serverAcceptsSpanish: Bool = false
+        serverAcceptsSpanish: Bool = false,
+        serverAcceptsRussian: Bool = false
     ) -> String {
         switch self {
         case .de, .en: rawValue
         case .nl: serverAcceptsDutch ? rawValue : ReportLocale.en.rawValue
         case .ko: serverAcceptsKorean ? rawValue : ReportLocale.en.rawValue
         case .es: serverAcceptsSpanish ? rawValue : ReportLocale.en.rawValue
+        case .ru: serverAcceptsRussian ? rawValue : ReportLocale.en.rawValue
         }
     }
 
@@ -62,7 +70,8 @@ public extension ReportLocale {
         exportServerCode(
             serverAcceptsDutch: KnownServerVersion.isAtLeast(Self.dutchExportMinimumServerVersion, defaults: defaults),
             serverAcceptsKorean: KnownServerVersion.isAtLeast(Self.koreanExportMinimumServerVersion, defaults: defaults),
-            serverAcceptsSpanish: KnownServerVersion.isAtLeast(Self.spanishExportMinimumServerVersion, defaults: defaults)
+            serverAcceptsSpanish: KnownServerVersion.isAtLeast(Self.spanishExportMinimumServerVersion, defaults: defaults),
+            serverAcceptsRussian: KnownServerVersion.isAtLeast(Self.russianExportMinimumServerVersion, defaults: defaults)
         )
     }
 

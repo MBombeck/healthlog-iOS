@@ -121,6 +121,8 @@
             let diaLabel = language.pick(
                 de: "diastolischer Blutdruck", en: "diastolic blood pressure", nl: "diastolische bloeddruk", ko: "이완기 혈압",
                 es: "presión arterial diastólica"
+            ,
+                ru: "диастолическое давление"
             )
             let rhrLabel = language.pick(
                 de: "Ruhepuls",
@@ -128,6 +130,8 @@
                 nl: "rusthartslag",
                 ko: "안정 시 심박수",
                 es: "frecuencia cardíaca en reposo"
+            ,
+                ru: "пульс в покое"
             )
             let firstDE = "Eine längere Schlafdauer geht in deinen Daten allenfalls mit einem leicht "
                 + "höheren diastolischen Blutdruck am Folgetag einher — zu klein, um sich darauf zu "
@@ -150,8 +154,13 @@
                 + "diastólica algo más alta al día siguiente, demasiado poco para apoyarse en ello y nunca una causa."
             let secondES = "En tus datos, más pasos van unidos a una frecuencia cardíaca en reposo algo más baja "
                 + "al día siguiente. Eso describe una relación, no un efecto."
-            let first = language.pick(de: firstDE, en: firstEN, nl: firstNL, ko: firstKO, es: firstES)
-            let second = language.pick(de: secondDE, en: secondEN, nl: secondNL, ko: secondKO, es: secondES)
+            let firstRU = "В ваших данных большая длительность сна сопровождается разве что чуть более "
+                + "высоким диастолическим давлением на следующий день, слишком мало, чтобы на это опираться, "
+                + "и никогда не причина."
+            let secondRU = "В ваших данных больше шагов сопровождается чуть более низким пульсом в покое "
+                + "на следующий день. Это описание связи, а не эффекта."
+            let first = language.pick(de: firstDE, en: firstEN, nl: firstNL, ko: firstKO, es: firstES, ru: firstRU)
+            let second = language.pick(de: secondDE, en: secondEN, nl: secondNL, ko: secondKO, es: secondES, ru: secondRU)
             return """
             {
               "discovered": [

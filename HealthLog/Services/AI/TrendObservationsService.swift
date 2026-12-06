@@ -359,6 +359,8 @@ enum TrendObservationPrompt {
             """
         case .es:
             return spanishPrompt(metricLabel, seriesCount, unit, [firstStr, lastStr, deltaStr, directionStr])
+        case .ru:
+            return russianPrompt(metricLabel, seriesCount, unit, [firstStr, lastStr, deltaStr, directionStr])
         }
     }
 
@@ -379,6 +381,24 @@ enum TrendObservationPrompt {
         """
     }
 
+    /// The Russian prompt, outside ``build`` to keep that function short.
+    /// `values` holds start, end, delta and the computed direction, formatted.
+    private static func russianPrompt(_ metricLabel: String, _ seriesCount: Int, _ unit: String, _ values: [String]) -> String {
+        let (firstStr, lastStr, deltaStr, directionStr) = (values[0], values[1], values[2], values[3])
+        return """
+        Показатель: \(metricLabel)
+        Период: последние 30 дней (измерений: \(seriesCount))
+        Начало: \(firstStr) \(unit)
+        Конец: \(lastStr) \(unit)
+        Изменение: \(deltaStr) \(unit)
+        Вычисленное направление: \(directionStr)
+
+        Напиши одно спокойное предложение по наблюдениям, по-русски, обращаясь на «вы», \
+        которое описывает тренд по факту. Только наблюдения: не ставь диагноз, не \
+        предсказывай и не назначай лечение.
+        """
+    }
+
     /// The system-instruction text for one interface language. Outside the
     /// `FoundationModels` gate so tests can pin every language's guardrails.
     static func instructionText(for language: AppLanguage) -> String {
@@ -387,7 +407,8 @@ enum TrendObservationPrompt {
             en: englishInstructions,
             nl: dutchInstructions,
             ko: koreanInstructions,
-            es: spanishInstructions
+            es: spanishInstructions,
+            ru: russianInstructions
         )
     }
 
