@@ -55,36 +55,13 @@ sys.dont_write_bytecode = True  # no __pycache__ in the checkout
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import l10n_common as common  # noqa: E402
 
-# CLDR cardinal plural categories (CLDR 46). A language missing here fails the
-# gate with a hint to add it, rather than being checked against a guess.
-CLDR_PLURALS = {
-    "ar": {"zero", "one", "two", "few", "many", "other"},
-    "cs": {"one", "few", "many", "other"},
-    "da": {"one", "other"},
-    "de": {"one", "other"},
-    "el": {"one", "other"},
-    "en": {"one", "other"},
-    "es": {"one", "many", "other"},
-    "fi": {"one", "other"},
-    "fr": {"one", "many", "other"},
-    "he": {"one", "two", "other"},
-    "hu": {"one", "other"},
-    "it": {"one", "many", "other"},
-    "ja": {"other"},
-    "ko": {"other"},
-    "nb": {"one", "other"},
-    "nl": {"one", "other"},
-    "pl": {"one", "few", "many", "other"},
-    "pt": {"one", "many", "other"},
-    "ro": {"one", "few", "other"},
-    "ru": {"one", "few", "many", "other"},
-    "sv": {"one", "other"},
-    "tr": {"one", "other"},
-    "uk": {"one", "few", "many", "other"},
-    "zh-Hans": {"other"},
-    "zh-Hant": {"other"},
-}
-ALWAYS_ALLOWED_PLURAL = {"zero"}
+# CLDR cardinal plural categories (CLDR 46) live in `l10n_common`, because
+# `fill-placeholders.py` has to write the placeholder in the language's own
+# categories; two copies would let the tool and this gate disagree. A language
+# missing there fails the gate with a hint to add it, rather than being
+# checked against a guess.
+CLDR_PLURALS = common.CLDR_PLURALS
+ALWAYS_ALLOWED_PLURAL = common.ALWAYS_ALLOWED_PLURAL
 
 # `%%` and `%#@name@` first, then a printf conversion. The space flag is left
 # out on purpose: "66 % today" is prose, not `% t` + `o`.
@@ -199,7 +176,7 @@ def language_signature(block: dict) -> tuple[Signature, list[tuple[str, Signatur
 def plural_problems(lang: str, block: dict) -> list[str]:
     required = CLDR_PLURALS.get(lang)
     if required is None:
-        return [f"no CLDR plural table for `{lang}`, add it to CLDR_PLURALS in check-catalog-format.py"]
+        return [f"no CLDR plural table for `{lang}`, add it to CLDR_PLURALS in l10n_common.py"]
     problems = []
     nodes = [("", block)] + [
         (f"/substitutions.{name}", sub) for name, sub in (block.get("substitutions") or {}).items()
@@ -231,7 +208,7 @@ class Report:
 def check_languages(langs: common.Languages, project_yml: str, report: Report):
     for lang in langs.all:
         if lang not in CLDR_PLURALS:
-            report.error(f"languages.json: no CLDR plural table for `{lang}` in check-catalog-format.py")
+            report.error(f"languages.json: no CLDR plural table for `{lang}` in l10n_common.py")
     lists = common.bundle_localizations(project_yml)
     if len(lists) != 5:
         report.error(f"project.yml: expected 5 CFBundleLocalizations lists (five targets), found {len(lists)}")
@@ -275,7 +252,7 @@ def check_catalog(name: str, catalog: dict, langs: common.Languages, medical, re
                         "(python3 scripts/l10n/fill-placeholders.py)"
                     )
                 continue
-            if lang != langs.source and common.is_placeholder(block, source_block):
+            if lang != langs.source and common.is_placeholder(block, source_block, lang):
                 report.placeholders[lang] = report.placeholders.get(lang, 0) + 1
                 if langs.status[lang] == "required":
                     report.error(f"{name}: {key!r} `{lang}` is still the English placeholder (required)")

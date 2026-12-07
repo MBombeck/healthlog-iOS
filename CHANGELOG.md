@@ -18,6 +18,10 @@ This source release corresponds to build 341; the App Store release follows. It 
 - Apple Health, more of it. Symptoms land in the symptom diary, together with heart events, macros, resting energy and lab results from health records where your server takes them. The app asks for all access once during setup. Deleting a workout, an ECG or a State of Mind entry in Apple Health removes it on your server too.
 - Setup for new accounts follows the server's steps (server 1.50), the workouts page uses the server's sport names, and the profile takes an insurance number by country.
 - Korean and Spanish. Korean was contributed by @aucun6352 in #34. Thank you. The translation was carried onto the 1.6 code and the release commit credits him as co-author. Medical wording in both languages stays marked for review until a native speaker has read it. Translations are made in Tolgee at [translate.healthlog.dev](https://translate.healthlog.dev) ([docs/localization.md](docs/localization.md)).
+- Localization tooling. A `pending` language's placeholders now carry only the plural categories its own
+  CLDR table has, so a language that is `other` alone (`zh-Hans`, `ja`) no longer needs a hand-run collapse
+  after `fill-placeholders.py`: the tool writes the shape `check-catalog-format.py` accepts. Both read one
+  table, in `scripts/l10n/l10n_common.py`, and `xcstrings-add.py` and `signoff-medical.py` follow it too.
 - Repository: CONTRIBUTING.md, SECURITY.md, PRIVACY.md, a code of conduct, issue templates, [docs/third-party-licenses.md](docs/third-party-licenses.md) and [docs/ui-standards.md](docs/ui-standards.md), the rules every screen is built by.
 
 ## 1.6.0 (TestFlight only)
