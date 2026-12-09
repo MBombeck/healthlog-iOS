@@ -51,7 +51,7 @@ public enum MiniCoachPrompt {
         let language = AppLanguage.resolve(locale)
         let historyBlock = renderHistory(history, locale: locale)
         switch language {
-        case .en:
+        case .en, .zhHans:
             return """
             Bound data for this turn:
             \(boundContext)
@@ -139,6 +139,8 @@ public enum MiniCoachPrompt {
             "기록한 데이터를 설명하는 것만 할 수 있어요. 의학적 조언이나 예측은 제가 할 수 있는 일이 아니에요."
         case .es:
             "Solo puedo explicar los datos que has registrado. Los consejos médicos o las predicciones no forman parte de mis tareas."
+        case .zhHans:
+            "我只能解释你记录下的数据，不能提供医疗建议或预测。"
         }
     }
 
@@ -157,6 +159,8 @@ public enum MiniCoachPrompt {
             "미니 코치를 사용하려면 iOS 26 이상과 Apple Intelligence가 필요해요."
         case .es:
             "Mini-Coach requiere iOS 26 o posterior con Apple Intelligence."
+        case .zhHans:
+            "Mini-Coach 需要 iOS 26 或更高版本，并开启 Apple Intelligence。"
         }
     }
 

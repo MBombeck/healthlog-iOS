@@ -267,7 +267,7 @@ enum OnDeviceBriefingPrompt {
             "HealthScore: " + language.pick(de: "keine Daten", en: "no data", nl: "geen gegevens", ko: "데이터 없음", es: "sin datos")
         }
         switch language {
-        case .en:
+        case .en, .zhHans:
             return """
             Last 7 days of data:
             \(digest)
@@ -493,7 +493,7 @@ enum OnDeviceBriefingPrompt {
     private static func promptLabel(kind: MetricKind, language: AppLanguage) -> String {
         switch language {
         case .en: englishLabels[kind] ?? kind.displayName
-        case .de, .nl, .ko, .es: kind.displayName
+        case .de, .nl, .ko, .es, .zhHans: kind.displayName
         }
     }
 

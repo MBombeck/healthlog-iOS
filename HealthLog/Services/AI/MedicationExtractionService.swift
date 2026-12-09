@@ -251,7 +251,7 @@ enum MedicationExtractionPrompt {
             Als een veld niet duidelijk herkenbaar is, laat het leeg. \
             Leid NIET af waarvoor het middel dient, wat de indicatie is of wat de klinische werking is.
             """
-        case .en:
+        case .en, .zhHans:
             """
             OCR transcript from a medication-package photo:
             \"\"\"

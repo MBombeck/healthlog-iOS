@@ -5,6 +5,12 @@ import Testing
 
 private typealias Measurement = HealthLog.Measurement
 
+/// The report languages whose table completeness is enforced: every `required`
+/// language in `scripts/l10n/languages.json`. A `pending` language ships with
+/// English placeholders in the app catalog and no report table yet, so demanding
+/// its labels here would red the suite for a language that is not translated.
+private let reportLanguages: [AppLanguage] = CatalogLanguages.required.compactMap(AppLanguage.init(rawValue:))
+
 /// **The report's labels are a table, read in the report
 /// language.**
 ///
@@ -21,7 +27,7 @@ struct DoctorReportLanguageTableTests {
     @Test("every label has a value in every AppLanguage, read from that language's table")
     func everyLabelInEveryLanguage() {
         var missing: [String] = []
-        for language in AppLanguage.allCases {
+        for language in reportLanguages {
             let locale = ReportLocale(language)
             #expect(DoctorReportStrings.bundle(for: locale) != nil, "no \(language.rawValue).lproj in the app bundle")
             for key in DoctorReportString.allCases {
@@ -35,7 +41,7 @@ struct DoctorReportLanguageTableTests {
     @Test("the compiled table holds exactly the keys the code reads, in every language")
     func tableMatchesTheEnum() throws {
         let expected = Set(DoctorReportString.allCases.map(\.rawValue))
-        for language in AppLanguage.allCases {
+        for language in reportLanguages {
             let bundle = try #require(DoctorReportStrings.bundle(for: ReportLocale(language)))
             let path = try #require(bundle.path(forResource: DoctorReportStrings.table, ofType: "strings"))
             let table = try #require(NSDictionary(contentsOfFile: path) as? [String: String])

@@ -149,6 +149,9 @@ struct HLDateFormatTests {
         case .nl: Locale(identifier: "nl_NL")
         case .ko: Locale(identifier: "en_GB")
         case .es: Locale(identifier: "es_ES")
+        // Chinese is year first like Korean, so its DMY locale is the numeric
+        // stand-in `en_GB` too (see AppLanguage.dayMonthYearLocale).
+        case .zhHans: Locale(identifier: "en_GB")
         }
         AppLanguage.$pinned.withValue(language) {
             let locales = [dayFirst, Locale(identifier: "en_US"), Locale(identifier: "en_CA")]

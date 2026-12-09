@@ -461,6 +461,11 @@ public enum ReportLocale: String, Sendable, Equatable, CaseIterable {
     case nl
     case ko
     case es
+    /// The bundle tag, like `AppLanguage.zhHans`: the report's own table is
+    /// read from `zh-Hans.lproj`. The server takes `zh-CN`, which
+    /// ``ReportLocale/exportServerCode(serverAcceptsDutch:serverAcceptsKorean:serverAcceptsSpanish:serverAcceptsChinese:)``
+    /// answers for it.
+    case zhHans = "zh-Hans"
 
     /// The report language for an interface language. Exhaustive on purpose:
     /// a new `AppLanguage` must not compile until the report speaks it.
@@ -471,6 +476,7 @@ public enum ReportLocale: String, Sendable, Equatable, CaseIterable {
         case .nl: self = .nl
         case .ko: self = .ko
         case .es: self = .es
+        case .zhHans: self = .zhHans
         }
     }
 

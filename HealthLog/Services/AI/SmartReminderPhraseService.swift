@@ -318,7 +318,7 @@ enum SmartReminderPhrasePrompt {
             Als de reeks groter is dan 0, is een zachte, positieve opmerking toegestaan. Als de vorige \
             dosis gemist is, is een zachte inhaalherinnering toegestaan. Anders mag de body leeg blijven.
             """
-        case .en:
+        case .en, .zhHans:
             return """
             Reminder context:
             - medication: \(context.medicationName)

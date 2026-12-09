@@ -15,6 +15,7 @@ public extension ReportLocale {
         case .nl: .nl
         case .ko: .ko
         case .es: .es
+        case .zhHans: .zhHans
         }
     }
 
@@ -45,16 +46,25 @@ public extension ReportLocale {
     /// ``koreanExportMinimumServerVersion`` and Spanish only from
     /// ``spanishExportMinimumServerVersion``, else English, the language an
     /// unknown reader gets everywhere else.
+    ///
+    /// Chinese is `zh-CN` on the server, never the bundle tag `zh-Hans`: the
+    /// export schema is a strict enum and answers 422 to the tag. No server
+    /// version is known to take `zh-CN` yet, so the caller leaves
+    /// `serverAcceptsChinese` false and the server report stays English while
+    /// the on-device report already prints Chinese; the flag flips once the
+    /// server ships the locale.
     func exportServerCode(
         serverAcceptsDutch: Bool,
         serverAcceptsKorean: Bool = false,
-        serverAcceptsSpanish: Bool = false
+        serverAcceptsSpanish: Bool = false,
+        serverAcceptsChinese: Bool = false
     ) -> String {
         switch self {
         case .de, .en: rawValue
         case .nl: serverAcceptsDutch ? rawValue : ReportLocale.en.rawValue
         case .ko: serverAcceptsKorean ? rawValue : ReportLocale.en.rawValue
         case .es: serverAcceptsSpanish ? rawValue : ReportLocale.en.rawValue
+        case .zhHans: serverAcceptsChinese ? "zh-CN" : ReportLocale.en.rawValue
         }
     }
 
@@ -67,9 +77,12 @@ public extension ReportLocale {
     }
 
     /// The language's own name for the picker ("Deutsch", "English",
-    /// "Nederlands", "한국어", "Español"): a reader choosing a language for someone else looks for
-    /// that language's name.
+    /// "Nederlands", "한국어", "Español", "简体中文"): a reader choosing a
+    /// language for someone else looks for that language's name. Chinese names
+    /// itself rather than going through `localizedString(forLanguageCode:)`,
+    /// which knows neither `zh-Hans` nor which script the reader asked for.
     var endonym: String {
+        if self == .zhHans { return "简体中文" }
         let locale = Locale(identifier: rawValue)
         return locale.localizedString(forLanguageCode: rawValue)?.capitalized(with: locale) ?? rawValue
     }

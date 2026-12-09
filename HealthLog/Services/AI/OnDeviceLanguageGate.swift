@@ -51,7 +51,7 @@ enum OnDeviceLanguageGate {
     static func ranOnDeviceBeforeTheGate(_ language: AppLanguage) -> Bool {
         switch language {
         case .de, .en: true
-        case .nl, .ko, .es: false
+        case .nl, .ko, .es, .zhHans: false
         }
     }
 

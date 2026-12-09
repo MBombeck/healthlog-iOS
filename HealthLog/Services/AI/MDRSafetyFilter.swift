@@ -397,12 +397,20 @@ public actor MDRSafetyFilter {
     /// compile until it names its rows, and ``OnDeviceLanguageGate`` keeps
     /// every on-device feature off for a language whose list is empty.
     /// ``containsForbiddenPattern(in:)`` still runs ALL rows on every text.
+    ///
+    /// `zh-Hans` is the first language that ships before its rows exist: it is
+    /// `pending` (scripts/l10n/languages.json) and answers nothing, so
+    /// ``OnDeviceLanguageGate/safetyCovers(_:)`` is false and every on-device
+    /// feature reports "not available" under a Chinese interface instead of
+    /// running on German or English rows. The Chinese rows are their own
+    /// change, reviewed on their own.
     static func rows(for language: AppLanguage) -> [Pattern] {
         switch language {
         case .de, .en: basePatterns
         case .nl: dutchPatterns
         case .ko: koreanPatterns
         case .es: spanishPatterns
+        case .zhHans: []
         }
     }
 

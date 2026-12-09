@@ -3,7 +3,7 @@ import Foundation
 /// **The language the app's own interface renders in.**
 ///
 /// iOS resolves `Bundle.main.preferredLocalizations` against the languages the
-/// app ships (`CFBundleLocalizations`: de, en, nl, ko, es), so its first entry is the
+/// app ships (`CFBundleLocalizations`: de, en, nl, ko, es, zh-Hans), so its first entry is the
 /// language every catalogue string on screen is in. `Locale.current` is the
 /// DEVICE language and can name one the app does not ship: a French phone
 /// renders the English interface, yet `Locale.current.language.languageCode`
@@ -16,12 +16,25 @@ import Foundation
 /// this type instead of `Locale.current`. `scripts/i18n-guard.py` fails the
 /// lint step when app code outside this file asks for a language code or the
 /// bundle's localizations; see `docs/localization.md`.
+///
+/// **Chinese is two tags, not one.** The bundle ships `zh-Hans` (the `.lproj`
+/// name, `CFBundleLocalizations`, the catalog's localization key) while the
+/// server's locale is `zh-CN` and its routes validate that enum, so
+/// ``serverCode`` answers `zh-CN` for ``zhHans``. ``resolve(_:)`` cannot lean
+/// on the primary subtag alone for Chinese: `zh-Hans-CN` has the primary `zh`,
+/// which is no `rawValue`, so a Chinese phone would read the English
+/// interface. Simplified tags fold to ``zhHans``, Traditional ones stay
+/// English — the same aliases the server uses (`zh`, `zh-Hans`, `zh-SG` →
+/// `zh-CN`; `zh-Hant`, `zh-TW`, `zh-HK` → English).
 public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     case de
     case en
     case nl
     case ko
     case es
+    /// Simplified Chinese. The raw value is the bundle tag, not the server's
+    /// `zh-CN`; see ``serverCode``.
+    case zhHans = "zh-Hans"
 
     /// Tests only: pins ``current`` for the running task and its child tasks,
     /// so a request capture can run the same code under every interface
@@ -35,17 +48,46 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         pinned ?? resolve(Bundle.main.preferredLocalizations.first)
     }
 
-    /// Map a language tag ("nl", "nl-BE", "de_AT", "en-US") to a shipped
-    /// language by its primary subtag. Anything else reads English, the
-    /// language the interface itself falls back to.
+    /// Map a language tag ("nl", "nl-BE", "de_AT", "en-US", "zh-Hans-CN") to a
+    /// shipped language. Anything else reads English, the language the
+    /// interface itself falls back to.
     public static func resolve(_ identifier: String?) -> AppLanguage {
         guard let identifier else { return .en }
-        let primary = identifier
+        return match(subtags(of: identifier)) ?? .en
+    }
+
+    /// Lowercased subtags of a tag, `-` or `_` separated ("zh_Hans_CN" →
+    /// ["zh", "hans", "cn"]).
+    static func subtags(of identifier: String) -> [String] {
+        identifier
             .lowercased()
             .split(whereSeparator: { $0 == "-" || $0 == "_" })
-            .first
-            .map(String.init) ?? ""
-        return AppLanguage(rawValue: primary) ?? .en
+            .map(String.init)
+    }
+
+    /// The shipped language a tag names, or `nil`. The primary subtag decides
+    /// first, which is every language but Chinese; Chinese needs its script
+    /// and region subtags, because "zh" alone names no `rawValue`.
+    static func match(_ subtags: [String]) -> AppLanguage? {
+        guard let primary = subtags.first else { return nil }
+        if let exact = AppLanguage(rawValue: primary) { return exact }
+        return chinese(subtags)
+    }
+
+    /// Chinese folds by script, then region. Only Simplified is shipped: a
+    /// Traditional reader keeps the English interface rather than being handed
+    /// a script they did not ask for, which is the server's own allowlist and
+    /// the reason a Hong Kong phone must not land on `zh-Hans`.
+    static func chinese(_ subtags: [String]) -> AppLanguage? {
+        guard subtags.first == "zh" else { return nil }
+        let rest = subtags.dropFirst()
+        if rest.contains("hans") { return .zhHans }
+        if rest.contains("hant") { return nil }
+        if rest.contains(where: { $0 == "tw" || $0 == "hk" || $0 == "mo" }) { return nil }
+        // A bare `zh`, a mainland/Singapore tag, or a region we ship no set
+        // for (`zh-AU`): the server folds bare `zh` to Simplified, so the
+        // interface does too.
+        return .zhHans
     }
 
     /// The language the reader chose on this device, when the app ships it:
@@ -62,13 +104,10 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     @TaskLocal static var pinnedPreferredLanguage: String?
 
     /// ``resolve(_:)`` without the English fallback: a shipped language for a
-    /// tag whose primary subtag names one ("de-AT", "nl_BE"), else `nil`.
+    /// tag that names one ("de-AT", "nl_BE", "zh-Hans"), else `nil`.
     public static func chosen(preferredLanguage identifier: String?) -> AppLanguage? {
-        guard let primary = identifier?
-            .lowercased()
-            .split(whereSeparator: { $0 == "-" || $0 == "_" })
-            .first else { return nil }
-        return AppLanguage(rawValue: String(primary))
+        guard let identifier else { return nil }
+        return match(subtags(of: identifier))
     }
 
     /// Same mapping for a `Locale`, for the services that take one as a
@@ -88,8 +127,17 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     /// The `locale` for a server endpoint that accepts every interface
     /// language (narratives, status prose, derived insights, the health-record
     /// export, medication extraction, the screeners).
+    ///
+    /// Not always the raw value: Chinese is `zh-Hans` in the bundle and
+    /// `zh-CN` on the server, whose routes validate `locales` as an enum and
+    /// answer an unknown tag with a 422. ``acceptLanguageHeader`` keeps the
+    /// bundle tag, because the server's `localeFromLanguageTag` folds
+    /// `zh-Hans` to `zh-CN` itself.
     public var serverCode: String {
-        rawValue
+        switch self {
+        case .de, .en, .nl, .ko, .es: rawValue
+        case .zhHans: "zh-CN"
+        }
     }
 
     /// The `Accept-Language` every API request carries (#176): the interface
@@ -115,7 +163,7 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     public func chatServerCode(serverAcceptsEveryLanguage: Bool) -> String? {
         switch self {
         case .de, .en: rawValue
-        case .nl, .ko, .es: serverAcceptsEveryLanguage ? rawValue : nil
+        case .nl, .ko, .es, .zhHans: serverAcceptsEveryLanguage ? serverCode : nil
         }
     }
 
@@ -140,8 +188,14 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
 
     /// `<language>-<REGION>` from the device region, for fields that take a
     /// free language tag (the screener's `locale`, whose crisis set follows the
-    /// country): `nl-BE`, `de-AT`, `en-US`, and `en-PT` for a Portuguese phone
-    /// with the English interface. Just the language without a region.
+    /// country): `nl-BE`, `de-AT`, `en-US`, `zh-Hans-CN`, and `en-PT` for a
+    /// Portuguese phone with the English interface. Just the language without
+    /// a region.
+    ///
+    /// Chinese carries its script subtag here, and the server reads it: its
+    /// region scan walks the subtags after the first and takes the first
+    /// two-letter one, so `zh-Hans-CN` reaches the `CN` set (none today, so
+    /// the international set) instead of stopping at `hans`.
     public var regionTag: String {
         regionTag(region: Self.deviceRegion)
     }
@@ -172,7 +226,9 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
     }
 
     /// The locale a language formats in when the device region does not pair
-    /// with it.
+    /// with it. Chinese keeps the conventional `zh_CN` rather than the
+    /// script-only `zh_Hans`: month, weekday and number formats are what read
+    /// here, and `zh_CN` is the identifier every formatter resolves.
     var homeLocaleIdentifier: String {
         switch self {
         case .de: "de_DE"
@@ -180,6 +236,7 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         case .nl: "nl_NL"
         case .ko: "ko_KR"
         case .es: "es_ES"
+        case .zhHans: "zh_CN"
         }
     }
 
@@ -198,15 +255,34 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         // the spelled-out styles in Korean.
         case .ko: Locale(identifier: "en_GB")
         case .es: Locale(identifier: "es_ES")
+        // Chinese writes a date year first (2026年12月6日) for the same
+        // reason, and `zh_CN` is a year-first locale besides. The pick governs
+        // the numeric style only, and ``HLDateFormat`` renders the spelled-out
+        // styles in Chinese.
+        case .zhHans: Locale(identifier: "en_GB")
+        }
+    }
+
+    /// Whether this language writes a date year first however the reader picks
+    /// (`2026년 6월 17일`, `2026年6月17日`). ``HLDateFormat`` reads this to let a
+    /// year-first language govern the spelled-out styles while the pinned
+    /// preference still governs the numeric one.
+    var spellsDateYearFirst: Bool {
+        switch self {
+        case .ko, .zhHans: true
+        case .de, .en, .nl, .es: false
         }
     }
 
     /// Date template for a short day without a year ("24.11.", "Nov 24"):
     /// German writes day and month as numbers, the others name the month.
+    /// Chinese is `11月24日`, which is the `MMMd` field order ICU renders for
+    /// `zh`, not `dMMM` ("24 11月").
     var shortDayMonthTemplate: String {
         switch self {
         case .de: "dM"
         case .en, .nl, .ko, .es: "dMMM"
+        case .zhHans: "MMMd"
         }
     }
 }

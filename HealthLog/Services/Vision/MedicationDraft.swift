@@ -167,6 +167,10 @@ public enum MedicationDraftHeuristic {
         // catch the Latin dose forms a Korean pack prints next to the Hangul.
         case .ko: doseFormKeywords + dutchDoseFormKeywords + spanishDoseFormKeywords
         case .es: spanishDoseFormKeywords + doseFormKeywords + dutchDoseFormKeywords
+        // The same answer for Chinese, for the same reason: a mainland pack
+        // prints 片, 粒 or 胶囊 next to the INN in Latin letters, and the
+        // Chinese dose forms are their own list to build and review.
+        case .zhHans: doseFormKeywords + dutchDoseFormKeywords + spanishDoseFormKeywords
         }
     }
 

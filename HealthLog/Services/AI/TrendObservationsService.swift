@@ -309,7 +309,7 @@ enum TrendObservationPrompt {
         let deltaStr = delta.map { String(format: "%+.1f", locale: posix, $0) } ?? "—"
         let directionStr = direction.rawValue
         switch language {
-        case .en:
+        case .en, .zhHans:
             return """
             Metric: \(metricLabel)
             Window: last 30 days (\(seriesCount) samples)

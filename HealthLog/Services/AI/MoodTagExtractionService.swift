@@ -313,7 +313,7 @@ enum MoodTagExtractionPrompt {
             Stel GEEN diagnose. Raad NIETS aan. Voorspel NIETS. \
             Als er niets zuiver uit te halen is, geef dan een lege lijst terug.
             """
-        case .en:
+        case .en, .zhHans:
             return """
             Free-text mood note from a German/English health-journal user:
             \"\"\"

@@ -208,4 +208,58 @@ struct AppLanguageTests {
         let nlGuide = HLLearnLinks.url(forSlug: HLLearnLinks.guides[0].slug, languageCode: "nl")
         #expect(nlGuide?.absoluteString.contains("/de/") == false)
     }
+
+    // MARK: - Chinese: one language, two tags
+
+    @Test("Chinese resolves by its script subtag, never by the bare `zh`")
+    func chineseResolvesByScript() {
+        // Every Chinese tag has the primary subtag `zh`, which is no
+        // `rawValue` here, so the script and region subtags decide.
+        #expect(AppLanguage.resolve("zh") == .zhHans)
+        #expect(AppLanguage.resolve("zh-Hans") == .zhHans)
+        #expect(AppLanguage.resolve("zh-Hans-CN") == .zhHans)
+        #expect(AppLanguage.resolve("zh_Hans_CN") == .zhHans)
+        #expect(AppLanguage.resolve("zh-CN") == .zhHans)
+        #expect(AppLanguage.resolve("zh-SG") == .zhHans)
+        #expect(AppLanguage.resolve("ZH-hans-sg") == .zhHans)
+        // Traditional Chinese keeps the English interface, the same allowlist
+        // the server applies: the one bundle is Simplified with mainland
+        // terminology, so a reader there is not handed a script they did not
+        // ask for.
+        #expect(AppLanguage.resolve("zh-Hant") == .en)
+        #expect(AppLanguage.resolve("zh-Hant-TW") == .en)
+        #expect(AppLanguage.resolve("zh-TW") == .en)
+        #expect(AppLanguage.resolve("zh-HK") == .en)
+        #expect(AppLanguage.resolve("zh-MO") == .en)
+        // A region we have no set for still reads Simplified when the tag
+        // names no Traditional script.
+        #expect(AppLanguage.resolve("zh-AU") == .zhHans)
+        #expect(AppLanguage.resolve(Locale(identifier: "zh_Hans_CN")) == .zhHans)
+        // `chosen` is the same mapping without the English fallback.
+        #expect(AppLanguage.chosen(preferredLanguage: "zh-Hans-CN") == .zhHans)
+        #expect(AppLanguage.chosen(preferredLanguage: "zh-Hant-TW") == nil)
+        #expect(AppLanguage.chosen(preferredLanguage: "fr-FR") == nil)
+    }
+
+    @Test("Chinese sends zh-CN to the server and keeps the bundle tag everywhere else")
+    func chineseServerCode() {
+        // The bundle tag is what `.lproj`, CFBundleLocalizations and the
+        // catalog key use; the server's locale enum only knows `zh-CN`.
+        #expect(AppLanguage.zhHans.rawValue == "zh-Hans")
+        #expect(AppLanguage.zhHans.serverCode == "zh-CN")
+        // Accept-Language keeps the bundle tag; the server folds `zh-Hans`.
+        #expect(AppLanguage.zhHans.acceptLanguageHeader == "zh-Hans")
+        #expect(AppLanguage.zhHans.chatServerCode(serverAcceptsEveryLanguage: true) == "zh-CN")
+        #expect(AppLanguage.zhHans.chatServerCode(serverAcceptsEveryLanguage: false) == nil)
+        // The screener gets the script subtag too; the server's region scan
+        // walks past `hans` and lands on the country.
+        #expect(AppLanguage.zhHans.regionTag(region: "CN") == "zh-Hans-CN")
+        #expect(AppLanguage.zhHans.regionTag(region: nil) == "zh-Hans")
+        #expect(AppLanguage.zhHans.homeLocaleIdentifier == "zh_CN")
+        #expect(AppLanguage.zhHans.shortDayMonthTemplate == "MMMd")
+        // Chinese orders a numeric date year first, so the pinned DMY
+        // preference only governs the numeric style, like Korean.
+        #expect(AppLanguage.zhHans.dayMonthYearLocale.identifier == "en_GB")
+        #expect(AppLanguage.zhHans.locale.language.languageCode?.identifier == "zh")
+    }
 }

@@ -188,7 +188,7 @@ public struct PrivacyFirstPromptBuilder {
     /// language now reads English like the interface, and Dutch reads Dutch.
     private nonisolated static func systemPreamble(_ language: AppLanguage) -> String {
         switch language {
-        case .en:
+        case .en, .zhHans:
             "You are HealthLog Coach — answer in English, warm, factual, medically responsible. "
                 + "You describe what the person logged. You do not advise."
         case .de:
@@ -219,7 +219,7 @@ public struct PrivacyFirstPromptBuilder {
     /// value, and hand the person questions for their doctor.
     private nonisolated static func taskInstruction(_ language: AppLanguage) -> String {
         switch language {
-        case .en:
+        case .en, .zhHans:
             "Answer as a CoachInsight: a short headline; 2-3 sentences that describe and place the value "
                 + "in context — no diagnosis, no therapy or dose recommendation; and 1-3 questions or observations "
                 + "the person can discuss with their doctor. Always give at least one question or observation."

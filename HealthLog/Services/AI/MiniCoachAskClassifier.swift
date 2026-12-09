@@ -432,6 +432,11 @@ public actor MiniCoachAskClassifier {
     /// asks, see `diagnosis_nl`). Exhaustive on purpose, like
     /// ``MDRSafetyFilter/rows(for:)``: a new ``AppLanguage`` case does not
     /// compile until it names its rows.
+    ///
+    /// `zh-Hans` answers nothing while it is `pending`: no Chinese deny rows
+    /// exist yet, and ``covers(_:)`` is false for an empty set, so the gate
+    /// stays closed instead of letting a Chinese ask reach the Mini-Coach
+    /// through the German or English rows.
     static func denyLabels(for language: AppLanguage) -> Set<String> {
         switch language {
         case .de: ["advice_de", "prediction_de", "injection_de"]
@@ -439,6 +444,7 @@ public actor MiniCoachAskClassifier {
         case .nl: ["advice_nl", "diagnosis_nl", "prediction_nl", "injection_nl"]
         case .ko: ["advice_ko", "diagnosis_ko", "prediction_ko", "injection_ko"]
         case .es: ["advice_es", "diagnosis_es", "prediction_es", "injection_es"]
+        case .zhHans: []
         }
     }
 
