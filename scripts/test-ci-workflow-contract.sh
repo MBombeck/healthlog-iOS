@@ -241,8 +241,9 @@ check_workflow() {
 
       # 1.7.2 (public PR #55) — the hosted runner lost the job twice in the
       # single unit run. On the hosted runner the unit target runs in two
-      # parts without coverage: part 2 the suites the split step lists, part 1
-      # the whole target minus exactly those. The Mac mini keeps the single
+      # parts without coverage: each runs the whole target and skips the suites
+      # of the other part; no part names a suite to run (the census refused
+      # one whose tests had passed, run 50493655500). The Mac mini keeps the single
       # gate; neither path may run on the other runner, and no part may drop.
       mini_if = "env.HEALTHLOG_RUNNER != #{q}hosted#{q}"
       unit_step = steps.find { |step| step["run"].to_s.lines.map(&:strip).include?(unit_gate) }
@@ -251,13 +252,13 @@ check_workflow() {
       part_names = ["Test — unit, part 1 of 2 (hosted runner)", "Test — unit, part 2 of 2 (hosted runner)"]
       part_gates = [
         "#{gate} --result-label unit-1 -- test-without-building #{debug} #{locale} -enableCodeCoverage NO -only-testing:HealthLogTests $(cat \"$RUNNER_TEMP/unit-part1-skips\")",
-        "#{gate} --result-label unit-2 -- test-without-building #{debug} #{locale} -enableCodeCoverage NO $(cat \"$RUNNER_TEMP/unit-part2-selectors\")"
+        "#{gate} --result-label unit-2 -- test-without-building #{debug} #{locale} -enableCodeCoverage NO -only-testing:HealthLogTests $(cat \"$RUNNER_TEMP/unit-part2-skips\")"
       ]
       split_steps = steps.select { |step| step["name"] == split_name }
       abort("expected exactly one #{split_name} step") unless split_steps.length == 1
       split_step = split_steps.first
       abort("#{split_name} must run only on the hosted runner") unless split_step["if"] == hosted_if
-      ["unit-part1-skips", "unit-part2-selectors", "-skip-testing:HealthLogTests/", "-only-testing:HealthLogTests/"].each do |needle|
+      ["unit-part1-skips", "unit-part2-skips", "-skip-testing:HealthLogTests/"].each do |needle|
         abort("#{split_name} lacks #{needle.inspect}") unless split_step.fetch("run").include?(needle)
       end
       part_steps = part_names.map do |name|
@@ -271,6 +272,7 @@ check_workflow() {
         abort("expected exactly one #{command.inspect}, found #{count}") unless count == 1
         abort("#{command.inspect} must sit in the #{name} step") unless step.fetch("run").lines.map(&:strip).include?(command)
       end
+      abort("#{split_name} must not name a suite to run") if split_step.fetch("run").include?("-only-testing:HealthLogTests/")
       build_index = steps.index { |step| step["run"].to_s.include?(" -- build-for-testing ") }
       order = [build_index, steps.index(split_step), steps.index(part_steps[0]), steps.index(part_steps[1])]
       abort("the hosted unit parts must follow the build and the split, in order") unless order == order.sort && order.uniq.length == 4
@@ -512,8 +514,8 @@ if check_workflow "$fixture_dir/ui-without-label.yml" >/dev/null 2>&1; then
 fi
 
 # 1.7.2 — the hosted unit split: a missing part, a part 1 that skips nothing
-# (it would run part 2's suites twice) and the single gate on the hosted runner
-# must all be rejected.
+# (it would run part 2's suites twice), a part 2 that names its suites and the
+# single gate on the hosted runner must all be rejected.
 awk '{ if ($0 !~ /--result-label unit-2 -- test-without-building/) print }' \
     "$WORKFLOW_PATH" >"$fixture_dir/no-unit-part-2.yml"
 if check_workflow "$fixture_dir/no-unit-part-2.yml" >/dev/null 2>&1; then
@@ -524,6 +526,12 @@ awk '{ sub(/ \$\(cat "\$RUNNER_TEMP\/unit-part1-skips"\)$/, ""); print }' \
     "$WORKFLOW_PATH" >"$fixture_dir/unit-part-1-skips-nothing.yml"
 if check_workflow "$fixture_dir/unit-part-1-skips-nothing.yml" >/dev/null 2>&1; then
     fail "contract accepted a hosted unit part 1 that skips nothing"
+fi
+
+awk '{ sub(/-only-testing:HealthLogTests \$\(cat "\$RUNNER_TEMP\/unit-part2-skips"\)$/, "$(cat \"$RUNNER_TEMP\/unit-part2-selectors\")"); print }' \
+    "$WORKFLOW_PATH" >"$fixture_dir/unit-part-2-names-suites.yml"
+if check_workflow "$fixture_dir/unit-part-2-names-suites.yml" >/dev/null 2>&1; then
+    fail "contract accepted a hosted unit part 2 that names its suites"
 fi
 
 awk '

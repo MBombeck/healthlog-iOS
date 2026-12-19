@@ -351,18 +351,21 @@ jobs:
       # the single run lost the runner twice, about 45 minutes in, near where
       # the run and its coverage report end, with no log and no artifact left
       # (public PR #55). There the target runs in two parts, each in a freshly
-      # booted simulator, without coverage. Part 2 takes the suites of the
-      # second half (by name), part 1 runs the whole target minus exactly those
-      # suites, so together they run every test and none twice; a suite that
-      # is new or renamed lands in part 1 on its own.
+      # booted simulator, without coverage. Both parts run the whole target
+      # and each skips the other part's suites, so together they run every
+      # test. No part names a suite to run: the gate's census traces such a
+      # selector through xcresult and refused one whose five tests had passed
+      # (run 50493655500). A skip that matches nothing only runs a suite twice;
+      # it can never drop a test.
       - name: Test — unit (iOS Simulator)
         if: env.HEALTHLOG_RUNNER != 'hosted'
         run: scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label unit -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -enableCodeCoverage YES -only-testing:HealthLogTests
 
       # Top-level suite types by @Test count, from the sources (Swift Testing
       # only; swiftformat indents a file's body one level per top-level #if).
-      # Only a type with a @Test of its own goes to part 2, so every part 2
-      # selector names a suite the gate's census can trace.
+      # A @Test in a branch the iOS simulator build never compiles
+      # (SWIFT_PACKAGE, !canImport(FoundationModels)) is not counted. The
+      # first half of the names (sorted) goes to part 1, the rest to part 2.
       - name: Split the unit suite (hosted runner)
         if: env.HEALTHLOG_RUNNER == 'hosted'
         run: |
@@ -370,15 +373,24 @@ jobs:
           import os, re, sys
           root, out = sys.argv[1], sys.argv[2]
           decl = re.compile(r"(?:@\w+(?:\([^\n]*?\))?\s+)*(?:(?:final|public|internal|private|fileprivate|nonisolated)\s+)*(?:struct|class|enum|actor|extension)\s+([A-Za-z_]\w*)")
-          counts, direct = {}, set()
+          inactive = ("SWIFT_PACKAGE", "!canImport(FoundationModels)")
+          counts = {}
           for folder, _, files in os.walk(root):
               for file in files:
                   if not file.endswith(".swift"):
                       continue
-                  current, depth = None, 0
+                  current, depth, branches = None, 0, []
                   for line in open(os.path.join(folder, file), encoding="utf-8"):
                       indent = len(line) - len(line.lstrip(" "))
                       text = line.strip()
+                      if text.startswith("#if"):
+                          branches.append(text[3:].split("//")[0].strip() not in inactive)
+                      elif text.startswith("#elseif"):
+                          branches[-1] = True
+                      elif text.startswith("#else"):
+                          branches[-1] = not branches[-1]
+                      elif text.startswith("#endif"):
+                          branches.pop()
                       top = indent == 4 * depth
                       if current is None and top and text.startswith("#if"):
                           depth += 1
@@ -388,26 +400,24 @@ jobs:
                           current = decl.match(text).group(1)
                       elif current is not None and top and text.startswith("}"):
                           current = None
-                      elif re.match(r"@Test\b", text):
+                      elif re.match(r"@Test\b", text) and all(branches):
                           key = current or ""
                           counts[key] = counts.get(key, 0) + 1
-                          if current and indent == 4 * depth + 4:
-                              direct.add(current)
+          if "" in counts:
+              sys.exit(f"unit split: {counts['']} @Test outside a type; a skip list cannot place them")
           total = sum(counts.values())
-          half, run, second = total // 2, 0, []
+          half, run, first, second = total // 2, 0, [], []
           for name in sorted(counts):
-              if run >= half and name in direct:
-                  second.append(name)
+              (first if run < half else second).append(name)
               run += counts[name]
-          with open(os.path.join(out, "unit-part1-skips"), "w") as f:
-              f.writelines(f"-skip-testing:HealthLogTests/{n}\n" for n in second)
-          with open(os.path.join(out, "unit-part2-selectors"), "w") as f:
-              f.writelines(f"-only-testing:HealthLogTests/{n}\n" for n in second)
+          for name, skipped in (("unit-part1-skips", second), ("unit-part2-skips", first)):
+              with open(os.path.join(out, name), "w") as f:
+                  f.writelines(f"-skip-testing:HealthLogTests/{n}\n" for n in skipped)
           with open(os.path.join(out, "unit-functions"), "w") as f:
               f.write(f"{total}\n")
           moved = sum(counts[n] for n in second)
-          print(f"unit split: {total} @Test functions in {len(counts)} suites; part 2 runs {len(second)} suites ({moved}), part 1 the other {total - moved}")
-          if not second or moved >= total:
+          print(f"unit split: {total} @Test functions in {len(counts)} suites; part 1 runs {len(first)} suites ({total - moved}), part 2 {len(second)} suites ({moved})")
+          if not first or not second:
               sys.exit("unit split: one part would be empty")
           PY
 
@@ -432,7 +442,7 @@ jobs:
           (while sleep 300; do echo "runner: $(memory_pressure -Q | tail -1), disk free $(df -h / | awk 'NR==2 {print $4}')"; done) &
           trap 'kill $! 2>/dev/null || true' EXIT
           # shellcheck disable=SC2046 # one selector per line, identifiers only
-          scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label unit-2 -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -enableCodeCoverage NO $(cat "$RUNNER_TEMP/unit-part2-selectors")
+          scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label unit-2 -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -enableCodeCoverage NO -only-testing:HealthLogTests $(cat "$RUNNER_TEMP/unit-part2-skips")
           # Both parts together, against the @Test functions in the sources (a
           # parameterised function counts at least once).
           ran=0
