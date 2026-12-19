@@ -81,10 +81,10 @@ public enum ModuleKey: String, CaseIterable, Sendable, Identifiable {
     /// surface onto the health record, so it must be switched on deliberately.
     /// The `/mcp` endpoint answers 404 until this is on.
     case mcp
-    /// The immunization log (server v1.38.0). Default-ON. The app has no
-    /// vaccination screen yet (design contract D24), so nothing gates on it
-    /// and the switchboard does not offer it (``withoutAppSurface``); the
-    /// case exists so the key is known, not dropped.
+    /// The immunization log (server v1.38.0). Default-ON and surface-gated:
+    /// with it off the vaccination page and its entries go
+    /// (``VaccinationsAvailability``), the `/api/vaccinations*` routes keep
+    /// answering (HealthLog#2057).
     case vaccinations
     /// The life timeline (server v1.42). **Opt-in / default-OFF**: the app
     /// shows it only when the map names the key and says `true`.
@@ -128,10 +128,13 @@ public enum ModuleKey: String, CaseIterable, Sendable, Identifiable {
     /// switchboard offers no toggle the server would refuse. `imaging` is
     /// default-on, but a server before 1.50 has no exams (its surface also
     /// waits for the `records.imaging` feature key, ``ImagingModule``).
-    public static let offeredOnlyWhenNamed: Set<ModuleKey> = [.timeline, .seizures, .imaging]
+    /// `vaccinations` likewise: a server before 1.38 has no such module.
+    public static let offeredOnlyWhenNamed: Set<ModuleKey> = [.timeline, .seizures, .imaging, .vaccinations]
 
     /// Modules the app has no surface for. Their switch lives on the web.
-    public static let withoutAppSurface: Set<ModuleKey> = [.vaccinations]
+    /// Empty since the vaccinations got their page (HealthLog#2057); kept as
+    /// the seam for the next module the app does not show yet.
+    public static let withoutAppSurface: Set<ModuleKey> = []
 
     /// Whether this module may be sent in a `PATCH /api/auth/me/modules` body.
     /// Excludes DELEGATED (cycle/coach) keys the server would `422` on. This is

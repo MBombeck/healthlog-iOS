@@ -87,7 +87,13 @@ enum DashboardMetricOrdering {
         let pulseTileVisible = !moduleDisabledKinds.contains(.pulse)
             && (DashboardWidgetId.id(forMetricKind: .pulse).map { visibilityById[$0] != false } ?? true)
         return DashboardPulseTileSource
-            .slots(for: metrics, digest: digest, pulseTileVisible: pulseTileVisible)
+            .slots(
+                for: metrics,
+                digest: digest,
+                restingState: store.metricStates[.restingHeartRate],
+                pulseTileVisible: pulseTileVisible,
+                hrvMeasure: hrvMeasure(store: store, container: container, blocked: moduleDisabledKinds)
+            )
             .compactMap { slot -> (Int, DashboardPulseTileSource.Slot)? in
                 let metric = slot.metric
                 // Module-gated kind hidden by a server-disabled module.
@@ -148,7 +154,14 @@ enum DashboardMetricOrdering {
         let moduleDisabledKinds = moduleDisabledMetricKinds(container: container)
         _ = store.policyTick
         var available: [MetricKind: DashboardPulseTileSource.Slot] = [:]
-        for slot in DashboardPulseTileSource.slots(for: metrics, digest: digest, pulseTileVisible: true) {
+        let slots = DashboardPulseTileSource.slots(
+            for: metrics,
+            digest: digest,
+            restingState: store.metricStates[.restingHeartRate],
+            pulseTileVisible: true,
+            hrvMeasure: hrvMeasure(store: store, container: container, blocked: moduleDisabledKinds)
+        )
+        for slot in slots {
             if moduleDisabledKinds.contains(slot.layoutKind) || moduleDisabledKinds.contains(slot.metric.kind) {
                 continue
             }
@@ -163,6 +176,15 @@ enum DashboardMetricOrdering {
             available[.pulse] = DashboardPulseTileSource.Slot(layoutKind: .pulse, metric: resting.metric)
         }
         return DashboardHomeCharts.ordered(widgets: layoutStore.layout.widgets, available: available)
+    }
+
+    /// The account's HRV measure for the HRV slot (#2013, ``HRVMeasureRule``).
+    static func hrvMeasure(store: DashboardStore, container: AppContainer?, blocked: Set<MetricKind>) -> MetricKind {
+        DashboardHRVTileSource.measure(
+            family: container?.serverStatsStores.recovery.family,
+            rmssdState: store.metricStates[.hrvRMSSD],
+            blocked: blocked
+        )
     }
 
     /// Tile visibility of the `medications` widget row.

@@ -49,7 +49,7 @@ struct HealthSyncCapabilityRegistry: Sendable {
     // One arm per capability: the exhaustive binding switch IS the contract
     // (rule 2 above), so its complexity grows by one with every capability.
     // MIRROR (1.5) took it from twelve arms to thirteen, the Health Records
-    // labs (1.7) to fourteen.
+    // labs (1.7) to fourteen, the meals (1.50) to fifteen.
     // swiftlint:disable:next cyclomatic_complexity
     init(
         speziSampleCollection: @escaping Run,
@@ -64,7 +64,8 @@ struct HealthSyncCapabilityRegistry: Sendable {
         heartHealthEvents: @escaping Run,
         outboxDrain: @escaping Run,
         serverMirror: @escaping Run,
-        clinicalLabRecords: @escaping Run
+        clinicalLabRecords: @escaping Run,
+        nutritionMeals: @escaping Run
     ) {
         var built: [HealthSyncCapability: HealthSyncCapabilityAdapter] = [:]
         for capability in HealthSyncCapability.allCases {
@@ -83,6 +84,7 @@ struct HealthSyncCapabilityRegistry: Sendable {
                 case .outboxDrain: outboxDrain
                 case .serverMirror: serverMirror
                 case .clinicalLabRecords: clinicalLabRecords
+                case .nutritionMeals: nutritionMeals
                 }
             built[capability] = HealthSyncCapabilityAdapter(
                 capability: capability,
@@ -111,7 +113,8 @@ struct HealthSyncCapabilityRegistry: Sendable {
             heartHealthEvents: { _ in .unsupported(.heartHealthEvents) },
             outboxDrain: { _ in .unsupported(.outboxDrain) },
             serverMirror: { _ in .unsupported(.serverMirror) },
-            clinicalLabRecords: { _ in .unsupported(.clinicalLabRecords) }
+            clinicalLabRecords: { _ in .unsupported(.clinicalLabRecords) },
+            nutritionMeals: { _ in .unsupported(.nutritionMeals) }
         )
     }
 
@@ -204,9 +207,9 @@ struct HealthSyncCapabilityRegistry: Sendable {
             .sharedUpload
         // MIRROR (1.5) — the server mirror reads one list page and writes into
         // Apple Health; it never posts through the batch uploader.
-        // The Health Records labs post to their own route.
+        // The Health Records labs and the meals post to their own routes.
         case .ecgUpload, .moodStateOfMindImport, .appleMedicationImport, .cycleImport, .serverMirror,
-             .clinicalLabRecords:
+             .clinicalLabRecords, .nutritionMeals:
             .independent
         }
     }

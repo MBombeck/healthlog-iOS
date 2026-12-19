@@ -1,24 +1,23 @@
 import XCTest
 
-/// The questionnaire text from the server, per language: the SCI
-/// with HealthLog's own translation (note and the centred switch), the same
-/// step after the switch to the English original, and the first PHQ-9 step
-/// with its stem. Runs with the sweep's language, appearance and text size.
+/// The questionnaire text from the server, per language: the SCI start page
+/// with HealthLog's own translation (note and the centred switch), its first
+/// question, the same question after the switch to the English original, and
+/// the PHQ-9 start page with its stem and its first question. Runs with the
+/// sweep's language, appearance and text size.
 extension QASweepScreenshotsTest {
     func test_16w_mentalHealthWording() {
         boot(extra: ["-uitest-area-meds"])
-        tab("ellipsis")
-        scrollUpToTop()
-        guard let row = probe("more.row.mental_wellbeing") else {
-            note("More row not present: mental_wellbeing")
-            return
-        }
-        row.tap()
-        settle(3)
+        // A More row on the iPhone, a sidebar section in a regular window.
+        guard openArea("mental_wellbeing") else { return }
 
         if let sci = probe("mentalHealth.choose.sci") {
             sci.tap()
             settle(2)
+            shotToEnd("16w-sci-intro")
+            if tap(element("mentalHealth.intro.continue"), "SCI start page") {
+                settle(1.5)
+            }
             shotToEnd("16w-sci-form")
             if let toggle = probe("mentalHealth.wording.toggle") {
                 toggle.tap()
@@ -36,6 +35,10 @@ extension QASweepScreenshotsTest {
         guard let phq9 = probe("mentalHealth.choose.phq9") else { return }
         phq9.tap()
         settle(2)
+        shotToEnd("16w-phq9-intro")
+        if tap(element("mentalHealth.intro.continue"), "PHQ-9 start page") {
+            settle(1.5)
+        }
         shotToEnd("16w-phq9-form")
     }
 }

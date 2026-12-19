@@ -109,7 +109,12 @@ public actor MedicationOCRService {
         // with the INN in Latin letters. Vision accepts Korean next to German
         // and English in one accurate request (checked on the 27.2 Vision).
         case .ko: ["ko-KR", "de-DE", "en-US"]
+        case .ru: ["ru-RU", "de-DE", "en-US"]
         case .es: ["es-ES", "de-DE", "en-US"]
+        // Chinese packs print the product and the ingredient in Han
+        // characters with the INN in Latin letters, and `zh-Hans` is the tag
+        // Vision lists (not `zh-CN`).
+        case .zhHans: ["zh-Hans", "de-DE", "en-US"]
         }
     }
 

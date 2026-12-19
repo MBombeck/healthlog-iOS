@@ -5,7 +5,9 @@ import SwiftUI
 /// pictures are vault documents, picked from the vault or uploaded here (filed
 /// as `IMAGING` on the exam day, AI read held back), and saving writes the
 /// links. A new exam keeps its idempotency key for the life of the sheet, so a
-/// retry after a lost answer records it once.
+/// retry after a lost answer records it once. A file uploaded here that the
+/// exam does not keep (the sheet is discarded, or the file unlinked before
+/// saving) goes to the vault's trash, so nothing is left behind (#1672).
 struct ImagingExamSheet: View {
     @Environment(\.appContainer) private var container
 
@@ -21,6 +23,8 @@ struct ImagingExamSheet: View {
     /// Names of files picked or uploaded in this sheet, by id.
     @State private var added: [String: ImagingLinkedFile] = [:]
     @State private var showUpload = false
+    /// The files this sheet put into the vault itself.
+    @State private var uploads = ImagingSheetUploads()
 
     init(store: ImagingStore, exam: ImagingExam?, permissions: ImagingPermissions) {
         self.store = store
@@ -45,7 +49,10 @@ struct ImagingExamSheet: View {
             action: isEditing
                 ? .save(isEnabled: draft.canSave) { await save() }
                 : .add(isEnabled: draft.canSave) { await save() },
-            isDirty: draft != initial
+            // A file already uploaded is input too: the sheet asks before
+            // it is thrown away, and a swipe cannot lose it.
+            isDirty: draft != initial || !uploads.isEmpty,
+            onClose: discardUploads
         ) {
             Form {
                 fieldsSection
@@ -66,11 +73,12 @@ struct ImagingExamSheet: View {
                         store: documents,
                         preselectedEpisodeId: nil,
                         preset: .imaging(day: draft.dayKey()),
-                        onStored: { id in
-                            if added[id] == nil {
-                                added[id] = ImagingLinkedFile(id: id, label: nil, date: draft.dayKey())
+                        onStored: { file in
+                            uploads.note(file)
+                            if added[file.id] == nil {
+                                added[file.id] = ImagingLinkedFile(id: file.id, label: nil, date: draft.dayKey())
                             }
-                            draft.link(id)
+                            draft.link(file.id)
                         }
                     )
                 }
@@ -202,7 +210,25 @@ struct ImagingExamSheet: View {
             saveError = store.lastError ?? String(localized: "imaging.saveFailed")
             return false
         }
+        cleanUp(keeping: draft.documentIds)
         return true
+    }
+
+    /// The sheet is thrown away: every file uploaded here goes.
+    private func discardUploads() {
+        cleanUp(keeping: [])
+    }
+
+    /// Trashes the files uploaded here that the exam does not keep. Runs
+    /// past the sheet's close, so it is not tied to the view.
+    private func cleanUp(keeping linked: [String]) {
+        let ids = uploads.leftBehind(keeping: linked)
+        guard !ids.isEmpty, let repository = container?.documentsRepo else { return }
+        let documents = container?.documentsStore
+        Task {
+            await ImagingSheetUploads.trash(ids, using: repository)
+            await documents?.load()
+        }
     }
 }
 

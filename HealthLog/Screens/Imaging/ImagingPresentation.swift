@@ -37,6 +37,30 @@ enum ImagingPresentation {
         document.date.map { HLDateFormat.calendarDate($0, calendar: calendar) }
     }
 
+    /// The exams by the year of their day, in the order given (the store's,
+    /// newest first), so a long history reads in steps like the mood
+    /// history's months (#1672). An exam whose day cannot be read goes into
+    /// a group of its own at the end, named ``ImagingYearGroup/undated``.
+    static func yearGroups(_ exams: [ImagingExam]) -> [ImagingYearGroup] {
+        var groups: [ImagingYearGroup] = []
+        var undated: [ImagingExam] = []
+        for exam in exams {
+            guard let year = exam.dayKey.map({ String($0.prefix(4)) }) else {
+                undated.append(exam)
+                continue
+            }
+            if let last = groups.indices.last, groups[last].year == year {
+                groups[last].exams.append(exam)
+            } else if let index = groups.firstIndex(where: { $0.year == year }) {
+                groups[index].exams.append(exam)
+            } else {
+                groups.append(ImagingYearGroup(year: year, exams: [exam]))
+            }
+        }
+        if !undated.isEmpty { groups.append(ImagingYearGroup(year: ImagingYearGroup.undated, exams: undated)) }
+        return groups
+    }
+
     /// The day the date picker shows for a new exam: today.
     static func todayKey(calendar: Calendar = .current, now: Date = .now) -> String {
         CalendarDate.key(forPicked: now, calendar: calendar)
@@ -46,5 +70,23 @@ enum ImagingPresentation {
     static func pickerRange(calendar: Calendar = .current, now: Date = .now) -> ClosedRange<Date> {
         let earliest = calendar.date(from: DateComponents(year: 1900, month: 1, day: 1, hour: 12)) ?? .distantPast
         return earliest ... now
+    }
+}
+
+/// One year of exams in the list.
+struct ImagingYearGroup: Identifiable, Equatable {
+    /// The id of the group of exams whose day cannot be read.
+    static let undated = ""
+
+    let year: String
+    var exams: [ImagingExam]
+
+    var id: String {
+        year
+    }
+
+    /// The heading: the year itself, the plain "Exams" for the undated group.
+    var title: String {
+        year == Self.undated ? String(localized: "imaging.examsHeading") : year
     }
 }

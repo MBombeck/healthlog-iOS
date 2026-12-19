@@ -107,7 +107,7 @@ struct InsightsContainerScreen: View {
                 for: availabilityResolution,
                 latchedKindsAreEmpty: availableKinds.isEmpty
             ),
-            hrvShownAs: recoveryStore.displayKind(for: .hrv)
+            hrvShownAs: recoveryStore.displayKind(for: .hrv, blocked: moduleDisabledMetricKinds)
         )
         return NavigationStack(path: $router.insightsPath) {
             // The fixed top: each page pins its own head; the ONE strip
@@ -359,13 +359,13 @@ struct InsightsContainerScreen: View {
     /// identity (`.tag`) stays stable so the system keeps the slot.
     ///
     /// The page slot stays `kind`, but the measure shown can differ:
-    /// the HRV page shows RMSSD once SDNN has no reading in the last 30 days
-    /// (`RecoveryInsightsStore.displayKind(for:)`), so it never stands on a
-    /// series that stopped. The page's own title then names the measure.
+    /// the HRV page shows the account's HRV measure, RMSSD whenever there is
+    /// any (`RecoveryInsightsStore.displayKind(for:blocked:)`, #2013). The
+    /// page's own title then names the measure.
     @ViewBuilder
     private func metricPage(kind: MetricKind) -> some View {
         if let container = appContainer, pager.realizedMetrics.contains(kind) {
-            let shown = recoveryStore.displayKind(for: kind)
+            let shown = recoveryStore.displayKind(for: kind, blocked: moduleDisabledMetricKinds)
             // The page learns whether it is the active one, and of a re-tap,
             // from the environment, so a page change does not rebuild it.
             // Compared by metric and store: the container runs on every page

@@ -86,7 +86,8 @@ import Foundation
             // when the new row mirrors nothing (flow cleared → old flow goes).
             try await delete(dayLogID: dayLog.id)
             guard !samples.isEmpty else { return }
-            try await store.save(samples)
+            // The demonstration never writes to Apple Health.
+            if !DemoMode.isActive { try await store.save(samples) }
         }
 
         /// Delete every cycle category sample we mirrored for a day-log (by our
@@ -96,7 +97,8 @@ import Foundation
         /// (``isOwnMirror(metadata:isFromThisApp:dayLogID:)``).
         func delete(dayLogID: String) async throws {
             let own = try await store.ownMirrorSamples(dayLogID: dayLogID)
-            if !own.isEmpty { try await store.delete(own) }
+            // The demonstration never writes to Apple Health.
+            if !own.isEmpty, !DemoMode.isActive { try await store.delete(own) }
         }
 
         /// Pure ownership check for the replace/delete path: the sample names
@@ -311,11 +313,13 @@ import Foundation
         }
 
         func delete(_ samples: [HKSample]) async throws {
-            try await store.delete(samples)
+            // The demonstration never writes to Apple Health.
+            if !DemoMode.isActive { try await store.delete(samples) }
         }
 
         func save(_ samples: [HKCategorySample]) async throws {
-            try await store.save(samples)
+            // The demonstration never writes to Apple Health.
+            if !DemoMode.isActive { try await store.save(samples) }
         }
 
         private func samples(of type: HKCategoryType, matching predicate: NSPredicate) async throws -> [HKSample] {

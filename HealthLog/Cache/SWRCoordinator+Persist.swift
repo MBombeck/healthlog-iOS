@@ -11,6 +11,29 @@ extension SWRCoordinator {
         writeGenerations[key.persistentHash, default: 0] += 1
         // A write or an invalidation is newer than whatever a fetch brought.
         landed[key.persistentHash] = nil
+        fetchedAt[key.persistentHash] = nil
+    }
+
+    /// **A row another reader fetched since this caller looked (#204).**
+    ///
+    /// A reader looks at the row, finds it missing or stale, and then asks
+    /// the single flight for a value. The looking takes suspensions (the
+    /// disk read, the reachability check); a second reader's fetch that
+    /// started and finished inside them was neither in flight nor seen, so
+    /// the same route went to the server twice in a few hundred
+    /// milliseconds (`medications/intake?scope=today` on a launch, read by
+    /// the dose check and by Home). A value fetched after the row the caller
+    /// saw, and still fresh by the key's rule, is the answer it would have
+    /// fetched.
+    ///
+    /// `nil` sends the caller to the network as before: nothing was fetched
+    /// since, the row went stale, or a write or an invalidation came after
+    /// the fetch (they clear the instant).
+    func fresherRow<T: Codable & Sendable>(_ key: CacheKey, cache: SWRCache, than seen: Date?) async -> T? {
+        if let row = landedRow(key, as: T.self) { return row.value }
+        guard let at = fetchedAt[key.persistentHash], at > (seen ?? .distantPast) else { return nil }
+        guard let row = await cache.read(key, as: T.self), !row.isStale(per: key) else { return nil }
+        return row.value
     }
 
     /// **A fetched value that is not on disk yet.**
@@ -85,6 +108,7 @@ extension SWRCoordinator {
             let payload = try JSONEncoder.hlDefault.encode(fresh)
             let write = schedulePersist(key, payload: payload, cache: cache, epoch: epoch)
             landed[key.persistentHash] = LandedValue(write: write, value: fresh, at: .now)
+            fetchedAt[key.persistentHash] = .now
         } catch {
             // Cache keys are enum-shaped canonical paths (no user data) — operator-grade.
             // swiftlint:disable:next hllog_public_privacy_interpolation

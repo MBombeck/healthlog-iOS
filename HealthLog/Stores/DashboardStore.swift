@@ -4,11 +4,16 @@ import Observation
 @MainActor
 @Observable
 public final class DashboardStore {
-    // `internal(set)` (not `private(set)`) so the
-    // `DashboardStore+MetricStates.swift` same-module extension can write these.
-    // Public read API is unchanged; only the setter widens from private to
-    // internal. Pure visibility relax; no behaviour change.
-    public internal(set) var summary: DashboardSummary?
+    /// `internal(set)` (not `private(set)`) so the
+    /// `DashboardStore+MetricStates.swift` same-module extension can write these.
+    /// Public read API is unchanged; only the setter widens from private to
+    /// internal. Pure visibility relax; no behaviour change.
+    public internal(set) var summary: DashboardSummary? {
+        // HealthLog#1976 — the BMI tile is the summary's card, so it moves
+        // with every summary, not only with the next tile-state pass.
+        didSet { syncBMITileStateWithSummary() }
+    }
+
     public private(set) var isLoading: Bool = false
     public private(set) var error: HLError?
     /// Set when the visible payload was served from cache (SWR `.cached` arm).
@@ -66,6 +71,14 @@ public final class DashboardStore {
     /// Retained so terminal cleanup can cancel and later drain the delayed
     /// policy publication instead of relying on cooperative cancellation alone.
     var policyTickTask: Task<Void, Never>?
+    /// The layout the placeholder tiles were last built from
+    /// (``synthesiseMissingTiles(layout:)``). Every later summary the server
+    /// sends is merged with it on arrival, so a revalidation that lands
+    /// between two tile-state passes (a dose marked, the app back in front)
+    /// cannot drop the placeholders: the pulse slot kept showing "Pulse"
+    /// instead of "Resting heart rate" once the resting placeholder was gone.
+    /// Not observed: it only shapes the next assignment.
+    @ObservationIgnored var synthesisLayout: DashboardWidgetLayout?
 
     private let repo: DashboardRepository
     private let swr: SWRCoordinator?
@@ -250,8 +263,9 @@ public final class DashboardStore {
     /// empty-tile policy) and perturb the restored scroll offset on return to
     /// Home. A genuinely-changed summary still propagates.
     private func assignSummaryIfChanged(_ value: DashboardSummary) {
-        guard summary != value else { return }
-        summary = value
+        let merged = withSynthesisedTiles(value)
+        guard summary != merged else { return }
+        summary = merged
     }
 
     /// Legacy direct-fetch path. Used when no SWR coordinator is injected
@@ -288,7 +302,7 @@ public final class DashboardStore {
         sessionLease: AuthenticatedSessionLease
     ) -> Bool {
         guard authenticatedEffectIsCurrent(sessionLease) else { return false }
-        summary = value
+        summary = withSynthesisedTiles(value)
         return true
     }
 
@@ -314,6 +328,7 @@ public final class DashboardStore {
         fanOutSettledAt = nil
         scheduledPolicyTickAt = nil
         policyTick = 0
+        synthesisLayout = nil
     }
 
     /// Test-only seam: lets unit tests seed `summary` without round-tripping

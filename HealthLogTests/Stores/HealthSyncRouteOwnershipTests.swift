@@ -93,7 +93,8 @@
             ])
             #expect(callers["triggerEcgSync("]?.sorted() == [
                 "AppContainer+HealthSyncOrchestrator.swift",
-                "EcgHealthSyncStore.swift", // launch when on, the ECG switch, the first-sheet grant
+                "EcgHealthSyncStore.swift", // launch when on, the ECG switch, the first-sheet grant,
+                "EcgHealthSyncStore.swift", // the same account signing in again (#1741)
                 "EcgHealthSyncStore.swift",
                 "EcgHealthSyncStore.swift"
             ])

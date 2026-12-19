@@ -335,11 +335,11 @@ struct SettingsModulesOfferedSetTests {
     @Test("Offered set == every user-toggleable key the app has a surface for")
     func matchesUserToggleable() {
         let offered = Set(SettingsModulesScreen.offeredKeys)
-        // `vaccinations` is toggleable on the server but has no screen in the
-        // app yet (design contract D24); its switch stays on the web.
+        // Every module now has a surface in the app; `vaccinations` got its
+        // page with HealthLog#2057, so its switch is offered here as well.
         let expected = Set(ModuleKey.allCases.filter(\.isUserToggleable)).subtracting(ModuleKey.withoutAppSurface)
         #expect(offered == expected)
-        #expect(ModuleKey.withoutAppSurface == [.vaccinations])
+        #expect(ModuleKey.withoutAppSurface.isEmpty)
         // Sanity: the toggleable set is the non-delegated, non-core keys.
         for key in offered {
             #expect(key.isUserToggleable)

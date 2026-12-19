@@ -23,7 +23,9 @@ public actor CoachReadRepository {
     /// fractions, derived BMI) are left out rather than mislabelled.
     nonisolated static func metric(for kind: MetricKind) -> String? {
         switch kind {
-        case .weight, .bloodPressure, .pulse, .restingHeartRate, .hrv, .glucose:
+        // RMSSD as well as SDNN: the HRV page shows the account's HRV
+        // measure (``HRVMeasureRule``), and its usual range is that measure's.
+        case .weight, .bloodPressure, .pulse, .restingHeartRate, .hrv, .hrvRMSSD, .glucose:
             kind.availabilitySummaryKey
         default:
             nil

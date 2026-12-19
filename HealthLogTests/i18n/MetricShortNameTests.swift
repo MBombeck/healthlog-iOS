@@ -172,7 +172,9 @@ struct MetricShortNameTests {
         let values = try Self.catalogValues()
         for kind in MetricKindDescriptor.shortTitles.keys {
             let titleKey = kind.descriptor.title.key
-            for locale in ReportLocale.allCases {
+            // Every report language whose table ships; one the code knows before
+            // its catalog pass (`zh-Hans`) has no values to compare yet.
+            for locale in ReportLocale.offered {
                 let want = try #require(values[titleKey]?[locale.rawValue], "\(titleKey) \(locale)")
                 #expect(DoctorReportStrings.metricName(kind, locale) == want, "\(kind) \(locale)")
             }

@@ -36,8 +36,8 @@ struct DashboardHeroItemKindsHeaderTests {
 
     /// Saves `layout()` through the real repository and returns the header of
     /// every request sent (`nil` where it was missing).
-    private func sentHeaders(declared: Bool) async throws -> [String?] {
-        let repo = DashboardRepository(api: makeAPI(), heroItemKindsDeclared: { declared })
+    private func sentHeaders(declared: Bool, featureKeys: String? = nil) async throws -> [String?] {
+        let repo = DashboardRepository(api: makeAPI(), heroItemKindsDeclared: { declared }, featureKeys: { featureKeys })
         let headers = HeaderRecorder()
         MockURLProtocol.install { req in
             headers.record(req.value(forHTTPHeaderField: HeroItemKind.declaredHeader), method: req.httpMethod)
@@ -54,9 +54,19 @@ struct DashboardHeroItemKindsHeaderTests {
         #expect(values.count == 1)
         let sent: String? = values.first.flatMap { $0 }
         let value = try #require(sent)
-        #expect(value == HeroItemKind.declaredHeaderValue)
-        #expect(value.split(separator: ",").map(String.init) == HeroItemKind.allCases.map(\.rawValue))
+        #expect(value == HeroItemKind.declaredHeaderValue(featureKeys: nil))
+        #expect(value.split(separator: ",").map(String.init) == HeroItemKind.allCases.filter { $0 != .sleepRating }.map(\.rawValue))
         #expect(value.contains("feature_offer"))
+        #expect(!value.contains("sleep_rating"))
+    }
+
+    @Test("Server 1.51 mit sleep.night-rating: der Layout-PUT nennt auch sleep_rating")
+    func headerNamesSleepRatingWithKey() async throws {
+        let keys = "dashboard.hero-item-kinds-declared\nsleep.night-rating"
+        let values = try await sentHeaders(declared: true, featureKeys: keys)
+        let value = try #require(values.first.flatMap { $0 })
+        #expect(value.split(separator: ",").map(String.init) == HeroItemKind.allCases.map(\.rawValue))
+        #expect(value.hasSuffix("feature_offer,sleep_rating"))
     }
 
     @Test("Ohne den Key (Server 1.49) sendet der Layout-PUT keinen Header")
@@ -75,11 +85,16 @@ struct DashboardHeroItemKindsHeaderTests {
             "ecg_new_recording", "tension_window", "same_time_baseline", "upcoming_visit", "feature_offer"
         ]
         #expect(HeroItemKind.declaredHeader.lowercased() == "x-healthlog-hero-item-kinds")
-        #expect(HeroItemKind.declaredHeaderValue == serverKinds.joined(separator: ","))
-        // `heldHeroItemKinds` (`merge-stored.ts`): split on ",", trim, and hold
+        #expect(HeroItemKind.declaredHeaderValue(featureKeys: nil) == serverKinds.joined(separator: ","))
+        // Server 1.51 appends `sleep_rating` to `ASK_ONLY_CATEGORIES`.
+        #expect(
+            HeroItemKind.declaredHeaderValue(featureKeys: "sleep.night-rating")
+                == (serverKinds + ["sleep_rating"]).joined(separator: ",")
+        )
+        // `heldHeroItemKinds` (`held-kinds.ts`): split on ",", trim, and hold
         // every ask-only category the set does not name.
-        let askOnly = ["feature_offer"]
-        let named = Set(HeroItemKind.declaredHeaderValue.split(separator: ",").map {
+        let askOnly = ["feature_offer", "sleep_rating"]
+        let named = Set(HeroItemKind.declaredHeaderValue(featureKeys: "sleep.night-rating").split(separator: ",").map {
             $0.trimmingCharacters(in: .whitespaces)
         })
         #expect(askOnly.filter { !named.contains($0) }.isEmpty)

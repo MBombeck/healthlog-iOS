@@ -51,6 +51,24 @@ public extension DashboardWidgetLayout {
         )
     }
 
+    /// **Server 1.51 (#232) — set the rings of Home's score row.**
+    /// Writes both fields the way the server stores a choice
+    /// (``HeroRingChoice/fields(_:)``): the order is the chosen rings, the
+    /// selection the chosen rings other than the Health score, no cap. A
+    /// ring id this build cannot name (a later server's ring) that the
+    /// stored order holds is carried back at its end, never dropped by an
+    /// edit that did not show it. Only with
+    /// ``ServerFeatureKey/dashboardHeroRings``: an older server refuses
+    /// `CYCLE` and more than three.
+    func settingHeroRings(_ chosen: [HeroRingID]) -> DashboardWidgetLayout {
+        let fields = HeroRingChoice.fields(chosen)
+        let unknownOrder = unknownRawValues(heroRingOrder) { HeroRingID(rawValue: $0) != nil }
+        return changing(
+            selectedScoreRings: fields.selected + unknownOrder,
+            heroRingOrder: fields.order + unknownOrder
+        )
+    }
+
     /// The raw tokens in `raw` that `known` cannot parse, deduped, in order.
     internal func unknownRawValues(_ raw: [String]?, isKnown: (String) -> Bool) -> [String] {
         var seen = Set<String>()
@@ -65,6 +83,23 @@ public extension DashboardWidgetLayout {
             order: heroRingOrder?.compactMap(HeroRingID.init(rawValue:)),
             selected: resolvedScoreRingSelection
         )
+    }
+
+    /// **Whether the ring selection governs the Insights cards it covers**
+    /// (only `RECOVERY_SCORE` today: readiness and the sleep score stand
+    /// fixed at the head of Insights, the dose ring has no card).
+    ///
+    /// True whenever the layout carries a selection. That is every layout a
+    /// server sends: it resolves the field on read, so an account that never
+    /// chose gets the server's default, `[MED_COMPLIANCE]` up to 1.50 and
+    /// `[SLEEP_SCORE, READINESS]` from 1.51 (#232). Neither default holds
+    /// `RECOVERY_SCORE`, so for such an account the recovery card stays
+    /// hidden on both versions and the Insights page looks the same. No
+    /// server field tells a chosen default from an untouched one, so the app
+    /// does not try. Only a layout without the field (before the first read)
+    /// leaves every card to the local hide list.
+    var hasExplicitScoreRingSelection: Bool {
+        selectedScoreRings?.isEmpty == false
     }
 
     /// The current selection parsed back into the closed set (unknown/dropped

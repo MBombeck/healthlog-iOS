@@ -38,6 +38,11 @@ struct AddLabResultSheet: View {
     @State private var backdateBound = Date.now
     @State private var isSaving = false
     @State private var saveError: String?
+    /// Server 1.50 — the marker a `labs.unit.unset` refusal asks to give a
+    /// unit first; offered under the error as a row to its editor.
+    @State private var markerNeedingUnit: BiomarkerDTO?
+    /// The marker whose editor is open from that row.
+    @State private var editingMarker: BiomarkerDTO?
     /// Build 3 / item 3.2 — how many values this sheet session has saved via
     /// "Save & next value". Drives the confirmation footer; without it a
     /// successful save is invisible, because the sheet looks the same after it.
@@ -113,12 +118,25 @@ struct AddLabResultSheet: View {
                     noteSection
                     saveAndNextSection
                     if let saveError {
-                        Section { HLFormErrorText(saveError) }
+                        Section {
+                            HLFormErrorText(saveError)
+                            if let marker = markerNeedingUnit {
+                                HLSettingsActionRow(icon: "ruler", title: "labs.add.setMarkerUnit", presents: .sheet) {
+                                    editingMarker = marker
+                                }
+                                .accessibilityIdentifier("labs.add.setMarkerUnit")
+                            }
+                        }
                     }
                 }
                 .hlFormRowSurface()
             }
             .hlPageMargins()
+            // Set the unit, then the person saves the value again: the
+            // refusal goes once the marker holds a unit.
+            .sheet(item: $editingMarker, onDismiss: clearResolvedUnitRefusal) { marker in
+                BiomarkerEditorSheet(store: store, existing: marker)
+            }
             // Seed focus onto the first manual-entry field once the
             // sheet settles (analyte for a free-text row, value for a linked one).
             .task {
@@ -360,14 +378,28 @@ struct AddLabResultSheet: View {
 
         guard await store.createLab(body) else {
             saveError = store.lastError ?? String(localized: "labs.save.failed")
+            markerNeedingUnit = store.lastErrorWasMarkerUnitUnset
+                ? LabsRefusal.markerNeedingUnit(linkedId: selectedBiomarkerID, analyte: analyte, in: store.biomarkers)
+                : nil
             return false
         }
+        markerNeedingUnit = nil
         if keepOpen {
             savedCount += 1
             resetForNextValue()
             return false
         }
         return true
+    }
+
+    /// After the marker's editor closes: once the marker holds a unit, the
+    /// refusal no longer applies and the next save can land.
+    private func clearResolvedUnitRefusal() {
+        guard let id = markerNeedingUnit?.id,
+              let current = store.biomarkers.first(where: { $0.id == id }),
+              !LabUnit.isNoUnit(current.unit) else { return }
+        saveError = nil
+        markerNeedingUnit = nil
     }
 
     /// Clear the row-specific fields, **deliberately keeping `takenAt`.**

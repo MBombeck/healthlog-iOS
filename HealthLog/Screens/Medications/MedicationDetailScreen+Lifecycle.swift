@@ -11,7 +11,7 @@ extension MedicationDetailScreen {
         [
             .more(identifier: "MedicationDetail.menu") {
                 Button(HLControlWord.edit.key, systemImage: "pencil") {
-                    editing = store.medication
+                    editing = MedicationEditRequest(medication: store.medication)
                 }
                 .accessibilityIdentifier("MedicationDetail.menu.edit")
                 ForEach(MedicationLifecycleAction.offered(for: store.medication)) { action in

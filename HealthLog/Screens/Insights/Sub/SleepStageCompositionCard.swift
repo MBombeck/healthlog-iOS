@@ -81,11 +81,11 @@ struct SleepStageCompositionCard: View {
     /// every column, the exact defect the web component documents.
     private var chart: some View {
         Chart {
-            ForEach(nights) { night in
+            ForEach(datedNights, id: \.night.id) { dated in
                 ForEach(SleepStageComposition.stackOrder, id: \.self) { stage in
-                    if let minutes = night.stages[stage], minutes > 0 {
+                    if let minutes = dated.night.stages[stage], minutes > 0 {
                         BarMark(
-                            x: .value("Night", night.dayKey),
+                            x: .value("Night", dated.date, unit: .day),
                             y: .value("Minutes", minutes)
                         )
                         .foregroundStyle(color(for: stage))
@@ -96,21 +96,10 @@ struct SleepStageCompositionCard: View {
         // Hours on the leading edge: they read better than a 480-minute tick.
         .hlChartValueAxis(label: Self.hoursLabel)
         .hlChartUnit(String(localized: "unit.hours.short"))
-        .chartXAxis {
-            // Only the window edges are labelled: at 30 columns on a 393 pt
-            // screen every per-night tick collides, and a rotated forest of
-            // dates is less legible than none.
-            AxisMarks(values: edgeDayKeys) { value in
-                // The edge labels start and end at their columns, so
-                // neither is cut (the app's one date-axis rule).
-                AxisValueLabel(anchor: ChartDateAxis.labelAnchor(index: value.index, count: value.count)) {
-                    if let key = value.as(String.self) {
-                        Text(SleepNightDay.label(forDayKey: key) ?? key)
-                            .hlText(.rowSubtitle)
-                    }
-                }
-            }
-        }
+        // The app's one date axis: calendar-aligned ticks, at most four
+        // labels, none at the plot's edge. A label per column ran into one
+        // band of digits at a month of nights.
+        .chartXAxis { HLChartAxis.dates(datedNights.map(\.date)) }
         // A stacked column chart without a descriptor is a wall of silence to
         // VoiceOver: the label alone says "sleep composition" and nothing about
         // any individual night. The descriptor exposes ONE point per night —
@@ -153,10 +142,20 @@ struct SleepStageCompositionCard: View {
         "\(Int(minutes / 60))"
     }
 
-    /// First + last night of the window — the only two x labels that fit.
-    private var edgeDayKeys: [String] {
-        guard let first = nights.first?.dayKey, let last = nights.last?.dayKey else { return [] }
-        return first == last ? [first] : [first, last]
+    /// The nights with their x values.
+    private var datedNights: [(night: SleepStageNight, date: Date)] {
+        Self.dated(nights)
+    }
+
+    /// Each night with its wake day as a local date, the x value of its
+    /// column. A malformed key has no date and no column.
+    nonisolated static func dated(
+        _ nights: [SleepStageNight],
+        calendar: Calendar = .current
+    ) -> [(night: SleepStageNight, date: Date)] {
+        nights.compactMap { night in
+            SleepNightDay.localAnchor(forDayKey: night.dayKey, calendar: calendar).map { (night, $0) }
+        }
     }
 
     // MARK: - Stage percentages

@@ -11,13 +11,27 @@ public extension MedicationsRepository {
     /// #204: the first opening of Medications starts two loads at once
     /// (the first appearance and the forced dose check); the second joins
     /// the read already on the wire instead of sending its own.
+    ///
+    /// A layout that landed less than ``listLayoutFreshFor`` ago answers as
+    /// well: the launch's dose check, Home and the Insights medications page
+    /// each load the store within seconds, and each read the layout again.
+    /// The server keeps this answer behind its own 300 s cache, cleared only
+    /// by this route's writes, so a read inside the minute could not have
+    /// brought anything newer. The app's own write replaces the held layout,
+    /// and a sign-out drops it (``forgetTodayRead()``).
     func listLayout() async throws -> MedicationListLayout {
+        if let held = listLayoutHeld, Date.now.timeIntervalSince(held.at) < Self.listLayoutFreshFor {
+            return held.layout
+        }
         if let running = listLayoutInFlight { return try await running.value }
         let task = Task { try await self.readListLayout() }
         listLayoutInFlight = task
         defer { listLayoutInFlight = nil }
         return try await task.value
     }
+
+    /// How long a landed layout answers ``listLayout()``.
+    static let listLayoutFreshFor: TimeInterval = 60
 
     /// The read itself, never joined: the conflict retry needs the token of
     /// a read that started after the conflict.
@@ -26,6 +40,7 @@ public extension MedicationsRepository {
         let layout = try await api.send(req)
         // Refresh the token the next PUT will echo as `baseUpdatedAt`.
         listLayoutToken = layout.updatedAt
+        listLayoutHeld = (layout, .now)
         return layout
     }
 
@@ -56,6 +71,7 @@ public extension MedicationsRepository {
             )
             let echoed = try await api.send(req)
             listLayoutToken = echoed.updatedAt
+            listLayoutHeld = (echoed, .now)
             return echoed
         } reread: {
             // Preserve-when-absent patch — the pending change is still correct

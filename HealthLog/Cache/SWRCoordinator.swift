@@ -129,6 +129,10 @@ public actor SWRCoordinator {
     /// (``landedRow(_:as:)``), by key hash.
     var landed: [String: LandedValue] = [:]
 
+    /// When a revalidation of a key last brought a value, by key hash
+    /// (``fresherRow(_:cache:than:)``). Only the instant, never the value.
+    var fetchedAt: [String: Date] = [:]
+
     /// Re-entrancy guard for single-flight. Holds the set of key-hashes whose
     /// `revalidateSingleFlight` is currently executing **on the present task's
     /// own call-stack**. Carried as a `@TaskLocal` so it follows structured
@@ -329,6 +333,7 @@ public actor SWRCoordinator {
                         key,
                         cache: cache,
                         intent: intent,
+                        servesRowFresherThan: forceRevalidate ? nil : .some(cached?.updatedAt),
                         fetch: fetch
                     )
                     continuation.yield(.fresh(fresh))
@@ -403,12 +408,21 @@ public actor SWRCoordinator {
     /// other waiters. If both land, last-writer-wins through the existing cache
     /// write path, which is the rule the cache already applies to any two
     /// revalidations.
+    ///
+    /// `servesRowFresherThan` (a caller that did not force, with the instant
+    /// of the row it saw, `nil` for none): a value another reader fetched
+    /// after that row serves this caller too (#204).
     private func revalidateSingleFlight<T: Codable & Sendable>(
         _ key: CacheKey,
         cache: SWRCache,
         intent: RefreshIntent = .system,
+        servesRowFresherThan seen: Date?? = nil,
         fetch: @escaping @Sendable () async throws -> T
     ) async throws -> T {
+        if let seen, let row: T = await fresherRow(key, cache: cache, than: seen) {
+            Self.logRefresh(mode: "served", key: key)
+            return row
+        }
         let hash = key.persistentHash
         // Capture the session epoch BEFORE the fetch so the
         // write-through can detect an intervening `invalidateAll()` (logout /
@@ -639,7 +653,12 @@ public actor SWRCoordinator {
         // with any concurrent observe()/fetchCachingFirst of the same key.
         // Write-through happens inside the single-flight so the observe
         // ladder emits `.cached(...)` to other subscribers on their next pass.
-        return try await revalidateSingleFlight(key, cache: resolved, fetch: fetch)
+        return try await revalidateSingleFlight(
+            key,
+            cache: resolved,
+            servesRowFresherThan: forceRevalidate ? nil : .some(cached?.updatedAt),
+            fetch: fetch
+        )
     }
 
     /// Drop one or more keys from the cache.
@@ -675,6 +694,7 @@ public actor SWRCoordinator {
         // Fence the session BEFORE the purge.
         sessionEpoch &+= 1
         landed.removeAll()
+        fetchedAt.removeAll()
         for task in inflight.values {
             task.cancel()
         }

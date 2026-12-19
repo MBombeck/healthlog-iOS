@@ -87,9 +87,9 @@ struct ModuleKeyRegistryDriftTests {
     func onlyDelegatedWithheld() {
         let offered = Set(SettingsModulesScreen.offeredKeys.map(\.wireKey))
         let withheld = ModuleKeyServerRegistryFixture.allKeys.subtracting(offered)
-        // `vaccinations` has no screen in the app yet (design contract D24):
-        // its switch stays on the web until it has one.
-        #expect(withheld == ["cycle", "coach", "vaccinations"], "only DELEGATED keys and the web-only module may be withheld")
+        // `vaccinations` has its page since HealthLog#2057, so its switch is
+        // offered in the app as well.
+        #expect(withheld == ["cycle", "coach"], "only DELEGATED keys may be withheld")
     }
 
     @Test("The three keys of server 1.38 to 1.48 exist: vaccinations, timeline, seizures")
@@ -98,7 +98,7 @@ struct ModuleKeyRegistryDriftTests {
         #expect(ModuleKey.from(wireKey: "timeline") == .timeline)
         #expect(ModuleKey.from(wireKey: "seizures") == .seizures)
         #expect(Set(ModuleKey.optIn.map(\.wireKey)) == ModuleKeyServerRegistryFixture.optInKeys)
-        #expect(ModuleKey.withoutAppSurface == [.vaccinations])
+        #expect(ModuleKey.withoutAppSurface.isEmpty)
         #expect(SeizuresModule.wireKey == "seizures")
         for key in [ModuleKey.vaccinations, .timeline, .seizures] {
             #expect(key.isUserToggleable)
@@ -137,7 +137,8 @@ struct ModuleKeyRegistryDriftTests {
         let current = SettingsModulesScreen.offeredKeys(modules: ["timeline": false, "seizures": true])
         #expect(current.contains(.timeline))
         #expect(current.contains(.seizures))
-        #expect(!current.contains(.vaccinations))
+        #expect(!current.contains(.vaccinations), "a map without the key is a server before 1.38")
+        #expect(SettingsModulesScreen.offeredKeys(modules: ["vaccinations": true]).contains(.vaccinations))
     }
 
     @Test("A key this build does not know is dropped without harm")

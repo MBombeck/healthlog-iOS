@@ -17,6 +17,9 @@ import SwiftUI
 struct SleepInsightsBlock: View {
     /// The days of the page's selected range; the composition chart follows it.
     var rangeDays: Int = SleepStageCompositionCard.maxNights
+    /// Reports the device behind a ready sleep-debt figure (`nil` for the
+    /// computed balance), so the page's (i) explains the right figure.
+    var onSleepDebtDevice: (String?) -> Void = { _ in }
     @Environment(\.appContainer) private var appContainer
     @State private var store = SleepInsightsStore()
 
@@ -35,5 +38,8 @@ struct SleepInsightsBlock: View {
             }
         }
         .task { await store.load(repo: appContainer?.sleepInsightsRepo) }
+        .onChange(of: store.rhythm?.sleepDebt?.deviceSource, initial: true) { _, device in
+            onSleepDebtDevice(device)
+        }
     }
 }

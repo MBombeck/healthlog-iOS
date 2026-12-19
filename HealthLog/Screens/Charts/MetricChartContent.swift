@@ -177,7 +177,7 @@ enum MetricChartContent {
              .phq9Score, .gad7Score, .who5Score, .sciScore,
              .recoveryScore, .stressScore, .strainScore, .hrvRMSSD,
              .dayStrain, .workoutStrain, .sleepPerformance, .sleepEfficiency,
-             .sleepConsistency, .sleepNeed, .energyExpenditureKJ, .resilience, .exerciseMinutes, .standMinutes, .standHours,
+             .sleepConsistency, .sleepNeed, .sleepDebt, .energyExpenditureKJ, .resilience, .exerciseMinutes, .standMinutes, .standHours,
              .irregularRhythmNotification, .highHeartRateEvent, .lowHeartRateEvent, .mindfulMinutes, .stateOfMindValence, .afibBurden,
              .walkingSteadinessEvent, .breathingDisturbanceEvent, .bodyBattery, .stressLevel, .trainingReadiness, .acuteTrainingLoad,
              .bloodKetones, .basalEnergy, .indoorCO2, .indoorTemperature, .indoorHumidity,
@@ -186,6 +186,9 @@ enum MetricChartContent {
              .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
              .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
              .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
+             // Server 1.51: Body Scan water split and nerve score, Garmin intensity minutes.
+             .extracellularWater, .intracellularWater, .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,
+             .sleepQualitySelf,
              // Build 7 / item 7.3 — mood renders as a single-series scalar line
              // if a mood series ever reaches this surface (today the tile reads
              // the summary snapshot; there is no mood `/series` endpoint).

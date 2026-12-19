@@ -83,6 +83,13 @@ final class SleepHypnogramLoader {
         isLoading = false
     }
 
+    /// A rating that landed for the night of `dayKey`: the night on screen
+    /// carries it when it is that night (server 1.51, #236).
+    func applyRating(_ level: SleepRatingLevel, dayKey: String) {
+        guard let night, SleepHypnogramScreen.anchorDayKey(for: night) == dayKey else { return }
+        self.night = night.with(rating: level.rawValue)
+    }
+
     private func isCurrent(_ token: Int) -> Bool {
         token == generation && !Task.isCancelled
     }

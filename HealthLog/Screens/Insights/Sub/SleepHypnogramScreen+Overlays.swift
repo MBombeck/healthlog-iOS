@@ -1,8 +1,10 @@
 import Foundation
 
 // Server 1.50 B (#197): which overlays the hypnogram card shows and
-// draws. The overlays belong to the main night's measured timeline; a
-// reconstructed night or a summary-shaped one has no timeline, so it gets
+// draws. The overlays belong to the timeline the card draws: the main night's
+// measured one, or (#209) another writer's recorded order on a
+// reconstructed night, whose span they then cover. A reconstructed night
+// without such an order or a summary-shaped one has no timeline, so it gets
 // neither the switches nor the lines (the server already sends `null` for the
 // first).
 
@@ -17,8 +19,7 @@ extension SleepHypnogramScreen {
 
     /// The same test `hypnogramBody` makes before it draws the lane chart.
     nonisolated static func drawsTimeline(_ session: SleepSession) -> Bool {
-        !session.segments.isEmpty && !session.reconstructed
-            && !SleepHypnogramLayout.isSummaryShaped(session.segments) && session.end > session.start
+        chartSession(for: session) != nil
     }
 
     var shownOverlays: [SleepNightOverlayKind] {
@@ -37,17 +38,28 @@ extension SleepHypnogramScreen {
         overlayChoice = SleepNightOverlaySelection.encode(next)
     }
 
-    /// The chosen lines, in slot order, ready for the chart.
+    /// The chosen lines, in slot order, ready for the chart, laid over the
+    /// span of the timeline the chart draws.
     func overlayLines(for session: SleepSession) -> [SleepNightOverlayLine] {
-        guard let overlays = drawableOverlays(for: session) else { return [] }
-        return shownOverlays.compactMap { kind in
+        guard let overlays = drawableOverlays(for: session),
+              let chart = Self.chartSession(for: session) else { return [] }
+        return Self.overlayLines(overlays, shown: shownOverlays, over: chart)
+    }
+
+    /// Pure: each shown line cut to the drawn timeline's span.
+    nonisolated static func overlayLines(
+        _ overlays: SleepNightOverlays,
+        shown: [SleepNightOverlayKind],
+        over chart: SleepSession
+    ) -> [SleepNightOverlayLine] {
+        shown.compactMap { kind in
             overlays.lines.first { $0.kind == kind }.flatMap {
                 SleepNightOverlayGeometry.line(
                     $0,
                     gridFrom: overlays.from,
                     bucketMinutes: overlays.bucketMinutes,
-                    sessionStart: session.start,
-                    sessionEnd: session.end
+                    sessionStart: chart.start,
+                    sessionEnd: chart.end
                 )
             }
         }

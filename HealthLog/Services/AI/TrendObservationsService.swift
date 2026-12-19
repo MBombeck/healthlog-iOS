@@ -19,6 +19,9 @@ public struct TrendObservationOutcome: Sendable {
         case appleIntelligenceDisabled
         case modelNotReady
         case capabilityNotAllowed
+        /// WO-171: the on-device model writes no free-form health text
+        /// (`OnDeviceHealthText`).
+        case retiredForHealthText
         case safetyRefused
         case generationFailed
         case frameworkUnavailable
@@ -97,6 +100,10 @@ public actor TrendObservationsService {
         }
         let delta = Self.delta(scalars)
         let direction = Self.direction(scalars)
+
+        // WO-171: the on-device model writes no free-form health text
+        // (`OnDeviceHealthText`); callers take their deterministic path.
+        guard OnDeviceHealthText.isEnabled else { return .fallback(.retiredForHealthText) }
 
         #if canImport(FoundationModels)
             return await generateUsingFoundationModels(
@@ -309,7 +316,7 @@ enum TrendObservationPrompt {
         let deltaStr = delta.map { String(format: "%+.1f", locale: posix, $0) } ?? "—"
         let directionStr = direction.rawValue
         switch language {
-        case .en:
+        case .en, .zhHans:
             return """
             Metric: \(metricLabel)
             Window: last 30 days (\(seriesCount) samples)
@@ -359,6 +366,8 @@ enum TrendObservationPrompt {
             """
         case .es:
             return spanishPrompt(metricLabel, seriesCount, unit, [firstStr, lastStr, deltaStr, directionStr])
+        case .ru:
+            return russianPrompt(metricLabel, seriesCount, unit, [firstStr, lastStr, deltaStr, directionStr])
         }
     }
 
@@ -379,6 +388,24 @@ enum TrendObservationPrompt {
         """
     }
 
+    /// The Russian prompt, outside ``build`` to keep that function short.
+    /// `values` holds start, end, delta and the computed direction, formatted.
+    private static func russianPrompt(_ metricLabel: String, _ seriesCount: Int, _ unit: String, _ values: [String]) -> String {
+        let (firstStr, lastStr, deltaStr, directionStr) = (values[0], values[1], values[2], values[3])
+        return """
+        Показатель: \(metricLabel)
+        Период: последние 30 дней (измерений: \(seriesCount))
+        Начало: \(firstStr) \(unit)
+        Конец: \(lastStr) \(unit)
+        Изменение: \(deltaStr) \(unit)
+        Вычисленное направление: \(directionStr)
+
+        Напиши одно спокойное предложение по наблюдениям, по-русски, обращаясь на «вы», \
+        которое описывает тренд по факту. Только наблюдения: не ставь диагноз, не \
+        предсказывай и не назначай лечение.
+        """
+    }
+
     /// The system-instruction text for one interface language. Outside the
     /// `FoundationModels` gate so tests can pin every language's guardrails.
     static func instructionText(for language: AppLanguage) -> String {
@@ -387,7 +414,8 @@ enum TrendObservationPrompt {
             en: englishInstructions,
             nl: dutchInstructions,
             ko: koreanInstructions,
-            es: spanishInstructions
+            es: spanishInstructions,
+            ru: russianInstructions
         )
     }
 
@@ -472,5 +500,20 @@ enum TrendObservationPrompt {
     - Si los valores llaman la atención, remites al médico con las palabras "coméntalo con tu médico".
 
     ESTILO: descriptivo, no de consejo. Una sola frase. Usa cifras concretas de los datos.
+    """
+
+    private static let russianInstructions = """
+    Ты спокойный, деловой голос для наблюдений за трендами в приложении \
+    дневника здоровья. Пиши ВСЕГДА по-русски, обращаясь на «вы».
+
+    НЕОБСУЖДАЕМО:
+    - Никогда не ставь медицинский диагноз.
+    - Никогда не рекомендуй дозы или изменения терапии.
+    - Никогда не интерпретируй концентрацию препарата в крови.
+    - Никогда не утверждай причинно-следственных связей между показателями.
+    - Никогда не предсказывай ("будет расти", "снизится").
+    - Если значения выглядят необычно, направь к врачу словами "обсудите это с врачом".
+
+    СТИЛЬ: наблюдение, а не совет. Одно предложение. Используй конкретные числа из данных.
     """
 }

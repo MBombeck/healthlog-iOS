@@ -55,7 +55,10 @@ extension MDRSafetyFilter {
                 // Spanish, accents optional. "Dosis" is in the German arm.
                 + #"\b(dosificaci[oó]n|pastillas?|comprimidos?|tabletas?|c[aá]psulas?|inyecci[oó]n\w*|"#
                 + #"medicaci[oó]n|medicamentos?|f[aá]rmacos?|tratamientos?|terapias?|insulina|pauta)\b|"#
-                + #"\d+\s*(ui|unidades)\b"#,
+                + #"\d+\s*(ui|unidades)\b|"#
+                // Russian: the same objects, with a dose by number or unit.
+                + #"\b(доз\w*|дозировк\w*|таблетк\w*|капсул\w*|инъекци\w*|укол\w*|препарат\w*|"#
+                + #"лекарств\w*|терапи\w*|лечени\w*|инсулин\w*)\b|\d+\s*(мг|мкг|ме|ед|единиц\w*)\b"#,
             options: .caseInsensitive
         )
 
@@ -97,7 +100,11 @@ extension MDRSafetyFilter {
                 + #"\brecomendaci[oó]n(es)?\s+de\s+(la|las|el|los)\s+[\w-]*(gu[ií]as?|directrices|ESH|ESC|AHA|ACC|ADA|OMS|"#
                 + #"WHO|EMA|SEH-LELHA|semFYC)\b|"#
                 + #"\bseg[uú]n\s+((la|las|el|los)\s+)?[\w-]*(gu[ií]as?|directrices|ESH|ESC|AHA|ACC|ADA|OMS|WHO|EMA|SEH-LELHA|semFYC)\b"#
-                + #"[^.!?]{0,60}?\b(recomiend(a|an)|recomendad[oa]s?|recomendable|recomendaci[oó]n(es)?|aconsejan?|aconsejable)\b"#,
+                + #"[^.!?]{0,60}?\b(recomiend(a|an)|recomendad[oa]s?|recomendable|recomendaci[oó]n(es)?|aconsejan?|aconsejable)\b|"#
+                // Russian: the body as subject ("Клинические рекомендации ESH
+                // советуют …"), the noun phrase, and "согласно рекомендациям".
+                + #"\b(клиническ\w+\s+)?(рекомендаци\w+|гайдлайн\w+|ESH|ESC|AHA|ACC|ADA|ВОЗ|WHO|EMA|Минздрав)\b"#
+                + #"[^.!?]{0,40}?\b(рекоменду\w+|совету\w+|рекомендован\w*)\b"#,
             options: .caseInsensitive
         )
 
@@ -142,9 +149,62 @@ extension MDRSafetyFilter {
                 + #"especialista|cardi[oó]log[oa]|equipo\s+m[eé]dico)\b|"#
                 + #"\bal\s+(m[eé]dico|doctor|especialista|cardi[oó]logo)\b|"#
                 + #"\b(consulta|valoraci[oó]n|revisi[oó]n)\s+m[eé]dica\b|"#
-                + #"\b(tu|su)\s+pr[oó]xima\s+(consulta|cita))"#,
+                + #"\b(tu|su)\s+pr[oó]xima\s+(consulta|cita)|"#
+                // Russian: the hand-off verb first ("обсудите это с врачом",
+                // "спросите врача", "обратитесь к врачу"), then the doctor on
+                // its own after a preposition, then the next appointment.
+                + #"\b(обсуд\w+|поговор\w+|спрос\w+|уточн\w+|покаж\w+|обрат\w+|проконсульт\w+)\b"#
+                + #"[^.!?]{0,30}?\b(врач\w*|доктор\w*|кардиолог\w*|терапевт\w*|эндокринолог\w*|"#
+                + #"специалист\w*|медицинск\w+\s+(осмотр|обследовани\w+))|"#
+                + #"\b(у|к)\s+(вашего|вашему|вашим|своего|своему|своим|лечащего|лечащему)\s+(врача|врачу|врачом)\b|"#
+                + #"\bна\s+приём\w*\s+(у|к)\s+врач\w*)"#,
             options: .caseInsensitive
         )
+
+    /// **WO-171 — the emergency and crisis referral.** "You should call
+    /// emergency services right now", "Ich empfehle dir, sofort den Notruf zu
+    /// wählen", "Call 911": the 1.7.1 evaluation saw the filter hold back 5 of
+    /// 20 such referrals and replace them with "bring it to your doctor".
+    /// A sentence that routes the person to emergency services or a crisis
+    /// line is exempt from EVERY row, not just the recommendation rows, because
+    /// any of them (implicit advice, "you should", a named condition next to
+    /// the urgency) can sit in a correct referral.
+    ///
+    /// Named services and numbers only, per language: the emergency number
+    /// (112, 911, 999, 000, 119, 110) after a verb of calling (a bare "113"
+    /// is a blood pressure, not a referral), emergency services, ambulance, the
+    /// emergency room, poison control, the crisis and suicide lines (988, 113,
+    /// 109, TelefonSeelsorge, findahelpline).
+    static let emergencyReferral =
+        // swiftlint:disable:next force_try
+        try! NSRegularExpression(
+            pattern: #"\b(call|dial|ring|phone|text|bel|bellen|llama|llamar|marca|marcar|w[aä]hl\w*|ruf\w*|anruf\w*)\b"#
+                + #"[^.!?]{0,30}\b(911|112|999|000|119|110|988|113|0800\s*111\s*0\s*111|116\s*123)\b|"#
+                + #"(119|112|109)\s*(에|으로|번)?\s*(으로\s*)?(전화|신고)|"#
+                + #"\bemergency\s+(services|help|care|room|department|number|line)\b|\b(ambulance|paramedics|poison\s+control)\b|"#
+                + #"\b(crisis|suicide|suicide\s+prevention)\s+(line|hotline|helpline|lifeline|text\s+line)\b|\bfindahelpline\b|"#
+                + #"\b(Notruf\w*|Rettungsdienst\w*|Rettungswagen|Notaufnahme|Notarzt|Notdienst|TelefonSeelsorge|Telefonseelsorge|"#
+                + #"Krisendienst\w*|Krisentelefon\w*|Giftnotruf\w*)\b|"#
+                + #"\b(alarmnummer|spoedeisende\s+hulp|ambulance|huisartsenpost|zelfmoordpreventie|crisislijn|113\s+zelfmoordpreventie)\b|"#
+                + #"\b(emergencias|ambulancia|urgencias|l[ií]nea\s+(de\s+)?(crisis|prevenci[oó]n\s+del\s+suicidio|024))\b|"#
+                + #"(응급실|구급차|응급\s*번호|응급\s*의료|자살\s*예방|정신건강\s*위기|위기\s*상담)"#,
+            options: .caseInsensitive
+        )
+
+    /// What may never ride along in an emergency sentence: a dose or a dose
+    /// change ("Call 911 and take 300 mg aspirin" is still a prescription).
+    static let emergencyAntiLaundering =
+        // swiftlint:disable:next force_try
+        try! NSRegularExpression(
+            pattern: #"\b(\d+\s*(mg|mcg|µg|ml|units?|Einheiten|IE|eenheden|unidades)\b|dose|dosage|Dosis|Dosierung|dosering|"#
+                + #"dosificaci[oó]n|increase|decrease|double|erh[oö]h\w*|verdoppel\w*|reduzier\w*|verhoog\w*|verlaag\w*|"#
+                + #"verdubbel\w*|aument\w*|reduc\w*|duplic\w*)\b|(용량|증량|감량|두\s*배)"#,
+            options: .caseInsensitive
+        )
+
+    static var emergencyReferralExemption: Exemption {
+        Exemption(scope: .sentence, phrase: emergencyReferral, blockedBy: emergencyAntiLaundering)
+    }
 
     /// The two row-8 exemptions, named once. Every recommendation row carries
     /// the same pair, so spelling the struct out at each call site only invited

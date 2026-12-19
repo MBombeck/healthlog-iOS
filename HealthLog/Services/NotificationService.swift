@@ -325,6 +325,9 @@ import Foundation
 
         @discardableResult
         func requestAuthorization(allowCriticalAlerts: Bool = false) async -> Bool {
+            // The demonstration asks the device for nothing and registers
+            // for no push.
+            guard !DemoMode.isActive else { return false }
             let options = Self.authorizationOptions(allowCriticalAlerts: allowCriticalAlerts)
             let granted = await (try? UNUserNotificationCenter.current().requestAuthorization(options: options)) ?? false
             HLLog.notifications.info("UNAuth-Request abgeschlossen — granted=\(granted)")
@@ -342,6 +345,7 @@ import Foundation
         /// (ohne System-Prompt zu zeigen). Sonst nichts. Aufgerufen von der
         /// Re-Registration-Foreground-Logik in `AppContainer`.
         func registerForRemoteNotificationsIfAuthorized() async {
+            guard !DemoMode.isActive else { return }
             let settings = await currentSettings()
             switch settings.authorizationStatus {
             case .authorized, .provisional, .ephemeral:

@@ -37,6 +37,10 @@ extension AppContainer {
     /// the end, after every stored property is assigned, so the `self`-capture
     /// is fully valid. Body moved VERBATIM from the prior inline `init` block.
     func wireLogoutHooks(apiClient: APIClient) {
+        // Sign-out and account deletion inside the demonstration end it.
+        authStore.onDemoEnd = { [weak self] in
+            await self?.endDemo()
+        }
         // Sharing grant/session recovery is deliberately narrower than logout:
         // keep credentials, auth phase, local preferences, and the owner-bound
         // outbox, but empty every store/cache that can have painted through an
@@ -115,6 +119,8 @@ extension AppContainer {
             // Beta 328: the server's features right after the sign-in, not
             // only on the next cold start (``ServerCapabilityFreshness``).
             await self?.refreshServerCapabilitiesAfterSignIn()
+            // #1741: the Apple Health switches this account had on.
+            await self?.restoreHealthSyncSwitchesAfterSignIn()
         }
     }
 
@@ -145,6 +151,8 @@ extension AppContainer {
             illnessStore,
             seizuresStore,
             imagingStore,
+            visitsStore,
+            vaccinationsStore,
             documentsStore,
             allergiesStore,
             familyHistoryStore,
@@ -197,5 +205,18 @@ final class OwnerPartitionCleanup: Sendable {
     func run(previousUserID: String?) async {
         guard let previousUserID, let work = work.withLock({ $0 }) else { return }
         await work(previousUserID)
+    }
+}
+
+extension AppContainer {
+    /// HealthLog #1741 — every sign-out forces the mood, medication and ECG
+    /// switches off so another account inherits nothing. The account that had
+    /// them on gets them back here, at its next sign-in; each store decides
+    /// from its per-account memory (server and user id), so another account
+    /// finds nothing and its switches stay off.
+    func restoreHealthSyncSwitchesAfterSignIn() async {
+        await moodHealthSyncStore.restoreRememberedChoice()
+        await medicationHealthSyncStore.restoreRememberedChoice()
+        await ecgHealthSyncStore.restoreRememberedChoice()
     }
 }

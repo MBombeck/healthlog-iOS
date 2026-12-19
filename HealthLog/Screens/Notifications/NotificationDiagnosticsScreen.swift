@@ -266,7 +266,7 @@ import SwiftUI
         // MARK: - Meds-data derived values
 
         private var activeMedsCount: Int {
-            medicationsStore.medications.filter(\.active).count
+            medicationsStore.medications.filter(\.countsAsActive).count
         }
 
         private var serverIntakeCount: Int {

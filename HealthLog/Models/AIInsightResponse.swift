@@ -310,7 +310,7 @@ public struct DailyBriefing: Codable, Sendable, Hashable {
         keyFindings: [KeyFinding] = [],
         signalsOfDay: [DailyBriefingSignal] = []
     ) {
-        self.paragraph = paragraph
+        self.paragraph = AIEvidenceBlock.stripped(paragraph)
         self.keyFindings = keyFindings
         self.signalsOfDay = signalsOfDay
     }
@@ -323,7 +323,9 @@ public struct DailyBriefing: Codable, Sendable, Hashable {
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        paragraph = try container.decode(String.self, forKey: .paragraph)
+        // HealthLog#1761 — a stored briefing can still carry the coach's
+        // evidence block; it never reaches the card.
+        paragraph = try AIEvidenceBlock.stripped(container.decode(String.self, forKey: .paragraph))
         // #115 · 1.7 — lossy: one malformed finding or signal is dropped,
         // the briefing stays.
         keyFindings = try container.decodeLossyArray(KeyFinding.self, forKey: .keyFindings)

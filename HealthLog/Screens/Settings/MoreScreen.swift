@@ -120,6 +120,10 @@ struct MoreScreen: View {
                 actions: barActions
             )
             .hlTabHeaderListRow()
+            // While the demonstration runs, its way out comes first.
+            if DemoMode.isActive {
+                DemoEndSection()
+            }
             // Merged "Mentale Gesundheit" + "Vitalwerte & Verlauf"
             // into a single section per operator feedback.
             // The Trends row (→ `ChartsScreen`) was cut: it was a

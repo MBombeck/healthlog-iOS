@@ -18,6 +18,10 @@ extension PushRelayStore {
     /// A push-to-start statement is valid for 30 days; it is signed again
     /// after 25.
     static let startStatementRefresh: TimeInterval = 25 * 24 * 60 * 60
+    /// #241: a consent the server still reads as not taken is signed
+    /// again no sooner than this after the last one went out, and only on a
+    /// reading of `/me` or an answer, never in a loop.
+    static let liveActivityConsentRetryPause: TimeInterval = 60 * 60
     /// Where the push-to-start token is kept. It belongs to the installation,
     /// not to an account, and it is no secret the Keychain would have to
     /// carry over a reinstall (iOS issues a new one then).
@@ -117,6 +121,7 @@ extension PushRelayStore {
         setLiveActivityFlag(false)
         defaults.removeObject(forKey: key("liveActivityWanted"))
         liveActivityConsentDue = false
+        liveActivityConsentSentAt = nil
         liveActivityWithdrawDue = false
         relayStartedActivityTokens = []
         relayStartedActivityDoses = [:]
@@ -150,22 +155,33 @@ extension PushRelayStore {
         onLiveActivityStarted?(next.device?.liveActivityStarted)
         let granted = grantWantedLiveActivityUpdates()
         // This reading's registration is the one resend; its answer starts
-        // no second one.
+        // no second one (``liveActivityConsentSentAt``).
         let owed = consentIsOwed(to: next.device)
-        liveActivityConsentResent = owed
         // #196: the server said it holds no usable start token.
         let startOwed = startTokenOwed(to: next.device)
         return owed || granted || startOwed
     }
 
     /// The person consented, the relay has not taken it: the consent is due
-    /// again. `true` when it can go now, i.e. the device is bound. While the
-    /// server's switch is off it simply sends nothing; the person's consent
-    /// stays as given.
+    /// again, signed fresh with the current binding key. `true` when it goes
+    /// now.
+    ///
+    /// #241: the relay keeps the consent per binding, and the server
+    /// never replays one (`iat` holds 300 s). After a rebind it reads
+    /// `liveActivityConsent: false` until the device signs again. Only while
+    /// bound: a device that is not bound gets the consent with its next
+    /// binding (``addLiveActivityFields(to:apnsToken:instanceId:)``). Not
+    /// within ``liveActivityConsentRetryPause`` of the last one sent, so a
+    /// server that keeps reading `false` gets one attempt per pause. The
+    /// switch is never changed here: `false` is the relay's state, not the
+    /// person's no. While the server's switch is off it simply sends nothing.
     private func consentIsOwed(to device: RelayCapability.Device?) -> Bool {
-        guard liveActivityUpdatesOn, liveActivityUpdatesOffered, let device, !device.liveActivityConsent else { return false }
+        guard liveActivityUpdatesOn, liveActivityUpdatesOffered, let device, !device.liveActivityConsent,
+              device.relayState == .bound else { return false }
+        if let sentAt = liveActivityConsentSentAt,
+           clock().timeIntervalSince(sentAt) < Self.liveActivityConsentRetryPause { return false }
         liveActivityConsentDue = true
-        return device.relayState == .bound
+        return true
     }
 
     /// The `push` block of a `POST /api/devices` answer: the same device
@@ -180,7 +196,11 @@ extension PushRelayStore {
         // only with the next `/me`.
         updateEnvelopeMode(seals: next.seals, device: device)
         onLiveActivityStarted?(device.liveActivityStarted)
-        guard isOn else { return }
+        guard isOn else {
+            // #223: the first registration after a sign-in heals too.
+            if resumeOwed, !device.consent { Task { _ = await resumeAfterSignInIfOwed(next) } }
+            return
+        }
         var postNeeded = false
         // Contract 1.2: `rebind_needed` right after a bind attempt is a busy
         // relay. The next attempt is planned from here, not from the next
@@ -188,14 +208,16 @@ extension PushRelayStore {
         if device.relayState == .rebindNeeded {
             awaitingBinding = false
             postNeeded = rebindIfDue()
+        } else if device.relayState == .none, device.reportsRelayState {
+            // #223: the server lost the binding; one on its way (this
+            // body's) is read by the next `/me`, not here.
+            postNeeded = rebindLostBinding()
         }
-        // Contract 1.3: a consent sent with the binding counts only when the
-        // binding became `bound` in that request. On `false` it goes again
-        // with a fresh `iat`, once per reading of `/me`.
-        if consentIsOwed(to: device), !liveActivityConsentResent {
-            liveActivityConsentResent = true
-            postNeeded = true
-        }
+        // Contract 1.3, #241: bound, but the relay holds no consent. It
+        // goes again with a fresh `iat` unless one went out within the pause
+        // (``consentIsOwed(to:)``), so the answer to that very body starts
+        // no second one.
+        if consentIsOwed(to: device) { postNeeded = true }
         // After the registration that carried this answer has been recorded.
         if postNeeded { Task { await reRegister?() } }
     }
@@ -261,7 +283,11 @@ extension PushRelayStore {
             }
             return
         }
-        if liveActivityConsentDue {
+        // #241: a new binding is a new record at the relay without a
+        // consent; the server binds first and passes the consent on right
+        // after, so it always rides the same body.
+        let rebinding = fields.relayBinding != nil && liveActivityUpdatesOffered
+        if liveActivityConsentDue || rebinding {
             let version = capability.liveActivityConsentTextVersion ?? Self.liveActivityConsentTextVersion
             let text = RelayStatement.liveActivityConsent(
                 host: host,
@@ -301,7 +327,10 @@ extension PushRelayStore {
             relayActivityProofsSentAt = Date(timeIntervalSince1970: TimeInterval(iat))
         }
         if fields.liveActivityWithdraw != nil { liveActivityWithdrawDue = false }
-        if fields.liveActivityConsent != nil, liveActivityUpdatesOn { liveActivityConsentDue = false }
+        if fields.liveActivityConsent != nil, liveActivityUpdatesOn {
+            liveActivityConsentDue = false
+            liveActivityConsentSentAt = clock()
+        }
         switch fields.liveActivityStart {
         case .some(.none):
             defaults.removeObject(forKey: key("laStartToken"))

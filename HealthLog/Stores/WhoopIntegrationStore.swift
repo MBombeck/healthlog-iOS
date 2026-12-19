@@ -202,6 +202,8 @@ public final class WhoopIntegrationStore {
     /// `errorCode` via ``error``). Records the error code so a `rate_limited*`
     /// outcome can reveal the "Resume sync" recovery affordance.
     public func testConnection() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         guard let lease = captureEffectLease() else { return }
         isWorking = true
         error = nil
@@ -286,6 +288,8 @@ public final class WhoopIntegrationStore {
     ///
     /// Requires both a `connector` and a resolvable base URL; absent either it no-ops.
     public func connect() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         guard let lease = captureEffectLease() else { return }
         guard let connector, let baseURL = baseURLProvider() else { return }
         isWorking = true

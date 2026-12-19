@@ -138,9 +138,11 @@ final class PushRelayStore {
     @ObservationIgnored var rebindCheck: Task<Void, Never>?
     /// Plans that reading; a test replaces it.
     @ObservationIgnored var scheduleRebindCheck: (@MainActor (_ delay: TimeInterval) -> Void)?
-    /// The answer to a registration read "consent not taken" and the consent
-    /// went out again at once; the next one waits for a `/me` reading.
-    @ObservationIgnored var liveActivityConsentResent = false
+    /// #241: when the server last took a body with a Live Activity
+    /// consent in this launch. A `false` from `/me` or a registration answer
+    /// within ``liveActivityConsentRetryPause`` of it signs nothing again, so
+    /// the answer to the resend starts no second one.
+    @ObservationIgnored var liveActivityConsentSentAt: Date?
 
     // MARK: Live Activity over the relay (state; logic in +LiveActivity)
 
@@ -193,6 +195,10 @@ final class PushRelayStore {
 
     /// The domains of the last opened `DATA_CHANGED` (#191).
     @ObservationIgnored var lastDataChange: RelayDataChange?
+
+    /// #231: starts the quiet receipt report
+    /// (``SyncStateRepository/startReportingReceipts()``) after a verified tap.
+    @ObservationIgnored var reportReceipts: (@MainActor () -> Void)?
 
     init(
         api: APIClientProtocol?,
@@ -338,6 +344,8 @@ final class PushRelayStore {
         }
         updateEnvelopeMode(seals: next.seals, device: next.device)
         postNeeded = await settleConsentOfAnotherDevice(next) || postNeeded
+        // #223: on before the sign-out, on again now (+Heal).
+        if await resumeAfterSignInIfOwed(next) { return }
         if isOn {
             if !(next.available && next.offered) || next.usesOtherRelay {
                 // 5.1 (5): the operator turned it off; unregister without asking.
@@ -362,10 +370,9 @@ final class PushRelayStore {
                 awaitingBinding = false
                 postNeeded = rebindIfDue() || postNeeded
             case .none:
-                // The server holds no binding and none was just sent: the
-                // person reconnects. A binding that has not reached the
-                // server yet goes with the next registration (R1 (4)).
-                needsReconnect = !awaitingBinding && !bindingDue
+                // #223: no binding and none on its way: bound again
+                // without the person, under the policy (R1 (4) otherwise).
+                postNeeded = rebindLostBinding() || postNeeded
             case .bound, .conflict:
                 awaitingBinding = false
                 needsReconnect = false
@@ -473,6 +480,7 @@ final class PushRelayStore {
         isWorking = true
         defer { isWorking = false }
         await revokeAtRelay()
+        noteTurnedOff(reason: reason)
         defaults.removeObject(forKey: key("on"))
         isOn = false
         bindingDue = false
@@ -539,11 +547,6 @@ final class PushRelayStore {
         // one are dropped (D1 (1)).
         cachedAccountKey = nil
         accountEpoch += 1
-    }
-
-    /// "Stop pushes from this server" in the diagnostics: the same off.
-    func stopPushesFromThisServer() async {
-        await turnOff(reason: .person)
     }
 
     // MARK: Registration fields

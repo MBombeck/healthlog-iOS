@@ -143,7 +143,8 @@ struct SettingsSubtitleTests {
         #expect(
             // 1.0.3 (App Review 1.4.1) — `medical_sources` inserted after `vorsorge`.
             MoreScreen.Layout.renderedRows.map(\.id) == [
-                "about_me", "vorsorge", "medical_sources", "labs", "imaging", "illness", "seizures", "documents",
+                "about_me", "vorsorge", "medical_sources", "labs", "imaging", "visits", "illness", "seizures", "vaccinations",
+                "documents",
                 "mental_wellbeing", "cycle", "cycle_settings", "nutrition",
                 "environment", "timeline", "personal_records", "achievements", "workouts",
                 "measurements", "sign_out", "delete_account"

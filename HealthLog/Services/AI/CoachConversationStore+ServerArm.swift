@@ -13,6 +13,14 @@ import Foundation
 /// regardless of the explicit pick, so no health data leaves the device without
 /// the per-provider consent (Apple 5.1.2(i)).
 public extension CoachConversationStore {
+    /// **WO-171** — `true` only when the on-device model may answer a Coach
+    /// question: it is ready AND ``OnDeviceHealthText`` allows free-form health
+    /// text. While the switch is off the on-device arm never runs, so a
+    /// consented server or own key is the only way to an answer.
+    var onDeviceArmAvailable: Bool {
+        OnDeviceHealthText.isEnabled && service.isReady
+    }
+
     /// `true` when a server service is wired AND the user explicitly picked the
     /// server arm. The "honour the pick" signal: the server arm is preferred even
     /// on an AI-capable device (mirroring BYO).
@@ -29,7 +37,7 @@ public extension CoachConversationStore {
         guard serverService != nil else { return false }
         // Applicable when on-device can't serve OR the user explicitly chose the
         // server arm; either way an un-granted gate means "needs consent".
-        guard !service.isReady || explicitlyPrefersServer else { return false }
+        guard !onDeviceArmAvailable || explicitlyPrefersServer else { return false }
         return serverConsentGate?() == false
     }
 
@@ -41,7 +49,7 @@ public extension CoachConversationStore {
     /// nothing is transmitted off-device without the per-provider consent.
     var shouldUseServerFallback: Bool {
         guard serverService != nil else { return false }
-        guard !service.isReady || explicitlyPrefersServer else { return false }
+        guard !onDeviceArmAvailable || explicitlyPrefersServer else { return false }
         return serverConsentGate?() ?? true
     }
 
@@ -62,6 +70,16 @@ public extension CoachConversationStore {
         } else {
             setIntendedArm(server: false, byo: false)
         }
+    }
+
+    /// **WO-171 — whether the empty Coach may promise the private path.**
+    /// `true` only when the on-device arm really answers the next turn: the
+    /// switch allows on-device health text, the model is ready and neither the
+    /// server nor an own key is the seeded arm. With `OnDeviceHealthText`
+    /// off (1.7.1) it is always `false`, so the "never leaves the device" line
+    /// can never stand over an External AI or own-key conversation.
+    var showsOnDevicePrivacyNote: Bool {
+        OnDeviceHealthText.isEnabled && onDeviceArmAvailable && !usingServerFallback && !usingBYO
     }
 
     /// **The `coach` capability, per arm.** The server

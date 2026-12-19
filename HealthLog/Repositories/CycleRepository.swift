@@ -38,9 +38,12 @@ public actor CycleRepository {
     /// Bulk drain cap (server `bulk` route caps at 500).
     public static let bulkCap = 500
 
-    /// True when an `HLError` is the server's `403 cycle.disabled` envelope.
-    /// Callers map this to the disabled surface (no retry, no outbox).
+    /// True when an `HLError` is the server's `403 cycle.disabled` envelope,
+    /// or the same refusal `APIClient` gives without asking while the module
+    /// is off (#240). Callers map this to the disabled surface (no retry,
+    /// no outbox).
     public nonisolated static func isCycleDisabled(_ error: Error) -> Bool {
+        if case let HLError.moduleDisabled(module) = error { return module == ModuleKey.cycle.wireKey }
         if case let HLError.server(status, code, _) = error {
             return status == 403 && code == "cycle.disabled"
         }

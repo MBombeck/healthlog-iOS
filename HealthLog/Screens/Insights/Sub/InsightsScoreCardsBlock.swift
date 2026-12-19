@@ -67,6 +67,8 @@ struct InsightsScoreCardsBlock: View {
     /// there. `nil` resolves to "no explicit selection" → the pre-Build-4
     /// behaviour, which is exactly what a fixture render should show.
     @Environment(DashboardLayoutStore.self) private var dashboardLayoutStore: DashboardLayoutStore?
+    /// Server 1.51: the resolved rings that pre-fill the score row's picker.
+    @Environment(DailyDigestStore.self) private var digestStore: DailyDigestStore?
     /// The detail a tapped card opens: a derived score's, or the health
     /// score's. One sheet for both, so every card opens the same way.
     @State private var detail: InsightsScoreCardDetail?
@@ -177,10 +179,10 @@ struct InsightsScoreCardsBlock: View {
         )
     }
 
-    /// The operator's EXPLICIT ring choice, or `nil` when they never picked one
-    /// (or the store is absent — previews / render harnesses). See
-    /// ``DashboardLayoutStore/hasExplicitScoreRingSelection`` for why the
-    /// server DEFAULT must not count as a choice here.
+    /// The layout's ring selection, or `nil` while it carries none (or the
+    /// store is absent — previews / render harnesses). See
+    /// ``DashboardWidgetLayout/hasExplicitScoreRingSelection`` for what a
+    /// server's default means here.
     private var explicitSelection: [ScoreRingID]? {
         guard let store = dashboardLayoutStore, store.hasExplicitScoreRingSelection else { return nil }
         return store.selectedScoreRings
@@ -321,7 +323,10 @@ struct InsightsScoreCardsBlock: View {
                 // carrying the hero ring ORDER incl. the health-score anchor.
                 ScoreRingSelectionSheet(
                     initialSelection: dashboardLayoutStore?.selectedScoreRings ?? ScoreRingID.defaultSelection,
-                    initialOrder: dashboardLayoutStore?.heroRingOrder ?? []
+                    initialOrder: dashboardLayoutStore?.heroRingOrder ?? [],
+                    heroRings: dashboardLayoutStore.flatMap {
+                        HeroRingsEdit.current(layoutStore: $0, digestStore: digestStore)
+                    }
                 ) { chosen, order in
                     guard let store = dashboardLayoutStore else { return }
                     Task { await store.setScoreRings(selected: chosen, heroOrder: order) }

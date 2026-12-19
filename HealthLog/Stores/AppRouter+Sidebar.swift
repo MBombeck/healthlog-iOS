@@ -16,6 +16,10 @@ enum SidebarDestination: String, CaseIterable, Hashable, Sendable {
     case labs
     /// "Bildgebung": only while ``ImagingModule`` says so (server 1.50.0).
     case imaging
+    /// "Termine": the visit list, while ``VisitsAvailability`` says so.
+    case visits
+    /// "Impfungen": the vaccinations, while ``VaccinationsAvailability`` says so.
+    case vaccinations
     case documents
     case checkups
     case medicalSources
@@ -24,7 +28,7 @@ enum SidebarDestination: String, CaseIterable, Hashable, Sendable {
     var section: SidebarSection {
         switch self {
         case .timeline, .measurements, .illness, .seizures, .cycle, .mentalWellbeing, .workouts: .diary
-        case .labs, .imaging, .documents, .checkups, .medicalSources: .findings
+        case .labs, .imaging, .visits, .vaccinations, .documents, .checkups, .medicalSources: .findings
         }
     }
 
@@ -35,7 +39,9 @@ enum SidebarDestination: String, CaseIterable, Hashable, Sendable {
         isCycleTrackingAvailable: Bool,
         isTimelineAvailable: Bool = false,
         isSeizuresAvailable: Bool = false,
-        isImagingAvailable: Bool = false
+        isImagingAvailable: Bool = false,
+        isVisitsAvailable: Bool = false,
+        isVaccinationsAvailable: Bool = false
     ) -> Set<SidebarDestination> {
         Set(allCases.filter { destination in
             switch destination {
@@ -48,6 +54,8 @@ enum SidebarDestination: String, CaseIterable, Hashable, Sendable {
             case .workouts: isModuleEnabled(.workouts)
             case .labs: isModuleEnabled(.labs)
             case .imaging: isImagingAvailable
+            case .visits: isVisitsAvailable
+            case .vaccinations: isVaccinationsAvailable
             case .documents: isModuleEnabled(.inboundDocuments)
             }
         })
@@ -55,8 +63,8 @@ enum SidebarDestination: String, CaseIterable, Hashable, Sendable {
 
     /// Pushes the value the More row for this destination pushes, so a
     /// destination without its own tab opens on the More stack exactly as a
-    /// tap on its row would.
-    func appendMoreRow(to path: inout NavigationPath) {
+    /// tap on its row would. One flat case per destination.
+    func appendMoreRow(to path: inout NavigationPath) { // swiftlint:disable:this cyclomatic_complexity
         switch self {
         case .timeline: path.append(MoreRoute.timeline)
         case .measurements: path.append(MoreRoute.measurements)
@@ -67,6 +75,8 @@ enum SidebarDestination: String, CaseIterable, Hashable, Sendable {
         case .workouts: path.append(MoreRoute.workouts)
         case .labs: path.append(MoreRoute.labs)
         case .imaging: path.append(MoreRoute.imaging)
+        case .visits: path.append(MoreRoute.visits)
+        case .vaccinations: path.append(MoreRoute.vaccinations)
         case .documents: path.append(MoreRoute.documents)
         case .checkups: path.append(SettingsRoute.checkups)
         case .medicalSources: path.append(MoreRoute.medicalSources)

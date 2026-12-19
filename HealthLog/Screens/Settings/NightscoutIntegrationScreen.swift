@@ -187,6 +187,8 @@ struct NightscoutIntegrationScreen: View {
     }
 
     private func connect() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         let ok = await store.connect(
             url: urlDraft.trimmingCharacters(in: .whitespacesAndNewlines),
             token: tokenDraft.trimmingCharacters(in: .whitespacesAndNewlines),

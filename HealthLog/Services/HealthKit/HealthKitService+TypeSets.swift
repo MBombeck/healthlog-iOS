@@ -194,8 +194,12 @@ import Foundation
         /// asks for them only when the person switches "Send routes" on
         /// (``HealthKitService/requestWorkoutRouteAuthorization()``), never in
         /// the first sheet and never by itself after an update. Read-only.
+        /// The workout type rides along: HealthKit grants a route only with
+        /// its parent and aborts the process on a request without it
+        /// (#1741, ``HealthKitParentTypes``). Workouts are in the first sheet
+        /// anyway, so this asks nothing new.
         static var workoutRouteReadTypes: Set<HKObjectType> {
-            [HKSeriesType.workoutRoute()]
+            HealthKitParentTypes.closing([HKSeriesType.workoutRoute()])
         }
 
         /// Write-types-set spans every kind that can be entered

@@ -209,10 +209,10 @@ struct DashboardMetricsHost: View {
             let visibleMetrics = slots.map(\.metric)
             // Server 1.50: one row, the rest under "All values". Without
             // `tiles.order` every tile stands, as before. Home D is the web's
-            // start page: the row of the tiles the person chose and under it
-            // the charts the layout switches on. Home D has no "All values":
-            // the charts carry the course, the rest stands in Insights (Alex,
-            // 29 Nov 2026).
+            // start page: every tile the person chose, in the row's columns,
+            // and under them the charts the layout switches on. Home D has no
+            // "All values" (Alex, 29 Nov 2026), so no chosen tile waits
+            // behind one.
             let shape = DashboardTileRow.shape(
                 hasServerOrder: tileOrder != nil,
                 homeD: ServerFeatureKeys.isOpen(.dailyAsks)
@@ -220,13 +220,12 @@ struct DashboardMetricsHost: View {
             let expanded = DashboardTileRow.offersAllValues(shape: shape)
                 ? tilesExpandedChoice ?? layoutStore.tilesExpanded
                 : false
-            let shownMetrics = shape == .everyTile
-                ? visibleMetrics
-                : Array(visibleMetrics.prefix(DashboardTileRow.shownCount(
-                    count: visibleMetrics.count,
-                    capacity: rowCapacity,
-                    expanded: expanded
-                )))
+            let shownMetrics = DashboardTileRow.shownTiles(
+                visibleMetrics,
+                shape: shape,
+                capacity: rowCapacity,
+                expanded: expanded
+            )
             let chartSlots = shape == .rowAndCharts ? orderedChartSlots(summary.metrics) : []
             if visibleMetrics.isEmpty, chartSlots.isEmpty {
                 emptyMetricsState

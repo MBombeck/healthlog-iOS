@@ -77,8 +77,9 @@ enum AISourceOptions {
         // Privacy-first default — always available.
         options.append(AISourceOption(mode: .none, state: .available))
 
-        // On-device — capability-gated.
-        if let onDeviceState = onDeviceCardState(for: onDeviceAvailability) {
+        // On-device — capability-gated, and retired for health questions
+        // (WO-171, `OnDeviceHealthText`).
+        if OnDeviceHealthText.isEnabled, let onDeviceState = onDeviceCardState(for: onDeviceAvailability) {
             options.append(AISourceOption(mode: .onDevice, state: onDeviceState))
         }
 
@@ -105,10 +106,10 @@ enum AISourceOptions {
     /// noop and silently bounces back to the chooser. Pure + testable, mirroring
     /// ``offered(onDeviceAvailability:)``.
     static func coachChoice(hasServerProvider: Bool) -> [AISourceOption] {
-        [
-            AISourceOption(mode: .onDevice, state: .available),
-            AISourceOption(mode: .online, state: externalAICardState(hasServerProvider: hasServerProvider))
-        ]
+        let external = AISourceOption(mode: .online, state: externalAICardState(hasServerProvider: hasServerProvider))
+        // WO-171: no on-device card while the model answers no health question.
+        guard OnDeviceHealthText.isEnabled else { return [external] }
+        return [AISourceOption(mode: .onDevice, state: .available), external]
     }
 
     /// The External AI card's state for the Coach chooser: available

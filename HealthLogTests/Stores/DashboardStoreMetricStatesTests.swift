@@ -140,9 +140,8 @@ struct DashboardStoreMetricStatesTests {
             // Only the wide recent-all page is the fan-out guard target, and
             // "recent-all" is now spelled out on both axes: the
             // **exact** path `/api/measurements` by `targets(_:method:)`, and no
-            // `?type=`. Bounded kind-scoped fallbacks (`?type=…`, e.g. the BMI
-            // `BODY_MASS_INDEX` no-series fallback) are expected and allowed —
-            // they are one call per no-series-empty kind, not per kind. The old
+            // `?type=`. A kind-scoped page (`?type=…`) is a different read and
+            // not counted here. The old
             // form counted *any* path that carried no `type=`, which the session
             // now makes harmless but which said less than it meant.
             let isRecentAll = request.targets("/api/measurements", method: "GET")

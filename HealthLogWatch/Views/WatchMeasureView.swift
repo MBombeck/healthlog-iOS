@@ -25,6 +25,9 @@ struct WatchMeasureKindMeta: Identifiable {
     let defaultValue: Double
     /// For blood pressure: the diastolic field metadata. `nil` for scalar kinds.
     var diastolic: Field?
+    /// For blood pressure: the optional pulse after the diastolic (#51), in
+    /// the phone's pulse bounds. `nil` for scalar kinds.
+    var pulse: Field?
     /// For glucose: the account unit the crown dials in. The value is
     /// converted to canonical mg/dL before it leaves the wrist. `nil` otherwise.
     var glucoseUnit: WatchGlucoseUnit?
@@ -63,7 +66,8 @@ struct WatchMeasureKindMeta: Identifiable {
         range: 60 ... 260,
         step: 1,
         defaultValue: 120,
-        diastolic: Field(range: 40 ... 160, step: 1, defaultValue: 80)
+        diastolic: Field(range: 40 ... 160, step: 1, defaultValue: 80),
+        pulse: Field(range: WatchMeasurementKind.pulseRange, step: 1, defaultValue: 70)
     )
 
     @MainActor private static func glucose(in unit: WatchGlucoseUnit) -> WatchMeasureKindMeta {
@@ -135,7 +139,8 @@ struct WatchMeasureView: View {
 }
 
 /// Digital-Crown value entry for a single kind. Scalar kinds dial one number;
-/// blood pressure dials systolic then diastolic. Logging mints a durable action
+/// blood pressure dials systolic, diastolic, then an optional pulse the wearer
+/// can skip with one tap (#51). Logging mints a durable action
 /// and pops back to the kind list; the quiet footer reflects the last result.
 struct WatchMeasureEntryView: View {
     @Environment(WatchConnectivityClient.self) private var client
@@ -145,16 +150,17 @@ struct WatchMeasureEntryView: View {
 
     @State private var value: Double
     @State private var diastolic: Double
-    /// `true` once the systolic is set and the BP entry has advanced to the
-    /// diastolic field (BP only).
+    @State private var pulse: Double
+    /// Which BP field the crown dials (BP only).
     @State private var bpStage: BPStage = .systolic
 
-    enum BPStage { case systolic, diastolic }
+    enum BPStage { case systolic, diastolic, pulse }
 
     init(meta: WatchMeasureKindMeta) {
         self.meta = meta
         _value = State(initialValue: meta.defaultValue)
         _diastolic = State(initialValue: meta.diastolic?.defaultValue ?? 0)
+        _pulse = State(initialValue: meta.pulse?.defaultValue ?? 0)
     }
 
     var body: some View {
@@ -181,7 +187,7 @@ struct WatchMeasureEntryView: View {
                         isContinuous: false
                     )
 
-                Text(meta.unit)
+                Text(activeUnit)
                     .font(.hlCaption)
                     .foregroundStyle(LAColor.textSecondary)
 
@@ -194,37 +200,62 @@ struct WatchMeasureEntryView: View {
         .navigationTitle(meta.title)
     }
 
-    // MARK: - Active field (BP has two stages; scalars one)
+    // MARK: - Active field (BP has three stages; scalars one)
 
     private var isBloodPressure: Bool {
         meta.diastolic != nil
     }
 
+    /// The BP stage in effect; scalars always dial the primary field.
+    private var stage: BPStage {
+        isBloodPressure ? bpStage : .systolic
+    }
+
+    /// The extra field metadata for the diastolic / pulse stage, `nil` on
+    /// the primary field.
+    private var activeField: WatchMeasureKindMeta.Field? {
+        switch stage {
+        case .systolic: nil
+        case .diastolic: meta.diastolic
+        case .pulse: meta.pulse
+        }
+    }
+
     private var activeValue: Double {
-        isBloodPressure && bpStage == .diastolic ? diastolic : value
+        switch stage {
+        case .systolic: value
+        case .diastolic: diastolic
+        case .pulse: pulse
+        }
     }
 
     private var activeBinding: Binding<Double> {
-        isBloodPressure && bpStage == .diastolic ? $diastolic : $value
+        switch stage {
+        case .systolic: $value
+        case .diastolic: $diastolic
+        case .pulse: $pulse
+        }
     }
 
     private var activeRange: ClosedRange<Double> {
-        if isBloodPressure, bpStage == .diastolic, let dia = meta.diastolic {
-            return dia.range
-        }
-        return meta.range
+        activeField?.range ?? meta.range
     }
 
     private var activeStep: Double {
-        if isBloodPressure, bpStage == .diastolic, let dia = meta.diastolic {
-            return dia.step
-        }
-        return meta.step
+        activeField?.step ?? meta.step
+    }
+
+    private var activeUnit: LocalizedStringKey {
+        stage == .pulse ? "bpm" : meta.unit
     }
 
     private var fieldTitle: LocalizedStringKey {
         guard isBloodPressure else { return meta.title }
-        return bpStage == .systolic ? "Systolic" : "Diastolic"
+        return switch bpStage {
+        case .systolic: "Systolic"
+        case .diastolic: "Diastolic"
+        case .pulse: "Pulse (optional)"
+        }
     }
 
     private var displayValue: String {
@@ -237,9 +268,9 @@ struct WatchMeasureEntryView: View {
 
     @ViewBuilder
     private var primaryButton: some View {
-        if isBloodPressure, bpStage == .systolic {
+        if isBloodPressure, bpStage != .pulse {
             Button {
-                bpStage = .diastolic
+                bpStage = bpStage == .systolic ? .diastolic : .pulse
                 WKInterfaceDevice.current().play(.click)
             } label: {
                 Label("Next", systemImage: "arrow.right")
@@ -249,19 +280,33 @@ struct WatchMeasureEntryView: View {
             .tint(LAColor.text)
         } else {
             Button {
-                log()
+                log(withPulse: true)
             } label: {
                 Label("Log", systemImage: "checkmark")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .tint(LAColor.text)
+            if isBloodPressure {
+                // #51 — the pulse is optional: one tap logs the reading
+                // without it, exactly as before the pulse step existed.
+                Button {
+                    log(withPulse: false)
+                } label: {
+                    Text("Log without pulse")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("watch.measure.skipPulse")
+            }
         }
     }
 
-    private func log() {
+    private func log(withPulse: Bool) {
         if isBloodPressure {
-            client.logMeasurement(kind: meta.kind, value: value, secondary: diastolic)
+            client.logMeasurement(
+                kind: meta.kind, value: value, secondary: diastolic, pulse: withPulse ? pulse : nil
+            )
         } else {
             // The wire is canonical mg/dL whatever the wrist dialled.
             let canonical = meta.glucoseUnit?.canonicalMgdL(fromDisplayed: value) ?? value

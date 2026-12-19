@@ -80,6 +80,7 @@ enum ForegroundMember: String, Sendable, CaseIterable {
     case insightsWarm
     case swrCacheSweep
     case doctorReportSweep
+    case relayReceipts
 }
 
 /// One member and the work it performs.

@@ -79,7 +79,7 @@ struct InsightsOverviewHeader: View {
 
     private var aiSurfacesVisible: Bool {
         guard let container = appContainer else { return false }
-        return container.aiMode != .none || container.onDeviceAICapable
+        return container.aiMode != .none || (OnDeviceHealthText.isEnabled && container.onDeviceAICapable)
     }
 
     private var coachReengageAvailable: Bool {

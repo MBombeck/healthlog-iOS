@@ -33,6 +33,45 @@ CATALOGS = [
 
 STATUSES = ("required", "pending")
 
+# CLDR 46 cardinal plural categories, one entry per language a catalog may
+# carry. `check-catalog-format.py` holds every language to its set, and
+# `fill-placeholders.py` builds the placeholder with the same set, so a
+# `pending` language never opens with categories its own CLDR table would
+# reject (the first language that needs this is `zh-Hans`, which has `other`
+# alone; `ja` is next). A language missing here fails the gate with a hint to
+# add it, rather than being checked against a guess.
+CLDR_PLURALS = {
+    "ar": {"zero", "one", "two", "few", "many", "other"},
+    "cs": {"one", "few", "many", "other"},
+    "da": {"one", "other"},
+    "de": {"one", "other"},
+    "el": {"one", "other"},
+    "en": {"one", "other"},
+    "es": {"one", "many", "other"},
+    "fi": {"one", "other"},
+    "fr": {"one", "many", "other"},
+    "he": {"one", "two", "other"},
+    "hu": {"one", "other"},
+    "it": {"one", "many", "other"},
+    "ja": {"other"},
+    "ko": {"other"},
+    "nb": {"one", "other"},
+    "nl": {"one", "other"},
+    "pl": {"one", "few", "many", "other"},
+    "pt": {"one", "many", "other"},
+    "ro": {"one", "few", "other"},
+    "ru": {"one", "few", "many", "other"},
+    "sv": {"one", "other"},
+    "tr": {"one", "other"},
+    "uk": {"one", "few", "many", "other"},
+    "zh-Hans": {"other"},
+    "zh-Hant": {"other"},
+}
+
+# A plural may always carry `zero` on top of its CLDR set (an explicit "no
+# entries" sentence is a product decision, not a CLDR category).
+ALWAYS_ALLOWED_PLURAL = {"zero"}
+
 
 class Languages:
     def __init__(self, source: str, status: dict[str, str]):
@@ -160,19 +199,68 @@ def leaves(block: dict, path: str = ""):
         yield from leaves(sub, f"{path}/%{name}")
 
 
-def placeholder_from(source_block: dict) -> dict:
-    """The English placeholder for a gap: the source block, all `needs_review`."""
+def collapse_plurals(block: dict, language: str) -> None:
+    """Rewrite every plural of `block` to the categories `language` uses.
+
+    The source language is English, so its plurals carry `one` and `other`. A
+    language whose CLDR set is narrower cannot carry both: `zh-Hans` and `ja`
+    have `other` alone, and `check-catalog-format.py` fails a category the
+    language does not have. A category the language does have but the source
+    does not is filled from the source's `other`, so the placeholder still
+    fills every argument the source's variants fill.
+
+    In place, and idempotent: a block that already carries only the language's
+    categories comes out byte-identical.
+    """
+    allowed = CLDR_PLURALS.get(language)
+    if not allowed:
+        return
+    variations = block.get("variations") or {}
+    for axis, cases in variations.items():
+        if axis == "plural":
+            source_other = cases.get("other")
+            kept = {category: node for category, node in cases.items() if category in allowed | ALWAYS_ALLOWED_PLURAL}
+            for category in allowed:
+                if category not in kept and source_other is not None:
+                    kept[category] = json.loads(json.dumps(source_other))
+            if kept:
+                ordered = [category for category in ("zero", "one", "two", "few", "many", "other") if category in kept]
+                variations[axis] = {category: kept[category] for category in ordered or kept}
+        for node in variations[axis].values():
+            collapse_plurals(node, language)
+    for node in (block.get("substitutions") or {}).values():
+        collapse_plurals(node, language)
+
+
+def placeholder_from(source_block: dict, language: str | None = None) -> dict:
+    """The English placeholder for a gap: the source block, all `needs_review`.
+
+    With `language`, the block's plurals are first cut to that language's CLDR
+    categories (``collapse_plurals``), so a `pending` language opens in a shape
+    its own gate accepts instead of one the format check has to reject.
+    """
     block = json.loads(json.dumps(source_block))
+    if language:
+        collapse_plurals(block, language)
     for _, unit in leaves(block):
         unit["state"] = PLACEHOLDER_STATE
     return block
 
 
-def is_placeholder(block: dict | None, source_block: dict | None) -> bool:
+def is_placeholder(block: dict | None, source_block: dict | None, language: str | None = None) -> bool:
+    """Is `block` the English placeholder of `source_block`?
+
+    With `language`, the source is compared in that language's plural shape,
+    which is what ``placeholder_from`` writes for a language with fewer
+    categories than English. Without it, the two are compared leaf for leaf.
+    """
     if not block or not source_block:
         return False
+    reference = json.loads(json.dumps(source_block))
+    if language:
+        collapse_plurals(reference, language)
     ours = list(leaves(block))
-    theirs = {path: unit.get("value") for path, unit in leaves(source_block)}
+    theirs = {path: unit.get("value") for path, unit in leaves(reference)}
     return bool(ours) and all(
         unit.get("state") == PLACEHOLDER_STATE and theirs.get(path) == unit.get("value") for path, unit in ours
     ) and len(ours) == len(theirs)
@@ -202,6 +290,6 @@ def fill_placeholders(catalog: dict, langs: Languages, exemptions: list[str]) ->
             continue
         for lang in langs.pending:
             if not has_text(localizations.get(lang)):
-                localizations[lang] = placeholder_from(source)
+                localizations[lang] = placeholder_from(source, lang)
                 filled[lang].append(key)
     return filled

@@ -130,4 +130,14 @@ public extension OutboxQueue.Payloads {
             self.body = body
         }
     }
+
+    /// `createSymptomEvent` — `POST /api/symptoms/events`. The server dedups
+    /// within 24h on the persisted key; a replay after the original landed is
+    /// a no-op.
+    struct CreateSymptomEvent: Codable, Sendable {
+        public let body: SymptomEventCreate
+        public init(body: SymptomEventCreate) {
+            self.body = body
+        }
+    }
 }

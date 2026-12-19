@@ -134,6 +134,11 @@ struct InsightsVitalsSlot: View {
             trendVerdicts: TileTrendVerdicts(
                 targets: insightsTargetsStore.response,
                 snapshot: briefingStore.snapshotBriefing
+            ),
+            hrvMeasure: DashboardMetricOrdering.hrvMeasure(
+                store: dashboardStore,
+                container: appContainer,
+                blocked: DashboardMetricOrdering.moduleDisabledMetricKinds(container: appContainer)
             )
         )
     }

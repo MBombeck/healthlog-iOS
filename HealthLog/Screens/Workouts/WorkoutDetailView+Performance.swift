@@ -71,4 +71,18 @@ extension WorkoutDetailView {
         })
         return rows
     }
+
+    /// Server 1.50 (#210) — the session's strain for the figures grid,
+    /// one tile like the web's: `performance.strain` (also set when a WHOOP
+    /// band recorded a session another source won), else the WHOOP
+    /// metadata an older server sends. Not a row in the performance card, so
+    /// the figure never stands twice.
+    nonisolated static func strain(
+        performance: WorkoutPerformanceDTO?,
+        metadata: WorkoutMetadataDTO?
+    ) -> Double? {
+        if let strain = performance?.strain { return strain }
+        if let strain = metadata?.whoopWorkoutStrain, strain > 0 { return strain }
+        return nil
+    }
 }

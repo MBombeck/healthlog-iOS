@@ -131,7 +131,7 @@ struct MedicationCard: View {
         // A med mirrored from Apple Health is source-exclusive: its
         // doses come only from Apple Health, so the manual Genommen /
         // Übersprungen affordance is withheld (never double-count / recompute).
-        medication.active && medication.allowsManualDoseLogging
+        medication.countsAsActive && medication.allowsManualDoseLogging
     }
 
     /// What this card offers beyond its two CTAs.
@@ -194,6 +194,10 @@ struct MedicationCard: View {
                     // repeated the same state down the whole list.
                     if !medication.tracksIntake || compliance?.notApplicableReason == .intakeNotTracked {
                         EmptyView()
+                    } else if medication.needsScheduleFromAppleHealth {
+                        // #1865: no plan came with it from Apple Health; the
+                        // slot says so instead of "As needed".
+                        AppleHealthScheduleHint(medicationId: medication.id)
                     } else if let compliance {
                         if compliance.rate30 != nil {
                             complianceBlock(compliance)
@@ -257,7 +261,7 @@ struct MedicationCard: View {
         // beam + the dimmed/disabled action row, not a persistent whole-card dim.
         // Only genuinely inactive (archived/paused) meds fade — a real state,
         // not a per-card style drift.
-        medication.active ? 1 : 0.6
+        medication.countsAsActive ? 1 : 0.6
     }
 
     // MARK: - Marks
@@ -896,12 +900,14 @@ public enum ActiveMedicationDisplayState: Equatable, Sendable {
     case pausiert
     case beendet
 
-    /// Maps from the `Medication.active` flag. Kept as a separate
-    /// derivation so the row component stays presentation-only and the
-    /// future expansion to richer lifecycle data has a single switching
-    /// point.
+    /// The web's rule (server #1991, #230): an ended course reads
+    /// Ended whatever the switch and `pausedAt` say, so a single dose and a
+    /// daily course with the same past dates read the same; only a course
+    /// that has not ended reads Paused with the switch off. Kept as a
+    /// separate derivation so the row component stays presentation-only.
     public static func from(medication: Medication) -> ActiveMedicationDisplayState {
-        medication.active ? .aktiv : .beendet
+        if medication.courseHasEnded { return .beendet }
+        return medication.active ? .aktiv : .pausiert
     }
 
     /// `nil` for `.aktiv` (implicit), localised label otherwise.
@@ -1076,7 +1082,7 @@ struct MedicationCardActions: Equatable {
         // medication has no CTA to long-press, and an Apple-Health-mirrored one
         // is source-exclusive — its doses come from Apple Health and
         // are never entered by hand, deviating or not.
-        let canLogByHand = medication.active && medication.allowsManualDoseLogging
+        let canLogByHand = medication.countsAsActive && medication.allowsManualDoseLogging
         return MedicationCardActions(
             deviatingDose: canLogByHand
                 ? DeviatingDose(medicationID: medication.id, takenAt: now)

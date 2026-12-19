@@ -74,10 +74,11 @@ enum InsightsScoreCardResolution {
 
     /// The ordered, visible card ids.
     ///
-    /// - `selection`: the user's EXPLICIT ring choice, or `nil` when they have
-    ///   never picked. `nil` deliberately falls back to "the local hidden-set
-    ///   governs everything" — the server default is `[MED_COMPLIANCE]`, which
-    ///   would otherwise blank the Insights grid for every untouched account.
+    /// - `selection`: the layout's ring selection, or `nil` while the layout
+    ///   carries none (before the first read); `nil` leaves every card to the
+    ///   local hidden-set. A server always sends a selection, its default
+    ///   for an account that never chose
+    ///   (``DashboardWidgetLayout/hasExplicitScoreRingSelection``).
     /// - Selected rings lead, in the user's selection order (that order is the
     ///   hero render order too, so the two surfaces read the same).
     static func visibleOrderedIDs(

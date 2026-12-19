@@ -446,6 +446,8 @@ private struct ChangeServerSheet: View {
 
     @MainActor
     private func commit() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         guard let container else { return }
         let url: URL
         do {

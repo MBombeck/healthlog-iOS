@@ -125,7 +125,7 @@ struct MedicationDetailDoseActions: View {
 
     /// Whether this page offers dose actions at all.
     nonisolated static func offersActions(_ medication: Medication) -> Bool {
-        medication.active
+        medication.countsAsActive
             && medication.tracksIntake
             && medication.allowsManualDoseLogging
             && !medication.asNeeded

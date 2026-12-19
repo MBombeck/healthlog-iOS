@@ -191,6 +191,41 @@ struct MedicationsStoreLayoutTests {
         // Optimistic order stays so the drag doesn't snap back while offline.
         #expect(store.listLayout.order == ["m2", "m1"])
     }
+
+    /// #204: the launch's dose check, Home and the Insights medications
+    /// page each load the store within seconds; the layout that landed for
+    /// the first serves the others. A sign-out forgets it, so the next
+    /// account reads its own.
+    @Test("a landed layout serves the next loads; a sign-out reads again")
+    func landedLayoutServesTheNextLoads() async throws {
+        let api = StubAPIClient()
+        let outbox = try OutboxQueue(inMemory: true)
+        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let store = MedicationsStore(repo: repo)
+        let reads = LayoutReads()
+        await api.setHandler { _ in
+            await reads.count()
+            return MedicationListLayout(order: ["m1"])
+        }
+
+        await store.fetchListLayout()
+        await store.fetchListLayout()
+        #expect(await reads.value == 1, "a layout that just landed was read again")
+        #expect(store.listLayout.order == ["m1"])
+
+        // What the sign-out's task asks of the repository.
+        await repo.forgetTodayRead()
+        await store.fetchListLayout()
+        #expect(await reads.value == 2, "after a sign-out the layout was not read again")
+    }
+}
+
+/// Counts the layout reads a test's stub answered.
+private actor LayoutReads {
+    private(set) var value = 0
+    func count() {
+        value += 1
+    }
 }
 
 /// Test-only sendable capture box for the last layout PUT (raw body + path).

@@ -1,8 +1,15 @@
 import SwiftUI
 
-/// One symptom occurrence, to log or to edit:
-/// the symptom (only when logging), the intensity out of ten, the time, the
+/// Symptom occurrences to log, or one to edit:
+/// the symptoms (only when logging), the intensity out of ten, the time, the
 /// illness it belongs to, a note, and in the edit form "Eintrag löschen".
+///
+/// Logging takes several symptoms at once, as the web does (#45): each chip
+/// toggles, every picked symptom gets its own intensity row, and the time,
+/// note and illness are shared. Saving writes one occurrence per symptom,
+/// one after the other, through the outbox (``SymptomEventsRepository/createAll(_:)``);
+/// a refusal part way keeps only the symptoms that did not land picked, so
+/// saving again never writes one twice.
 ///
 /// Pushed on the episode's own navigation stack instead of presented as a
 /// sheet: the frozen privacy census of presentations admits no new presenter
@@ -45,9 +52,8 @@ struct SymptomEventSheet: View {
     @State private var showDiscardConfirm = false
     /// Each symptom's last intensity, read once when logging (#191 QoL).
     @State private var lastIntensities: [String: Int] = [:]
-    /// The symptom whose last intensity the field holds; `nil` once the
-    /// person chose one themselves.
-    @State private var presetFor: String?
+    /// The symptoms picked when logging, each with its intensity (#45).
+    @State private var picks = SymptomPicks()
     private let initialDraft: Draft
 
     static let noteLimit = 500
@@ -59,6 +65,8 @@ struct SymptomEventSheet: View {
         var occurredAt: Date
         var episodeId: String?
         var note: String
+        /// Logging only: the picked symptoms and their intensities.
+        var picks = SymptomPicks()
     }
 
     /// What a tap on back does: the same rule as the leading button of an
@@ -110,7 +118,8 @@ struct SymptomEventSheet: View {
             intensity: intensity,
             occurredAt: occurredAt,
             episodeId: chosenEpisodeId,
-            note: note
+            note: note,
+            picks: picks
         )
     }
 
@@ -145,8 +154,8 @@ struct SymptomEventSheet: View {
     }
 
     private var canSave: Bool {
-        !isWorking && repository != nil && definitionId != nil && intensity != nil
-            && occurredAt <= Date.now.addingTimeInterval(300)
+        let complete = editedEvent == nil ? picks.isComplete : definitionId != nil && intensity != nil
+        return !isWorking && repository != nil && complete && occurredAt <= Date.now.addingTimeInterval(300)
     }
 
     var body: some View {
@@ -156,10 +165,14 @@ struct SymptomEventSheet: View {
             Group {
                 Section {
                     symptomField.modifier(SymptomPickerStyle())
-                    intensityPicker.modifier(SymptomPickerStyle())
+                    intensityRows
                 } footer: {
                     VStack(alignment: .leading, spacing: HLSpace.xs) {
-                        if presetFor != nil {
+                        if offersSeveral {
+                            Text("symptoms.field.severalHint")
+                                .accessibilityIdentifier("symptoms.edit.severalHint")
+                        }
+                        if picks.holdsPreset {
                             Text("symptoms.intensity.preset")
                                 .accessibilityIdentifier("symptoms.edit.intensityPreset")
                         }
@@ -223,15 +236,6 @@ struct SymptomEventSheet: View {
         // A pushed page has no sheet bar of its own: the check mark of every
         // sheet stands at the trailing edge and the page goes back once saved.
         .hlConfirmBar(Self.confirmAction(isEnabled: canSave) { await save() }, identifier: Self.saveIdentifier)
-        .onChange(of: definitionId) { _, picked in
-            let next = SymptomUsage.afterPick(picked, intensity: intensity, presetFor: presetFor, last: lastIntensities)
-            presetFor = next.presetFor
-            intensity = next.intensity
-        }
-        .onChange(of: intensity) { _, chosen in
-            // A value the person set is theirs, no longer the preset.
-            if let preset = presetFor, chosen != lastIntensities[preset] { presetFor = nil }
-        }
         .task { await loadLastIntensities() }
     }
 
@@ -270,7 +274,9 @@ struct SymptomEventSheet: View {
         case let .create(definitions):
             // Chips, one tap each, as on the web; a filter from 13 on. The
             // ones felt most lately come first (#191 QoL).
-            SymptomChipPicker(definitions: SymptomUsage.orderedByUse(definitions), selection: $definitionId)
+            SymptomChipPicker(definitions: SymptomUsage.orderedByUse(definitions), picked: picks.picked) { id in
+                picks.toggle(id, last: lastIntensities[id])
+            }
         case let .edit(_, label):
             LabeledContent {
                 Text(verbatim: SymptomEventFormat.label(label))
@@ -278,20 +284,6 @@ struct SymptomEventSheet: View {
                 HLRowTitle("symptoms.field.symptom")
             }
         }
-    }
-
-    private var intensityPicker: some View {
-        Picker(selection: $intensity) {
-            if editedEvent == nil {
-                Text("symptoms.field.choose").tag(nil as Int?)
-            }
-            ForEach(Array(SymptomEvent.intensityRange), id: \.self) { value in
-                Text(value, format: .number).tag(Optional(value))
-            }
-        } label: {
-            HLRowTitle("symptoms.field.intensity")
-        }
-        .accessibilityIdentifier("symptoms.edit.intensity")
     }
 
     private var episodePicker: some View {
@@ -331,30 +323,22 @@ struct SymptomEventSheet: View {
     /// `true` once the entry is kept and the list knows it; the confirm bar
     /// then takes the page back.
     private func save() async -> Bool {
-        guard let repository, let definitionId, let intensity else { return false }
+        guard let repository else { return false }
         isWorking = true
         errorText = nil
         defer { isWorking = false }
+        guard let event = editedEvent else { return await saveNew(repository) }
+        guard let intensity else { return false }
         do {
-            if let event = editedEvent {
-                let patch = SymptomEventPatch.between(
-                    event,
-                    occurredAt: occurredAt,
-                    intensity: intensity,
-                    note: note,
-                    episodeId: effectiveEpisodeId
-                )
-                if !patch.isEmpty {
-                    try await repository.update(id: event.id, patch)
-                }
-            } else {
-                try await repository.create(SymptomEventCreate(
-                    definitionId: definitionId,
-                    occurredAt: occurredAt,
-                    intensity: intensity,
-                    note: note,
-                    episodeId: effectiveEpisodeId
-                ))
+            let patch = SymptomEventPatch.between(
+                event,
+                occurredAt: occurredAt,
+                intensity: intensity,
+                note: note,
+                episodeId: effectiveEpisodeId
+            )
+            if !patch.isEmpty {
+                try await repository.update(id: event.id, patch)
             }
             await onDone()
             return true
@@ -406,6 +390,107 @@ struct SymptomEventSheet: View {
             let text = hl.userFacingDescription
             return text.isEmpty ? String(localized: "illness.save.failed") : text
         }
+    }
+}
+
+// MARK: - Logging several at once (#45)
+
+extension SymptomEventSheet {
+    /// Whether the page says that several can be picked: logging, with more
+    /// than one symptom to pick from (the web's `severalHint`).
+    private var offersSeveral: Bool {
+        if case let .create(definitions) = mode { return definitions.count > 1 }
+        return false
+    }
+
+    /// One intensity row per picked symptom when logging (one row before the
+    /// first pick), the occurrence's own when editing.
+    @ViewBuilder
+    private var intensityRows: some View {
+        if editedEvent != nil {
+            intensityPicker(selection: $intensity, title: Text("symptoms.field.intensity"), allowsNone: false)
+                .accessibilityIdentifier("symptoms.edit.intensity")
+        } else if picks.picked.count < 2 {
+            intensityPicker(selection: pickIntensity(picks.picked.first), title: Text("symptoms.field.intensity"), allowsNone: true)
+                .accessibilityIdentifier("symptoms.edit.intensity")
+        } else {
+            ForEach(picks.picked, id: \.self) { id in
+                intensityPicker(
+                    selection: pickIntensity(id),
+                    title: Text("symptoms.field.intensityFor \(label(of: id))"),
+                    allowsNone: true
+                )
+                .accessibilityIdentifier("symptoms.edit.intensity.\(id)")
+            }
+        }
+    }
+
+    /// The intensity of one pick, or the row before the first pick.
+    private func pickIntensity(_ id: String?) -> Binding<Int?> {
+        Binding(
+            get: { id.flatMap { picks.intensities[$0] } ?? (id == nil ? picks.draft : nil) },
+            set: { value in
+                if let id { picks.setIntensity(id, value) } else { picks.draft = value }
+            }
+        )
+    }
+
+    private func label(of id: String) -> String {
+        guard case let .create(definitions) = mode else { return SymptomEventFormat.label(nil) }
+        return SymptomEventFormat.label(definitions.first { $0.id == id }?.label)
+    }
+
+    private func intensityPicker(selection: Binding<Int?>, title: Text, allowsNone: Bool) -> some View {
+        Picker(selection: selection) {
+            if allowsNone {
+                Text("symptoms.field.choose").tag(nil as Int?)
+            }
+            ForEach(Array(SymptomEvent.intensityRange), id: \.self) { value in
+                Text(value, format: .number).tag(Optional(value))
+            }
+        } label: {
+            HLRowTitle(title)
+        }
+        .modifier(SymptomPickerStyle())
+    }
+
+    /// Logs every picked symptom. A refusal part way keeps only the symptoms
+    /// that did not land picked and says how many did.
+    private func saveNew(_ repository: SymptomEventsRepository) async -> Bool {
+        let bodies = Self.creates(picks, occurredAt: occurredAt, note: note, episodeId: effectiveEpisodeId)
+        guard !bodies.isEmpty else { return false }
+        let outcome = await repository.createAll(bodies)
+        guard let failure = outcome.failure else {
+            await onDone()
+            return true
+        }
+        let total = picks.picked.count
+        picks.keepOnly(picks.picked.filter { !outcome.saved.contains($0) })
+        errorText = Self.partialMessage(saved: outcome.saved.count, total: total, reason: Self.message(for: failure))
+        if !outcome.saved.isEmpty { await onDone() }
+        return false
+    }
+
+    /// One create per pick, in the order picked, sharing time, note and link.
+    nonisolated static func creates(
+        _ picks: SymptomPicks,
+        occurredAt: Date,
+        note: String,
+        episodeId: String?
+    ) -> [SymptomEventCreate] {
+        picks.picked.compactMap { id in
+            picks.intensities[id].map {
+                SymptomEventCreate(definitionId: id, occurredAt: occurredAt, intensity: $0, note: note, episodeId: episodeId)
+            }
+        }
+    }
+
+    /// What the page says when a save stopped part way (the web's
+    /// `partlySaved`); with nothing saved, only the reason.
+    nonisolated static func partialMessage(saved: Int, total: Int, reason: String?) -> String? {
+        guard saved > 0 else { return reason }
+        let head = String(localized: "symptoms.save.partly \(saved) \(total)")
+        return [head, reason].compactMap(\.self).joined(separator: " ")
     }
 }
 

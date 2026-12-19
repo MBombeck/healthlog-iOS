@@ -28,6 +28,12 @@ public actor AuthService {
     let api: APIClientProtocol
     let keychain: KeychainStoring
     private let passkey: PasskeyServiceProtocol
+    /// Background time around `POST /api/auth/refresh` (#1741). The server
+    /// rotates the refresh token on every call; a suspension between the send
+    /// and the Keychain write keeps the spent token, and the next refresh is a
+    /// replay (`401 auth.refresh.reuse`) that signs the person out. Internal so
+    /// the refresh extension can read it.
+    let refreshLease: any BackgroundExecutionLeasing
 
     /// Monotonic lease for suspended credential writes. A refresh captures the
     /// current value before its network hop and may persist only if no confirmed
@@ -40,10 +46,18 @@ public actor AuthService {
     /// re-asks instead of reusing a verdict about somebody else's instance.
     var cachedWebLoginRouteStatus: (host: String?, status: WebLoginRouteStatus)?
 
-    public init(api: APIClientProtocol, keychain: KeychainStoring, passkey: PasskeyServiceProtocol) {
+    /// `refreshLease` defaults to the unconditional lease (tests, extensions);
+    /// the app's composition root hands in the UIKit background-task lease.
+    public init(
+        api: APIClientProtocol,
+        keychain: KeychainStoring,
+        passkey: PasskeyServiceProtocol,
+        refreshLease: any BackgroundExecutionLeasing = UnconditionalBackgroundExecutionLease()
+    ) {
         self.api = api
         self.keychain = keychain
         self.passkey = passkey
+        self.refreshLease = refreshLease
     }
 
     public var isAuthenticated: Bool {
@@ -573,6 +587,21 @@ public actor AuthService {
         {
             return .transient
         }
+        return await leasedRefresh(
+            req,
+            sentRefreshToken: refreshToken,
+            generation: capturedPersistenceGeneration
+        )
+    }
+
+    /// The send, the classification and the Keychain write of one refresh,
+    /// with nothing in between: the rotated pair is persisted in the same
+    /// actor turn the response arrives in. Runs inside ``leasedRefresh``.
+    func sendRefresh(
+        _ req: APIRequest<NativeLoginResponse>,
+        sentRefreshToken: String,
+        generation capturedPersistenceGeneration: UInt64
+    ) async -> RefreshOutcome {
         do {
             let issuer = await credentialIssuer()
             let response = try await api.send(req)
@@ -586,7 +615,7 @@ public actor AuthService {
         } catch {
             // #191: a lost refresh race adopts the winner's stored pair.
             let outcome = await RefreshOutcome.isSuperseded(error)
-                ? adoptWinnerOfRefreshRace(sentRefreshToken: refreshToken, generation: capturedPersistenceGeneration)
+                ? adoptWinnerOfRefreshRace(sentRefreshToken: sentRefreshToken, generation: capturedPersistenceGeneration)
                 : RefreshOutcome.classify(error)
             HLLog.auth.warning(
                 "Refresh fehlgeschlagen (\(String(describing: outcome), privacy: .public)): \(String(describing: error), privacy: .private)"

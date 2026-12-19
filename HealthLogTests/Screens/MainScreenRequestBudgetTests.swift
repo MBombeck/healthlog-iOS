@@ -25,8 +25,17 @@
     @MainActor
     @Suite("Main screens stay inside their request budget", .serialized, .mockURLSession)
     struct MainScreenRequestBudgetTests {
-        /// The most identical requests one event may send.
-        static let routeCap = 2
+        /// The most identical requests one event may send (#204: one
+        /// reader per route, the others join it or read its cache row).
+        static let routeCap = 1
+
+        /// Routes one event may send more often than ``routeCap``, and why.
+        static let routeCapExceptions: [String: String] = [
+            // The reachability probe (captive portal) reads the network on
+            // every reachability edge by design and never from a cache. It
+            // belongs to the container coming up, not to the screen.
+            "GET /api/health": "reachability probe"
+        ]
 
         struct Screen: Sendable, CustomTestStringConvertible {
             let name: String
@@ -42,7 +51,7 @@
         }
 
         nonisolated static let screens: [Screen] = [
-            Screen(name: "home", openBudget: 30, renewedOnReturn: []) { AnyView(DashboardScreen()) },
+            Screen(name: "home", openBudget: 25, renewedOnReturn: []) { AnyView(DashboardScreen()) },
             Screen(
                 name: "medications",
                 openBudget: 8,
@@ -77,7 +86,7 @@
                 "\(screen.name) asked \(walk.open.requests.count) times to open"
             )
             for (event, cost) in [("open", walk.open), ("return", walk.tabReturn), ("foreground", walk.foreground)] {
-                let over = cost.grouped.filter { $0.1 > Self.routeCap }.map(\.0)
+                let over = cost.grouped.filter { $0.1 > Self.routeCap && Self.routeCapExceptions[$0.0] == nil }.map(\.0)
                 #expect(over.isEmpty, "\(screen.name), \(event): more than \(Self.routeCap) times \(over)")
             }
             for (event, cost) in [("return", walk.tabReturn), ("foreground", walk.foreground)] {
@@ -146,7 +155,9 @@
         private func seriesRequestsToOpenHome(features: [String]) async throws -> [String] {
             let rig = try await ScreenBudgetRig(features: features) { DashboardScreen() }
             defer { rig.tearDown() }
-            let open = try await rig.measureOpen()
+            // Every tile's series has been answered once the tile fan-out
+            // settled; counting before that counted a load half done.
+            let open = try await rig.measureOpen { $0.container.dashboardStore.fanOutSettledAt != nil }
             rig.printReport("SCREEN-BUDGET home series \(features.isEmpty ? "single" : "batched")")
             return open.requests.filter { $0.contains("/api/measurements/series") }
         }

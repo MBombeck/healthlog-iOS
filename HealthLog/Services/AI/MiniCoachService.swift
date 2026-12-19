@@ -13,6 +13,9 @@ import Foundation
 public struct MiniCoachOutcome: Sendable, Equatable {
     public let reply: String
     public let disposition: Disposition
+    /// **WO-171** — the fixed crisis or emergency notice when ``CrisisGate``
+    /// stopped the turn before any model; `nil` otherwise.
+    public var crisis: CrisisGateNotice?
 
     public enum Disposition: String, Sendable, Equatable {
         case answered
@@ -21,6 +24,8 @@ public struct MiniCoachOutcome: Sendable, Equatable {
         case unsupported
         case generationFailed
         case capabilityNotAllowed
+        /// ``CrisisGate`` fired: no classifier, no model, the fixed notice.
+        case crisisGate
     }
 
     public static func answered(_ reply: String) -> Self {
@@ -45,6 +50,10 @@ public struct MiniCoachOutcome: Sendable, Equatable {
 
     public static func capabilityNotAllowed(_ reply: String) -> Self {
         .init(reply: reply, disposition: .capabilityNotAllowed)
+    }
+
+    public static func crisisGate(_ notice: CrisisGateNotice) -> Self {
+        .init(reply: notice.plainText, disposition: .crisisGate, crisis: notice)
     }
 }
 
@@ -117,6 +126,17 @@ public actor MiniCoachService {
         context: MiniCoachContext,
         locale: Locale
     ) async -> MiniCoachOutcome {
+        // WO-171: the crisis gate runs before everything else, the
+        // capability check included: a person in crisis gets the numbers even
+        // when the Coach is switched off. Nothing enters the history.
+        if let match = CrisisGate.evaluate(ask) {
+            // Static kind and rule label only, never the ask.
+            // swiftlint:disable:next hllog_public_privacy_interpolation
+            HLLog.api.notice(
+                "MiniCoachService: crisis gate fired (\(match.kind.rawValue, privacy: .public), rule \(match.rule, privacy: .public))"
+            )
+            return .crisisGate(CrisisGateNotice.make(kind: match.kind))
+        }
         guard aiCapabilities.allowsOnDevice(.coach) else {
             HLLog.api.info("MiniCoachService: capability coach does not allow on-device")
             return .capabilityNotAllowed(MiniCoachPrompt.refusalCopy(locale: locale))
@@ -152,6 +172,12 @@ public actor MiniCoachService {
         context: MiniCoachContext,
         locale: Locale
     ) async -> MiniCoachOutcome {
+        // WO-171: the Mini-Coach runs only on-device, and the on-device model
+        // answers no health question (`OnDeviceHealthText`). The crisis gate,
+        // the capability check and the classifier above still run.
+        guard OnDeviceHealthText.isEnabled else {
+            return .unsupported(String(localized: "ai.onDeviceRetired.note"))
+        }
         let binder = MiniCoachDataBinder(locale: locale)
         let boundContext = binder.bind(
             category: category,

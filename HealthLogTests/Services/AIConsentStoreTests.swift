@@ -204,12 +204,14 @@ struct AIConsentStoreTests {
         #expect(store.isAnyProviderGranted() == false)
     }
 
-    @Test("setMode(.onDevice) enables the local arm and grants nothing off-device")
+    @Test("setMode(.onDevice) lands on .none (WO-171) and grants nothing off-device")
     func setOnDeviceMode() {
         let store = makeStore()
         store.setMode(.onDevice, activeProvider: .unconfigured)
-        #expect(store.aiMode == .onDevice)
-        #expect(store.isOnDeviceEnabled)
+        // WO-171: the on-device arm answers no health question
+        // (`OnDeviceHealthText`), so the pick resolves to "No assistant".
+        #expect(store.aiMode == .none)
+        #expect(store.isOnDeviceEnabled == false)
         // On-device transmits nothing → no provider consent is recorded.
         #expect(store.isAnyProviderGranted() == false)
     }
@@ -236,7 +238,7 @@ struct AIConsentStoreTests {
         #expect(store.isAnyProviderGranted())
     }
 
-    @Test("the arms are mutually exclusive — picking .onDevice revokes any prior online grant")
+    @Test("picking .onDevice (now .none, WO-171) revokes any prior online grant")
     func onDeviceRevokesOnlineGrant() {
         let store = makeStore()
         store.grant(for: .anthropic)
@@ -244,15 +246,15 @@ struct AIConsentStoreTests {
 
         store.setMode(.onDevice, activeProvider: .anthropic)
 
-        #expect(store.aiMode == .onDevice)
+        #expect(store.aiMode == .none)
         #expect(store.isAnyProviderGranted() == false, "switching to on-device must stop off-device traffic")
     }
 
     @Test("picking .online clears the on-device flag (mutual exclusion)")
     func onlineClearsOnDevice() {
         let store = makeStore()
-        store.setMode(.onDevice, activeProvider: .anthropic)
-        #expect(store.aiMode == .onDevice)
+        store.setOnDeviceEnabled(true) // a leftover 1.7.1 flag
+        #expect(store.aiMode == .none) // WO-171: never resolves .onDevice
 
         store.setMode(.online, activeProvider: .anthropic)
         store.grant(for: .anthropic)
@@ -289,16 +291,17 @@ struct AIConsentStoreTests {
         #expect(migrated.isOnDeviceEnabled == false)
     }
 
-    @Test("on-device flag persists across store re-instantiation (UI-pref survives restart)")
+    @Test("a stored on-device flag is retired on the next launch (WO-171)")
     func onDeviceFlagSurvivesRestart() {
         let suite = makeIsolatedDefaults()
         AIConsentStore(keychain: InMemoryKeychain(), defaults: suite)
-            .setMode(.onDevice, activeProvider: .unconfigured)
+            .setOnDeviceEnabled(true)
 
         let secondLaunch = AIConsentStore(keychain: InMemoryKeychain(), defaults: suite)
 
-        #expect(secondLaunch.aiMode == .onDevice)
-        #expect(secondLaunch.isOnDeviceEnabled)
+        #expect(secondLaunch.aiMode == .none)
+        #expect(secondLaunch.isOnDeviceEnabled == false)
+        #expect(secondLaunch.showsOnDeviceRetiredNotice)
     }
 
     // MARK: - Pending `.online` intent without a provider
@@ -436,7 +439,7 @@ struct AIConsentStoreBYOTests {
 
         store.setMode(.onDevice, activeProvider: .unconfigured)
         #expect(store.isAnyBYOKeyGranted() == false)
-        #expect(store.aiMode == .onDevice)
+        #expect(store.aiMode == .none) // WO-171: the on-device pick lands on .none
 
         store.grantBYO(for: .gemini)
         store.setMode(.none, activeProvider: .unconfigured)
@@ -529,11 +532,12 @@ struct AIConsentStoreRevisionTests {
     @Test("setMode(.onDevice) bumps revision so a reader re-routes")
     func setModeOnDeviceBumps() {
         let store = makeStore()
+        store.grant(for: .anthropic)
         let before = store.revision
         store.setMode(.onDevice, activeProvider: .unconfigured)
         #expect(store.revision > before)
-        // Sanity: the mode actually flipped (the resolution the body reads).
-        #expect(store.aiMode == .onDevice)
+        // WO-171: the pick resolves to "No assistant", and the reader re-routes.
+        #expect(store.aiMode == .none)
     }
 
     @Test("grant bumps revision (nested-consent Accept re-routes the surface)")

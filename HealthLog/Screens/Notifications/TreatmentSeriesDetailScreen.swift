@@ -90,8 +90,13 @@ struct TreatmentSeriesDetailScreen: View {
                     if let prescriber = series.prescriber?.displayName {
                         HLFactRow("series.prescriber", value: prescriber)
                     }
-                    if let condition = series.condition, let label = condition.label, !condition.redacted {
-                        HLFactRow("series.condition", value: label)
+                    // Every condition in the server's order; a redacted one
+                    // shows nothing, as before.
+                    let labels = series.conditions.compactMap(\.visibleLabel)
+                    if labels.count == 1 {
+                        HLFactRow("series.condition", value: labels[0])
+                    } else if labels.count > 1 {
+                        HLFactRow("Conditions", value: labels.formatted(.list(type: .and)))
                     }
                 }
                 if let note = series.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {

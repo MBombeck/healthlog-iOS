@@ -5,9 +5,9 @@ import Testing
 
 /// Server finding 27.11.: a new iPhone set up from the old one carried "relay
 /// on" in its restored `UserDefaults`, held no key and no sign-in, and the
-/// server had neither consent nor binding for its new device id. The consent
-/// belongs to the device that gave it: the restored "on" is taken back, the
-/// question comes again, and nothing is sent that nobody tapped there.
+/// server had neither consent nor binding for its new device id. #223:
+/// the restored "on" is the person's own choice, so the new device binds with
+/// a key of its own without asking; only a changed consent text asks again.
 extension PushRelayStoreTests {
     /// The same `UserDefaults` (a backup carries them), another Keychain
     /// (it carries no `ThisDeviceOnly` item).
@@ -55,10 +55,10 @@ extension PushRelayStoreTests {
         return capability
     }
 
-    // MARK: A new device from a backup
+    // MARK: A new device from a backup (#223: bound again, not asked)
 
-    @Test("backup on a new device: local on, server none: the question comes again, local off, nothing sent")
-    func backupOnNewDeviceAsksAgain() async throws {
+    @Test("backup on a new device: local on, server none: bound again with this device's own key, without asking")
+    func backupOnNewDeviceBindsAgain() async throws {
         let old = await oldDeviceWithEverythingOn()
         #expect(old.isOn)
         #expect(old.liveActivityUpdatesOn)
@@ -70,91 +70,84 @@ extension PushRelayStoreTests {
         #expect(restored.isOn, "the backup carried the flag")
         await restored.apply(offeredWithLiveActivity())
 
-        #expect(!restored.isOn)
-        #expect(!restored.liveActivityUpdatesOn)
-        #expect(!restored.needsReconnect, "the person is asked, not sent to Settings")
-        #expect(restored.asksRelayQuestion)
-        #expect(restored.notOnThisDevice)
-        #expect(!defaults.bool(forKey: "hl.pushRelay.acct.on"))
-        #expect(!defaults.bool(forKey: "hl.pushRelay.acct.liveActivityUpdates"))
+        #expect(restored.isOn)
+        #expect(restored.liveActivityUpdatesOn)
+        #expect(!restored.needsReconnect)
+        #expect(!restored.asksRelayQuestion, "the person is not asked again")
+        #expect(!restored.notOnThisDevice)
+        #expect(posts.value == 1, "the binding goes at once")
         #expect(restored.pushToStartToken == nil, "the other device's push-to-start token is not kept")
 
-        let body = restored.registrationFields(apnsTokenHex: apnsToken.relayHex)
-        #expect(body.relayConsent == nil, "no consent without a tap, and none to withdraw")
-        #expect(body.relayBinding == nil)
-        #expect(body.liveActivityConsent == nil)
-        #expect(body.liveActivityStart == nil)
-        #expect(body.relayStartedActivities.isEmpty)
-        #expect(RelayKeyring(store: newKeychain).bindingKey() == nil)
-
-        // The next launch still asks, with the sentence.
-        let relaunched = storeOnAnotherDevice(newKeychain)
-        await relaunched.apply(offeredWithLiveActivity())
-        #expect(relaunched.asksRelayQuestion)
-        #expect(relaunched.notOnThisDevice)
-
-        // "Turn on" on the new device is its own consent, with its own key.
-        await relaunched.turnOn(liveActivityUpdates: true)
-        #expect(relaunched.isOn)
-        #expect(!relaunched.notOnThisDevice)
-        let consented = relaunched.registrationFields(apnsTokenHex: apnsToken.relayHex)
-        #expect(consented.relayConsent?.granted == true)
-        let binding = try #require(consented.relayBinding)
+        let body = fields(restored)
+        #expect(body.relayConsent?.granted == true)
+        let binding = try #require(body.relayBinding)
         #expect(binding.statement.seq == 1)
-        #expect(Data(relayBase64URL: binding.bindingKey) != oldKey)
+        #expect(Data(relayBase64URL: binding.bindingKey) != oldKey, "a key made on this device")
+        #expect(RelayKeyring(store: newKeychain).bindingKey() != nil)
         // The old device is untouched: its key and its Keychain are its own.
         #expect(keyring.bindingKey()?.publicKey.rawRepresentation == oldKey)
+
+        // The server bound it: nothing more goes, also after a relaunch.
+        await restored.apply(offeredWithLiveActivity(consent: true, relayState: .bound, envelope: 1))
+        #expect(restored.isOn)
+        #expect(restored.registrationFields(apnsTokenHex: apnsToken.relayHex).relayBinding == nil)
+        let relaunched = storeOnAnotherDevice(newKeychain)
+        await relaunched.apply(offeredWithLiveActivity(consent: true, relayState: .bound, envelope: 1))
+        #expect(relaunched.isOn)
+        #expect(relaunched.registrationFields(apnsTokenHex: apnsToken.relayHex).relayBinding == nil)
     }
 
-    @Test("backup on a new device, server does not know the device yet: the same")
-    func backupOnNewDeviceWithoutDeviceBlock() async {
+    @Test("backup on a new device, server does not know the device yet: bound again the same way")
+    func backupOnNewDeviceWithoutDeviceBlock() async throws {
         _ = await oldDeviceWithEverythingOn()
         let posts = Counter()
         let restored = storeOnAnotherDevice(InMemoryKeychain(), reRegisterCount: posts)
         var capability = offeredWithLiveActivity()
         capability.device = nil
         await restored.apply(capability)
-        #expect(!restored.isOn)
-        #expect(restored.asksRelayQuestion)
-        #expect(restored.notOnThisDevice)
-        #expect(restored.registrationFields(apnsTokenHex: apnsToken.relayHex).relayConsent == nil)
+        #expect(restored.isOn)
+        #expect(!restored.asksRelayQuestion)
+        let body = fields(restored)
+        #expect(body.relayConsent?.granted == true)
+        #expect(try #require(body.relayBinding).statement.seq == 1)
     }
 
-    @Test("backup on a new device that an earlier build ran on: the consent it sent without a tap is withdrawn once")
-    func consentSentWithoutTapIsWithdrawn() async {
+    @Test("backup on a new device that an earlier build ran on: the consent the server holds without a binding gets one")
+    func consentWithoutBindingIsBound() async throws {
         _ = await oldDeviceWithEverythingOn()
         let posts = Counter()
         let restored = storeOnAnotherDevice(InMemoryKeychain(), reRegisterCount: posts)
         // Build 333 on the new device: `relayConsent.granted: true` went with
         // every registration, a binding never did.
         await restored.apply(offeredWithLiveActivity(consent: true, relayState: .none))
-        #expect(!restored.isOn)
-        #expect(posts.value == 1, "the withdrawal goes at once")
+        #expect(restored.isOn)
+        #expect(posts.value == 1)
+        // The same reading again before the registration landed: no second
+        // binding (the post it may cause carries the push key the server lacks).
+        await restored.apply(offeredWithLiveActivity(consent: true, relayState: .none))
         let body = fields(restored)
-        #expect(body.relayConsent?.granted == false)
-        #expect(body.relayBinding == nil)
-        #expect(restored.registrationFields(apnsTokenHex: apnsToken.relayHex).relayConsent == nil, "once")
-        // A server that still says "consented" is not answered a second time.
-        await restored.apply(offeredWithLiveActivity(consent: true, relayState: .none, envelope: 1))
-        #expect(posts.value == 1)
-        #expect(restored.registrationFields(apnsTokenHex: apnsToken.relayHex).relayConsent == nil)
-        // The server took it: the question is open.
-        await restored.apply(offeredWithLiveActivity(envelope: 1))
-        #expect(restored.asksRelayQuestion)
-        #expect(restored.notOnThisDevice)
-        #expect(posts.value == 1)
+        #expect(body.relayConsent?.granted == true, "nothing is withdrawn")
+        #expect(try #require(body.relayBinding).statement.seq == 1)
+        #expect(restored.registrationFields(apnsTokenHex: apnsToken.relayHex).relayBinding == nil, "once")
     }
 
-    @Test("Not now on the new device answers there; the sentence goes")
-    func notNowOnTheNewDevice() async {
+    @Test("backup on a new device under a consent text that changed since: asked again with the sentence, nothing sent")
+    func backupUnderChangedTextAsks() async {
         _ = await oldDeviceWithEverythingOn()
         let newKeychain = InMemoryKeychain()
         let restored = storeOnAnotherDevice(newKeychain)
-        await restored.apply(offeredWithLiveActivity())
+        var changed = offeredWithLiveActivity()
+        changed.consentTextVersion = "2026-12-b"
+        await restored.apply(changed)
+        #expect(!restored.isOn)
+        #expect(restored.asksRelayQuestion)
+        #expect(restored.notOnThisDevice)
+        #expect(restored.registrationFields(apnsTokenHex: apnsToken.relayHex).relayConsent == nil)
+        #expect(RelayKeyring(store: newKeychain).bindingKey() == nil)
+        // "Not now" there answers there; the sentence goes.
         restored.answerNotNow()
-        #expect(!restored.notOnThisDevice)
         let relaunched = storeOnAnotherDevice(newKeychain)
-        await relaunched.apply(offeredWithLiveActivity())
+        await relaunched.apply(changed)
         #expect(!relaunched.asksRelayQuestion)
         #expect(!relaunched.isOn)
         #expect(!relaunched.notOnThisDevice)
@@ -219,19 +212,26 @@ extension PushRelayStoreTests {
         #expect(relaunched.registrationFields(apnsTokenHex: apnsToken.relayHex).relayConsent?.granted == true)
     }
 
-    @Test("the same device whose binding the server lost stays on and offers Connect again, as before")
-    func sameDeviceServerLostBinding() async {
+    @Test("the same device whose binding the server lost stays on and binds again by itself (#223)")
+    func sameDeviceServerLostBinding() async throws {
         _ = await oldDeviceWithEverythingOn()
-        let relaunched = makeStore()
+        // Days later the server lost the binding.
+        clockBox.now = clockBox.now.addingTimeInterval(3 * 24 * 60 * 60)
+        let posts = Counter()
+        let relaunched = makeStore(reRegisterCount: posts)
         relaunched.liveActivityFeature = { true }
         await relaunched.apply(offeredWithLiveActivity(consent: false, relayState: .none))
         #expect(relaunched.isOn, "the key is here: the consent was given on this device")
-        #expect(relaunched.needsReconnect)
+        #expect(!relaunched.needsReconnect)
         #expect(!relaunched.notOnThisDevice)
+        #expect(posts.value == 1)
+        let body = fields(relaunched)
+        #expect(body.relayConsent?.granted == true)
+        #expect(try #require(body.relayBinding).statement.seq == 2, "the same key, the next seq")
     }
 
-    @Test("update path: turned on by an earlier build that never got to sign a binding, relaunched: asked again")
-    func turnedOnWithoutEverBinding() async {
+    @Test("update path: turned on by an earlier build that never got to sign a binding, relaunched: bound now")
+    func turnedOnWithoutEverBinding() async throws {
         // What `turnOn()` of 1.7.0 (333) left when no registration followed:
         // the flags, and a Keychain item without a binding key.
         defaults.set(true, forKey: "hl.pushRelay.acct.on")
@@ -239,9 +239,11 @@ extension PushRelayStoreTests {
         defaults.set("2026-11-a", forKey: "hl.pushRelay.acct.consentVersion")
         let store = makeStore()
         await store.apply(offered())
-        #expect(!store.isOn)
-        #expect(store.asksRelayQuestion)
-        #expect(store.registrationFields(apnsTokenHex: apnsToken.relayHex).relayConsent == nil)
+        #expect(store.isOn)
+        #expect(!store.asksRelayQuestion)
+        let body = store.registrationFields(apnsTokenHex: apnsToken.relayHex)
+        #expect(body.relayConsent?.granted == true)
+        #expect(try #require(body.relayBinding).statement.seq == 1)
     }
 
     @Test("Turn on makes the binding key at once, so a relaunch before the first registration stays on")

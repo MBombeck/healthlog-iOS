@@ -107,4 +107,15 @@ struct ReachabilityProbeGateTests {
         #expect(answers == [true, true, true])
         #expect(await box.calls == 1)
     }
+
+    /// The monitor's first delivery reports the network the launch's first
+    /// probe already ran on; voiding that verdict sent `GET /api/health` twice
+    /// on some cold launches (#204). A real change still re-probes.
+    @Test("only a changed path voids the verdict, never the first delivery or a repeat")
+    func onlyAChangedPathVoidsTheVerdict() {
+        #expect(!Reachability.invalidatesVerdict(previous: nil as String?, next: "wifi"))
+        #expect(!Reachability.invalidatesVerdict(previous: "wifi", next: "wifi"))
+        #expect(Reachability.invalidatesVerdict(previous: "wifi", next: "cellular"))
+        #expect(Reachability.invalidatesVerdict(previous: "wifi", next: "none"))
+    }
 }

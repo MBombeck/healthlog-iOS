@@ -92,10 +92,12 @@ struct AuthMeSnapshot {
 }
 
 /// **#204 — one request for identical reads on the wire at the same
-/// moment.** Two repositories read `GET /api/analytics?slice=summaries` as
-/// Insights opens (availability and the recovery family), each with its own
-/// decoder and cache row. A read that finds the same request already on the
-/// wire joins it and decodes its own projection from the same bytes; one that
+/// moment.** Two repositories read `GET /api/analytics?slice=summaries`
+/// (availability and the recovery family). They share one cache row, which
+/// keeps the opening of Insights to one read; this covers what the row
+/// cannot, a forced pull-to-refresh beside a plain read. A read that finds
+/// the same request already on the wire joins it and decodes its own
+/// projection from the same bytes; one that
 /// comes a moment later (``holdFor``) reads the answer that just landed. Any
 /// write drops both, so a read after a write never gets the answer from
 /// before it.

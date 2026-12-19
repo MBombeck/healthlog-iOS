@@ -75,6 +75,10 @@ let package = Package(
                 // plattform-frei. HealthKit-/Notification-/Passkey-/Spezi-
                 // Services sind bewusst NICHT gelistet (iOS-only).
                 "Services/AIConsentStore.swift",
+                // WO-171 — the store retires a stored on-device choice in its
+                // init; both files are Foundation-only.
+                "Services/AIConsentStore+OnDeviceRetirement.swift",
+                "Services/AI/OnDeviceHealthText.swift",
                 // v0.13 BYO — `AIConsentStore`/`AuthService` referenzieren
                 // `BYOProviderID` (Consent-Namespace) + `BYOKeyStore.wipeAll()`
                 // (Account-Delete-Pfad) + dessen Typed-Error. Alle drei sind
@@ -99,6 +103,8 @@ let package = Package(
                 "Services/APIClient+Pinning.swift",
                 "Services/APIClient+ServerVersion.swift",
                 "Services/APIClient+IssuesRefusal.swift",
+                "Services/APIClient+ModuleRoutes.swift",
+                "Services/ModuleRouteGate.swift",
                 // Phase 09 / plan 09-02 — `APIClientProtocol` names the
                 // file-backed upload request, so Core must compile it too.
                 "Services/APIFileUploadRequest.swift",

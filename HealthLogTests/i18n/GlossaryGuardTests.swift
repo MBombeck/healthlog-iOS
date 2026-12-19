@@ -216,7 +216,7 @@ struct GlossaryGuardTests {
         let context = try Self.loadWebGlossary()
         let concepts = try #require(context.glossary["concepts"] as? [[String: Any]])
         #expect(concepts.count >= 50, "web-glossary.json hat nur \(concepts.count) Konzepte")
-        #expect(Set(context.languages) == ["de", "en", "nl", "es", "ko"], "Sprachen: \(context.languages)")
+        #expect(Set(context.languages) == ["de", "en", "nl", "es", "ko", "ru"], "Sprachen: \(context.languages)")
     }
 
     @Test("Web-Glossar: kein abgelöstes Synonym in den App-Katalogen (Ausnahmen mit Grund)")

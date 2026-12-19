@@ -50,7 +50,7 @@ PACKAGES = {
     "C3": ["Insights", "Dashboard", "Charts", "Coach", "PersonalRecords",
            "Achievements", "Workouts", "Environment", "Nutrition", "Shared",
            "Onboarding", "LifeCircumstances", "Timeline"],
-    "C4": ["Mood", "Cycle", "Illness", "Seizures", "Labs", "Imaging", "Documents", "MentalHealth",
+    "C4": ["Mood", "Cycle", "Illness", "Seizures", "Labs", "Imaging", "Visits", "Vaccinations", "Documents", "MentalHealth",
            "Sharing", "DoctorReport"],
 }
 

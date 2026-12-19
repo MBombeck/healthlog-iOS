@@ -420,7 +420,8 @@ final class HealthKitOwnCopyLedger: Sendable {
                     let presentIDs = Set(present.map(\.uuid))
                     gone += wanted.filter { !presentIDs.contains($0) }
                     if !present.isEmpty {
-                        try await store.delete(present)
+                        // The demonstration never writes to Apple Health.
+                        if !DemoMode.isActive { try await store.delete(present) }
                     }
                     gone += presentIDs
                 } catch let error as HKError where error.code == .errorNoData {

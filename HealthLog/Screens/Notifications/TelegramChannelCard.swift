@@ -26,7 +26,9 @@ struct TelegramChannelCard: View {
         HLCard("notifications.telegram.title") {
             HLSettingsToggleRow(
                 title: "notifications.telegram.enable",
-                description: nil,
+                // Server 1.51: the one line when Telegram cannot reach this
+                // server and the channel runs send only.
+                description: enabled && store.showsTelegramSendOnly ? "notifications.telegram.sendOnly" : nil,
                 isOn: $enabled,
                 accessibilityID: "notifications.telegram.enableToggle"
             )
@@ -86,9 +88,9 @@ struct TelegramChannelCard: View {
                 testOkRow
             }
 
-            if let error = store.telegramError {
+            if let error = store.telegramErrorText {
                 // Generic copy for 5xx; never raw server text.
-                Text(error.userFacingDescription)
+                Text(error)
                     .hlText(.rowStatus, status: HLColor.statusBad)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("notifications.telegram.error")
@@ -156,6 +158,8 @@ struct TelegramChannelCard: View {
     }
 
     private func save() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         let token = botTokenDraft.trimmingCharacters(in: .whitespaces)
         let chat = chatId.trimmingCharacters(in: .whitespaces)
         await store.saveTelegram(

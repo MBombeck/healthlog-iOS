@@ -13,6 +13,8 @@ struct GLP1DetailStack: View {
     let sideEffectsStore: SideEffectsLogbookStore
     let penInventoryStore: PenInventoryStore
     let injectionSiteStore: InjectionSiteStore
+    /// The medication, for the sites the body map offers.
+    let medication: Medication
     let catalogPrefill: PenInventoryPrefill
 
     /// The open add sheet. It hangs on this stack, not on a section: the first
@@ -41,7 +43,7 @@ struct GLP1DetailStack: View {
                 HLSectionHeader("glp1.add.section.label", rank: .area)
                 addCard(titrationEmpty: titrationEmpty, sideEffectsEmpty: sideEffectsEmpty, pensEmpty: pensEmpty)
             }
-            InjectionSitePicker(store: injectionSiteStore)
+            InjectionSitePicker(store: injectionSiteStore, medication: medication)
         }
         .sheet(item: $addSheet) { sheet in
             addSheetContent(sheet)

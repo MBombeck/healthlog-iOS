@@ -329,4 +329,71 @@ struct NotificationServicesStoreTests {
         let redacted = LogSanitizer.redact(line)
         #expect(!redacted.contains(token), "raw ntfy token must never survive redaction")
     }
+
+    // MARK: - Send only (server 1.51, HealthLog#2091)
+
+    @Test("telegram GET carries webhook: active, unreachable, null, absent, unknown")
+    func decodeTelegramWebhook() throws {
+        func webhook(_ json: String) throws -> TelegramWebhookState? {
+            try JSONDecoder.hlDefault.decode(TelegramConfig.self, from: Data(json.utf8)).webhook
+        }
+        #expect(try webhook(#"{ "enabled": true, "hasBotToken": true, "chatId": "1", "webhook": "active" }"#) == .active)
+        #expect(try webhook(#"{ "enabled": true, "hasBotToken": true, "chatId": "1", "webhook": "unreachable" }"#) == .unreachable)
+        #expect(try webhook(#"{ "enabled": false, "hasBotToken": false, "chatId": null, "webhook": null }"#) == nil)
+        #expect(try webhook(#"{ "enabled": true, "hasBotToken": true, "chatId": "1" }"#) == nil)
+        // A state a later server adds must not break the card.
+        #expect(try webhook(#"{ "enabled": true, "hasBotToken": true, "chatId": "1", "webhook": "pending" }"#) == nil)
+    }
+
+    @Test("update path: a config stored before the field existed still decodes and round-trips")
+    func telegramConfigWithoutWebhookRoundTrips() throws {
+        // What a pre-1.51 build encoded: no `webhook` key at all.
+        let old = Data(#"{"enabled":true,"hasBotToken":true,"chatId":"987654321"}"#.utf8)
+        let decoded = try JSONDecoder.hlDefault.decode(TelegramConfig.self, from: old)
+        #expect(decoded == TelegramConfig(enabled: true, hasBotToken: true, chatId: "987654321"))
+        #expect(decoded.isSendOnly == false)
+
+        let unreachable = TelegramConfig(enabled: true, hasBotToken: true, chatId: "1", webhook: .unreachable)
+        let again = try JSONDecoder.hlDefault.decode(TelegramConfig.self, from: JSONEncoder().encode(unreachable))
+        #expect(again == unreachable)
+        let empty = try JSONSerialization.jsonObject(with: JSONEncoder().encode(TelegramConfig.empty)) as? [String: Any]
+        #expect(empty?["webhook"] == nil, "no field is written while there is no state")
+    }
+
+    @Test("the send-only line shows only while the webhook is unreachable", arguments: [
+        (TelegramWebhookState?.some(.unreachable), true),
+        (TelegramWebhookState?.some(.active), false),
+        (TelegramWebhookState?.none, false)
+    ])
+    func sendOnlyLineOnlyWhenUnreachable(state: TelegramWebhookState?, shows: Bool) async {
+        let (store, capture) = makeStore()
+        capture.telegram = TelegramConfig(enabled: true, hasBotToken: true, chatId: "1", webhook: state)
+        #expect(store.showsTelegramSendOnly == false, "nothing before the config loads")
+        await store.load()
+        #expect(store.showsTelegramSendOnly == shows)
+    }
+
+    @Test("a refused enable with telegram.webhook.invalidToken shows its own sentence")
+    func invalidTokenMapped() async {
+        let (store, capture) = makeStore()
+        await store.load()
+        capture.errorOnNextVoid = .server(
+            status: 422,
+            code: "telegram.webhook.invalidToken",
+            message: "Telegram does not accept the bot token, so check it in BotFather."
+        )
+        await store.saveTelegram(enabled: true, botToken: nil, chatId: "1")
+        let expected = String(localized: "notifications.telegram.error.invalidToken")
+        #expect(expected != "notifications.telegram.error.invalidToken", "the catalog carries the sentence")
+        #expect(store.telegramErrorText == expected)
+    }
+
+    @Test("other Telegram refusals keep their usual wording")
+    func otherTelegramRefusalsUnchanged() {
+        let missing = HLError.server(status: 422, code: "telegram.credentials.missing", message: "Bot token and chat ID are required.")
+        #expect(TelegramErrorWording.sentence(for: missing) == missing.userFacingDescription)
+        let old = HLError.server(status: 422, code: "telegram.webhook.notHttps", message: "Telegram needs an HTTPS address in APP_URL.")
+        #expect(TelegramErrorWording.sentence(for: old) == old.userFacingDescription)
+        #expect(TelegramErrorWording.sentence(for: .offline) == HLError.offline.userFacingDescription)
+    }
 }

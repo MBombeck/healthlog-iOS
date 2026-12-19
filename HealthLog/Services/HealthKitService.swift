@@ -210,7 +210,13 @@ import Foundation
         }
 
         public func requestAuthorization(read: Set<HKObjectType>, write: Set<HKSampleType>) async throws {
-            try await store.requestAuthorization(toShare: write, read: read)
+            // The demonstration asks Apple Health for nothing.
+            guard !DemoMode.isActive else { return }
+            // #1741: a child type never reaches HealthKit without its parent.
+            try await store.requestAuthorization(
+                toShare: HealthKitParentTypes.closing(write),
+                read: HealthKitParentTypes.closing(read)
+            )
             await noteReadingAnswered()
         }
 
@@ -306,7 +312,8 @@ import Foundation
                 associations: MoodStateOfMindMapping.associations(forTags: entry.tags),
                 metadata: metadata
             )
-            try await store.save(sample)
+            // The demonstration never writes to Apple Health.
+            if !DemoMode.isActive { try await store.save(sample) }
         }
 
         /// Request read+share auth for State of Mind
@@ -320,8 +327,13 @@ import Foundation
         /// silently no-ops (`HKErrorAuthorizationDenied` swallowed by `try?` in
         /// `MoodStore`), which is why it is asked for at all.
         public func requestMoodAuthorization() async throws {
+            // The demonstration asks Apple Health for nothing.
+            guard !DemoMode.isActive else { return }
             let type = HKObjectType.stateOfMindType()
-            try await store.requestAuthorization(toShare: [type], read: [type])
+            try await store.requestAuthorization(
+                toShare: HealthKitParentTypes.closing([type]),
+                read: HealthKitParentTypes.closing([type])
+            )
         }
 
         /// Owns the State-of-Mind import observer so its

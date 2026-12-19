@@ -47,6 +47,44 @@ public actor SeizuresRepository {
         return try await api.send(request)
     }
 
+    /// The longest period one diary read may span (the server allows three
+    /// years); kept a day short so leap years never tip it over.
+    public nonisolated static let maxDiarySpanDays = 3 * 365
+
+    /// `GET /api/seizures/events/{id}` (server 1.50, feature key
+    /// `seizures.event-read`): one seizure wherever it lies in time. `nil`
+    /// when the server answers 404. Ask only while the key is reported.
+    public func event(id: String) async throws -> SeizureEventDTO? {
+        let request: APIRequest<SeizureEventRead> = .get("/api/seizures/events/\(Self.escaped(id))")
+        do {
+            return try await api.send(request).event
+        } catch {
+            if case let HLError.server(status, _, _) = error, status == 404 { return nil }
+            throw error
+        }
+    }
+
+    /// The answer of the single read. Until the server's shape is published
+    /// (healthlog-ios-#203) it is read as the diary's own event object,
+    /// also when it comes wrapped as `{"event": {...}}`.
+    struct SeizureEventRead: Decodable, Sendable {
+        let event: SeizureEventDTO
+
+        private enum CodingKeys: String, CodingKey {
+            case event
+        }
+
+        init(from decoder: Decoder) throws {
+            if let c = try? decoder.container(keyedBy: CodingKeys.self),
+               let wrapped = try? c.decode(SeizureEventDTO.self, forKey: .event)
+            {
+                event = wrapped
+            } else {
+                event = try SeizureEventDTO(from: decoder)
+            }
+        }
+    }
+
     // MARK: - Events
 
     public func createEvent(_ body: SeizureEventWrite, idempotencyKey: IdempotencyKey) async throws -> SeizureEventDTO {

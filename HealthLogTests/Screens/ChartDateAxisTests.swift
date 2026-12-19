@@ -65,11 +65,41 @@ struct ChartDateAxisTests {
         #expect(ChartDateAxis.ticks(from: start, to: start, calendar: calendar).isEmpty, "one reading: no axis labels")
     }
 
-    @Test("edge labels of a two-label category axis start and end at their columns")
-    func edgeLabelsStayInside() {
-        #expect(ChartDateAxis.labelAnchor(index: 0, count: 2) == .topLeading)
-        #expect(ChartDateAxis.labelAnchor(index: 1, count: 2) == .topTrailing)
-        #expect(ChartDateAxis.labelAnchor(index: 0, count: 1) == .top, "a single label stays centred")
+    /// The server's 30 nights, 1 to 30 Nov 2026, each with a few stages.
+    private var thirtyNights: [SleepStageNight] {
+        (1 ... 30).map { day in
+            SleepStageNight(dayKey: String(format: "2026-11-%02d", day), stages: [.deep: 60, .rem: 90, .core: 240])
+        }
+    }
+
+    /// TestFlight 1.7.2 (346): at M the stage composition card printed a date
+    /// under every one of its 22 columns, one unreadable band. It now takes
+    /// the app's date axis: weekly ticks on Mondays at M (and at 6M, J and
+    /// All, which show the same 30 nights), every other day at W, none for a
+    /// single night, never more than four.
+    @Test("the sleep stage card labels its nights by the date-axis rule", arguments: HLTimeRange.allCases)
+    func sleepStageCardLabels(range: HLTimeRange) throws {
+        let count = SleepStageCompositionCard.nightCount(forRangeDays: range.days)
+        let nights = SleepStageComposition.trailing(thirtyNights, days: count)
+        let dates = SleepStageCompositionCard.dated(nights, calendar: calendar).map(\.date)
+        #expect(dates.count == count, "every night has a column")
+        let first = try #require(dates.first)
+        let last = try #require(dates.last)
+        let ticks = ChartDateAxis.ticks(from: first, to: last, calendar: calendar)
+        let step = ChartDateAxis.step(forSpan: last.timeIntervalSince(first))
+        switch range {
+        case .day:
+            #expect(ticks.isEmpty, "one column, no axis labels")
+        case .week:
+            #expect(step == .init(component: .day, value: 2))
+            #expect((2 ... 3).contains(ticks.count))
+        case .month, .sixMonths, .year, .all:
+            #expect(step == .init(component: .weekOfYear, value: 1))
+            #expect((3 ... 4).contains(ticks.count))
+            #expect(ticks.allSatisfy { calendar.component(.weekday, from: $0) == 2 }, "Mondays")
+        }
+        #expect(ticks.count <= 4)
+        #expect(ticks.allSatisfy { dates.contains($0) }, "each label stands under a column")
     }
 
     @Test("cycle starts read as dates, not as ISO keys")

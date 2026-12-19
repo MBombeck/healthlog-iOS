@@ -259,6 +259,20 @@ public struct DocumentUploadOutcome: Sendable, Equatable {
     }
 }
 
+/// A file a caller stored: the id it now has in the vault, and whether this
+/// upload made it. `isNew` is `false` for a same-bytes re-upload and a `409
+/// duplicateExists`: the document was there before, so a caller that later
+/// throws its upload away must leave it alone.
+public struct DocumentStoredFile: Sendable, Equatable {
+    public let id: String
+    public let isNew: Bool
+
+    public init(id: String, isNew: Bool) {
+        self.id = id
+        self.isNew = isNew
+    }
+}
+
 // MARK: - DocumentOperationError (what a document operation can refuse on)
 
 /// The user-facing classification of any document operation failure.

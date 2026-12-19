@@ -86,11 +86,14 @@ struct DashboardHeroItemKindsPutTests {
             "upcoming_visit",
             // `ASK_ONLY_CATEGORIES`, appended in `HERO_ITEM_KINDS` (server 1.50,
             // PR #1669): the switch of the feature offers, no rail kind.
-            "feature_offer"
+            "feature_offer",
+            // The second ask-only category (server 1.51, PR #2047): the
+            // switch of the ask for a rating of last night.
+            "sleep_rating"
         ])
-        #expect(HeroItemKind.maxSelected == 10)
+        #expect(HeroItemKind.maxSelected == 11)
         // The "Worth a look" picker keeps its eight rows.
-        #expect(HeroItemKind.railKinds == Array(HeroItemKind.allCases.dropLast(2)))
+        #expect(HeroItemKind.railKinds == Array(HeroItemKind.allCases.dropLast(3)))
         #expect(DailyPriorityItem.Kind(rawValue: HeroItemKind.featureOffer.rawValue) == nil)
         // Every kind the Today rail can RENDER must also be configurable here —
         // otherwise a user could see an item type they have no way to switch off.

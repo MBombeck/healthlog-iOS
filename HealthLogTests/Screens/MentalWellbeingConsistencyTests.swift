@@ -15,21 +15,31 @@ import Testing
 /// attribution is a **licence obligation** — WHO-5 is CC BY-NC-SA 3.0 IGO, SCI
 /// is CC BY-NC — not decoration, and it is one of the few things on this screen
 /// that may not be shortened, moved to a switch, or deleted for tidiness. It
-/// already lives in the detail sheet, which is why the popover *can* go; the pin
-/// below is what makes sure it goes on living there.
+/// lived in the detail sheet, which is why the popover *could* go; since the
+/// sheet gave way to the start page (13 Dec 2026) it stands on the start page
+/// in front of every check-in and under every result. The pin below is what
+/// makes sure it goes on living there.
 @Suite("G3–G6 — Seelisches Wohlbefinden, in einer Sprache mit dem Rest")
 struct MentalWellbeingConsistencyTests {
-    private static let screen = "HealthLog/Screens/MentalHealth/MentalWellbeingScreen.swift"
+    private static let attribution = "HealthLog/Screens/MentalHealth/MentalWellbeingIntro.swift"
+    private static let result = "HealthLog/Screens/MentalHealth/MentalWellbeingResult.swift"
 
     // MARK: - 1. The licence obligation (GREEN now, GREEN forever)
 
-    @Test("Die WHO-5-/SCI-Zuschreibung steht im Detail-Sheet — und bleibt dort")
+    @Test("Die WHO-5-/SCI-Zuschreibung steht auf Startseite und Ergebnis und bleibt dort")
     func attributionSurvivesInTheDetailSheet() throws {
-        let source = try Phase8SourceScan.stripped(Self.screen)
+        let source = try Phase8SourceScan.stripped(Self.attribution)
+        let result = try Phase8SourceScan.stripped(Self.result)
 
         var violations: [String] = []
-        if !source.contains("instrument.attribution") {
-            violations.append("the detail sheet no longer renders instrument.attribution")
+        if !source.contains("Text(instrument.attribution)") {
+            violations.append("MentalWellbeingAttribution no longer renders instrument.attribution")
+        }
+        if !source.contains("MentalWellbeingAttribution(instrument: instrument)") {
+            violations.append("the start page no longer carries the attribution")
+        }
+        if !result.contains("MentalWellbeingAttribution(instrument: result.instrument)") {
+            violations.append("the result no longer carries the attribution")
         }
         // The values themselves, so a refactor that keeps the call site but
         // empties the text is caught too.
@@ -47,7 +57,7 @@ struct MentalWellbeingConsistencyTests {
             violations.isEmpty,
             """
             License obligation (CC BY-NC-SA): the WHO-5 attribution must survive any UI cleanup. \
-            G5 removed the popover copy; this sheet is now the only carrier.
+            G5 removed the popover copy; the start page and the result carry it.
 
             WHO-5 is licensed CC BY-NC-SA 3.0 IGO and SCI CC BY-NC. The attribution is a \
             CONDITION of using the instruments, not a courtesy — an app that ships the \

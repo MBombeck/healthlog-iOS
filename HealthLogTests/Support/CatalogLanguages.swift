@@ -20,6 +20,18 @@ enum CatalogLanguages {
         languages(withStatus: ["required", "pending"])
     }
 
+    /// Listed languages the server has no questionnaire wording modules for
+    /// (`src/lib/mental-health/wording/<instrument>/<language>.ts`). They ship
+    /// no `questionnaire-wording.<language>.json`, and the screener reads the
+    /// English original, as the server does. Remove a language here once
+    /// `sync-questionnaire-wording.py` writes its file.
+    static let withoutServerWording: Set<String> = ["zh-Hans"]
+
+    /// The listed languages that carry a questionnaire wording file.
+    static var questionnaire: [AppLanguage] {
+        listed.filter { !withoutServerWording.contains($0) }.compactMap(AppLanguage.init(rawValue:))
+    }
+
     /// The raw list, for the consistency check against ``AppLanguage``.
     static var statusByLanguage: [String: String] {
         let url = URL(fileURLWithPath: #filePath)

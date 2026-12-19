@@ -138,7 +138,10 @@ struct HLDateFormatTests {
         }
     }
 
-    @Test("German, English, Dutch and Spanish keep their pinned locales for all styles", arguments: [AppLanguage.de, .en, .nl, .es])
+    @Test(
+        "German, English, Dutch, Spanish and Russian keep their pinned locales for all styles",
+        arguments: [AppLanguage.de, .en, .nl, .es, .ru]
+    )
     func existingLanguagesKeepPinnedLocales(_ language: AppLanguage) throws {
         let suite = "HLDateFormatTests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -149,6 +152,10 @@ struct HLDateFormatTests {
         case .nl: Locale(identifier: "nl_NL")
         case .ko: Locale(identifier: "en_GB")
         case .es: Locale(identifier: "es_ES")
+        case .ru: Locale(identifier: "ru_RU")
+        // Chinese is year first like Korean, so its DMY locale is the numeric
+        // stand-in `en_GB` too (see AppLanguage.dayMonthYearLocale).
+        case .zhHans: Locale(identifier: "en_GB")
         }
         AppLanguage.$pinned.withValue(language) {
             let locales = [dayFirst, Locale(identifier: "en_US"), Locale(identifier: "en_CA")]

@@ -58,8 +58,8 @@ enum MedicationReminderWords {
     /// What to say for `medication`, or `nil` when the section shows nothing:
     /// as needed, kept as a record, paused or ended, or no dose time at all.
     static func summary(for medication: Medication, currentDose: ComplianceCurrentDose?) -> Summary? {
-        guard !medication.asNeeded, medication.tracksIntake, medication.active,
-              !medication.hasEndedCourseNow, medication.courseStatus != .ended else { return nil }
+        guard !medication.asNeeded, medication.tracksIntake, medication.countsAsActive,
+              !medication.hasEndedCourseNow else { return nil }
         let times = Array(Set(slotMinutes(of: medication.schedule))).sorted()
         guard !times.isEmpty else { return nil }
         if medication.autoMarkTaken == true { return .autoRecorded }

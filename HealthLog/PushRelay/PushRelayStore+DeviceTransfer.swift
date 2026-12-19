@@ -10,10 +10,14 @@ import Foundation
 // the relay as on and sent `relayConsent.granted: true` with every
 // registration, although nobody had tapped "Turn on" there.
 //
-// The consent belongs to the device that gave it. What tells the two apart
-// is the binding key: it is made by the first binding statement, it stays
-// when the relay goes off, and it never leaves the device. "On" without it
-// was not answered here. Then the local state goes back to "never asked", a
+// What tells the two apart is the binding key: it is made by the first
+// binding statement, it stays when the relay goes off, and it never leaves
+// the device. "On" without it was not answered here.
+//
+// #223: the "on" is still the person's own choice for this account, so
+// the new device binds with a key of its own and the relay keeps working
+// without asking again (``resumeRestoredConsent(_:)``). Only when the consent
+// text changed since does the local state go back to "never asked", a
 // consent the server may already hold for this device is withdrawn, and the
 // question comes again with one sentence that says why.
 
@@ -72,6 +76,10 @@ extension PushRelayStore {
         if isOn, let state = next.device?.relayState, state != .none { return false }
         let serverHolds = next.device.map { $0.consent || $0.relayState != .none } ?? false
         if isOn {
+            // #223: the person's "on" came with the backup. Under the text
+            // they accepted it binds again with this device's own key, without
+            // asking; only a changed text asks.
+            if resumeRestoredConsent(next) { return true }
             forgetConsentOfAnotherDevice()
             // The stored push-to-start token may be the other device's.
             pushToStartToken = currentPushToStartToken?()

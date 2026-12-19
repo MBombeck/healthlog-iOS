@@ -308,8 +308,8 @@ struct MDRSafetyFilterExemptionsTests {
     @Test("the matrix neither grew nor shrank")
     func matrixSizeUnchanged() {
         #expect(
-            MDRSafetyFilter.patternCount == 91,
-            "22 + 2 (R21) + 1 (R23) + 19 Dutch twins (nl) + 19 Korean twins + 5 Korean red-team rows (ko) + 19 Spanish twins + 4 Spanish rows (es)"
+            MDRSafetyFilter.patternCount == 114,
+            "22 + 2 (R21) + 1 (R23) + 19 Dutch twins (nl) + 19 Korean twins + 5 Korean red-team rows (ko) + 19 Spanish twins + 4 Spanish rows (es) + 23 Russian rows (ru)"
         )
     }
 

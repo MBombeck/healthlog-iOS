@@ -158,6 +158,12 @@ public struct MedicationWireDTO: Codable, Sendable, Identifiable, Hashable {
     /// eight). The effective set the picker offers is this minus the
     /// user-level global deny-list.
     public let allowedInjectionSites: [String]?
+    /// **`offeredInjectionSites` (#212, server v1.50).** The sites the
+    /// picker may offer, already resolved by the server: the allow-list (all
+    /// eight when empty) minus the global exclusions, empty when the
+    /// medication is no injection or tracking is off. `nil` from an older
+    /// server. Unlike `allowedInjectionSites`, empty means "offer nothing".
+    public var offeredInjectionSites: [String]?
 
     // MARK: - v1.28 — Apple Health mirror provenance
 
@@ -377,6 +383,11 @@ public struct Medication: Codable, Sendable, Identifiable, Hashable {
     /// cases (decoded from the server enum strings). Empty = no restriction
     /// (all eight). Combined with the user deny-list to form the effective set.
     public let allowedInjectionSites: [InjectionSite]
+    /// The server's resolved offer (#212); `nil` from a server or cache
+    /// blob that predates it. When present it is the only source for the
+    /// picker, and empty means nothing is offered. Read through
+    /// ``offeredInjectionSites(globalExcluded:)``.
+    public var offeredInjectionSites: [InjectionSite]?
 
     // MARK: - v1.28 — Apple Health mirror provenance
 
@@ -517,8 +528,22 @@ public struct Medication: Codable, Sendable, Identifiable, Hashable {
     /// default; the explicit `trackInjectionSites` toggle still gates the
     /// non-GLP-1 injectables (insulin / B12 / methotrexate).
     public var injectionSiteCaptureEnabled: Bool {
+        // A server that resolves the offer (#212) decides alone: the
+        // picker shows only when it offers at least one site.
+        if let offered = offeredInjectionSites { return !offered.isEmpty }
         guard isInjection else { return false }
         return treatmentClass?.uppercased() == "GLP1" || trackInjectionSites
+    }
+
+    /// The sites the picker offers. The server's resolved
+    /// ``offeredInjectionSites`` when it sent one (empty = nothing); against
+    /// an older server the local derivation: the allow-list (all eight when
+    /// empty) minus the global exclusions.
+    public func offeredInjectionSites(globalExcluded: [InjectionSite]) -> [InjectionSite] {
+        offeredInjectionSites ?? InjectionSiteEffectiveSet.effective(
+            allowed: allowedInjectionSites,
+            globalExcluded: globalExcluded
+        )
     }
 
     /// **v1.16.10/.12.** Units one dose consumes, defaulting to 1.0 when the

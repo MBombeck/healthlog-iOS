@@ -326,7 +326,7 @@ public actor OutboxReplayService {
              .deleteIllnessEpisode,
              .restoreIllnessEpisode,
              .resolveIllnessEpisode,
-             .upsertIllnessDayLog:
+             .upsertIllnessDayLog, .createSymptomEvent:
             try await dispatchIllness(op)
         case .createAllergy,
              .updateAllergy,

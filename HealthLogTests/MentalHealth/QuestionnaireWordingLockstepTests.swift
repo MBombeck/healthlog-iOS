@@ -3,25 +3,37 @@ import Foundation
 @testable import HealthLog
 import Testing
 
+/// The languages the bundle lists and the server has wording for, so the ones
+/// that need a wording file.
+private let questionnaireLanguages: [AppLanguage] = CatalogLanguages.questionnaire
+
 /// **The questionnaire text is the server's, byte for byte.**
 ///
-/// `scripts/l10n/sync-questionnaire-wording.py --server-ref v1.46.6` copies the
+/// `scripts/l10n/sync-questionnaire-wording.py --server-ref v1.50.0` copies the
 /// PHQ-9, GAD-7, WHO-5 and SCI wording from the server modules into one file
 /// per ``AppLanguage``. The hashes below pin those files: a hand edit, a
 /// formatter pass or a half-run generator fails here. After a deliberate new
 /// server tag, run the script and paste the hashes it prints.
-@Suite("Questionnaire wording lockstep (server v1.46.6)")
+///
+/// The files are held for every language the bundle lists in
+/// `scripts/l10n/languages.json`, `required` or `pending`. A code language
+/// that is in neither list yet ships no file and no interface. A listed
+/// language without server modules (`zh-Hans`,
+/// ``CatalogLanguages/withoutServerWording``) ships no file either and reads
+/// the English original.
+@Suite("Questionnaire wording lockstep (server v1.50.0)")
 struct QuestionnaireWordingLockstepTests {
     /// SHA-256 of `HealthLog/Resources/Questionnaires/questionnaire-wording.<lang>.json`.
     static let pinnedSHA256: [AppLanguage: String] = [
-        .de: "1900e03bf14d7a890c23bdc06c70f41cecccf4694a553d55099f9e38fa81828d",
-        .en: "42bac75d75fcb57ed0276666a27740e1dcaa471f640654586765807bfef405c2",
-        .nl: "06bf378da96d1b1cd442e55a05e3aad70edf60ae42415c243c9e3ed26051e5c6",
-        .ko: "90f7ecaa8553ea1b3d2fc547174df1c330505c6546c078dbca3b5b2ecd980ae3",
-        .es: "7999954117678524abe33209fc98ee77977a11efc42345428370de6d8904bdc1"
+        .de: "aafaa9bc0fbe4b2c81324ea6640afc2dbccea51c19b526877d2057aaec1ca5aa",
+        .en: "b6cafd38fea5e91ee665f5861ca75c39347f25bc28c9d042dadf8759aed160da",
+        .nl: "c0c708a01a386d9e09f099d4f7daf636797a168a6e35d8928b82c513b9083b3e",
+        .ko: "a80db42d7f974c4f630be557e6eed54fc38ed136e25c664b35a03bda49911231",
+        .es: "ed4a09189890259fbc981169bca4dcf11a6df2ad4a0a3cc014fa5c69c729d11c",
+        .ru: "c77baaadf897ca45272f65f5d34d42a90930f76492fd71d8df013a8b7e021dd8"
     ]
 
-    @Test("Every interface language has a pinned file, and the file is what the generator wrote", arguments: AppLanguage.allCases)
+    @Test("Every interface language has a pinned file, and the file is what the generator wrote", arguments: questionnaireLanguages)
     func fileMatchesPinnedHash(language: AppLanguage) throws {
         let pinned = try #require(Self.pinnedSHA256[language], "no pinned hash for \(language)")
         let data = try Data(contentsOf: Self.repoFile(language))
@@ -29,7 +41,7 @@ struct QuestionnaireWordingLockstepTests {
         #expect(digest == pinned, "questionnaire-wording.\(language.rawValue).json differs from the generated file")
     }
 
-    @Test("The app bundle carries the same file for every interface language", arguments: AppLanguage.allCases)
+    @Test("The app bundle carries the same file for every interface language", arguments: questionnaireLanguages)
     func bundleCarriesTheFile(language: AppLanguage) throws {
         let bundled = try #require(
             Bundle.main.url(forResource: QuestionnaireWordingCatalog.resourceName(for: language), withExtension: "json"),
@@ -44,7 +56,7 @@ struct QuestionnaireWordingLockstepTests {
 
     @Test(
         "Each instrument's text has the shape the scoring expects",
-        arguments: AppLanguage.allCases,
+        arguments: questionnaireLanguages,
         MentalHealthInstrument.allCases
     )
     func shapeMatchesInstrument(language: AppLanguage, instrument: MentalHealthInstrument) throws {
@@ -68,14 +80,16 @@ struct QuestionnaireWordingLockstepTests {
         #expect(wording.validated == (wording.source != nil))
     }
 
-    /// Server v1.46.6: every instrument has a validated text in German, English
+    /// Server v1.50.0: every instrument has a validated text in German, English
     /// and Dutch except the SCI, whose only validated text is the English
-    /// original.
-    @Test("Validated where the server says so, and nowhere else", arguments: AppLanguage.allCases)
+    /// original. Russian is HealthLog's own working translation in all four
+    /// instruments (the server's ru modules say `validated: false`), so it
+    /// offers the English original like the SCI does.
+    @Test("Validated where the server says so, and nowhere else", arguments: questionnaireLanguages)
     func validationFlags(language: AppLanguage) throws {
         for instrument in MentalHealthInstrument.allCases {
             let wording = try #require(QuestionnaireWordingCatalog.wording(for: instrument, language: language))
-            let expected = instrument != .sci || language == .en
+            let expected = language == .ru ? false : (instrument != .sci || language == .en)
             #expect(wording.validated == expected, "\(instrument) in \(language)")
         }
     }
@@ -106,7 +120,7 @@ struct QuestionnaireWordingLockstepTests {
         #expect(changes.contains { $0["instrument"] == "PHQ9" && $0["field"] == "items[5]" && $0["shown"] == "uzelf, of het" })
     }
 
-    @Test("No visible text carries a character the punctuation gate forbids", arguments: AppLanguage.allCases)
+    @Test("No visible text carries a character the punctuation gate forbids", arguments: questionnaireLanguages)
     func noForbiddenPunctuation(language: AppLanguage) throws {
         let forbidden: Set<Character> = ["\u{00B7}", "\u{2014}", "\u{2013}", "\u{2192}", "\u{2022}"]
         for instrument in MentalHealthInstrument.allCases {
@@ -118,6 +132,20 @@ struct QuestionnaireWordingLockstepTests {
             }
             for text in texts {
                 #expect(!text.contains { forbidden.contains($0) }, "\(instrument)/\(language): \(text)")
+            }
+        }
+    }
+
+    @Test("A listed language without server wording ships no file and reads the English original")
+    func languagesWithoutServerWordingReadEnglish() {
+        for language in CatalogLanguages.withoutServerWording.compactMap(AppLanguage.init(rawValue:)) {
+            #expect(
+                !FileManager.default.fileExists(atPath: Self.repoFile(language).path),
+                "\(language): server has no wording, yet a file exists"
+            )
+            for instrument in MentalHealthInstrument.allCases {
+                #expect(instrument.wording(in: language) == nil, "\(instrument)/\(language)")
+                #expect(instrument.wording(in: .en) != nil, "\(instrument): no English original to fall back to")
             }
         }
     }

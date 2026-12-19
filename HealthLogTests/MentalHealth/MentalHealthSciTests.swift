@@ -278,7 +278,7 @@ struct MentalHealthSciLocalisationTests {
     @Test("No Swift source carries questionnaire wording — it lives only in the bundled server files")
     func itemWordingIsNotHardcodedInSource() throws {
         var phrases: [String] = []
-        for language in AppLanguage.allCases {
+        for language in CatalogLanguages.questionnaire {
             for instrument in MentalHealthInstrument.allCases {
                 phrases += try #require(instrument.wording(in: language)).items
             }

@@ -1,8 +1,14 @@
 import SwiftUI
 
-/// Opt-in mental-health self-checks beside mood tracking. The landing stays
-/// neutral: four instrument cards, with history available only in a deliberate
-/// per-instrument detail sheet.
+/// Opt-in mental-health self-checks beside mood tracking.
+///
+/// The overview holds four neutral instrument cards: when each was last
+/// filled in and, where a preventive-care reminder exists for it, when it is
+/// due next; "Ausfüllen" and "Verlauf". "Ausfüllen" opens the start page,
+/// then one question per page, then the result with its trend. All of it
+/// stays inside this page and is left by the cross at the leading edge (with
+/// a question first while answers would be lost); the history is pushed
+/// onto the same stack.
 struct MentalWellbeingScreen: View {
     @Environment(\.appContainer) private var container
     /// Behind the chosen page of the regular detail this page adds nothing
@@ -11,13 +17,17 @@ struct MentalWellbeingScreen: View {
 
     @State private var store: MentalHealthStore?
     @State private var showAbortConfirm = false
-    @State private var detailInstrument: MentalHealthInstrument?
+    @State private var historyInstrument: MentalHealthInstrument?
+
+    private var phase: MentalHealthStore.Phase {
+        store?.phase ?? .choose
+    }
 
     var body: some View {
         HLPage {
-            // The landing heads itself as a sidebar tab; a check in progress
-            // keeps the inline title that names the instrument.
-            if (store?.phase ?? .choose) == .choose {
+            // The landing heads itself as a sidebar tab; a check-in and its
+            // result keep the inline title that names the instrument.
+            if phase == .choose {
                 SectionRootHeader("more.mentalWellbeing.title")
             }
             if let store {
@@ -25,18 +35,22 @@ struct MentalWellbeingScreen: View {
                 case .choose:
                     chooseSection(store: store)
                 case .form:
-                    MentalWellbeingForm(store: store)
+                    if store.isOnIntro {
+                        MentalWellbeingIntro(store: store)
+                    } else {
+                        MentalWellbeingForm(store: store)
+                    }
                 case .result:
-                    MentalWellbeingResult(store: store)
+                    MentalWellbeingResult(store: store, onOpenHistory: { openHistory($0, store: store) })
                 }
-                if store.phase != .form {
+                if store.phase == .choose {
                     HLSyncStatusFooter(screenLoading: store.isLoading)
                 }
             }
         }
-        .hlSectionRootTitle(navigationTitle, headsItself: (store?.phase ?? .choose) == .choose)
-        .navigationBarBackButtonHidden(store?.phase == .form)
-        .toolbar { abortToolbar }
+        .hlSectionRootTitle(navigationTitle, headsItself: phase == .choose)
+        .navigationBarBackButtonHidden(phase != .choose)
+        .toolbar { flowToolbar }
         .hlConfirmDestructive(
             Text("mentalHealth.abort.confirm.title"),
             isPresented: $showAbortConfirm,
@@ -47,34 +61,28 @@ struct MentalWellbeingScreen: View {
                 store?.backToChoose()
             }
         )
-        .sheet(item: $detailInstrument) { instrument in
+        .navigationDestination(item: $historyInstrument) { instrument in
             if let store {
-                MentalHealthInstrumentDetail(
-                    instrument: instrument,
-                    store: store,
-                    onStart: {
-                        detailInstrument = nil
-                        store.begin(instrument)
-                    }
-                )
+                MentalHealthInstrumentHistoryPage(instrument: instrument, store: store)
             }
         }
         // G5 (decision E5, 2026-08-22) — the „i" popover is gone, ersatzlos.
-        // It carried the WHO-5 / SCI attribution as English licence prose at
-        // popover size, which is unreadable where it mattered and redundant
-        // where it did not: the same attribution stands in the detail sheet, on
-        // the instrument it belongs to. Removing the popover is therefore a
-        // deletion of a DUPLICATE, not of an obligation —
+        // The WHO-5 / SCI attribution it carried stands on the start page and
+        // under the result (``MentalWellbeingAttribution``), on the
+        // instrument it belongs to;
         // `MentalWellbeingConsistencyTests.attributionSurvivesInTheDetailSheet`
-        // is what keeps that sentence true.
+        // keeps that sentence true.
         .hlRefresh(in: .list) { await store?.load() }
         .task { await onAppear() }
+        // The due line reads the preventive-care reminders Home loads; this
+        // load is cache-first and asks the server only once they are stale.
+        .task { await container?.measurementRemindersStore.load() }
     }
 
-    /// While a check-in runs the page is named after it; otherwise after
-    /// the area.
+    /// While a check-in or its result is open the page is named after the
+    /// instrument; otherwise after the area.
     private var navigationTitle: Text {
-        if let store, store.phase == .form {
+        if let store, store.phase != .choose {
             return Text(LocalizedStringKey(Self.instrumentTitleKey(store.activeInstrument)))
         }
         return Text("more.mentalWellbeing.title")
@@ -86,7 +94,7 @@ struct MentalWellbeingScreen: View {
         "mentalHealth.instrument.\(instrument.keySegment)"
     }
 
-    @ToolbarContentBuilder private var abortToolbar: some ToolbarContent {
+    @ToolbarContentBuilder private var flowToolbar: some ToolbarContent {
         if isFront, let store, store.phase == .form {
             ToolbarItem(placement: .topBarLeading) {
                 Button {
@@ -104,12 +112,23 @@ struct MentalWellbeingScreen: View {
                 .accessibilityIdentifier("mentalHealth.abort")
             }
         }
+        if isFront, let store, store.phase == .result {
+            ToolbarItem(placement: .topBarLeading) {
+                // The result closes with the same cross the check-in had,
+                // in the same place; nothing is lost, so it asks nothing and
+                // leads back to the overview, where another check-in starts.
+                // (A trailing "Fertig" would be the only free trailing item of
+                // a pushed page; that place belongs to `hlPageActions`.)
+                Button(HLControlWord.close.key, systemImage: "xmark", action: store.backToChoose)
+                    .accessibilityIdentifier("mentalHealth.result.done")
+            }
+        }
     }
 
     /// The header used to open with `mentalHealth.pageTitle`, which is the
     /// same words as the navigation title („Seelisches Wohlbefinden") one line
     /// above it. The description paragraph under it is gone too; the
-    /// four cards say what the screen offers, the detail sheet shows the trend.
+    /// four cards say what the screen offers.
     private func chooseSection(store: MentalHealthStore) -> some View {
         VStack(alignment: .leading, spacing: HLSpace.md) {
             HLSectionHeader("mentalHealth.choosePrompt", rank: .area)
@@ -123,21 +142,26 @@ struct MentalWellbeingScreen: View {
                     await store.load()
                 }
             } else {
+                let reminders = container?.measurementRemindersStore.reminders ?? []
                 ForEach(MentalHealthInstrument.allCases) { instrument in
                     MentalHealthInstrumentCard(
-                        instrument: instrument,
-                        last: store.history.first { $0.instrument == instrument },
-                        onOpenDetail: {
-                            store.beginDetail(instrument)
-                            detailInstrument = instrument
-                        },
-                        onStart: {
-                            store.begin(instrument)
-                        }
+                        facts: MentalHealthStartFacts(
+                            instrument: instrument,
+                            last: store.history.first { $0.instrument == instrument },
+                            reminders: reminders
+                        ),
+                        segment: instrument.keySegment,
+                        onOpenHistory: { openHistory(instrument, store: store) },
+                        onStart: { store.begin(instrument) }
                     )
                 }
             }
         }
+    }
+
+    private func openHistory(_ instrument: MentalHealthInstrument, store: MentalHealthStore) {
+        store.beginDetail(instrument)
+        historyInstrument = instrument
     }
 
     private func historyError(retry: @escaping () async -> Void) -> some View {
@@ -152,291 +176,136 @@ struct MentalWellbeingScreen: View {
     }
 }
 
-/// Neutral card per instrument: its name and what it asks, the last result
-/// as facts, and Start. A tap on the card opens the detail sheet, as a tap on
-/// a preventive-care card does (Alex, 29 Nov 2026); there is no info symbol
-/// in its head any more. Start stays its own target.
+/// What stands in front of a new check-in, on its card (#211, web 1.50):
+/// the instrument's name, what it asks and how many questions, when it was
+/// last filled in, and when it is due next where a preventive-care reminder
+/// for it exists. Never the last score or its band: seeing the previous
+/// result right before answering pulls the new answers toward it. Past
+/// results open only through "Verlauf".
+struct MentalHealthStartFacts: Equatable {
+    let titleKey: String
+    /// Purpose and question count in one line ("Depressions-Screening, 9 Fragen").
+    let purposeKey: String
+    /// "Heute", "Gestern" or the date, as the preventive-care card says it;
+    /// `nil` before the first check-in.
+    let lastTaken: String?
+    /// "Heute", "in 27 Tagen", "Überfällig seit 3 Tagen", as the
+    /// preventive-care card says it; `nil` without a reminder. The app never
+    /// makes up an interval of its own.
+    let nextDue: String?
+    /// Whether there is a past check-in to show behind "Verlauf".
+    let hasHistory: Bool
+
+    init(
+        instrument: MentalHealthInstrument,
+        last: MentalHealthAssessmentDTO?,
+        reminders: [MeasurementReminderRow] = [],
+        now: Date = .now,
+        calendar: Calendar = ProfileDay.calendar()
+    ) {
+        titleKey = MentalWellbeingScreen.instrumentTitleKey(instrument)
+        purposeKey = "mentalHealth.instrumentSub.\(instrument.keySegment)"
+        lastTaken = last.flatMap { MentalHealthDateFormat.date($0.takenAt) }.map {
+            VorsorgeCard.lastDoneDisplayText(lastSatisfiedAt: $0, now: now, calendar: calendar)
+        }
+        nextDue = Self.nextDueDate(for: instrument, in: reminders).map {
+            VorsorgeCard.dueDisplayText(nextDueAt: $0, now: now, calendar: calendar)
+        }
+        hasHistory = last != nil
+    }
+
+    /// The earliest due date of the enabled screening reminders for this
+    /// instrument (`PHQ9_SCORE` and so on), as the web's
+    /// `useScreeningReminders` picks it. Vorsorge creates, changes and ticks
+    /// these off; the card only reads along.
+    nonisolated static func nextDueDate(
+        for instrument: MentalHealthInstrument,
+        in reminders: [MeasurementReminderRow]
+    ) -> Date? {
+        reminders
+            .filter { $0.enabled && VorsorgeCard.mentalHealthInstrument(forServerType: $0.measurementType) == instrument }
+            .compactMap(\.nextDueAt)
+            .min()
+    }
+}
+
+/// Neutral card per instrument, in the grammar of the preventive-care and
+/// medication cards: its name, what it asks and how many questions, the fact
+/// lines "Zuletzt ausgefüllt" and "Nächste Fälligkeit", then "Ausfüllen" and
+/// "Verlauf". A tap on the card opens the history, as a tap on a
+/// preventive-care card opens its detail. The card shows no score and no
+/// band (#211).
 private struct MentalHealthInstrumentCard: View {
-    let instrument: MentalHealthInstrument
-    let last: MentalHealthAssessmentDTO?
-    let onOpenDetail: () -> Void
+    let facts: MentalHealthStartFacts
+    let segment: String
+    let onOpenHistory: () -> Void
     let onStart: () -> Void
 
     var body: some View {
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.md) {
-                // Head and facts are one tap target, the way the
-                // preventive-care card's body is (`MeasurementRemindersScreen`).
-                Button(action: onOpenDetail) {
-                    VStack(alignment: .leading, spacing: HLSpace.md) {
-                        VStack(alignment: .leading, spacing: HLSpace.xs) {
-                            Text(localizedKey(MentalWellbeingScreen.instrumentTitleKey(instrument)))
-                                .hlText(.objectName)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .accessibilityAddTraits(.isHeader)
-                            Text(localizedKey("mentalHealth.instrumentSub.\(instrument.keySegment)"))
-                                .hlText(.pageSubtitle)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if let last {
-                            HLFactGroup {
-                                HLFactRow("mentalHealth.lastResult", value: MentalHealthDateFormat.short(last.takenAt))
-                                HLFactRow("mentalHealth.lastScore", value: "\(last.totalScore) (\(bandLabel(last)))")
-                            }
-                        }
-                        // Without a result the card shows title and Start; four
-                        // identical "no check-in yet" lines said what Start implies.
+                if facts.hasHistory {
+                    // Head and facts are one tap target, the way the
+                    // preventive-care card's body is (`MeasurementRemindersScreen`).
+                    Button(action: onOpenHistory) {
+                        head
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.hlRow)
+                    .accessibilityHint(Text("mentalHealth.card.history"))
+                    .accessibilityIdentifier("mentalHealth.card.\(segment)")
+                } else {
+                    // Nothing to open yet: the card shows its title and its
+                    // action, no placeholder lines.
+                    head
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityIdentifier("mentalHealth.card.\(segment)")
                 }
-                .buttonStyle(.hlRow)
-                .accessibilityHint(Text("vorsorge.card.openDetail.hint"))
-                .accessibilityIdentifier("mentalHealth.card.\(instrument.keySegment)")
-
-                // The card's Start is the quieter action of a card, the same
-                // secondary button as every other card; the detail sheet's own
-                // Start stays primary, that one is the sheet's commit action.
-                HLButton("mentalHealth.start", variant: .secondary, action: onStart)
-                    .frame(maxWidth: HLLayout.actionMaxWidth)
-                    .accessibilityIdentifier("mentalHealth.choose.\(instrument.keySegment)")
+                HLTileActions(actions)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .accessibilityElement(children: .contain)
     }
 
-    private func bandLabel(_ row: MentalHealthAssessmentDTO) -> String {
-        NSLocalizedString(
-            "mentalHealth.band.\(row.instrument.rawValue).\(row.severityBand)",
-            comment: "Mental-health severity band label"
-        )
-    }
-
-    /// Wraps a key built as a whole string; a literal with an interpolation
-    /// would be looked up as a format with a placeholder.
-    private func localizedKey(_ key: String) -> LocalizedStringKey {
-        LocalizedStringKey(key)
-    }
-}
-
-struct MentalHealthInstrumentDetail: View {
-    let instrument: MentalHealthInstrument
-    @Bindable var store: MentalHealthStore
-    let onStart: () -> Void
-
-    /// The sheet of the preventive-care detail (``VorsorgeReminderDetailSheet``):
-    /// the same size, so the two open alike (Alex, 29 Nov 2026).
-    static let size = HLSheetSize.standard
-    /// It slides up and closes by a swipe and holds nothing typed: no cross
-    /// (``HLSheetScaffold``, `docs/ui-standards.md` section 23).
-    static let showsCloseButton = false
-
-    /// The instrument's catalog key, built first so the key is looked up
-    /// as a whole and not as a format with a placeholder.
-    private var titleKey: String {
-        "mentalHealth.instrument.\(instrument.keySegment)"
-    }
-
-    private var rows: [MentalHealthAssessmentDTO] {
-        store.detailHistory.sorted { lhs, rhs in
-            (MentalHealthDateFormat.date(lhs.takenAt) ?? .distantPast)
-                > (MentalHealthDateFormat.date(rhs.takenAt) ?? .distantPast)
-        }
-    }
-
-    var body: some View {
-        HLSheetScaffold(
-            LocalizedStringKey(titleKey),
-            size: Self.size,
-            action: .done(),
-            showsCloseButton: Self.showsCloseButton
-        ) {
-            HLPage {
-                if let last = rows.first {
-                    lastResult(last)
-                }
-
-                HLButton("mentalHealth.start", variant: .primary, action: onStart)
-                    .accessibilityIdentifier("mentalHealth.detail.start")
-
-                detailState
-
-                // The licence text stays verbatim; a line in the reader's
-                // language says what it is.
-                Text("\(Text("mentalHealth.attribution.preface").fontWeight(.semibold)) \(Text(instrument.attribution))")
-                    .hlText(.footnote)
+    private var head: some View {
+        VStack(alignment: .leading, spacing: HLSpace.md) {
+            VStack(alignment: .leading, spacing: HLSpace.xs) {
+                Text(LocalizedStringKey(facts.titleKey))
+                    .hlText(.objectName)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityAddTraits(.isHeader)
+                Text(LocalizedStringKey(facts.purposeKey))
+                    .hlText(.pageSubtitle)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .task(id: instrument) {
-                await store.loadDetail(instrument)
-            }
-        }
-    }
-
-    @ViewBuilder private var detailState: some View {
-        if store.isDetailLoading, rows.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 180)
-                .accessibilityLabel(Text("mentalHealth.history.chartTitle"))
-        } else if store.detailError != nil, rows.isEmpty {
-            errorState
-        } else if rows.isEmpty {
-            // No check-in yet: the start button above is the way on,
-            // and no empty "Dein Verlauf" block stands under it.
-            EmptyView()
-        } else {
-            if store.isDetailLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel(Text("mentalHealth.history.chartTitle"))
-            } else if store.detailError != nil {
-                errorState
-            }
-            MentalHealthHistoryChart(instrument: instrument, rows: rows)
-            HLCard(layout: .rows) {
-                ForEach(rows) { row in
-                    MentalHealthDetailHistoryRow(row: row, store: store)
+            if facts.lastTaken != nil || facts.nextDue != nil {
+                HLFactGroup {
+                    if let lastTaken = facts.lastTaken {
+                        HLFactRow("mentalHealth.card.lastTaken", value: lastTaken)
+                    }
+                    if let nextDue = facts.nextDue {
+                        HLFactRow("vorsorge.card.nextDue", value: nextDue)
+                    }
                 }
             }
         }
     }
 
-    private var errorState: some View {
-        HLErrorState("mentalHealth.historyLoadErrorHint") {
-            await store.loadDetail(instrument)
+    /// The same tile actions as the preventive-care and medication cards.
+    private var actions: [HLTileAction.Item] {
+        var items = [
+            HLTileAction.Item("mentalHealth.card.fill", identifier: "mentalHealth.choose.\(segment)", action: onStart)
+        ]
+        if facts.hasHistory {
+            items.append(HLTileAction.Item(
+                "mentalHealth.card.history",
+                identifier: "mentalHealth.history.\(segment)",
+                action: onOpenHistory
+            ))
         }
-    }
-
-    private func lastResult(_ row: MentalHealthAssessmentDTO) -> some View {
-        HLFactGroup {
-            HLFactRow("mentalHealth.lastResult", value: MentalHealthDateFormat.short(row.takenAt))
-            HLFactRow("mentalHealth.lastScore", value: "\(row.totalScore) (\(bandLabel(row)))")
-        }
-    }
-
-    private func bandLabel(_ row: MentalHealthAssessmentDTO) -> String {
-        NSLocalizedString(
-            "mentalHealth.band.\(row.instrument.rawValue).\(row.severityBand)",
-            comment: "Mental-health severity band label"
-        )
-    }
-}
-
-/// Thin wrapper over the shared ``HistoryLineChart``: maps the screener history
-/// rows onto chart points (score → value) and supplies the band-annotated
-/// wording. The chart chrome itself now lives in the shared primitive so
-/// mental-health and the Vorsorge detail sheet render from ONE source.
-private struct MentalHealthHistoryChart: View {
-    let instrument: MentalHealthInstrument
-    let rows: [MentalHealthAssessmentDTO]
-
-    private var points: [HistoryLineChart.Point] {
-        rows.compactMap { row in
-            guard let date = MentalHealthDateFormat.date(row.takenAt) else { return nil }
-            return HistoryLineChart.Point(id: row.id, date: date, value: Double(row.totalScore))
-        }
-    }
-
-    private var bandByID: [String: String] {
-        Dictionary(rows.map { ($0.id, bandLabel($0.severityBand)) }, uniquingKeysWith: { first, _ in first })
-    }
-
-    var body: some View {
-        HistoryLineChart(
-            title: "mentalHealth.history.chartTitle",
-            points: points,
-            yDomain: 0 ... Double(instrument.maxScore),
-            xValueLabel: String(localized: "mentalHealth.lastResult"),
-            yValueLabel: String(localized: "mentalHealth.history.totalLabel"),
-            annotation: { point in
-                bandByID[point.id].map { "\(Int(point.value)) (\($0))" } ?? "\(Int(point.value))"
-            },
-            accessibilityDescription: { point in
-                "\(MentalHealthDateFormat.short(point.date)): \(Int(point.value)), \(bandByID[point.id] ?? "")"
-            }
-        )
-    }
-
-    private func bandLabel(_ band: String) -> String {
-        NSLocalizedString(
-            "mentalHealth.band.\(instrument.rawValue).\(band)",
-            comment: "Mental-health severity band label"
-        )
-    }
-}
-
-private struct MentalHealthDetailHistoryRow: View {
-    let row: MentalHealthAssessmentDTO
-    let store: MentalHealthStore
-
-    @State private var showCrisis = false
-
-    var body: some View {
-        let content = MentalHealthHistoryRowContent(row: row)
-        Group {
-            if row.item9Flagged {
-                // The row that showed support opens it again; the detail line
-                // says so, no extra link under the row.
-                HLRowButton { showCrisis = true } label: { historyRow(content) }
-                    .accessibilityIdentifier("mentalHealth.history.resources")
-            } else {
-                historyRow(content)
-            }
-        }
-        .sheet(isPresented: $showCrisis) {
-            HLPage {
-                MentalHealthCrisisCard(crisis: store.crisisSet(forHistoryRow: row))
-            }
-            .hlSheetPresentation(.standard)
-        }
-    }
-
-    private func historyRow(_ content: MentalHealthHistoryRowContent) -> some View {
-        HLHistoryRow(
-            date: Text(verbatim: content.date),
-            detail: content.detail.map { Text(verbatim: $0) },
-            value: Text(content.score, format: .number),
-            status: HLRowStatus(content.band)
-        )
-    }
-}
-
-/// What one check-in of the history says: when, the score, its band as
-/// status, and on the side line whether support was shown, whether the
-/// answers were given in an unvalidated translation and whether Apple Health
-/// sent the score without its answers.
-struct MentalHealthHistoryRowContent: Equatable {
-    let date: String
-    let score: Int
-    let band: String
-    let detail: String?
-
-    init(row: MentalHealthAssessmentDTO) {
-        date = MentalHealthDateFormat.short(row.takenAt)
-        score = row.totalScore
-        band = MentalWellbeingResult.bandLabel(instrument: row.instrument, band: row.severityBand)
-        detail = HLRowDetail.joined([
-            row.item9Flagged ? String(localized: "mentalHealth.history.flaggedBadge") : nil,
-            row.wording == .unvalidatedTranslation ? String(localized: "mentalHealth.wording.historyUnvalidated") : nil,
-            // Server 1.49.0: a score from Apple Health came without answers.
-            row.isAppleHealthScoreOnly ? String(localized: "mentalHealth.history.appleHealthScoreOnly") : nil
-        ])
-    }
-}
-
-enum MentalHealthDateFormat {
-    static func date(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw)
-            ?? ISO8601DateFormatter.plain.date(from: raw)
-    }
-
-    static func short(_ raw: String) -> String {
-        guard let date = date(raw) else { return raw }
-        return short(date)
-    }
-
-    static func short(_ date: Date) -> String {
-        HLDateFormat.date(date, style: .abbreviated)
+        return items
     }
 }

@@ -143,6 +143,27 @@ public enum ServerFeatureKey: String, CaseIterable, Sendable {
     /// the kinds they know. With the key the app names every kind it knows
     /// (``HeroItemKind/declaredHeaderValue``); without it no header is sent.
     case dashboardHeroItemKindsDeclared = "dashboard.hero-item-kinds-declared"
+    /// `GET /api/seizures/events/{id}` (server 1.50.0): one seizure by its
+    /// id, also one older than the diary's window. Without the key the app
+    /// finds such a seizure by reading the diary over a longer period.
+    case seizuresEventRead = "seizures.event-read"
+    /// The person's own rating of a night (server 1.51, #236, server PR
+    /// #2047): `rating` on `GET /api/sleep/night`, `PUT /api/sleep/rating`,
+    /// the `sleep_rating` ask on Home and its `enabledHeroItemKinds` switch.
+    /// Without the key the app shows none of it and never names the
+    /// category, which an older server refuses with a `422`.
+    case sleepNightRating = "sleep.night-rating"
+    /// The start page's score row as the person chose it (server 1.51, dev
+    /// #232): `heroRings` and the scores `recovery`, `medications` and
+    /// `cycle` on `GET /api/daily/morning`, the `CYCLE` ring and no cap on
+    /// `selectedScoreRings` and `heroRingOrder`. Three rings by default, as
+    /// many as the person picks. Without the key the row and its picker stay
+    /// as they were: three rings at most, the Health score always first.
+    case dashboardHeroRings = "dashboard.hero-rings"
+    /// A treatment series links any number of conditions (server 1.51, dev
+    /// #239): `episodeIds` on its writes, `conditions` on every read. Without
+    /// the key the form keeps the one condition (`episodeId`) as before.
+    case treatmentSeriesConditions = "care.treatment-series-conditions"
 }
 
 /// Where the app keeps the non-medication keys of the last `/api/version`

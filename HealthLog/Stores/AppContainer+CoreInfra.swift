@@ -149,7 +149,15 @@ extension AppContainer {
             }
         }
 
-        let authService = AuthService(api: apiClient, keychain: keychain, passkey: passkey)
+        // #1741 — the refresh's send and its Keychain write run under a
+        // background-task assertion, so a suspension cannot strand the
+        // rotated pair (the spent token would make the next refresh a replay).
+        let authService = AuthService(
+            api: apiClient,
+            keychain: keychain,
+            passkey: passkey,
+            refreshLease: UIKitBackgroundExecutionLease()
+        )
         let ownerPartitionCleanup = OwnerPartitionCleanup()
         // HK-Anchor-Wipe nach Logout, partitioniert per User-ID. Lebt hier im
         // Composition-Root, weil HealthLogCore die HK-Symbole nicht kennen darf

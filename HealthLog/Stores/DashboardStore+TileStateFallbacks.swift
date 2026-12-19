@@ -7,12 +7,8 @@ import Foundation
 ///   `/api/mood-entries` (`MoodStore`), never a `Measurement`, so it never
 ///   appears in `recentAll(limit:)`. Its tile state is derived from the
 ///   `MoodStore` snapshot instead.
-/// - **No-series kinds** (`Fix 3`, e.g. `.bmi`) — kinds whose `/series`
-///   endpoint the server rejects (`kindSupportsSeries == false`) so they can't
-///   use the series fallback, but that DO have stored rows reachable via the
-///   kind-scoped `/api/measurements?type=<MeasurementType>` list page. When the
-///   wide page misses them (a HK power-user's recent rows are dominated by
-///   steps/HR), a targeted `recent(kind:)` read re-hydrates the tile to `.ready`.
+/// - **BMI** (HealthLog#1976) — the server's BMI card in the dashboard
+///   summary, never the stored `BODY_MASS_INDEX` rows (see ``bmiTileState``).
 ///
 /// Split out of `DashboardStore+MetricStates.swift` under the PROJECT_GUIDE.md
 /// file-length discipline — pure addition, same module, same actor.
@@ -154,134 +150,45 @@ extension DashboardStore {
         }
     }
 
-    /// b241 Fix 3 — no-series kinds that get a kind-scoped `?type=` fallback when
-    /// the wide page yields `.empty`. Kept as an explicit, auditable set (not a
-    /// blanket "every no-series kind") so the fallback fan-out stays bounded and
-    /// only fires for kinds with a real stored `MeasurementType` page worth a
-    /// second round-trip. `.bmi` resolves to `?type=BODY_MASS_INDEX` via
-    /// `MetricKind.availabilitySummaryKey` (the `recent(kind:)` kind-scoped arm).
-    static let kindScopedTileFallbackKinds: Set<MetricKind> = [.bmi]
-
-    /// b241 Fix 3 — kind-scoped `?type=` fan-out. Modeled on
-    /// `fanOutSeriesFallback` but reads the kind's own list page
-    /// (`recent(kind:, limit:)` → `/api/measurements?type=<MeasurementType>`)
-    /// rather than `/series`, because the server rejects these kinds' series
-    /// query. Bounded-parallel (same `seriesFallbackConcurrency` cap); writes
-    /// into `staging` so the caller applies one atomic commit. A failed/empty
-    /// read leaves the wide-page-derived state intact.
-    func fanOutKindScopedFallback(
-        kinds: [MetricKind],
-        measurementsRepo: MeasurementsRepository,
-        rangeDays: Int,
-        now: Date,
-        sessionLease: AuthenticatedSessionLease,
-        staging: inout [MetricKind: MetricDataState]
-    ) async {
-        guard !kinds.isEmpty else { return }
-        let cap = Self.seriesFallbackConcurrency
-        let results = await withTaskGroup(
-            of: KindScopedFallbackResult?.self,
-            returning: [MetricKind: KindScopedFallbackResult].self
-        ) { group in
-            var iterator = kinds.makeIterator()
-            var inFlight = 0
-            func addNext() {
-                guard let kind = iterator.next() else { return }
-                inFlight += 1
-                group.addTask {
-                    await Self.deriveKindScopedFallback(
-                        kind: kind,
-                        measurementsRepo: measurementsRepo,
-                        rangeDays: rangeDays,
-                        now: now,
-                        sessionLease: sessionLease
-                    )
-                }
-            }
-            for _ in 0 ..< cap {
-                addNext()
-            }
-            var collected: [MetricKind: KindScopedFallbackResult] = [:]
-            while inFlight > 0 {
-                if let produced = await group.next(), let result = produced {
-                    collected[result.kind] = result
-                }
-                inFlight -= 1
-                addNext()
-            }
-            return collected
+    /// HealthLog#1976 — the BMI tile reads the server's BMI card and nothing
+    /// else. BMI is weight over the profile height squared; the summary
+    /// publishes it ready-made from the weight card's own reads (latest value,
+    /// date, daily-mean sparkline, trend), so the tile renders it the way it
+    /// renders weight.
+    ///
+    /// It used to derive the tile from stored `BODY_MASS_INDEX` rows: what
+    /// Apple Health (or a scale app writing into it) computed with its own
+    /// height and weight source. Those rows stay readings in the measurement
+    /// list; they are not the BMI headline. With them the tile read 17.9 while
+    /// the BMI page read 18.4.
+    ///
+    /// No card (no height on the profile, a pregnancy, no weight) or a card
+    /// without a value ⇒ `.empty(.noData)`. A card without a date is dated
+    /// `now`, so it carries no recency hint it cannot back. `samples` stay
+    /// empty: the tile draws the card's own sparkline.
+    nonisolated static func bmiTileState(card: DashboardMetric?, now: Date = .now) -> MetricDataState {
+        guard let card, let value = card.latestValue, value.isFinite else {
+            return .empty(reason: .noData)
         }
-        guard authenticatedEffectIsCurrent(sessionLease) else { return }
-        // Apply in the original `kinds` order so logging + any summary mutation
-        // sequence stays stable + reproducible on device (mirrors the series path).
-        for kind in kinds {
-            guard let result = results[kind] else { continue }
-            switch result.derived {
-            case .ready:
-                // MetricKind raw value is an enum case — operator-grade.
-                // swiftlint:disable:next hllog_public_privacy_interpolation
-                HLLog.api.notice(
-                    "Dashboard tile state synthesized from kind-scoped fallback for \(kind.rawValue, privacy: .public)"
-                )
-                staging[kind] = result.derived
-            case .empty(.outsideRange):
-                // The kind has rows, just none in the queried window — still
-                // better than `.empty(.noData)` (the UI can render the real
-                // "Letzte Messung vor X Tagen" timestamp). Hydrate the sparkline
-                // from the full set when the summary shipped a thin one.
-                staging[kind] = result.derived
-                if summaryHasEmptySparkline(for: kind), !result.measurements.isEmpty {
-                    hydrateSparkline(for: kind, from: result.measurements)
-                }
-            default:
-                break
-            }
-        }
-    }
-
-    /// b241 Fix 3 — pure (nonisolated) per-kind list-page fetch + state
-    /// derivation, run inside the bounded task group. Returns `nil` on fetch
-    /// failure or an empty page so the caller leaves the wide-page-derived state
-    /// intact (identical contract to `deriveSeriesFallback`).
-    private nonisolated static func deriveKindScopedFallback(
-        kind: MetricKind,
-        measurementsRepo: MeasurementsRepository,
-        rangeDays: Int,
-        now: Date,
-        sessionLease: AuthenticatedSessionLease
-    ) async -> KindScopedFallbackResult? {
-        let rows: [Measurement]
-        do {
-            try sessionLease.requireCurrent()
-            rows = try await measurementsRepo.recent(kind: kind, limit: 400)
-            try sessionLease.requireCurrent()
-        } catch {
-            guard sessionLease.isCurrent else { return nil }
-            let detail = LogSanitizer.redact(String(describing: error))
-            HLLog.api
-                .warning(
-                    "Dashboard kind-scoped fallback failed for \(kind.rawValue, privacy: .private): \(detail, privacy: .private)"
-                )
-            return nil
-        }
-        guard !rows.isEmpty else { return nil }
-        let cutoff = now.addingTimeInterval(-Double(rangeDays) * 86400)
-        let inRange = rows.filter { $0.recordedAt >= cutoff }
-        let derived = MetricDataState.derive(
-            allSamples: rows,
-            inRange: inRange,
-            sourceFilterApplied: false
+        let latest = Measurement(
+            id: "summary-bmi",
+            kind: .bmi,
+            recordedAt: card.updatedAt ?? now,
+            value: .scalar(value)
         )
-        return KindScopedFallbackResult(kind: kind, derived: derived, measurements: rows)
+        return .ready(latest: latest, samples: [])
     }
-}
 
-/// b241 Fix 3 — one kind-scoped fallback task's output. `Sendable` so it crosses
-/// the task-group boundary; the caller applies the `staging` write on the main
-/// actor in deterministic `kinds` order after the group settles. Mirrors the
-/// `SeriesFallbackResult` shape in `DashboardStore+MetricStates.swift`.
-private struct KindScopedFallbackResult {
-    let kind: MetricKind
-    let derived: MetricDataState
-    let measurements: [Measurement]
+    /// Keeps a resolved BMI tile on the summary it was read from. The summary
+    /// is the BMI tile's only source, so every new summary (an SWR
+    /// revalidation landing after the tile-state pass, a summary without the
+    /// card) moves the tile with it, past the sticky transition rule that
+    /// guards the measurement-derived kinds. A tile not yet resolved stays
+    /// `.unknown` and paints the summary snapshot anyway.
+    func syncBMITileStateWithSummary(now: Date = .now) {
+        guard metricStates[.bmi] != nil else { return }
+        let next = Self.bmiTileState(card: summary?.metrics.first { $0.kind == .bmi }, now: now)
+        guard metricStates[.bmi] != next else { return }
+        metricStates[.bmi] = next
+    }
 }

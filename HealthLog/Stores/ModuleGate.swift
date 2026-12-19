@@ -223,7 +223,12 @@ public final class ModuleGate {
     /// `/api/auth/me` refresh the surface behaves exactly as it did before A-7
     /// (hidden, unexplained); an invented "you switched this off" next to an
     /// operator's instance-wide off would be worse than the silence.
+    ///
+    /// A key the map already holds off stays as it is, reason included: the
+    /// request gate refuses such a route itself and reports it here (dev
+    /// #240), which says nothing new.
     public func applyDisabled(wireKey: String) {
+        guard modules?[wireKey] != false else { return }
         var next = modules ?? [:]
         next[wireKey] = false
         modules = next

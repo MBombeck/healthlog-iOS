@@ -286,7 +286,10 @@ final class AppRouter {
             selectInsightsSpecial(.mood)
             return
         }
-        guard let slug = InsightsTabSlug.slug(forKind: kind) else {
+        // RMSSD has no page of its own: it is the HRV page's measure whenever
+        // the account has any (``HRVMeasureRule``), so its tile opens there.
+        let pageKind: MetricKind = kind == .hrvRMSSD ? .hrv : kind
+        guard let slug = InsightsTabSlug.slug(forKind: pageKind) else {
             HLLog.ui.notice(
                 "selectInsightsMetric: no Insights slug for \(kind.rawValue) — falling back to the values table"
             )

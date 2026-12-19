@@ -5,21 +5,30 @@ import SwiftUI
 /// under "Erweitert" on its page.**
 ///
 /// A centred text link "Erweitert" (the pattern of the Coach and the report
-/// language) folds out the card "Behandlungen": every course from
+/// language) folds out the card "Einnahmephasen" (the web's word): every course from
 /// `GET /api/medications/{id}/courses`, newest first, with its first and last
 /// day and, for a course ended with "End treatment", the moment it ended. A
 /// past course opens ``MedicationCourseEditPage`` to correct its days or to
-/// delete it; "Neue Behandlung starten" appears only where the server says
+/// delete it; "Neue Einnahmephase starten" appears only where the server says
 /// `canStartCourse`. Ending stays the edit sheet's "Behandlung beenden" (MED).
 ///
 /// Shown only with a server whose rows carry the course summary
 /// (v1.40, `courseCount`); an older server sees the page as before. The list is read when the person opens it, not on every
 /// visit. A refusal (the module off, or a delegate: the read is owner-only)
 /// shows ``FeatureDisabledCard``; any other failure one sentence and "Retry".
+///
+/// Under the courses stands "Dosis ändern" (web 1.50, `medications.course.changeDose`):
+/// the dose is edited with the packaging, but people look for it here. The
+/// row opens ``EditMedicationSheet`` at its packaging rows and shows only to
+/// someone who may change the medication (``MedicationChangeDose``).
 struct MedicationCoursesSection: View {
     let medication: Medication
+    /// Opens the editor at the packaging; the section offers it only with
+    /// the right to change the medication.
+    var onChangeDose: (() -> Void)?
 
     @Environment(\.appContainer) private var container
+    @Environment(AuthStore.self) private var authStore: AuthStore?
     @Environment(MedicationsStore.self) private var medicationsStore
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = MedicationCoursesModel()
@@ -51,6 +60,13 @@ struct MedicationCoursesSection: View {
         )
     }
 
+    /// The record in use; `nil` while signed out or unknown (the own record,
+    /// the server refuses otherwise).
+    private var accountAccess: AccountAccess? {
+        guard let authStore, case let .authenticated(user) = authStore.phase else { return nil }
+        return user.accountAccess
+    }
+
     private var advancedLink: some View {
         HLLinkButton("Advanced", isExpanded: isExpanded) {
             withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.25)) { isExpanded.toggle() }
@@ -67,7 +83,12 @@ struct MedicationCoursesSection: View {
                 .frame(maxWidth: .infinity, minHeight: HLHitTarget.minimum)
                 .accessibilityLabel(Text("med.courses.loading"))
         case let .loaded(list):
-            MedicationCoursesCard(list: list, medication: medication, model: model)
+            MedicationCoursesCard(
+                list: list,
+                medication: medication,
+                model: model,
+                onChangeDose: MedicationChangeDose.action(access: accountAccess, open: onChangeDose)
+            )
         case let .disabled(reason):
             FeatureDisabledCard(variant: .inline, reason: reason)
                 .accessibilityIdentifier("med.courses.disabled")
@@ -93,6 +114,8 @@ struct MedicationCoursesCard: View {
     let list: MedicationCourseList
     let medication: Medication
     let model: MedicationCoursesModel
+    /// "Dosis ändern"; `nil` without the right to change the medication.
+    var onChangeDose: (() -> Void)?
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -105,6 +128,11 @@ struct MedicationCoursesCard: View {
                     ForEach(list.newestFirst) { course in
                         row(course)
                     }
+                }
+                if let onChangeDose {
+                    // A quiet link under the list, no sentence (the web's row).
+                    HLLinkButton("medications.course.changeDose", alignment: .leading, action: onChangeDose)
+                        .accessibilityIdentifier(MedicationChangeDose.identifier)
                 }
                 if MedicationCoursesModel.offersStart(list: list, medication: medication) {
                     HLButton("med.lifecycle.start", variant: .secondary) {
@@ -136,6 +164,49 @@ struct MedicationCoursesCard: View {
             MedicationCourseRowLabel(course: course, stacked: dynamicTypeSize.isAccessibilitySize, opens: false)
                 .accessibilityIdentifier("med.courses.row.\(course.id)")
         }
+    }
+}
+
+/// **"Dosis ändern" under the courses** (web 1.50, PR 1750).
+///
+/// Shown to whoever may change the medication: the same right the editor's
+/// writes ask for (``AccountAccess/canManageMedications``; the supply has no
+/// right of its own in the app). It opens the editor at the packaging rows.
+enum MedicationChangeDose {
+    static let identifier = "med.courses.changeDose"
+
+    /// Whether the record in use lets the caller change the dose. `nil`
+    /// (signed out, unknown) reads as the own record.
+    static func isOffered(access: AccountAccess?) -> Bool {
+        access?.canManageMedications ?? true
+    }
+
+    /// The row's action, or `nil` when the row stays hidden.
+    static func action(access: AccountAccess?, open: (() -> Void)?) -> (() -> Void)? {
+        guard let open, isOffered(access: access) else { return nil }
+        return open
+    }
+}
+
+/// What the medication page's editor opens with: the medication and where
+/// the sheet lands. Identified by the medication, as the sheet was before.
+struct MedicationEditRequest: Identifiable, Equatable {
+    let medication: Medication
+    var landing: EditMedicationSheet.Landing = .top
+
+    var id: String {
+        medication.id
+    }
+
+    /// The editor at the packaging rows, for "Dosis ändern".
+    static func changeDose(_ medication: Medication) -> Self {
+        Self(medication: medication, landing: .dose)
+    }
+
+    /// The editor at the plan, for a medication from Apple Health that came
+    /// without one (HealthLog #1865).
+    static func setUpSchedule(_ medication: Medication) -> Self {
+        Self(medication: medication, landing: .schedule)
     }
 }
 

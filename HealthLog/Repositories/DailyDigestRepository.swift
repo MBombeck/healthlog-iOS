@@ -28,8 +28,12 @@ public actor DailyDigestRepository {
     /// mirroring the server `COACH_CHECKIN_REVIEW_DAYS` (7) the PATCH route uses.
     private static let coachCheckinReviewDays: TimeInterval = 7
 
-    public init(api: APIClientProtocol) {
+    /// The keys of the last `/api/version` answer, read on every fetch.
+    private let featureKeys: @Sendable () -> String?
+
+    public init(api: APIClientProtocol, featureKeys: @escaping @Sendable () -> String? = { ServerFeatureKeys.storedValue() }) {
         self.api = api
+        self.featureKeys = featureKeys
     }
 
     /// Fetches the daily digest. Returns `nil` on the `insights` module being
@@ -37,7 +41,11 @@ public actor DailyDigestRepository {
     /// `403`/`404`/`422` (route absent / rejected) so the hero hides, never errors.
     public func fetch() async throws -> DailyDigest? {
         do {
-            let req: APIRequest<DailyDigest> = .get("/api/daily/digest")
+            let req = APIRequest<DailyDigest>(
+                method: .get,
+                path: "/api/daily/digest",
+                extraHeaders: Self.digestHeaders(featureKeys: featureKeys())
+            )
             return try await api.send(req)
         } catch HLError.moduleDisabled {
             // The `insights` module is off — the daily digest's host surface.
@@ -63,6 +71,16 @@ public actor DailyDigestRepository {
     }
 
     public static let morningPath = "/api/daily/morning"
+
+    /// Server 1.51 puts the `sleep_rating` ask to an app only when the read
+    /// names the category in `X-HealthLog-Hero-Item-Kinds` (`offersSleepAsk`):
+    /// a build without the picker never gets a button that does nothing. The
+    /// app names it where the server lists `sleep.night-rating`, with every
+    /// other kind it knows, as on the layout save; else no header, as before.
+    nonisolated static func digestHeaders(featureKeys: String?) -> [String: String] {
+        guard ServerFeatureKeys.isOpen(.sleepNightRating, in: featureKeys) else { return [:] }
+        return [HeroItemKind.declaredHeader: HeroItemKind.declaredHeaderValue(featureKeys: featureKeys)]
+    }
 
     /// Dismiss / mark-seen for an OBSERVATIONAL rail item (`milestone` /
     /// `ecg_new_recording` / `tension_window`). Idempotent server-side upsert.

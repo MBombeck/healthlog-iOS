@@ -474,7 +474,7 @@ public extension AnyHealthKitWriter {
         }
 
         public func cycleBiologicalSex() async -> CycleGateResolver.BiologicalSexSignal {
-            cycleBiologicalSexSignal()
+            await cycleBiologicalSexSignal()
         }
     }
 #endif

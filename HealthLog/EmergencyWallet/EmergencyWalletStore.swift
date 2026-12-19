@@ -291,6 +291,8 @@ public final class EmergencyWalletStore {
     /// is read again first, and bytes that arrive after the record changed
     /// are dropped.
     public func addTapped() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         let started = scope
         if presentedScope != started {
             await refresh()

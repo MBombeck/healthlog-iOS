@@ -394,17 +394,10 @@ public final class DashboardLayoutStore {
         layout.resolvedScoreRingSelection
     }
 
-    /// **Parity Build 4 · 4.3/4.8 — true when the user has actually chosen a
-    /// ring selection**, as opposed to the server handing back its default.
-    ///
-    /// Load-bearing for the Insights ring cards: `selectedScoreRings` defaults
-    /// to `[MED_COMPLIANCE]`, which has no Insights card at all. Letting that
-    /// default drive the Insights grid would blank out Daily condition / Sleep /
-    /// Recovery for every user who never opened the picker — a silent
-    /// regression dressed up as a feature. So the selection only governs the
-    /// Insights cards once it is EXPLICIT.
+    /// **Whether the ring selection governs the Insights cards it covers**
+    /// (``DashboardWidgetLayout/hasExplicitScoreRingSelection``).
     public var hasExplicitScoreRingSelection: Bool {
-        layout.selectedScoreRings?.isEmpty == false
+        layout.hasExplicitScoreRingSelection
     }
 
     /// **The hero ring order** (anchor + selection),
@@ -426,6 +419,21 @@ public final class DashboardLayoutStore {
             sending: heroOrder == nil ? [.selectedScoreRings] : [.selectedScoreRings, .heroRingOrder],
             rollbackTo: previous
         )
+    }
+
+    /// **Server 1.51 (#232) — persist the rings of Home's score row**,
+    /// both fields in one PUT (``DashboardWidgetLayout/settingHeroRings(_:)``).
+    /// Optimistic, rolled back on error like every layout save. Only with
+    /// ``ServerFeatureKey/dashboardHeroRings``.
+    public func setHeroRings(_ chosen: [HeroRingID]) async {
+        let previous = layout
+        let next = layout.settingHeroRings(chosen)
+        await persist(next, sending: [.selectedScoreRings, .heroRingOrder], rollbackTo: previous)
+    }
+
+    /// The stored order as raw ids, for ``HeroRingChoice/chosen(resolved:storedOrder:)``.
+    public var storedHeroRingOrder: [String]? {
+        layout.heroRingOrder
     }
 
     // MARK: - Today hero items

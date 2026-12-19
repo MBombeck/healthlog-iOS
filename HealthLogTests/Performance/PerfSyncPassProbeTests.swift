@@ -49,7 +49,8 @@
                 heartHealthEvents: make(.heartHealthEvents),
                 outboxDrain: make(.outboxDrain),
                 serverMirror: make(.serverMirror),
-                clinicalLabRecords: make(.clinicalLabRecords)
+                clinicalLabRecords: make(.clinicalLabRecords),
+                nutritionMeals: make(.nutritionMeals)
             )
         }
 

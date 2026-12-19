@@ -33,7 +33,7 @@ struct UnifiedSharingReportLanguageSection: View {
                             .accessibilityHidden(true)
                         if !dynamicTypeSize.isAccessibilitySize { Spacer(minLength: HLSpace.sm) }
                         Picker(selection: $store.reportLanguage) {
-                            ForEach(ReportLocale.allCases, id: \.self) { language in
+                            ForEach(ReportLocale.offered, id: \.self) { language in
                                 Text(verbatim: language.endonym).tag(language)
                             }
                         } label: {

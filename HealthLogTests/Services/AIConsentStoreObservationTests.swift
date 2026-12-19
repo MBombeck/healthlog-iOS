@@ -46,7 +46,7 @@ struct AIConsentStoreObservationTests {
             }
             store.setMode(.onDevice, activeProvider: .unconfigured)
         }
-        #expect(store.aiMode == .onDevice)
+        #expect(store.aiMode == .none) // WO-171: the on-device pick lands on .none
     }
 
     @Test("a wasDeclined-only reader is invalidated by decline()")

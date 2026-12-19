@@ -1,7 +1,5 @@
-import CryptoKit
 import Foundation
 @testable import HealthLog
-import SwiftData
 import Testing
 
 // swiftlint:disable force_unwrapping
@@ -15,8 +13,8 @@ import Testing
 /// - `latest` and `avg30` pass through exactly as the server sent them;
 /// - the server's `recoveryEmpty` decides why an empty page is empty.
 ///
-/// Plus the HRV measure: SDNN without a current reading and RMSSD with one
-/// means the HRV page shows RMSSD.
+/// Plus the HRV measures with readings, from which the HRV page takes RMSSD
+/// whenever there is any (#2013, `HRVMeasureRuleTests`).
 @Suite("RecoveryInsights — family from the summaries slice (1.4 B3)", .serialized, .mockURLSession)
 struct RecoveryInsightsRepositoryTests {
     private func makeAPI() -> APIClient {
@@ -104,7 +102,7 @@ struct RecoveryInsightsRepositoryTests {
 
     @Test("a type without a reading in the last 30 days never joins the family")
     func staleTypesStayOff() {
-        let summaries: [String: RecoverySummariesEnvelope.Stat] = [
+        let summaries: [String: MeasurementAvailabilityDTO.CountSummary] = [
             // Plenty of history, nothing in 30 days: the server sends avg30 null.
             "MAX_HEART_RATE": .init(count: 120, latest: 171, mean: 160, avg30: nil),
             "DAY_STRAIN": .init(count: 30, latest: 9.1, mean: 10, avg30: 10.4),
@@ -121,7 +119,7 @@ struct RecoveryInsightsRepositoryTests {
             (.value("oura_permission"), "oura_permission"),
             (.value("general"), "general"),
             (.null, nil),
-            (.absent, RecoverySummariesEnvelope.unreportedReason)
+            (.absent, MeasurementAvailabilityDTO.unreportedReason)
         ]
         for (reason, expected) in cases {
             let repo = RecoveryInsightsRepository(api: makeAPI())
@@ -132,7 +130,7 @@ struct RecoveryInsightsRepositoryTests {
         }
     }
 
-    @Test("an empty family is still a value: it carries the reason and the HRV decision")
+    @Test("an empty family is still a value: it carries the reason and the HRV measures")
     func emptyFamilyIsAValue() async throws {
         let repo = RecoveryInsightsRepository(api: makeAPI())
         serve(Self.body([
@@ -142,31 +140,30 @@ struct RecoveryInsightsRepositoryTests {
         let family = try #require(try await repo.fetch())
         #expect(family.items.isEmpty)
         #expect(family.emptyReason == "general")
-        #expect(family.hrvShowsRMSSD)
+        #expect(family.hrvMeasuresWithReadings == [.hrvRMSSD, .hrv])
+        #expect(family.hrvMeasure() == .hrvRMSSD)
     }
 
     @Test(
-        "the HRV page shows RMSSD only when SDNN has no current reading and RMSSD has",
+        "the HRV measures count every reading, not only the last 30 days",
         arguments: [
-            (nil as Double?, 52.7 as Double?, true),
-            (46.0, 52.7, false),
-            (nil, nil, false),
-            (46.0, nil, false)
+            (nil as Double?, 52.7 as Double?),
+            (46.0, 52.7),
+            (nil, nil),
+            (46.0, nil)
         ]
     )
-    func hrvMeasure(sdnn: Double?, rmssd: Double?, showsRMSSD: Bool) {
-        var summaries: [String: RecoverySummariesEnvelope.Stat] = [
-            "HRV_RMSSD": .init(count: 30, latest: 55, mean: 54, avg30: rmssd)
+    func hrvMeasuresAreAllTime(sdnn: Double?, rmssd: Double?) {
+        var summaries: [String: MeasurementAvailabilityDTO.CountSummary] = [
+            "HRV_RMSSD": .init(count: 30, latest: 55, mean: 54, avg30: rmssd),
+            "HEART_RATE_VARIABILITY": .init(count: 400, latest: 44, mean: 45, avg30: sdnn)
         ]
-        summaries["HEART_RATE_VARIABILITY"] = .init(count: 400, latest: 44, mean: 45, avg30: sdnn)
-        #expect(RecoveryInsightsRepository.hrvShowsRMSSD(in: summaries) == showsRMSSD)
-        // An account that never had SDNN shows its RMSSD on the HRV
-        // page whether or not the last reading is recent: there is no SDNN
-        // series the page could show instead.
+        // Whether either is current does not matter: RMSSD leads.
+        #expect(RecoveryInsightsRepository.buildFamily(from: summaries).hrvMeasure() == .hrvRMSSD)
+        summaries["HRV_RMSSD"] = .init(count: 0, latest: nil, mean: nil, avg30: nil)
+        #expect(RecoveryInsightsRepository.buildFamily(from: summaries).hrvMeasure() == .hrv)
         summaries["HEART_RATE_VARIABILITY"] = nil
-        #expect(RecoveryInsightsRepository.hrvShowsRMSSD(in: summaries))
-        summaries["HRV_RMSSD"] = nil
-        #expect(!RecoveryInsightsRepository.hrvShowsRMSSD(in: summaries), "no HRV of either kind")
+        #expect(RecoveryInsightsRepository.buildFamily(from: summaries).hrvMeasure() == nil, "no HRV of either kind")
     }
 
     @Test("1.4 B4: an RMSSD-only wearable lights the HRV page")
@@ -191,41 +188,63 @@ struct RecoveryInsightsRepositoryTests {
         await #expect(throws: (any Error).self) { try await repo.fetch() }
     }
 
-    /// **The update path.** 1.3 cached its card family under
-    /// `insightsRecovery:<day>` in its own shape (status, items with `value`),
-    /// fresh for 24 hours. A phone updating to 1.4 in the middle of that day
-    /// must show the server's current family, never 1.3's cards (Alex's
-    /// cardio recovery from 2024 among them).
-    @Test("a family cached by 1.3 is never served to 1.4; the slice is read instead")
-    func familyCachedBy13IsNotServed() async throws {
-        let container = try SWRCache.makeInMemory()
-        let day = BerlinDayKey.string()
-        let legacyHash = SHA256.hash(data: Data("insightsRecovery:\(day)".utf8))
-            .map { String(format: "%02x", $0) }
-            .joined()
-        let legacyPayload = Data("""
-        {"status":"ok","asOf":"2026-10-21T05:00:00.000Z","reason":null,"items":[\
-        {"id":"CARDIO_RECOVERY","label":"Cardio recovery","value":28,"unit":"bpm"},\
-        {"id":"DAY_STRAIN","label":"Day strain","value":9.1,"unit":null}]}
-        """.utf8)
-        let context = ModelContext(container)
-        context.insert(CachedSnapshot(keyHash: legacyHash, payloadData: legacyPayload, updatedAt: .now.addingTimeInterval(-60)))
-        try context.save()
-        #expect(CacheKey.insightsRecovery(day: day).persistentHash != legacyHash)
-
-        let swr = SWRCoordinator(cache: SWRCache(modelContainer: container), reachability: Online())
+    /// **One read of the slice for both of its Insights readers (#204).**
+    /// The strip's availability and this family used to keep a row each, so
+    /// opening Insights asked for the slice twice whenever the two reads fell
+    /// further apart than the client's short hold on a landed answer (a slow
+    /// main thread was enough). Now both read the `.measurementAvailability`
+    /// row. Each repository gets its own client here, so nothing but the
+    /// shared row can join the two reads.
+    @Test("availability and the recovery family share one row: the slice is read once")
+    func availabilityAndFamilyShareOneRead() async throws {
+        let swr = try SWRCoordinator(cache: SWRCache(modelContainer: SWRCache.makeInMemory()), reachability: Online())
         nonisolated(unsafe) var requests = 0
         let body = Self.body(Self.alex)
         MockURLProtocol.install { req in
             requests += 1
             return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
         }
+        let measurements = try MeasurementsRepository(api: makeAPI(), outbox: OutboxQueue(inMemory: true), swr: swr)
+        let recovery = RecoveryInsightsRepository(api: makeAPI(), swr: swr)
 
-        let family = try #require(try await RecoveryInsightsRepository(api: makeAPI(), swr: swr).fetch())
+        let kinds = try await measurements.availableKinds()
+        let family = try #require(try await recovery.fetch())
         #expect(requests == 1)
-        #expect(family.item(for: "CARDIO_RECOVERY") == nil)
-        #expect(family.item(for: "DAY_STRAIN")?.latest == 12.4)
+        #expect(kinds.contains(.recoveryScore))
         #expect(family.items.first?.id == "RECOVERY_SCORE")
+        #expect(family.item(for: "DAY_STRAIN")?.latest == 12.4)
+        #expect(family.item(for: "CARDIO_RECOVERY") == nil)
+
+        // The other order, from an empty row: the family first, then the
+        // strip, still one read.
+        await swr.invalidate([.measurementAvailability])
+        requests = 0
+        _ = try await recovery.fetch()
+        _ = try await measurements.availableKinds()
+        #expect(requests == 1)
+    }
+
+    /// The row round-trips the server's `recoveryEmpty` exactly, `null`
+    /// included: a cached `null` must not come back as an older server's
+    /// missing field (the general note).
+    @Test("a cached slice keeps recoveryEmpty as the server sent it")
+    func cachedSliceKeepsRecoveryEmpty() throws {
+        for reason in [Reason.null, .value("oura_permission"), .absent] {
+            let wire = try JSONDecoder.hlDefault.decode(
+                Envelope.self,
+                from: Self.body([Entry(type: "DAY_STRAIN", latest: 9, avg30: 10)], reason: reason)
+            ).data
+            let cached = try JSONDecoder.hlDefault.decode(
+                MeasurementAvailabilityDTO.self,
+                from: JSONEncoder().encode(wire)
+            )
+            #expect(cached.recoveryEmpty == wire.recoveryEmpty, "\(reason)")
+            #expect(cached.summaries["DAY_STRAIN"]?.latest == 9)
+        }
+    }
+
+    private struct Envelope: Decodable {
+        let data: MeasurementAvailabilityDTO
     }
 
     private final class Online: ReachabilityProviding, @unchecked Sendable {
@@ -285,9 +304,10 @@ struct RecoveryInsightsStoreTests {
         #expect(!store.loadFailed)
     }
 
-    @Test("the HRV page shows RMSSD once SDNN stopped; every other page shows itself")
+    @Test("the HRV page shows RMSSD whenever there is any; every other page shows itself")
     func hrvDisplayKind() async {
         let store = RecoveryInsightsStore(repo: RecoveryInsightsRepository(api: makeAPI()))
+        // Not loaded yet: SDNN, as the page always stood.
         #expect(store.displayKind(for: .hrv) == .hrv)
         serve(RecoveryInsightsRepositoryTests.body(RecoveryInsightsRepositoryTests.alex))
         await store.load()

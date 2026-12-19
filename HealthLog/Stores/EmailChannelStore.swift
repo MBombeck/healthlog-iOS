@@ -54,6 +54,8 @@ public final class EmailChannelStore {
     }
 
     public func sendTest() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         await run {
             self.testSucceeded = try await self.repo.test().sent
         }

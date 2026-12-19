@@ -92,7 +92,9 @@ public struct DailyDigest: Codable, Sendable, Equatable {
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+            // HealthLog#1761 — a lead taken from the briefing drops the
+            // coach's evidence block like the briefing itself.
+            text = try AIEvidenceBlock.stripped(c.decodeIfPresent(String.self, forKey: .text) ?? "")
             source = try c.decodeIfPresent(String.self, forKey: .source) ?? ""
             language = try? c.decodeIfPresent(String.self, forKey: .language)
         }

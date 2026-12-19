@@ -109,27 +109,36 @@ extension QASweepScreenshotsTest {
         }
         scrollColumn = 0.5
 
-        tab("ellipsis")
-        scrollUpToTop()
-        guard let row = probe("more.row.mental_wellbeing") else {
-            note("More row not present: mental_wellbeing")
-            return
-        }
-        row.tap()
-        settle(3)
+        // A More row on the iPhone, a sidebar section in a regular window.
+        guard openArea("mental_wellbeing") else { return }
         shotToEnd("16-mental-choose")
+        // A card with a past check-in opens its history; the start sheet
+        // is gone, the history is a page on the same stack.
         for instrument in ["phq9", "who5"] {
             scrollUpToTop()
-            guard let detail = probe("mentalHealth.detail.\(instrument)") else { continue }
-            detail.tap()
+            guard let history = probe("mentalHealth.history.\(instrument)") else { continue }
+            history.tap()
             settle(2.5)
-            shotToEnd("16-mental-detail-\(instrument)")
-            dismissSheet()
+            shotToEnd("16-mental-history-\(instrument)")
+            // Beside the sidebar the bar's first button is the sidebar
+            // toggle, so the page's own back button is taken by name.
+            let back = app.navigationBars.buttons["BackButton"]
+            if back.exists, back.isHittable {
+                back.tap()
+                settle(1.5)
+            } else {
+                goBack()
+            }
         }
         scrollUpToTop()
         guard let start = probe("mentalHealth.choose.phq9") else { return }
         start.tap()
         settle(2)
+        // Every check-in opens on its start page; "Weiter" leads to question 1.
+        shotToEnd("16-mental-intro")
+        if tap(element("mentalHealth.intro.continue"), "check-in start page") {
+            settle(1.5)
+        }
         shot("16-mental-form")
         for index in 0 ..< 20 {
             let option = element("mentalHealth.item.\(index).option.0")

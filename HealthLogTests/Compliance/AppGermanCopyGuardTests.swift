@@ -64,7 +64,7 @@
             ("HealthLog/Screens/Labs/BiomarkerExplainer.swift", "German analyte aliases matched against lab names"),
             ("HealthLog/Services/HealthKit/MoodStateOfMindMapping.swift", "German mood words matched onto HealthKit labels"),
             ("HealthLog/FHIR/", "German input values the FHIR mappers accept (männlich, hämoglobin)")
-        ]
+        ] + fixtureAllowedPaths
 
         /// Call contexts whose string arguments never reach a user.
         static let exemptCallees: Set<String> = [
@@ -447,6 +447,15 @@
             #expect(texts == ["Längste Serie", "%@ Vergleich. Dein Wert: %@", "Bester Tag"], "\(found)")
             #expect(found.map(\.line) == [3, 4, 5])
         }
+    }
+
+    extension AppGermanCopyGuardTests {
+        /// The demo and the hermetic fixtures simulate the server, which answers in the account
+        /// language; `DemoWorldTests.englishHasNoGerman` proves an English demo shows no German.
+        static let fixtureAllowedPaths: [(prefix: String, reason: String)] = [
+            ("HealthLog/App/HermeticFixtures", "simulated server answers per account language"),
+            ("HealthLog/App/DemoWorld", "simulated server answers per account language")
+        ]
     }
 
 #endif

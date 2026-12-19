@@ -103,6 +103,15 @@ extension LabUnit {
         guard let stored, stored.trimmingCharacters(in: .whitespaces).isEmpty else { return true }
         return KnownServerVersion.isAtLeast(emptyMarkerUnitMinimumServerVersion, defaults: defaults)
     }
+
+    /// Whether the editor shows the lock note under the unit of an existing
+    /// marker. Only a real unit is locked by its numbers: from server 1.50 a
+    /// marker without one (empty or the unity) takes a unit even while it
+    /// holds numbers, which keep their values under the new unit.
+    static func markerUnitLocks(stored: String?) -> Bool {
+        guard let stored else { return false }
+        return !isNoUnit(stored)
+    }
 }
 
 extension LabUnit {

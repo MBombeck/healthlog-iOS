@@ -149,9 +149,25 @@ struct MeasurementTypeCAT1Tests {
         for wire in ["BLOOD_KETONES", "BASAL_ENERGY_BURNED", "INDOOR_CO2", "INDOOR_TEMPERATURE", "INDOOR_HUMIDITY"] {
             #expect(all.contains(wire))
         }
-        // + 20 Apple Health types (Bughunt 3 M11) = 112, the server enum of 1.49 and 1.50.
-        #expect(Set(ServerMeasurementType.serverCases.map(\.rawValue)).count == 112)
-        #expect(all.count == 113)
+        // + 20 Apple Health types (Bughunt 3 M11) = 112, the server enum of 1.49.
+        // + SLEEP_DEBT (WHOOP, #210) = 113, the server enum of 1.50.
+        #expect(all.contains("SLEEP_DEBT"))
+        // + 5 server 1.51 types (#225) = 118, see `server151Types`.
+        // + SLEEP_QUALITY_SELF (own night rating, #236) = 119.
+        #expect(all.contains("SLEEP_QUALITY_SELF"))
+        #expect(Set(ServerMeasurementType.serverCases.map(\.rawValue)).count == 119)
+        #expect(all.count == 120)
         #expect(all.contains("__UNKNOWN__"))
+    }
+
+    @Test("Server 1.51 (#225): the five new types are wire cases")
+    func server151Types() {
+        let all = Set(ServerMeasurementType.serverCases.map(\.rawValue))
+        for wire in [
+            "EXTRACELLULAR_WATER", "INTRACELLULAR_WATER", "NERVE_RESPONSE_SCORE",
+            "MODERATE_ACTIVITY_MINUTES", "VIGOROUS_ACTIVITY_MINUTES"
+        ] {
+            #expect(all.contains(wire))
+        }
     }
 }

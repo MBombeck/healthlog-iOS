@@ -17,7 +17,9 @@ struct CollapsedMedicationsSection: View {
     let countAccessibilityLabel: Text
     @Binding var isExpanded: Bool
     let detail: (Medication) -> String
-    let action: RowAction
+    /// The row button, per row: the archived section opens an ended course
+    /// instead of restoring it (server #1954).
+    let action: (Medication) -> RowAction
     var footer: LocalizedStringKey?
 
     var body: some View {
@@ -54,12 +56,13 @@ struct CollapsedMedicationsSection: View {
     /// A data row: name and its one detail line on the shared grid, the row
     /// button as its only control.
     private func row(_ med: Medication) -> some View {
-        HLRowLayout(title: Text(verbatim: med.name), subtitle: HLRowDetail.text([detail(med)])) {
+        let rowAction = action(med)
+        return HLRowLayout(title: Text(verbatim: med.name), subtitle: HLRowDetail.text([detail(med)])) {
             // The label names the medication, so VoiceOver says which row it acts on.
-            HLIconButton(systemImage: action.systemImage, label: action.accessibilityLabel(med)) {
-                action.perform(med)
+            HLIconButton(systemImage: rowAction.systemImage, label: rowAction.accessibilityLabel(med)) {
+                rowAction.perform(med)
             }
-            .accessibilityIdentifier("\(action.identifierPrefix).\(med.id)")
+            .accessibilityIdentifier("\(rowAction.identifierPrefix).\(med.id)")
         } leading: {
             EmptyView()
         }
@@ -80,12 +83,12 @@ struct HiddenMedicationsSection: View {
             countAccessibilityLabel: Text("medications.section.hidden.count_a11y \(String(medications.count))"),
             isExpanded: $isExpanded,
             detail: \.dose,
-            action: .init(
+            action: { _ in .init(
                 systemImage: "eye",
                 accessibilityLabel: { "medications.hidden.unhide_a11y \($0.name)" },
                 identifierPrefix: "medications.hidden.unhide",
                 perform: onUnhide
-            ),
+            ) },
             footer: "medications.section.hidden.footer"
         )
     }

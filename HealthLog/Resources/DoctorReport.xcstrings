@@ -34,6 +34,18 @@
             "state": "needs_review",
             "value": "Todos los medicamentos (%1$lld): %2$lld de %3$lld tomadas (%4$@) en %5$lld días"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Все лекарства (%1$lld): принято %2$lld из %3$lld (%4$@) за %5$lld дн."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "全部药品（%1$lld）：%2$lld / %3$lld 已服（%4$@），共 %5$lld 天"
+          }
         }
       }
     },
@@ -69,6 +81,18 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "%1$@: %2$lld de %3$lld tomadas (%4$@) en %5$lld días"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%1$@: принято %2$lld из %3$lld (%4$@) за %5$lld дн."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%1$@：%2$lld / %3$lld 已服（%4$@），共 %5$lld 天"
           }
         }
       }
@@ -106,6 +130,18 @@
             "state": "needs_review",
             "value": "%@: sin pauta en HealthLog, sin tasa de adherencia"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@: нет расписания в HealthLog, приверженность не рассчитана"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "%@：无 HealthLog 日程，无依从率"
+          }
         }
       }
     },
@@ -141,6 +177,18 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Adherencia de los últimos %lld días, calculada por el servidor de HealthLog a partir de la pauta de dosificación."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Приверженность за последние %lld дн., рассчитана сервером HealthLog по расписанию приёма."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "最近 %lld 天的依从性，由 HealthLog 服务器根据给药日程计算。"
           }
         }
       }
@@ -178,6 +226,18 @@
             "state": "needs_review",
             "value": "Adherencia"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Приверженность"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "依从性"
+          }
         }
       }
     },
@@ -213,6 +273,18 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Adherencia no disponible: no se pudo conectar con el servidor de HealthLog al crear este informe."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Приверженность недоступна: при создании отчёта сервер HealthLog был недоступен."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "依从性不可用：生成此报告时无法连接 HealthLog 服务器。"
           }
         }
       }
@@ -250,6 +322,18 @@
             "state": "needs_review",
             "value": "El servidor no ofrece adherencia para el periodo del informe de %1$lld días; se muestran los últimos %2$lld días."
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Сервер не предоставляет приверженность за период отчёта %1$lld дн.; показаны последние %2$lld дн."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "服务器不提供 %1$lld 天报告期的依从性；此处显示最近 %2$lld 天。"
+          }
         }
       }
     },
@@ -285,6 +369,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@: %2$lld puntos de datos"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@: точек данных: %2$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@：%2$lld 个数据点"
           }
         }
       }
@@ -322,6 +418,18 @@
             "state": "translated",
             "value": "Gráficos"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Графики"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "图表"
+          }
         }
       }
     },
@@ -357,6 +465,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Versión de la app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Версия приложения"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "应用版本"
           }
         }
       }
@@ -394,6 +514,18 @@
             "state": "translated",
             "value": "Nombre completo"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Полное имя"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "姓名"
+          }
         }
       }
     },
@@ -429,6 +561,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Generado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Сформировано"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "生成于"
           }
         }
       }
@@ -466,6 +610,18 @@
             "state": "translated",
             "value": "Número de asegurado"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Номер страховки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保险号"
+          }
         }
       }
     },
@@ -501,6 +657,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Seguro médico"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Страховщик"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "医疗保险机构"
           }
         }
       }
@@ -538,6 +706,18 @@
             "state": "translated",
             "value": "Paciente"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пациент"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "患者"
+          }
         }
       }
     },
@@ -573,6 +753,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Periodo del informe"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Период отчёта"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "报告时段"
           }
         }
       }
@@ -610,6 +802,18 @@
             "state": "needs_review",
             "value": "Exportación local, sin servidor, generada en el dispositivo, no es un documento médico"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Локальный экспорт, без участия сервера, создан на устройстве, не является медицинским документом"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "本地导出，未经服务器，于设备上生成，非医疗文件"
+          }
         }
       }
     },
@@ -645,6 +849,18 @@
           "stringUnit": {
             "state": "needs_review",
             "value": "Tomados anteriormente"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Ранее принимались"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "曾经服用"
           }
         }
       }
@@ -682,6 +898,18 @@
             "state": "needs_review",
             "value": "Medicamentos"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Лекарства"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "用药"
+          }
         }
       }
     },
@@ -717,6 +945,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld registros, media %.1f / 5"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Записей: %lld, средняя оценка %.1f / 5"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 条记录，平均 %.1f / 5"
           }
         }
       }
@@ -754,6 +994,18 @@
             "state": "translated",
             "value": "Etiquetas principales"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Преобладающие метки"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "主要标签"
+          }
         }
       }
     },
@@ -789,6 +1041,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Estado de ánimo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Настроение"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "心情"
           }
         }
       }
@@ -826,6 +1090,18 @@
             "state": "translated",
             "value": "Del %1$@ al %2$@"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "с %1$@ по %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 至 %2$@"
+          }
         }
       }
     },
@@ -861,6 +1137,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Informe médico"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отчёт для врача"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "医生报告"
           }
         }
       }
@@ -898,6 +1186,18 @@
             "state": "translated",
             "value": "Cantidad"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Количество"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "次数"
+          }
         }
       }
     },
@@ -933,6 +1233,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Máx."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Макс"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最大"
           }
         }
       }
@@ -970,6 +1282,18 @@
             "state": "translated",
             "value": "Media"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Среднее"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "平均值"
+          }
         }
       }
     },
@@ -1005,6 +1329,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mediana"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Медиана"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "中位数"
           }
         }
       }
@@ -1042,6 +1378,18 @@
             "state": "translated",
             "value": "Métrica"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Показатель"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "指标"
+          }
         }
       }
     },
@@ -1077,6 +1425,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mín."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Мин"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "最小"
           }
         }
       }
@@ -1114,6 +1474,18 @@
             "state": "needs_review",
             "value": "Constantes vitales"
           }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "Показатели жизнедеятельности"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "needs_review",
+            "value": "生命体征"
+          }
         }
       }
     },
@@ -1149,6 +1521,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Número de grupo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Номер группы"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "组号"
           }
         }
       }

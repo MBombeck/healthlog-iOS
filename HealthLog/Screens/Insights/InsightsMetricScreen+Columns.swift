@@ -92,12 +92,15 @@ extension InsightsMetricScreen {
     }
 
     /// Trailing column under the relationships: the pointer to the ECG
-    /// recordings and the path to the raw readings.
+    /// recordings, the other HRV measure and the path to the raw readings.
     @ViewBuilder
     var linksColumn: some View {
         // P8 (v0141 parity) — pulse-only cross-link into the ECG recordings;
         // un-mounts entirely without recordings.
         ecgCrossLinkRow
+        // #2013 — on an RMSSD page with SDNN readings too, the row into the
+        // SDNN page: SDNN keeps a chart of its own, never mixed into this one.
+        InsightsHRVOtherMeasureRow(shownKind: kind)
         // The one drill row of every detail page, in a card of its own. The
         // count is the page the list endpoint lands on in this period; an
         // empty period with readings elsewhere says they lie outside it.

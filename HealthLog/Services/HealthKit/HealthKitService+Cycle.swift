@@ -20,12 +20,17 @@ import Foundation
         /// (flow + vaginal bleeding + intermenstrual + mucus + ovulation + sexual
         /// activity + pregnancy/progesterone tests + the symptom catalogue).
         func requestCycleAuthorization() async throws {
+            // The demonstration asks Apple Health for nothing.
+            guard !DemoMode.isActive else { return }
             // NOTE: there is NO `HKCategoryTypeIdentifierVaginalBleeding` type —
             // `HKCategoryValueVaginalBleeding` is only the iOS-18 *value* enum on
             // the menstrual-flow type (verified against the iOS 26.5 SDK), which
             // is already part of `readCategoryTypes()`.
             let types = Set(CycleHealthKitImporter.readCategoryTypes().map { $0 as HKSampleType })
-            try await store.requestAuthorization(toShare: types, read: Set(types.map { $0 as HKObjectType }))
+            try await store.requestAuthorization(
+                toShare: HealthKitParentTypes.closing(types),
+                read: HealthKitParentTypes.closing(Set(types.map { $0 as HKObjectType }))
+            )
         }
 
         /// Mirror a MANUAL cycle day-log into Apple Health (gate on a 2xx server
@@ -50,7 +55,18 @@ import Foundation
         /// and NEVER triggers an authorization prompt. When auth was not granted
         /// independently it throws — we map that (and any error) to `.unknown`, so
         /// the fallback contributes nothing and men are NEVER surfaced the feature.
-        func cycleBiologicalSexSignal() -> CycleGateResolver.BiologicalSexSignal {
+        ///
+        /// Synchronous XPC to `healthd`, so it runs on ``HealthKitBlockingRead``'s
+        /// queue: on this actor a late `healthd` held the actor and a thread of
+        /// the cooperative pool, and the sign-out that resets the importers
+        /// waited behind it (1.7.1 candidate, AuthJourneyUITest).
+        func cycleBiologicalSexSignal() async -> CycleGateResolver.BiologicalSexSignal {
+            await HealthKitBlockingRead.run { [store] in Self.biologicalSexSignal(of: store) }
+        }
+
+        private nonisolated static func biologicalSexSignal(
+            of store: HKHealthStore
+        ) -> CycleGateResolver.BiologicalSexSignal {
             do {
                 let biologicalSex = try store.biologicalSex().biologicalSex
                 switch biologicalSex {

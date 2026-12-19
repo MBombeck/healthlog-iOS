@@ -17,9 +17,9 @@ struct DocumentUploadSheet: View {
     /// server decides; an imaging exam files as `IMAGING` on its day with
     /// the AI read held back.
     var preset = DocumentUploadPreset.vault
-    /// Told the id of each stored document (a duplicate's existing one), so
-    /// the caller can link it.
-    var onStored: ((String) -> Void)?
+    /// Told each stored document (a duplicate's existing one, marked as not
+    /// new), so the caller can link it and later throw away only its own.
+    var onStored: ((DocumentStoredFile) -> Void)?
 
     @State private var showFileImporter = false
     @State private var showScanner = false
@@ -309,9 +309,9 @@ struct DocumentUploadSheet: View {
             case let .failure(reason):
                 reasons.append(reason)
                 refused.append(draft)
-            case let .success(id):
+            case let .success(file):
                 stored += 1
-                onStored?(id)
+                onStored?(file)
             }
         }
         isUploading = false

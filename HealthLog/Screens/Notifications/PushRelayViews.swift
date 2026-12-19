@@ -293,6 +293,8 @@ struct PushRelaySettingsCard: View {
                             set: { on in
                                 Task {
                                     if on {
+                                        // No relay in the demo: a short notice instead.
+                                        guard !DemoNotice.intercept() else { return }
                                         // The same consent as the question's "Turn on".
                                         await relay.turnOn(liveActivityUpdates: true)
                                     } else {

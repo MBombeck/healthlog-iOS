@@ -105,7 +105,10 @@ public struct CoachConversationMessageDTO: Decodable, Sendable, Identifiable, Eq
         id = try c.decode(String.self, forKey: .id)
         let roleRaw = try c.decodeIfPresent(String.self, forKey: .role) ?? "assistant"
         role = CoachChatRole(rawValue: roleRaw) ?? .assistant
-        content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+        let content = try c.decodeIfPresent(String.self, forKey: .content) ?? ""
+        // HealthLog#1761 — the server strips the evidence block before it
+        // stores a reply; a stored reply that still has one drops it here.
+        self.content = role == .assistant ? AIEvidenceBlock.stripped(content) : content
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
     }
 }

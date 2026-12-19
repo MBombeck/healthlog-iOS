@@ -141,18 +141,32 @@ enum CappedListReader {
         query: [(String, String)],
         items: @Sendable (Page) -> [Item]
     ) async throws -> [Item] {
+        try await readAllPagesKeepingFirst(api: api, path: path, query: query, items: items).rows
+    }
+
+    /// ``readAllPages(api:path:query:items:)`` that also hands back the first
+    /// page, for a list whose answer carries more than its rows (the
+    /// screener history's `trends`, which every page repeats whole).
+    static func readAllPagesKeepingFirst<Page: Decodable & Sendable, Item: Sendable>(
+        api: APIClientProtocol,
+        path: String,
+        query: [(String, String)],
+        items: @Sendable (Page) -> [Item]
+    ) async throws -> (rows: [Item], first: Page?) {
         var rows: [Item] = []
+        var first: Page?
         var pageQuery = query
         for _ in 0 ..< maxPages {
             let request: APIRequest<Page> = .get(path, query: pageQuery)
             let answer = try await api.listPage(request)
+            if first == nil { first = answer.data }
             let pageRows = items(answer.data)
             rows += pageRows
-            guard answer.cap?.truncated == true, !pageRows.isEmpty else { return rows }
+            guard answer.cap?.truncated == true, !pageRows.isEmpty else { return (rows, first) }
             pageQuery = query.filter { $0.0 != "offset" } + [("offset", String(rows.count))]
         }
         logCut(path)
-        return rows
+        return (rows, first)
     }
 
     /// Reads a list without `offset`; when the server cut it and the app

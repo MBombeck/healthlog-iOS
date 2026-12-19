@@ -12,17 +12,27 @@ import Foundation
 ///   ones too, because an occurrence of a hidden symptom stays listed.
 /// - `POST`, `PATCH` and `DELETE` on `/api/symptoms/events[/{id}]`.
 ///
-/// **No outbox, on purpose**, like the life-circumstance answers: an edit here
-/// is a deliberate act on an open page, and a failure stays visible on that
-/// page with its reason. Every write carries an `Idempotency-Key`.
+/// **A new occurrence goes through the outbox** (`createSymptomEvent`), as on
+/// the web several symptoms that came together are logged in one go, and a
+/// flare is often logged with no signal. Stored before it is sent, it goes
+/// out again under the same key once the server is reachable. **Edits and
+/// deletes have no outbox, on purpose**, like the life-circumstance answers:
+/// they are a deliberate act on an open page, and a failure stays visible on
+/// that page with its reason. Every write carries an `Idempotency-Key`.
 ///
 /// Symptoms ride the illness module: a refusal is `403 illness.disabled`
 /// (``IllnessRepository/isIllnessDisabled(_:)`` reads it).
 public actor SymptomEventsRepository {
     private let api: APIClientProtocol
+    /// `nil` only where no queue exists (the replay itself, older tests):
+    /// a create then goes straight to the wire as before.
+    private let outbox: OutboxQueue?
+    private let encoder: JSONEncoder
 
-    public init(api: APIClientProtocol) {
+    public init(api: APIClientProtocol, outbox: OutboxQueue? = nil, encoder: JSONEncoder = .hlDefault) {
         self.api = api
+        self.outbox = outbox
+        self.encoder = encoder
     }
 
     /// From this server on, `episodeId` filters by the link. An older server
@@ -78,10 +88,70 @@ public actor SymptomEventsRepository {
 
     // MARK: - Writes
 
+    /// `POST /api/symptoms/events`, stored in the outbox first when one is
+    /// wired (``OutboxQueue/writeAhead(_:now:send:)``). A failure worth a
+    /// retry re-throws with the row kept; ``isQueued(_:)`` reads that.
     @discardableResult
     public func create(_ body: SymptomEventCreate) async throws -> SymptomEvent {
-        let request: APIRequest<SymptomEvent> = try .post(Self.eventsPath, body: body)
-        return try await api.send(request)
+        let key = IdempotencyKey()
+        let api = api
+        let send: @Sendable () async throws -> SymptomEvent = {
+            let request: APIRequest<SymptomEvent> = try .post(Self.eventsPath, body: body, idempotencyKey: key)
+            return try await api.send(request)
+        }
+        guard let outbox else { return try await send() }
+        let payload = try encoder.encode(OutboxQueue.Payloads.CreateSymptomEvent(body: body))
+        let op = OutboxQueue.Operation(kind: .createSymptomEvent, payload: payload, idempotencyKey: key.raw)
+        return try await outbox.writeAhead(op, send: send)
+    }
+
+    /// Replay drain for `createSymptomEvent`: the same write under the key
+    /// the first send carried.
+    public func replayCreate(_ body: SymptomEventCreate, idempotencyKey: String) async throws {
+        let request: APIRequest<SymptomEvent> = try .post(
+            Self.eventsPath, body: body, idempotencyKey: IdempotencyKey(raw: idempotencyKey)
+        )
+        _ = try await api.send(request)
+    }
+
+    /// What logging several symptoms at once came to.
+    public struct BatchOutcome: Sendable {
+        /// The symptoms written or kept in the outbox, in the order sent.
+        public var saved: [String] = []
+        /// How many of `saved` wait in the outbox.
+        public var queued = 0
+        /// The refusal that stopped the run; the symptoms after it were not
+        /// sent.
+        public var failure: (any Error)?
+    }
+
+    /// Several symptoms that came together, one `POST` each, one after the
+    /// other, as the web does (`useLogSymptomEvents`). A write the outbox
+    /// keeps counts as saved and the run goes on; a refusal stops it, so the
+    /// page keeps only what did not land and saving again writes the rest
+    /// once.
+    public func createAll(_ bodies: [SymptomEventCreate]) async -> BatchOutcome {
+        var outcome = BatchOutcome()
+        for body in bodies {
+            do {
+                try await create(body)
+            } catch where outbox != nil && Self.isQueued(error) {
+                outcome.queued += 1
+            } catch {
+                outcome.failure = error
+                return outcome
+            }
+            outcome.saved.append(body.definitionId)
+        }
+        return outcome
+    }
+
+    /// The write failed in a way the outbox keeps it for (``OutboxQueue/writeAhead(_:now:send:)``):
+    /// a retriable failure, or a send the system cancelled with its row kept.
+    /// A failed store throws `notPersisted`, which is not queued.
+    public nonisolated static func isQueued(_ error: Error) -> Bool {
+        guard let hl = error as? HLError else { return false }
+        return hl.shouldPersistToOutbox
     }
 
     @discardableResult

@@ -65,7 +65,7 @@ enum InheritedSessionRevoker {
     static func revoke(_ session: InheritedSession) {
         guard let request = session.revokeRequest() else { return }
         Task.detached(priority: .utility) {
-            let urlSession = URLSession(configuration: .ephemeral)
+            let urlSession = URLSession(configuration: DemoMode.guarded(.ephemeral))
             defer { urlSession.finishTasksAndInvalidate() }
             for pause in [Duration.zero] + retryPauses {
                 try? await Task.sleep(for: pause)

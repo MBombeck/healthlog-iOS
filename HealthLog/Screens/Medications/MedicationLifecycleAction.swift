@@ -23,8 +23,11 @@ enum MedicationLifecycleAction: String, CaseIterable, Identifiable, Sendable {
         rawValue
     }
 
-    /// The actions this medication offers, in the order they are shown.
+    /// The actions this medication offers, in the order they are shown. An
+    /// ended course offers no pause and no resume, whatever its switch says
+    /// (#230); a new course is still offered where the server allows one.
     static func offered(for medication: Medication) -> [MedicationLifecycleAction] {
+        if medication.courseHasEnded { return medication.offersCourseStart ? [.start] : [] }
         guard medication.active else { return [.reactivate] }
         var actions: [MedicationLifecycleAction] = [.pause]
         if medication.offersEndCourse { actions.append(.end) }

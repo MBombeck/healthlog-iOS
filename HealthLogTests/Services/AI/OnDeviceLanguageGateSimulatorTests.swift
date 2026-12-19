@@ -19,12 +19,19 @@ struct OnDeviceLanguageGateSimulatorTests {
     func modelSupportsEveryInterfaceLanguage() {
         #if canImport(FoundationModels)
             let model = SystemLanguageModel.default
-            for language in AppLanguage.allCases {
+            // A language without its own safety rows (`zh-Hans` while it is
+            // pending) is closed by the gate whatever the model answers.
+            // Russian has rows, but Apple's model does not speak it; the gate
+            // must stay closed for it, which the last line pins.
+            for language in AppLanguage.allCases where OnDeviceLanguageGate.safetyCovers(language) && language != .ru {
                 let locale = OnDeviceLanguageGate.modelLocale(for: language)
                 let answers = (0 ..< 3).map { _ in model.supportsLocale(locale) }
                 #expect(answers == [true, true, true], "\(locale.identifier): \(answers)")
                 #expect(OnDeviceLanguageGate.allows(locale: language.locale, model: model))
             }
+            #expect(OnDeviceLanguageGate.allows(locale: AppLanguage.ru.locale, model: model) == model.supportsLocale(
+                OnDeviceLanguageGate.modelLocale(for: .ru)
+            ))
         #else
             Issue.record("FoundationModels is not importable in this build")
         #endif

@@ -240,7 +240,11 @@ public extension AppContainer {
         swr: SWRCoordinator? = nil
     ) -> ServerStatsRepos {
         ServerStatsRepos(
-            syncState: SyncStateRepository(api: apiClient, receiptQuery: { RelayReceiptQuery.items() }),
+            syncState: SyncStateRepository(
+                api: apiClient,
+                receiptQuery: { RelayReceiptQuery.items() },
+                reportedDefaults: .standard
+            ),
             // Outbox-backed so a retriably-failed workout
             // batch upload survives a restart + replays on reachability.
             workouts: WorkoutsRepository(api: apiClient, outbox: outbox),
@@ -281,7 +285,8 @@ public extension AppContainer {
             // cards paint cache-first on the Mood page + revalidate.
             moodRelations: MoodRelationsRepository(api: apiClient, swr: swr),
             // Recovery routes through the shared SWR cache
-            // (Berlin-day-anchored `.insightsRecovery`) so the recovery sub-page
+            // (`.measurementAvailability`, the row it shares with the Insights
+            // availability strip) so the recovery sub-page
             // paints cache-first on launch and revalidates (1.4 B3: five minutes).
             recovery: RecoveryInsightsRepository(api: apiClient, swr: swr),
             // v1.25 — the three clinical-signal reads route through

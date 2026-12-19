@@ -14,9 +14,11 @@ import Foundation
     /// after an update, never in the background. Read-only.
     public extension HealthKitService {
         func requestWorkoutRouteAuthorization() async throws {
+            // The demonstration asks Apple Health for nothing.
+            guard !DemoMode.isActive else { return }
             try await store.requestAuthorization(
                 toShare: [],
-                read: Self.workoutRouteReadTypes
+                read: HealthKitParentTypes.closing(Self.workoutRouteReadTypes)
             )
         }
     }

@@ -62,7 +62,8 @@ struct HealthSyncOrchestratorTests {
             heartHealthEvents: make(.heartHealthEvents),
             outboxDrain: make(.outboxDrain),
             serverMirror: make(.serverMirror),
-            clinicalLabRecords: make(.clinicalLabRecords)
+            clinicalLabRecords: make(.clinicalLabRecords),
+            nutritionMeals: make(.nutritionMeals)
         )
     }
 
@@ -192,7 +193,8 @@ struct HealthSyncOrchestratorTests {
             heartHealthEvents: { _ in .disabled(.heartHealthEvents) },
             outboxDrain: capture,
             serverMirror: { _ in .disabled(.serverMirror) },
-            clinicalLabRecords: { _ in .disabled(.clinicalLabRecords) }
+            clinicalLabRecords: { _ in .disabled(.clinicalLabRecords) },
+            nutritionMeals: { _ in .disabled(.nutritionMeals) }
         )
         let orchestrator = HealthSyncOrchestrator(registry: registry)
         _ = await orchestrator.run(.appRefresh)
@@ -233,7 +235,8 @@ struct HealthSyncOrchestratorTests {
             #expect(registry.adapter(for: capability).lane == .sharedUpload, "\(capability.rawValue)")
         }
         for capability in [
-            HealthSyncCapability.ecgUpload, .moodStateOfMindImport, .appleMedicationImport, .cycleImport, .clinicalLabRecords
+            HealthSyncCapability.ecgUpload, .moodStateOfMindImport, .appleMedicationImport, .cycleImport, .clinicalLabRecords,
+            .nutritionMeals
         ] {
             #expect(registry.adapter(for: capability).lane == .independent, "\(capability.rawValue)")
         }

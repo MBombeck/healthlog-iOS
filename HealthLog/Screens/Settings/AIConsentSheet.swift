@@ -69,6 +69,13 @@ struct AIConsentSheet: View {
                 if showsExternalProcessingDisclosure {
                     legalDisclosure
                 }
+                // The demonstration sends nothing anywhere: say so under the
+                // notice, which stays the real one.
+                if DemoMode.isActive {
+                    Text("demo.consent.note")
+                        .hlText(.note)
+                        .accessibilityIdentifier("aiConsent.demoNote")
+                }
             }
             // Locked at both ends of the sheet's own discard guard (which
             // unlocks while nothing is typed), so no swipe skips the answer.

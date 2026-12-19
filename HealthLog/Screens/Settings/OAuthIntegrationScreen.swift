@@ -326,6 +326,8 @@ struct OAuthIntegrationScreen<Store: OAuthIntegrationStoreProtocol & Observable 
     }
 
     private func beginConnect() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         // Server-OAuth connect is browser-only by design (3-leg OAuth, same as
         // Withings): we open `/api/<provider>/connect` directly in the system
         // browser; the server sets its state cookie and 302's to the provider's

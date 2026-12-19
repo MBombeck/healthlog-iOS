@@ -119,6 +119,21 @@ import SwiftUI
                                 CoachSuggestionAcceptedNote()
                                     .id("coach-suggestion-accepted")
                             }
+                            // WO-171: the fixed crisis card in place of an
+                            // answer, and the honest guardrail notice in place
+                            // of "Response failed".
+                            if let notice = store.crisisNotice {
+                                CoachCrisisCard(notice: notice)
+                                    .id("coach-crisis")
+                            } else if store.isShowingGuardrailNotice {
+                                CoachGuardrailNotice(
+                                    emergencyNumber: CrisisGateNotice.make(kind: .emergency).emergencyNumber,
+                                    canAskExternal: store.canOfferExternalArm
+                                ) {
+                                    Task { await store.retryLastTurnExternally() }
+                                }
+                                .id("coach-guardrail")
+                            }
                             if store.isResponding {
                                 CoachTypingBubble()
                                     .id("typing-indicator")
@@ -167,6 +182,12 @@ import SwiftUI
                                     proxy.scrollTo("transcript-tail", anchor: .bottom)
                                 }
                             }
+                        }
+                    }
+                    // WO-171 — bring the crisis card into view at once.
+                    .onChange(of: store.crisisNotice) { _, _ in
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) {
+                            proxy.scrollTo("transcript-tail", anchor: .bottom)
                         }
                     }
                     // v1.18.1 — bring a freshly-arrived cadence card into view.

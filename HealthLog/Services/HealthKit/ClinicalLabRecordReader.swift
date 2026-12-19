@@ -23,6 +23,8 @@ import Foundation
         }
 
         func requestAuthorization() async throws {
+            // The demonstration asks Apple Health for nothing.
+            guard !DemoMode.isActive else { return }
             guard supportsHealthRecords else { return }
             try await HKHealthStore().requestAuthorization(toShare: [], read: [labType])
         }

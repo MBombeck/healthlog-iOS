@@ -106,11 +106,12 @@ extension QASweepScreenshotsTest {
         if let mental = probe("more.row.mental_wellbeing") {
             mental.tap()
             settle(3)
-            if let detail = probe("mentalHealth.detail.phq9") {
-                detail.tap()
+            if let history = probe("mentalHealth.history.phq9") {
+                history.tap()
                 settle(2.5)
                 shotToEnd("18-mental-phq9")
-                dismissSheet()
+                goBack()
+                settle(1)
             }
             goBack()
         }

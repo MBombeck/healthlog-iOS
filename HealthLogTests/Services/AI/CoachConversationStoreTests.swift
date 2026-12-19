@@ -117,7 +117,7 @@ struct CoachConversationStoreTests {
 
         #expect(store.chat.count == 1, "no assistant turn on a failed generation")
         switch store.lastError {
-        case .foundationModelsUnavailable, .modelResponseFailed, .byoFailed, .serverFailed:
+        case .foundationModelsUnavailable, .modelResponseFailed, .byoFailed, .serverFailed, .onDeviceGuardrail:
             break
         case .none:
             Issue.record("lastError must be a documented LocalLLMError case when the assistant turn is missing")

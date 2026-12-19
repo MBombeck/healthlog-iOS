@@ -36,7 +36,7 @@ struct MetricFHIRMapperTests {
         .phq9Score, .gad7Score, .who5Score, .sciScore,
         .recoveryScore, .stressScore, .strainScore, .hrvRMSSD,
         .dayStrain, .workoutStrain, .sleepPerformance, .sleepEfficiency,
-        .sleepConsistency, .sleepNeed, .energyExpenditureKJ, .resilience,
+        .sleepConsistency, .sleepNeed, .sleepDebt, .energyExpenditureKJ, .resilience,
         .irregularRhythmNotification, .highHeartRateEvent, .lowHeartRateEvent,
         .walkingSteadinessEvent, .breathingDisturbanceEvent,
         // Build 7 / item 7.3 — mood is a subjective self-report with no LOINC we
@@ -63,7 +63,12 @@ struct MetricFHIRMapperTests {
         .insulinDelivery, .peakExpiratoryFlow, .fev1, .fvc, .inhalerUsage, .runningPower, .runningSpeed,
         .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
         .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
-        .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState
+        .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
+        // Server 1.51: Body Scan water split and nerve score, Garmin intensity
+        // minutes. Shown from the server, not exported.
+        .extracellularWater, .intracellularWater, .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,
+        // Server 1.51: the own night rating, felt and not measured, not exported.
+        .sleepQualitySelf
     ]
 
     @Test("Every MetricKind has a non-nil mapping")

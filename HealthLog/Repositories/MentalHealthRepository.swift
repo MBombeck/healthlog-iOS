@@ -52,15 +52,17 @@ public actor MentalHealthRepository {
     /// returned. `instrument` filters server-side when set.
     ///
     /// The UNFILTERED first page (no instrument filter, `offset == 0`
-    /// — the store's default read) routes through
-    /// `swr.fetchCachingFirst(.mentalHealthHistory)` so the history is
-    /// offline-readable. An instrument-filtered / paged read stays network-direct.
+    /// — the store's default read) is ``historySnapshot()``, cache-first, so
+    /// the history is offline-readable. An instrument-filtered / paged read
+    /// stays network-direct.
     public func history(
         instrument: MentalHealthInstrument? = nil,
         limit: Int = 100,
         offset: Int = 0
     ) async throws -> [MentalHealthAssessmentDTO] {
-        let api = api
+        if instrument == nil, offset == 0 {
+            return try await historySnapshot(limit: limit).assessments
+        }
         var query: [(String, String)] = [
             ("limit", String(limit)),
             ("offset", String(offset))
@@ -69,27 +71,49 @@ public actor MentalHealthRepository {
             query.append(("instrument", instrument.rawValue))
         }
         let frozenQuery = query
-        @Sendable func networkFetch() async throws -> [MentalHealthAssessmentDTO] {
-            guard offset == 0 else {
-                let req: APIRequest<MentalHealthHistoryResponse> = .get("/api/mental-health/assessments", query: frozenQuery)
-                return try await api.send(req).assessments
-            }
-            // #147 (v1.43.7) — a first-page read goes on with `offset`
-            // while `meta.truncated`, so the history is whole.
-            return try await CappedListReader.readAllPages(
-                api: api,
-                path: "/api/mental-health/assessments",
-                query: frozenQuery
-            ) { (page: MentalHealthHistoryResponse) in page.assessments }
+        if offset == 0 {
+            return try await Self.readWhole(api: api, query: frozenQuery).assessments
         }
-        if let swr, instrument == nil, offset == 0 {
+        let req: APIRequest<MentalHealthHistoryResponse> = .get("/api/mental-health/assessments", query: frozenQuery)
+        return try await api.send(req).assessments
+    }
+
+    /// The unfiltered history with the server's `trends` (1.44) of the same
+    /// answer, routed through `swr.fetchCachingFirst(.mentalHealthHistory)`
+    /// so both are offline-readable. One read: the trends ride the history
+    /// the store loads anyway, no request of their own.
+    public func historySnapshot(limit: Int = 100) async throws -> MentalHealthHistorySnapshot {
+        let api = api
+        let query: [(String, String)] = [
+            ("limit", String(limit)),
+            ("offset", "0")
+        ]
+        @Sendable func networkFetch() async throws -> MentalHealthHistorySnapshot {
+            try await Self.readWhole(api: api, query: query)
+        }
+        if let swr {
             return try await swr.fetchCachingFirst(
                 .mentalHealthHistory,
-                decoding: [MentalHealthAssessmentDTO].self,
+                decoding: MentalHealthHistorySnapshot.self,
                 fetch: networkFetch
             )
         }
         return try await networkFetch()
+    }
+
+    /// #147 (v1.43.7) — a first-page read goes on with `offset` while
+    /// `meta.truncated`, so the history is whole. The trends come from the
+    /// first page; every page carries the same whole-history trends.
+    private static func readWhole(
+        api: APIClientProtocol,
+        query: [(String, String)]
+    ) async throws -> MentalHealthHistorySnapshot {
+        let read = try await CappedListReader.readAllPagesKeepingFirst(
+            api: api,
+            path: "/api/mental-health/assessments",
+            query: query
+        ) { (page: MentalHealthHistoryResponse) in page.assessments }
+        return MentalHealthHistorySnapshot(assessments: read.rows, trends: read.first?.trends ?? [])
     }
 
     /// `GET /api/mental-health/assessments/{id}` — one administration with

@@ -19,6 +19,9 @@ struct BiomarkerEditorSheet: View {
     /// `false` for a marker with an empty unit on a server that would refuse
     /// any unit change (``LabUnit/markerUnitEditable(stored:defaults:)``).
     private let unitEditable: Bool
+    /// An existing marker with a real unit: its numbers lock the unit, and
+    /// the editor says so (web `unitLockedHint`).
+    private let showsUnitLock: Bool
     @State private var lowerBoundText: String
     @State private var upperBoundText: String
     @State private var panel: String
@@ -52,6 +55,7 @@ struct BiomarkerEditorSheet: View {
         _noUnit = State(initialValue: storedWithoutUnit)
         offersNoUnit = storedWithoutUnit || LabUnit.offersNoUnit(current: existing?.unit)
         unitEditable = LabUnit.markerUnitEditable(stored: existing?.unit)
+        showsUnitLock = LabUnit.markerUnitLocks(stored: existing?.unit)
         _lowerBoundText = State(initialValue: EditLabResultSheet.editableValueText(existing?.lowerBound))
         _upperBoundText = State(initialValue: EditLabResultSheet.editableValueText(existing?.upperBound))
         // The stored panel can be a key ("coagulation"); the field shows its label.
@@ -126,7 +130,9 @@ struct BiomarkerEditorSheet: View {
                                     .disabled(!unitEditable)
                             }
                         }
-                        if offersNoUnit {
+                        // A seed without a unit (visual acuity) turns the
+                        // switch on, so it stays visible to turn off again.
+                        if offersNoUnit || noUnit {
                             LabNoUnitToggle(isOn: $noUnit)
                                 .disabled(!unitEditable)
                         }
@@ -134,6 +140,12 @@ struct BiomarkerEditorSheet: View {
                             Text("biomarker.editor.unit.waitsForServer")
                                 .hlText(.note)
                                 .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if showsUnitLock {
+                            Text("biomarker.editor.unit.lockedHint")
+                                .hlText(.note)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("biomarker.editor.unit.lockedHint")
                         }
                         LabFormField("biomarker.editor.panel") {
                             TextField("biomarker.editor.panel", text: $panel)
@@ -229,9 +241,10 @@ struct BiomarkerEditorSheet: View {
     /// The operator can still edit every field afterwards; nothing is written
     /// to the server until Save.
     private func applySeed(_ seed: BiomarkerSeed) {
-        name = seed.displayName
-        unit = seed.unit
-        noUnit = false
+        name = seed.markerName
+        // A seed in the unity (visual acuity) is "No unit", never a typed "1".
+        noUnit = LabUnit.isUnity(seed.unit)
+        unit = noUnit ? "" : seed.unit
         lowerBoundText = EditLabResultSheet.editableValueText(seed.lowerBound)
         upperBoundText = EditLabResultSheet.editableValueText(seed.upperBound)
         panel = seed.panel.displayName

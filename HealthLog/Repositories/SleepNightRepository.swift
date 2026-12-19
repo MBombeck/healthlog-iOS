@@ -96,6 +96,32 @@ public actor SleepNightRepository {
         cache[dayKey ?? Self.latestCacheKey]
     }
 
+    /// `PUT /api/sleep/rating` (server 1.51, #236): the person's own
+    /// rating of the night of `dayKey` (its wake day, the key the night was
+    /// read under), `201` for a first rating, `200` for a replaced one. Only
+    /// behind ``ServerFeatureKey/sleepNightRating``. Throws on anything
+    /// else; `422 sleep.rating.future_night` reads as
+    /// ``SleepRatingSaveFailure/futureNight``.
+    ///
+    /// A landed rating is written into every cached copy of that night, so
+    /// the arrows back onto it paint the face just chosen.
+    @discardableResult
+    public func rate(dayKey: String, rating: SleepRatingLevel) async throws -> SleepRatingSaveOutcome {
+        let body = try JSONEncoder.hlDefault.encode(SleepRatingBody(date: dayKey, rating: rating.rawValue))
+        let req = APIRequest<Data>(method: .put, path: Self.ratingPath, body: body, maxRetries: 0)
+        let (_, response) = try await api.download(req)
+        for (key, night) in cache where key == dayKey || (key == Self.latestCacheKey && Self.anchorKey(of: night) == dayKey) {
+            cache[key] = night.with(rating: rating.rawValue)
+        }
+        return response.statusCode == 201 ? .created : .replaced
+    }
+
+    public static let ratingPath = "/api/sleep/rating"
+
+    private static func anchorKey(of night: SleepNightDTO) -> String? {
+        (night.main ?? night.naps.first).map { utcDayKey(for: $0.night) }
+    }
+
     private func store(_ night: SleepNightDTO, forDayKey dayKey: String?) {
         cache[dayKey ?? Self.latestCacheKey] = night
         // The latest night doubles as its concrete day's entry, so ← then →

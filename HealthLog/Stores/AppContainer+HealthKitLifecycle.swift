@@ -77,6 +77,20 @@ public extension AppContainer {
         }
     }
 
+    /// Everything an accepted HealthKit batch sets off: the "Last synced"
+    /// stamp, then the drop of today's derived score rows (wo-173), so the
+    /// Insights tiles read the scores the upload made possible. The drop is a
+    /// no-op while no such row is stored.
+    internal nonisolated static func makeHealthKitDeliverySink(
+        syncStamp: @escaping MeasurementBatchUploader.SuccessNotifier,
+        derivedMetrics: DerivedMetricsRepository
+    ) -> MeasurementBatchUploader.SuccessNotifier {
+        { syncedAt, ownerUserID in
+            await syncStamp(syncedAt, ownerUserID)
+            await derivedMetrics.invalidateToday(DerivedInsightsStore.surfacedMetrics)
+        }
+    }
+
     /// Aktiviert HK-Background-Deliveries + BG-Sync-Schedule und fährt danach
     /// **einen** benannten Pass. Idempotent. Darf nur NACH erfolgreichem
     /// `requestAuthorization` aufgerufen werden — sonst lehnt HealthKit ab.

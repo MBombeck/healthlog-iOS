@@ -111,8 +111,9 @@
         /// `true` when the user has Live Activities enabled for the app
         /// (Settings → HealthLog → Live Activities). Every public mutation
         /// gates on this so a disabled user is a silent no-op, not a crash.
+        /// Never in the demonstration: its doses stay inside the app.
         var areActivitiesEnabled: Bool {
-            ActivityAuthorizationInfo().areActivitiesEnabled
+            !DemoMode.isActive && ActivityAuthorizationInfo().areActivitiesEnabled
         }
 
         // MARK: - Start

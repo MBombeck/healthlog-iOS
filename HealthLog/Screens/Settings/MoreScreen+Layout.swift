@@ -186,6 +186,28 @@ extension MoreScreen {
             subtitle: "settings.modules.imaging.subtitle"
         )
 
+        /// Visits (HealthLog#2043): the booked and past visits with their
+        /// reason and outcome, read-only. Beside the lab results and imaging,
+        /// as the web's record group has them. Stands while
+        /// ``VisitsAvailability`` says so (the route exists and answers).
+        static let visitsRow = Row(
+            id: "visits",
+            icon: VisitsPresentation.symbol,
+            title: "visits.title",
+            subtitle: "visits.more.subtitle"
+        )
+
+        /// Vaccinations (HealthLog#2057): the doses with lot and note, logged,
+        /// edited and deleted here. After the seizure diary, as the web's
+        /// record group has them. Stands while ``VaccinationsAvailability``
+        /// says so (the module is on and the route answers).
+        static let vaccinationsRow = Row(
+            id: "vaccinations",
+            icon: VaccinationsPresentation.symbol,
+            title: "vaccinations.title",
+            subtitle: "vaccinations.more.subtitle"
+        )
+
         /// v1.18.3 — condition/illness journal (mirror of the web illness
         /// surface). Default-ON (born-gating dropped); shown unless the user
         /// disabled the module (`isEnabled(.illness) != false`).
@@ -383,7 +405,8 @@ extension MoreScreen {
         /// history STAY in the hub (they ARE static self-medical info), so their
         /// descriptors are still absent from this list.
         static let clinicalRows: [Row] = [
-            aboutMeRow, vorsorgeRow, medicalSourcesRow, labsRow, imagingRow, illnessRow, seizuresRow, documentsRow,
+            aboutMeRow, vorsorgeRow, medicalSourcesRow, labsRow, imagingRow, visitsRow, illnessRow, seizuresRow, vaccinationsRow,
+            documentsRow,
             mentalWellbeingRow, cycleRow
         ]
 
@@ -398,7 +421,8 @@ extension MoreScreen {
         /// row added later without a subtitle fails `SettingsSubtitleTests` instead
         /// of quietly reintroducing the inconsistency the operator flagged.
         static let renderedRows: [Row] = [
-            aboutMeRow, vorsorgeRow, medicalSourcesRow, labsRow, imagingRow, illnessRow, seizuresRow, documentsRow,
+            aboutMeRow, vorsorgeRow, medicalSourcesRow, labsRow, imagingRow, visitsRow, illnessRow, seizuresRow, vaccinationsRow,
+            documentsRow,
             mentalWellbeingRow, cycleRow, cycleSettingsRow, nutritionRow,
             environmentRow, timelineRow, personalRecordsRow, achievementsRow, workoutsRow,
             measurementsRow, signOutRow, deleteAccountRow

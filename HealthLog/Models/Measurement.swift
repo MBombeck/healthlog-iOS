@@ -385,6 +385,11 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
     /// to hours because `MetricKind.sleep` declares `"h"`. This kind declares
     /// `"min"`, so the wire value is a straight passthrough.
     case sleepNeed
+    /// Sleep debt (MINUTES). Server 1.50 (#210) enum `SLEEP_DEBT`, unit
+    /// `minutes` (0–1440): the debt a device (WHOOP) reports for one main
+    /// sleep. Shown under all values only; the sleep page's debt card is its
+    /// home.
+    case sleepDebt
     /// Energy expenditure in KILOJOULES. Server enum `ENERGY_EXPENDITURE_KJ`.
     /// Distinct from `.activeEnergy` (kcal) — a 1:4.184 unit difference that
     /// would read as a 4× jump if the two shared a kind.
@@ -512,6 +517,23 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case bleedingAfterMenopause
     /// `MENOPAUSAL_STATE`.
     case menopausalState
+
+    // MARK: - Server 1.51: Withings Body Scan and Garmin intensity minutes
+
+    /// Extracellular water, kg. `EXTRACELLULAR_WATER` (Withings Body Scan).
+    case extracellularWater
+    /// Intracellular water, kg. `INTRACELLULAR_WATER` (Withings Body Scan).
+    case intracellularWater
+    /// Withings' Nerve Response Score, 0 to 100. `NERVE_RESPONSE_SCORE`.
+    case nerveResponseScore
+    /// Garmin moderate intensity minutes, a day total. `MODERATE_ACTIVITY_MINUTES`.
+    case moderateActivityMinutes
+    /// Garmin vigorous intensity minutes, a day total. `VIGOROUS_ACTIVITY_MINUTES`.
+    case vigorousActivityMinutes
+    /// The person's own rating of a night, 1 very poor to 5 very good.
+    /// `SLEEP_QUALITY_SELF`, unit `score`, written by ``SleepNightRatingSave``
+    /// (server 1.51, feature `sleep.night-rating`). Deleted like any reading.
+    case sleepQualitySelf
 
     // MARK: - Build 7 / item 7.3 — mood dashboard tile
 
@@ -661,7 +683,7 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
              .audioExposureEvent: ""
         case .hrvRMSSD: "ms"
         case .sleepPerformance, .sleepEfficiency, .sleepConsistency: "%"
-        case .sleepNeed: "min"
+        case .sleepNeed, .sleepDebt: "min"
         case .energyExpenditureKJ: "kJ"
         // Build 7 / item 7.3 — mood is a unitless daily score; the summary tile
         // reads its label from the server `unitKey` anyway (empty here).
@@ -701,6 +723,12 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .lowCardioFitnessEvent: ""
         case .bleedingAfterMenopause: ""
         case .menopausalState: ""
+        // Server 1.51 `unit-map.ts`: kg, kg, score, minutes, minutes.
+        case .extracellularWater, .intracellularWater: "kg"
+        case .nerveResponseScore: ""
+        case .moderateActivityMinutes, .vigorousActivityMinutes: "min"
+        // `score` on the server, a level 1 to 5: no unit shown.
+        case .sleepQualitySelf: ""
         // The unknown sentinel has no unit, because this build does
         // not know what the number is. An invented one would be a lie printed
         // next to a health value.

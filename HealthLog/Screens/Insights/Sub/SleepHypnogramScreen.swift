@@ -35,6 +35,7 @@ struct SleepHypnogramScreen: View {
     }
 
     @Environment(\.appContainer) private var appContainer
+    @Environment(AuthStore.self) private var authStore: AuthStore?
 
     /// The displayed wake-day key (`YYYY-MM-DD`), `nil` = server's latest
     /// night. ←/→ navigation rewrites this; `.task(id:)` reloads on change.
@@ -42,6 +43,8 @@ struct SleepHypnogramScreen: View {
     /// Night, spinner, error and the latest anchor; one load owns them at a
     /// time (see ``SleepHypnogramLoader``).
     @State private var loader: SleepHypnogramLoader
+    /// #236: the own rating of the night shown, saved from its faces.
+    @State private var rating = SleepNightRatingModel()
     /// #197: the night lines chosen on this device (at most two).
     @AppStorage(SleepNightOverlaySelection.defaultsKey) var overlayChoice = ""
 
@@ -143,8 +146,33 @@ struct SleepHypnogramScreen: View {
                         .hlText(.note)
                         .accessibilityIdentifier("sleep.hypnogram.zone")
                 }
+                ratingRow(for: session)
             }
         }
+    }
+
+    /// #236: the five faces at the foot of the card, behind
+    /// `sleep.night-rating` and only where the reader may write.
+    @ViewBuilder
+    private func ratingRow(for session: SleepSession) -> some View {
+        if SleepNightRatingGate.isShown(featureKeys: ServerFeatureKeys.observed.value, active: activeAccount) {
+            let repository = appContainer?.sleepNightRepo
+            SleepNightRatingRow(
+                dayKey: SleepNightRepository.utcDayKey(for: session.night),
+                stored: night?.rating,
+                model: rating,
+                save: { dayKey, level in
+                    guard let repository else { throw HLError.offline }
+                    return try await repository.rate(dayKey: dayKey, rating: level)
+                },
+                onSaved: { dayKey, level in loader.applyRating(level, dayKey: dayKey) }
+            )
+        }
+    }
+
+    private var activeAccount: AccountAccessEntry? {
+        guard let authStore, case let .authenticated(user) = authStore.phase else { return nil }
+        return user.accountAccess.active
     }
 
     private func summaryStat(_ titleKey: LocalizedStringKey, value: String) -> some View {
@@ -199,42 +227,44 @@ struct SleepHypnogramScreen: View {
     ///   right-stacked legacy WHOOP night: the
     ///   ``SleepHypnogramLayout/isSummaryShaped`` heuristic catches it and the
     ///   distribution band stands in for the missing timeline.
+    /// - #209 (server 1.50): a reconstructed night that carries another
+    ///   writer's recorded order (`timeline`) draws that order instead, named
+    ///   by its source (``chartSession(for:)``).
     @ViewBuilder
     private func hypnogramBody(for session: SleepSession) -> some View {
-        if session.segments.isEmpty {
+        if let chart = Self.chartSession(for: session) {
+            // Measured hypnogram (Apple Health / Withings / Fitbit / Oura), or
+            // another writer's recorded order on a reconstructed night: real,
+            // alternating onsets, render as-is.
+            VStack(alignment: .leading, spacing: HLSpace.sm) {
+                hypnogramChart(for: chart)
+                    .frame(height: HLChartStyle.heightRegular)
+                    .accessibilityLabel(Text(Self.chartAccessibilityLabel(for: session)))
+                    // A11Y — a proper chart descriptor so VoiceOver
+                    // reads each sleep phase + its clock span (via the audio-graph
+                    // rotor), not just the one flat "Hypnogramm der Schlafphasen"
+                    // phrase the lone `.accessibilityLabel` used to be. Reuses the
+                    // shared `HLChartDescriptor` representable (AXChartHelpers).
+                    .accessibilityChartDescriptor(
+                        HLChartDescriptor(SleepHypnogramAX.descriptor(for: chart))
+                    )
+                if let caption = Self.timelineSourceCaption(for: session) {
+                    Text(caption)
+                        .hlText(.rowSubtitle)
+                        .accessibilityHidden(true) // part of the chart's label
+                        .accessibilityIdentifier("sleep.hypnogram.timelineSource")
+                }
+            }
+        } else if session.segments.isEmpty {
             HLEmptyNote("sleep.hypnogram.noSegments")
-        } else if session.reconstructed {
-            // Server-reconstructed (WHOOP / Polar): the segments are an ordered
-            // composition of per-stage TOTALS, not measured onsets. Show the
-            // honest distribution band + an approximate caption — never the
-            // fake lane timeline.
-            // The distribution's own caption already says the source
-            // delivers stage totals only; a second "approximate" line under it
-            // said the same.
-            summaryDistribution(for: session)
-        } else if SleepHypnogramLayout.isSummaryShaped(session.segments)
-            || session.end <= session.start
-        {
-            // Older-server fallback — summary-shaped night (legacy WHOOP): the
-            // source delivers per-stage TOTALS that all share one end instant
-            // (`measuredAt = sleep end` per stage), so true von-bis positions
-            // don't exist. Rendering those literally is the "alle Balken kleben
-            // rechts" artefact — show an honest proportional distribution.
-            summaryDistribution(for: session)
         } else {
-            // Measured hypnogram (Apple Health / Withings / Fitbit / Oura) —
-            // real, alternating onsets, render as-is with no approximate caption.
-            hypnogramChart(for: session)
-                .frame(height: HLChartStyle.heightRegular)
-                .accessibilityLabel(Text("sleep.hypnogram.a11y"))
-                // A11Y — a proper chart descriptor so VoiceOver
-                // reads each sleep phase + its clock span (via the audio-graph
-                // rotor), not just the one flat "Hypnogramm der Schlafphasen"
-                // phrase the lone `.accessibilityLabel` used to be. Reuses the
-                // shared `HLChartDescriptor` representable (AXChartHelpers).
-                .accessibilityChartDescriptor(
-                    HLChartDescriptor(SleepHypnogramAX.descriptor(for: session))
-                )
+            // Server-reconstructed (WHOOP / Polar) without another writer's
+            // order, or an older server's summary-shaped night (legacy WHOOP,
+            // every stage ending at the wake instant): the segments are
+            // per-stage TOTALS, not measured onsets. Show the honest
+            // distribution band, whose caption says the source delivers stage
+            // totals only — never the fake lane timeline.
+            summaryDistribution(for: session)
         }
     }
 
@@ -333,7 +363,7 @@ struct SleepHypnogramScreen: View {
 
     @ViewBuilder
     private func legend(for session: SleepSession) -> some View {
-        let stages = orderedStages(in: session.segments).reversed()
+        let stages = orderedStages(in: Self.legendSegments(for: session)).reversed()
         if !stages.isEmpty {
             HLCard {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {

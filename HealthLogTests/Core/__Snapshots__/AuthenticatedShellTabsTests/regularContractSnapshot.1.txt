@@ -1,4 +1,4 @@
-▿ 18 elements
+▿ 20 elements
   - "row home | Home | house"
   - "row meds | Meds | pills"
   - "row insights | Insights | sparkles"
@@ -13,6 +13,8 @@
   - "section findings | sidebar.section.findings"
   - "  row section.labs | labs.list.title | testtube.2"
   - "  row section.imaging | imaging.title | viewfinder"
+  - "  row section.visits | visits.title | calendar.badge.clock"
+  - "  row section.vaccinations | vaccinations.title | syringe"
   - "  row section.documents | documents.list.title | doc.text.magnifyingglass"
   - "  row section.checkups | Preventive care | stethoscope"
   - "  row section.medicalSources | more.medicalSources.title | text.book.closed"

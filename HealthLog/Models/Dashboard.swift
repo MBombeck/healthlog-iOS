@@ -161,6 +161,11 @@ public struct DashboardMetric: Codable, Sendable, Identifiable, Hashable {
     /// day and offline, after the person switched the app's language.
     let titleKey: String?
     let unitKey: String?
+    /// **#242 (server 1.51)** — on the pulse card only: the statistic it
+    /// carries, `.restingHeartRate` or `.pulse` (`pulseMeasure`). `nil` when
+    /// the server sent no field or a name this build does not know; the card
+    /// is then the raw pulse (``PulseMeasureRule/shownKind(of:)``).
+    public let pulseMeasure: MetricKind?
 
     public init(
         id: String,
@@ -176,7 +181,8 @@ public struct DashboardMetric: Codable, Sendable, Identifiable, Hashable {
         direction: TrendVerdict? = nil,
         titleKey: String? = nil,
         unitKey: String? = nil,
-        trendWindow: DailyDigest.Delivered<Int> = .absent
+        trendWindow: DailyDigest.Delivered<Int> = .absent,
+        pulseMeasure: MetricKind? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -193,11 +199,12 @@ public struct DashboardMetric: Codable, Sendable, Identifiable, Hashable {
         self.unitKey = unitKey
         trendWindowDays = trendWindow.value
         deliversTrendWindow = trendWindow.isDelivered
+        self.pulseMeasure = pulseMeasure
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, title, titleKey, latestValue, secondaryValue, unit, unitKey, trend, sparkline, updatedAt
-        case trendSentiment, direction, trendWindowDays
+        case trendSentiment, direction, trendWindowDays, pulseMeasure
     }
 
     public init(from decoder: any Decoder) throws {
@@ -229,7 +236,18 @@ public struct DashboardMetric: Codable, Sendable, Identifiable, Hashable {
         trendWindowDays = (try? c.decodeIfPresent(Int.self, forKey: .trendWindowDays)).flatMap { $0 }
         titleKey = try c.decodeIfPresent(String.self, forKey: .titleKey)
         unitKey = try c.decodeIfPresent(String.self, forKey: .unitKey)
-        title = try Self.resolve(key: titleKey, legacy: c.decodeIfPresent(String.self, forKey: .title))
+        // #242 (v1.51) — additive and lenient: no field, `null` or a name
+        // this build does not know all read as the raw pulse.
+        pulseMeasure = (try? c.decodeIfPresent(String.self, forKey: .pulseMeasure))
+            .flatMap { $0 }
+            .flatMap(PulseMeasureRule.kind(forWire:))
+        // The server keeps the pulse title key on a resting card; the
+        // statistic it carries names it.
+        if kind == .pulse, pulseMeasure == .restingHeartRate {
+            title = String(localized: MetricKind.restingHeartRate.descriptor.title)
+        } else {
+            title = try Self.resolve(key: titleKey, legacy: c.decodeIfPresent(String.self, forKey: .title))
+        }
         unit = try Self.resolve(key: unitKey, legacy: c.decodeIfPresent(String.self, forKey: .unit))
     }
 
@@ -260,6 +278,8 @@ public struct DashboardMetric: Codable, Sendable, Identifiable, Hashable {
         if deliversTrendWindow {
             try c.encode(trendWindowDays, forKey: .trendWindowDays)
         }
+        // Kept through the SWR round trip, so a cached resting card stays one.
+        try c.encodeIfPresent(pulseMeasure?.availabilitySummaryKey, forKey: .pulseMeasure)
     }
 
     /// Build 7 / item 7.3 — decode `kind` with the summary route's short-token

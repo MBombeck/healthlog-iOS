@@ -321,6 +321,23 @@ extension MetricKindDescriptor {
                 "Connect a wearable to see your sleep need",
                 comment: "Empty state — sleep need"
             )
+        ),
+        // Server 1.50 (#210) — a device's own sleep debt. Its name is the
+        // glossary term the sleep page's debt card carries.
+        .init(
+            kind: .sleepDebt,
+            sfSymbol: "bed.double",
+            tint: HLSurface.secondary,
+            title: LocalizedStringResource("Sleep debt", comment: "Metric title — sleep debt in minutes"),
+            unitLabel: LocalizedStringResource("min", comment: "Unit — minutes"),
+            trendPolarity: .lowerIsBetter,
+            renderHint: .scalar,
+            supportsDrillDown: true,
+            formatStyle: .groupedInteger,
+            emptyStateCopy: LocalizedStringResource(
+                "Connect a wearable to see your sleep debt",
+                comment: "Empty state — sleep debt"
+            )
         )
     ]
 

@@ -107,7 +107,7 @@ public extension WidgetSnapshot {
         let horizon = now.addingTimeInterval(upcomingHorizon)
         var doses: [NextDose] = []
         for medication in medications
-            where medication.active && medication.notificationsEnabled && medication.offersIntakeActions
+            where medication.countsAsActive && medication.notificationsEnabled && medication.offersIntakeActions
         {
             let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: calendar.timeZone, now: now)
             for entry in medication.schedule.entries {

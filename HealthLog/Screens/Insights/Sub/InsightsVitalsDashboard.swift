@@ -59,6 +59,9 @@ struct InsightsVitalsDashboard: View {
     /// 1.5 VERDICTS — the server's verdicts the arrows are coloured from, the
     /// same as on Today (``TileTrendVerdicts``).
     var trendVerdicts: TileTrendVerdicts = .none
+    /// The account's HRV measure (#2013, ``HRVMeasureRule``): the HRV row
+    /// reads RMSSD whenever the account has any, SDNN only without.
+    var hrvMeasure: MetricKind = .hrv
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Weight, temperature and glucose read in the account's unit.
@@ -78,7 +81,13 @@ struct InsightsVitalsDashboard: View {
     ]
 
     var body: some View {
-        let tiles = Self.tiles(from: metrics, excluding: excludedKinds, units: unitPreferences, verdicts: trendVerdicts)
+        let tiles = Self.tiles(
+            from: metrics,
+            excluding: excludedKinds,
+            units: unitPreferences,
+            verdicts: trendVerdicts,
+            hrvMeasure: hrvMeasure
+        )
         // Self-suppress: no vital with a value → render nothing (calm doctrine).
         if !tiles.isEmpty {
             VStack(alignment: .leading, spacing: HLLayout.cardGap) {
@@ -189,13 +198,19 @@ struct InsightsVitalsDashboard: View {
         from metrics: [DashboardMetric],
         excluding excludedKinds: Set<MetricKind> = [],
         units: UnitPreferences = .standard,
-        verdicts: TileTrendVerdicts = .none
+        verdicts: TileTrendVerdicts = .none,
+        hrvMeasure: MetricKind = .hrv
     ) -> [VitalTile] {
         let byKind = Dictionary(metrics.map { ($0.kind, $0) }, uniquingKeysWith: { first, _ in first })
-        return vitalOrder.compactMap { kind -> VitalTile? in
+        return vitalOrder.compactMap { slot -> VitalTile? in
             // A vital already shown as a configured-target tile is dropped
             // here so the overview renders the metric exactly once.
-            guard !excludedKinds.contains(kind) else { return nil }
+            guard !excludedKinds.contains(slot) else { return nil }
+            // The HRV row reads the account's HRV measure and names it; a
+            // tap still opens the HRV page, which shows the same measure.
+            // Without that measure's reading the row stays away rather than
+            // showing the other one.
+            let kind = slot == .hrv ? hrvMeasure : slot
             guard let metric = byKind[kind], let latest = metric.latestValue else { return nil }
             let descriptor = kind.descriptor
             let title = String(localized: descriptor.title)
@@ -211,7 +226,7 @@ struct InsightsVitalsDashboard: View {
             let transform = units.transform(for: kind)
             let displayed = transform.display(latest)
             return VitalTile(
-                kind: kind,
+                kind: slot,
                 title: title,
                 shortTitle: kind.shortDisplayName,
                 symbol: descriptor.sfSymbol,

@@ -27,6 +27,8 @@ extension AppContainer {
         let dailyStats = healthKitDailyStatsSync
         ownerPartitionCleanup.install { previousUserID in
             ClinicalLabRecordCursorStore().clear(owner: previousUserID)
+            NutritionMealCursorStore().clear(owner: previousUserID)
+            LooseMealIndexStore().clear(owner: previousUserID)
             await dailyStats?.clearCache(ownerUserID: previousUserID)
         }
         let ownerCleanup = ownerPartitionCleanup
@@ -215,9 +217,16 @@ extension AppContainer {
             readiness: hkReadinessStore,
             registry: authenticatedSessionRegistry
         )
-        healthKitUploader.setSuccessNotifier(syncStamp)
+        // wo-173: a delivered batch may carry the night or a fresh vital the
+        // server scores at once, so today's score grid is dropped and the next
+        // Insights read asks again instead of serving the morning's answer.
+        let delivered = Self.makeHealthKitDeliverySink(
+            syncStamp: syncStamp,
+            derivedMetrics: serverStatsRepos.derivedMetrics
+        )
+        healthKitUploader.setSuccessNotifier(delivered)
         outboxReplay.setHealthKitDeliveryNotifier { deliveredAt, ownerUserID in
-            await syncStamp(deliveredAt, ownerUserID)
+            await delivered(deliveredAt, ownerUserID)
         }
         #if canImport(UserNotifications) && canImport(UIKit)
             // #12 — a queued take the server answers "already taken" says so,

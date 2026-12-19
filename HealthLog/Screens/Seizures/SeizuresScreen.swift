@@ -53,7 +53,7 @@ struct SeizuresScreen: View {
             if let store { sheetContent(sheet, store: store) }
         }
         .navigationDestination(for: SeizureEventRoute.self) { route in
-            if let store { SeizureEventDetailScreen(store: store, eventID: route.id) }
+            if let store { SeizureEventDetailScreen(store: store, eventID: route.id, day: route.day) }
         }
         .navigationDestination(isPresented: $showTypes) {
             if let store { SeizureTypesScreen(store: store) }
@@ -112,6 +112,19 @@ struct SeizuresScreen: View {
             SeizureSummarySection(summary: summary, rule: diary.settings.rule)
         }
         eventsSection(store: store)
+        // Older seizures on a tap, 90 days at a time up to three years, as
+        // the measurement list does: never pulled in by scrolling.
+        if store.canLoadOlder {
+            Section {
+                HLLoadMoreRow(hasMore: true, isLoading: store.isLoadingOlder) {
+                    Task { await store.loadOlder() }
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+                .accessibilityIdentifier("seizures.list.loadOlder")
+            }
+        }
         Section {} footer: {
             HLSyncStatusFooter(screenLoading: store.isLoading)
         }
@@ -120,7 +133,7 @@ struct SeizuresScreen: View {
     @ViewBuilder
     private func eventsSection(store: SeizuresStore) -> some View {
         let diary = store.diary
-        let events = diary?.events ?? []
+        let events = store.events
         let clustered = diary?.summary?.clusteredEventIDs ?? []
         Section {
             if events.isEmpty {
@@ -144,7 +157,7 @@ struct SeizuresScreen: View {
         } header: {
             HLSectionHeader("seizures.list.title")
         } footer: {
-            if diary?.truncated == true {
+            if diary?.truncated == true || store.olderTruncated {
                 Text("seizures.list.truncated")
             }
         }
@@ -153,8 +166,11 @@ struct SeizuresScreen: View {
 }
 
 /// One seizure on a navigation path (a `SEIZURE_CLUSTER` tap on 1.49.0).
+/// `day` is the seizure's day where the link knows it (calendar, day view):
+/// a seizure older than the diary's window is then read around that day.
 struct SeizureEventRoute: Hashable {
     let id: String
+    var day: Date?
 }
 
 /// What the diary page presents.

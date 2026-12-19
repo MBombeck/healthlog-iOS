@@ -3,8 +3,9 @@ import SwiftUI
 /// **1.5 VISIT (#149 item 2)** — "Nächster Termin" at the top of Vorsorge,
 /// only while a visit is booked.
 ///
-/// The app has no visit list and gets none; appointments already lead here
-/// (`/checkups`, `visit.view`). The section shows the booked visit's date and
+/// The visit list with reason and outcome is ``VisitsScreen`` (More); this
+/// section stays the place appointments lead to (`/checkups`, `visit.view`).
+/// The section shows the booked visit's date and
 /// practice, where its preparation window starts and why (`preparation`, as
 /// the server resolved it), up to five rows of what stood out since
 /// (`GET /api/day/notable` for that window) and a link to the doctor report

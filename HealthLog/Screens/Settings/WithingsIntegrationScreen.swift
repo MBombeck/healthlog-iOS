@@ -120,6 +120,8 @@ struct WithingsIntegrationScreen: View {
     }
 
     private func beginConnect() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         // Withings-Connect ist browser-only by design (3-leg OAuth, siehe
         // `05-auth-flows.md §4`): wir öffnen `/api/withings/connect` direkt
         // im System-Browser, der Server setzt das `withings_state`-Cookie und

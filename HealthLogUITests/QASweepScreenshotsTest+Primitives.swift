@@ -56,6 +56,8 @@ extension QASweepScreenshotsTest {
         let titles: [String: [UITestLanguage: String]] = [
             "labs": [.en: "Lab results", .de: "Laborwerte", .nl: "Labuitslagen", .es: "Resultados de laboratorio"],
             "imaging": [.en: "Imaging", .de: "Bildgebung", .nl: "Beeldvorming", .es: "Imágenes"],
+            "visits": [.en: "Visits", .de: "Termine", .nl: "Bezoeken", .es: "Citas"],
+            "vaccinations": [.en: "Vaccinations", .de: "Impfungen", .nl: "Vaccinaties", .es: "Vacunas"],
             "documents": [.en: "Documents", .de: "Dokumente", .nl: "Documenten", .es: "Documentos"],
             "measurements": [.en: "Measurements", .de: "Messungen", .nl: "Metingen", .es: "Mediciones"],
             "illness": [.en: "Illness", .de: "Krankheit", .nl: "Ziekte", .es: "Enfermedad"],

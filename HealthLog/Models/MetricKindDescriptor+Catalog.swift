@@ -774,6 +774,8 @@ public extension MetricKindDescriptor {
             + readOnlyTypeDescriptors
             // Bughunt 3 M11: the twenty Apple Health types from the server.
             + serverHealthTypeDescriptors
+            // Server 1.51: Body Scan water split and nerve score, Garmin intensity minutes.
+            + server151Descriptors
         var dict: [MetricKind: MetricKindDescriptor] = [:]
         for entry in entries {
             dict[entry.kind] = entry

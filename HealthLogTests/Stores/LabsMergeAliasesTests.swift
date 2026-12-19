@@ -163,6 +163,62 @@
             #expect(store.labs.isEmpty, "a refused reading is not inserted optimistically")
         }
 
+        // MARK: - Server 1.50: a unit named later
+
+        @Test("422 labs.unit.unset says to set the marker's unit first and flags the way to it")
+        func unitUnsetRefusal() async throws {
+            let session = MockURLProtocolSession()
+            defer { session.invalidate() }
+            session.install { request in
+                (Self.response(request, 422), Data("""
+                {"data":null,"error":"Unit unset","meta":{"errorCode":"labs.unit.unset","reason":"marker_unit_unset",
+                 "markerUnit":"","readingUnit":"mg/dL"}}
+                """.utf8))
+            }
+            let store = try makeStore(session)
+            let ok = await store.createLab(
+                LabResultCreate(biomarkerId: "bm_prot", value: 12, unit: "mg/dL", takenAt: "2026-12-01T08:00:00Z")
+            )
+            #expect(!ok)
+            #expect(store.lastErrorWasMarkerUnitUnset)
+            #expect(store.lastError == String(localized: "labs.refusal.unitUnset"))
+            #expect(store.labs.isEmpty, "a refused reading is not inserted optimistically")
+        }
+
+        @Test("Setting the unit of a marker without one PUTs it, then reloads readings and overview")
+        func unitSetLaterReloads() async throws {
+            let session = MockURLProtocolSession()
+            defer { session.invalidate() }
+            let recorder = Recorder()
+            session.install { request in
+                recorder.record(request)
+                switch request.url?.path ?? "" {
+                case "/api/biomarkers/bm_va":
+                    return (
+                        Self.response(request, 200),
+                        Data(#"{"data":{"id":"bm_va","name":"Visus","unit":"dpt","hasContext":false,"createdAt":"","updatedAt":""}}"#.utf8)
+                    )
+                case "/api/biomarkers": return (Self.response(request, 200), Self.catalog)
+                case "/api/labs/overview": return (Self.response(request, 404), Data(#"{"data":null,"error":"x"}"#.utf8))
+                default: return (Self.response(request, 200), Self.emptyPage)
+                }
+            }
+            let store = try makeStore(session)
+            let ok = await store.updateBiomarker(
+                id: "bm_va",
+                BiomarkerPatch(name: "Visus", unit: LabUnit.markerPatchUnit(stored: "1", edited: "dpt"))
+            )
+            #expect(ok)
+            let seen = recorder.all
+            let put = try #require(seen.firstIndex { $0.method == "PUT" })
+            #expect(seen[put].path == "/api/biomarkers/bm_va")
+            #expect(seen[put].body.contains(#""unit":"dpt""#))
+            let after = seen[(put + 1)...].map(\.path)
+            #expect(after.contains("/api/labs"), "the readings are fetched again")
+            #expect(after.contains("/api/labs/overview"), "the overview is fetched again")
+            #expect(!store.lastErrorWasMarkerUnitUnset)
+        }
+
         // MARK: - Aliases
 
         @Test("Editing aliases PUTs the cleaned list; a patch without them omits the key")

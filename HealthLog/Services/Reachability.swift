@@ -41,6 +41,8 @@ public actor Reachability: ReachabilityProviding {
     /// own `GET /api/health` (a slow network used to see two).
     private var probeInFlight: Task<Bool, Never>?
     private var clock: @Sendable () -> Date
+    /// The path the monitor delivered last, `nil` before its first delivery.
+    private var lastPath: NWPath?
 
     public init(
         probeTTL: TimeInterval = 10,
@@ -64,11 +66,24 @@ public actor Reachability: ReachabilityProviding {
         currentlyOnline = online
         // An interface transition invalidates any cached probe verdict —
         // the next `confirmedReachable()` re-probes the new path.
-        lastProbeResult = nil
-        lastProbeAt = nil
+        if Self.invalidatesVerdict(previous: lastPath, next: path) {
+            lastProbeResult = nil
+            lastProbeAt = nil
+        }
+        lastPath = path
         for cont in continuations.values {
             cont.yield(online)
         }
+    }
+
+    /// Whether a path delivery is a transition that voids the probe verdict.
+    /// The monitor's first delivery only reports the network the app already
+    /// runs on, and it often lands just after the launch's first probe: voiding
+    /// that verdict sent a second `GET /api/health` on some cold launches
+    /// (#204). A delivery equal to the last one is no transition either.
+    nonisolated static func invalidatesVerdict<Path: Equatable>(previous: Path?, next: Path) -> Bool {
+        guard let previous else { return false }
+        return previous != next
     }
 
     public var isOnlineStream: AsyncStream<Bool> {

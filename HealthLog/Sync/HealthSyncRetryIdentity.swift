@@ -30,6 +30,8 @@ enum HealthSyncSource: String, CaseIterable, Sendable, Codable {
     case serverMirror
     /// Lab results from Health Records (`ClinicalLabRecordImporter`, #180).
     case clinicalLabRecords
+    /// Meals from Apple Health (`NutritionMealImporter`, server 1.50.0, #208).
+    case nutritionMeals
 }
 
 // MARK: - Stable retry identity

@@ -63,6 +63,11 @@ struct HealthLogApp: App {
         // disk. Passed explicitly rather than defaulted: this is the one call
         // site whose answer reaches a real user's Keychain, so it names the
         // store it consults instead of inheriting it.
+        // The demonstration mode: the network guard and the on-device demo
+        // server go in before any session exists, and a demo whose end was
+        // interrupted is finished before the address is read.
+        DemoSession.install()
+        let demoHalfEnded = DemoSession.reconcileAtLaunch(keychain: keychain)
         let prologue = LaunchPrologue.run(
             defaults: UserDefaults.standard,
             keychain: keychain,
@@ -124,7 +129,11 @@ struct HealthLogApp: App {
 
         // Before any scene: a background launch never reaches the view tasks
         // that used to admit the account and arm its observers.
-        Self.activateStoredSession(container: container, readsHealthKit: hk != nil)
+        // The demo reads nothing from Apple Health.
+        Self.activateStoredSession(container: container, readsHealthKit: hk != nil && !DemoMode.isActive)
+        if demoHalfEnded {
+            Task { await container.performFullLocalLogout(reason: .accountDeleted) }
+        }
     }
 
     var body: some Scene {
@@ -365,18 +374,7 @@ struct HealthLogApp: App {
                 // bootstrap critical path. Skip when unauthenticated
                 // since `measurementsRepo` would 401.
                 if case .authenticated = container.authStore.phase {
-                    container.prefetchTopMetricsSeries()
-                    // Warm the daily-generated Insights caches
-                    // (assessments / comprehensive / briefing / targets) so the
-                    // per-metric pages paint cache-first when the user opens
-                    // Insights. Fire-and-forget + backend-availability-gated.
-                    await container.insightsPrefetch.warm()
-                    // Pre-warm the Gravatar
-                    // disk cache so the Dashboard's inline header avatar
-                    // can paint the cached PNG on the very first body
-                    // pass instead of flashing the initials gradient
-                    // while the per-view refresh hits the network.
-                    container.preWarmAvatarOnLaunch()
+                    await container.warmCachesAfterLaunch()
                 }
             }
     }
@@ -418,6 +416,8 @@ struct HealthLogApp: App {
                 // override below survives the wipe. Debug-only (the whole
                 // extension is `#if DEBUG`).
                 try? keychain.removeAll()
+                // A demo an earlier run left on is residue as well.
+                DemoSession.wipeDefaults()
                 // Clear the one-shot first-login-banner
                 // flag so walkthrough tests exercise a true first login on a
                 // reused simulator.

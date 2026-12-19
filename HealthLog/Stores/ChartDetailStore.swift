@@ -212,6 +212,9 @@ public final class ChartDetailStore {
     /// sites + tests building unchanged; without it the `.bmi` page falls back to
     /// the prior (empty) behaviour rather than mis-charting.
     let heightCmProvider: (@MainActor () -> Double?)?
+    /// HealthLog#1976 — the server's latest BMI for the `.bmi` hero, read live
+    /// (``serverBMILatest(targets:summary:)``); nothing yet ⇒ the derived point.
+    let serverBMIProvider: (@MainActor () -> ServerLatestReading?)?
     var loadTask: Task<Void, Never>?
     /// Bumped by every `load()`. Only the load holding the current
     /// value may clear `isLoading`: a load cancelled by a newer one unwinds
@@ -256,7 +259,8 @@ public final class ChartDetailStore {
         consentGate: (@MainActor () -> Bool)? = nil,
         preLoadHook: (@Sendable () async -> Void)? = nil,
         liveTodayStepsProvider: (@MainActor () -> Double?)? = nil,
-        heightCmProvider: (@MainActor () -> Double?)? = nil
+        heightCmProvider: (@MainActor () -> Double?)? = nil,
+        serverBMIProvider: (@MainActor () -> ServerLatestReading?)? = nil
     ) {
         self.kind = kind
         self.measurementsRepo = measurementsRepo
@@ -266,6 +270,7 @@ public final class ChartDetailStore {
         self.preLoadHook = preLoadHook
         self.liveTodayStepsProvider = liveTodayStepsProvider
         self.heightCmProvider = heightCmProvider
+        self.serverBMIProvider = serverBMIProvider
     }
 
     /// Resolved current HK-direct today step
@@ -467,6 +472,9 @@ public final class ChartDetailStore {
     /// when the bottom range switches to Month/Year. `.steps` keeps the
     /// `displaySeries` path so the HK-direct cumulative day total still wins.
     public var latestPoint: SeriesPoint? {
+        if kind == .bmi, let server = Self.bmiLatestPoint(server: serverBMIProvider?(), derived: latestRawMeasurement) {
+            return server
+        }
         if kind != .steps, let m = latestRawMeasurement { return m.asLatestSeriesPoint }
         return displaySeries?.points.last
     }

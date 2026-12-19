@@ -15,6 +15,9 @@ import SwiftUI
 struct EditMedicationSheet: View {
     let medication: Medication
     let onSaved: () -> Void
+    /// Where the sheet opens: at the top with the name focused, or at the
+    /// packaging rows ("Dosis ändern" under the courses).
+    var landing: Landing = .top
 
     // Non-private so the Build 6.2 lifecycle extension (`+Lifecycle.swift`,
     // split out for file_length) can read the store.
@@ -148,6 +151,7 @@ struct EditMedicationSheet: View {
                                 enforceTimeConstraints(for: newKind)
                             }
                             .simultaneousGesture(scheduleEngagement, including: .all)
+                            .id(Landing.scheduleAnchor)
                         if let nextDue = medication.nextDueAt {
                             // Read-only display of the server-computed next reminder
                             // instant. NEVER sent on PUT — it is purely
@@ -198,6 +202,7 @@ struct EditMedicationSheet: View {
                         allowedInjectionSites: $allowedInjectionSites
                     )
                     MedicationDosesPerUnitField(text: $dosesPerUnitText)
+                        .id(Landing.packagingAnchor)
                     UnitsPerDosePicker(selection: $unitsPerDose)
                     Toggle(isOn: $notificationsEnabled) {
                         HLRowTitle("Notifications")
@@ -244,11 +249,9 @@ struct EditMedicationSheet: View {
             // Save success/error haptic, mirroring the intake path.
             .sensoryFeedback(.success, trigger: saveTick)
             .sensoryFeedback(.error, trigger: saveErrorTick)
-            // Seed focus onto the name field once the sheet settles.
-            .task {
-                try? await Task.sleep(for: HLSheet.focusDelay)
-                focusedField = MedicationEditorFocus.resolve(.sheetSettled, from: focusedField)
-            }
+            // Seed focus onto the name field once the sheet settles, or bring
+            // the packaging rows into view without a keyboard.
+            .modifier(EditMedicationLandingScroll(landing: landing, focusTop: focusNameOnSettle))
         }
     }
 
@@ -599,5 +602,56 @@ extension EditMedicationSheet {
                 times[idx].time = TimeOfDay(hour: comps.hour ?? 0, minute: comps.minute ?? 0)
             }
         )
+    }
+}
+
+extension EditMedicationSheet {
+    /// Where the sheet opens.
+    enum Landing: Equatable {
+        /// At the top, the name field focused.
+        case top
+        /// At the packaging rows (doses per unit, units per dose), nothing
+        /// focused: the web's "Packung & Dosis".
+        case dose
+        /// At the plan (cadence and times), nothing focused: a medication
+        /// from Apple Health that came without one (HealthLog #1865).
+        case schedule
+
+        static let packagingAnchor = "EditMedication.packaging"
+        static let scheduleAnchor = "EditMedication.schedule"
+
+        /// The row the sheet scrolls to once it settles; `nil` keeps the top.
+        var scrollAnchor: String? {
+            switch self {
+            case .top: nil
+            case .dose: Self.packagingAnchor
+            case .schedule: Self.scheduleAnchor
+            }
+        }
+    }
+
+    /// The top landing's focus: the name field, once the sheet settles.
+    private func focusNameOnSettle() {
+        focusedField = MedicationEditorFocus.resolve(.sheetSettled, from: focusedField)
+    }
+}
+
+/// Once the sheet settles: scroll to the landing's row, or, at the top, run
+/// the name focus.
+private struct EditMedicationLandingScroll: ViewModifier {
+    let landing: EditMedicationSheet.Landing
+    let focusTop: () -> Void
+
+    func body(content: Content) -> some View {
+        ScrollViewReader { scroller in
+            content.task {
+                try? await Task.sleep(for: HLSheet.focusDelay)
+                if let anchor = landing.scrollAnchor {
+                    scroller.scrollTo(anchor, anchor: .center)
+                } else {
+                    focusTop()
+                }
+            }
+        }
     }
 }

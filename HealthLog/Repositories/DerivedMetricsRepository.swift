@@ -108,24 +108,31 @@ public actor DerivedMetricsRepository {
     /// repo's forward-compatible "an unknown id never errors the block"
     /// guarantee, a `404` (route not deployed) or `422` (a token this client
     /// build requested that the server's registry rejects) transparently falls
-    /// back to the per-id ``fetchAll``. Any other transport error self-suppresses
-    /// to `[]` (the block hides; the next refresh / SWR revalidate retries) —
-    /// SWR still paints a cached grid first when one exists.
+    /// back to the per-id ``fetchAll``. Any other transport error serves today's
+    /// stored grid, or `[]` when none is stored (the block hides; the next
+    /// refresh retries).
     ///
     /// Dedups + caps at the server's 24-token limit; caches the grid under one
     /// Berlin-day key (the sorted token set), so the same overview hits a single
     /// cache row.
-    public func fetchBatch(_ metrics: [String]) async -> [DerivedMetricDTO] {
-        var seen = Set<String>()
-        var tokens: [String] = []
-        for metric in metrics where seen.insert(metric).inserted {
-            tokens.append(metric)
-        }
-        tokens = Array(tokens.prefix(24))
+    ///
+    /// **Freshness (wo-173).** The row stands for ten minutes, and a row whose
+    /// scores still wait for today (``DerivedMetricDTO/awaitsTodaysScore``) not
+    /// at all. `forceRevalidate` (pull to refresh) asks the server whatever
+    /// the row's age.
+    public func fetchBatch(_ metrics: [String], forceRevalidate: Bool = false) async -> [DerivedMetricDTO] {
+        await fetchBatchIfAnswered(metrics, forceRevalidate: forceRevalidate) ?? []
+    }
+
+    /// ``fetchBatch(_:forceRevalidate:)`` that tells a failed read from an
+    /// answer: `nil` when the request failed and no row of today is stored.
+    /// A failed read with a stored row serves that row, so the tiles keep the
+    /// picture they had.
+    func fetchBatchIfAnswered(_ metrics: [String], forceRevalidate: Bool = false) async -> [DerivedMetricDTO]? {
+        let tokens = Self.batchTokens(metrics)
         guard !tokens.isEmpty else { return [] }
 
         let csv = tokens.joined(separator: ",")
-        let cacheToken = tokens.sorted().joined(separator: ",")
         let api = api
 
         @Sendable func networkFetch() async throws -> DerivedBatchResponse {
@@ -139,8 +146,9 @@ public actor DerivedMetricsRepository {
         do {
             let response: DerivedBatchResponse = if let swr {
                 try await swr.fetchCachingFirst(
-                    .derivedBatch(token: cacheToken, day: BerlinDayKey.string()),
+                    Self.batchKey(tokens: tokens, day: BerlinDayKey.string()),
                     decoding: DerivedBatchResponse.self,
+                    forceRevalidate: forceRevalidate,
                     fetch: networkFetch
                 )
             } else {
@@ -153,10 +161,59 @@ public actor DerivedMetricsRepository {
             // arm). The common case (all known ids) never reaches here.
             return await fetchAll(metrics)
         } catch {
-            // Transient transport error → self-suppress; SWR serves a cached
-            // grid first when present, and the next refresh retries.
-            return []
+            // Transient transport error → serve today's stored grid when there
+            // is one (a stale or still-waiting row is still the best picture),
+            // else report the failure; the next refresh retries.
+            return await cachedBatch(metrics)
         }
+    }
+
+    /// Drops today's stored grid and the single-route rows of `metrics`, so
+    /// the next read asks the server. Called after HealthKit delivered a
+    /// batch: the night or a fresh vital may have changed a score.
+    ///
+    /// A no-op while nothing of today is stored, so the many accepted chunks
+    /// of one sync pass drop the rows once, not once per chunk (each drop
+    /// moves `DataChangeEpoch`).
+    public func invalidateToday(_ metrics: [String], day: String = BerlinDayKey.string()) async {
+        guard let swr else { return }
+        var keys: [CacheKey] = []
+        let tokens = Self.batchTokens(metrics)
+        if !tokens.isEmpty {
+            let batch = Self.batchKey(tokens: tokens, day: day)
+            if await swr.peek(batch, as: DerivedBatchResponse.self) != nil { keys.append(batch) }
+        }
+        for metric in tokens {
+            let single = CacheKey.derivedMetric(metric: metric, day: day)
+            if await swr.peek(single, as: DerivedMetricDTO.self) != nil { keys.append(single) }
+        }
+        guard !keys.isEmpty else { return }
+        await swr.invalidate(keys)
+    }
+
+    /// Today's grid as the disk cache holds it, without a request: `nil`
+    /// when no row for today's Berlin day is stored (or no cache is wired).
+    ///
+    /// The same row ``fetchBatch(_:)`` reads and writes, so what this returns
+    /// is exactly what the next `fetchBatch` of the same set serves on the
+    /// same day. A row of an earlier day is never returned: its key carries
+    /// that day, so an old score cannot pass for today's.
+    public func cachedBatch(_ metrics: [String], day: String = BerlinDayKey.string()) async -> [DerivedMetricDTO]? {
+        let tokens = Self.batchTokens(metrics)
+        guard let swr, !tokens.isEmpty else { return nil }
+        let cached = await swr.peek(Self.batchKey(tokens: tokens, day: day), as: DerivedBatchResponse.self)
+        return cached.map { Array($0.value.metrics.values) }
+    }
+
+    /// The batch's tokens: deduplicated in order, capped at the server's 24.
+    nonisolated static func batchTokens(_ metrics: [String]) -> [String] {
+        var seen = Set<String>()
+        return Array(metrics.filter { seen.insert($0).inserted }.prefix(24))
+    }
+
+    /// The one cache row of a batch on `day` (the sorted token set).
+    nonisolated static func batchKey(tokens: [String], day: String) -> CacheKey {
+        .derivedBatch(token: tokens.sorted().joined(separator: ","), day: day)
     }
 
     /// Fetches a set of derived metrics concurrently, dropping the `nil`

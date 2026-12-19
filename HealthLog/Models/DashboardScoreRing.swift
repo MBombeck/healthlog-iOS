@@ -51,8 +51,14 @@ public enum HeroRingID: String, Codable, Sendable, CaseIterable, Hashable {
     case recovery = "RECOVERY_SCORE"
     case sleepScore = "SLEEP_SCORE"
     case medCompliance = "MED_COMPLIANCE"
+    /// Server 1.51 (#232): today's place in the cycle. A start-page ring
+    /// only, behind ``ServerFeatureKey/dashboardHeroRings``; never in the
+    /// snapshot's `scoreRings` and never offered to an older server.
+    case cycle = "CYCLE"
 
-    /// Server `MAX_HERO_RING_ORDER` — the anchor plus up to three score rings.
+    /// Server `MAX_HERO_RING_ORDER` before 1.51 — the anchor plus up to three
+    /// score rings. With ``ServerFeatureKey/dashboardHeroRings`` the order
+    /// has no cap of its own (``HeroRingChoice``).
     public static let maxOrderLength = ScoreRingID.maxSelected + 1
 
     /// The hero-order member for a selectable score ring.
@@ -70,9 +76,13 @@ public enum HeroRingID: String, Codable, Sendable, CaseIterable, Hashable {
         ScoreRingID(rawValue: rawValue)
     }
 
-    /// Localized label — the anchor's own name, else the score ring's.
+    /// Localized label — the anchor's own name, the cycle's, else the score ring's.
     public var label: String {
-        scoreRing?.label ?? String(localized: "Health score", comment: "Hero anchor ring label")
+        switch self {
+        case .healthScore: String(localized: "Health score", comment: "Hero anchor ring label")
+        case .cycle: String(localized: "Cycle")
+        default: scoreRing?.label ?? rawValue
+        }
     }
 
     /// Server `resolveHeroRingOrder` (`dashboard-layout.ts:457-478`) mirrored

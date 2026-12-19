@@ -50,6 +50,9 @@ extension AppContainer {
         /// 1.7 (#180) — lab results from Health Records; `nil` where the
         /// app does not read Apple Health.
         var clinicalLabRecords: ClinicalLabRecordImporter?
+        /// 1.50 (#208) — meals from Apple Health; `nil` where the app
+        /// does not read Apple Health.
+        var nutritionMeals: NutritionMealImporter?
         /// #6 — renews an access token past its expiry before a pass. The
         /// owner-leased HealthKit requests pin the bearer and never refresh
         /// on a 401 of their own, so a wake after the token's day would spend
@@ -79,6 +82,7 @@ extension AppContainer {
                 sessionRegistry: authenticatedSessionRegistry,
                 measurementsRepo: measurementsRepo,
                 clinicalLabRecords: clinicalLabRecordsStore.importer,
+                nutritionMeals: nutritionMealImporter,
                 renewExpiredSession: { [keychain, refreshCoordinator] in
                     let stored = keychain.getString(forKey: KeychainKey.accessTokenExpiresAt)
                     guard OutboxReplaySessionGate.isExpired(stored, now: Date()) else { return }
@@ -221,6 +225,11 @@ extension AppContainer {
                 await admitted(.clinicalLabRecords, admission) {
                     await runClinicalLabRecords(handles.clinicalLabRecords, context: context)
                 }
+            },
+            nutritionMeals: { context in
+                await admitted(.nutritionMeals, admission) {
+                    await runNutritionMeals(handles.nutritionMeals, context: context)
+                }
             }
         )
     }
@@ -234,6 +243,18 @@ extension AppContainer {
         guard let importer else { return .unsupported(.clinicalLabRecords) }
         let pages = context.budget.incrementalOnly ? 1 : ClinicalLabRecordImporter.pagesPerPass
         return await importer.sync(pages: pages).capabilityResult(.clinicalLabRecords)
+    }
+
+    /// The `nutritionMeals` capability for one pass (#208). Not in the
+    /// short wakes' plan; a manual or foreground pass reads up to five pages
+    /// per anchor.
+    static func runNutritionMeals(
+        _ importer: NutritionMealImporter?,
+        context: HealthSyncRunContext
+    ) async -> HealthSyncCapabilityResult {
+        guard let importer else { return .unsupported(.nutritionMeals) }
+        let pages = context.budget.incrementalOnly ? 1 : NutritionMealImporter.pagesPerPass
+        return await importer.sync(pages: pages).capabilityResult(.nutritionMeals)
     }
 
     /// The `workoutImport` capability for one pass. Through the coordinator's

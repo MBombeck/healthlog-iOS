@@ -98,7 +98,9 @@ enum IntentDependencies {
             environment: environment,
             keychain: keychain,
             pinner: pinner,
-            sessionConfiguration: sessionConfiguration
+            sessionConfiguration: sessionConfiguration,
+            // #240: what the app last saw of the module map.
+            moduleRoutes: ModuleRouteGate(modules: ModuleStateMirror.launchModules())
         )
         // Built at most once per process, also across a server change: the
         // outbox is the one shared queue, not bound to a server address.

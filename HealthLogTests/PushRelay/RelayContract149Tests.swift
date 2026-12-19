@@ -263,7 +263,7 @@ extension PushRelayStoreTests {
 
     // MARK: Live Activity consent
 
-    @Test("P1-10: a Live Activity consent the relay did not take goes again at once when bound, once per reading")
+    @Test("P1-10, #241: a consent the relay did not take goes again once after the pause, never in a loop")
     func liveActivityConsentResent() async throws {
         let counter = Counter()
         let store = makeStore(reRegisterCount: counter)
@@ -274,12 +274,18 @@ extension PushRelayStoreTests {
         #expect(sent.liveActivityConsent != nil)
         #expect(fields(store).liveActivityConsent == nil, "sent once")
         let before = counter.value
-        // The answer: bound, but the consent did not count.
+        // The answer: bound, but the consent did not count. Not at once.
         clockBox.now = clockBox.now.addingTimeInterval(2)
         store.noteRegistrationAnswer(liveActivityOffered().device)
-        for _ in 0 ..< 50 where counter.value == before {
-            await Task.yield()
-        }
+        await Task.yield()
+        await Task.yield()
+        #expect(counter.value == before)
+        await store.apply(liveActivityOffered())
+        #expect(counter.value == before, "a reading inside the pause sends nothing either")
+        #expect(fields(store).liveActivityConsent == nil)
+        // The next `/me` reading after the pause sends it once more.
+        clockBox.now = clockBox.now.addingTimeInterval(PushRelayStore.liveActivityConsentRetryPause)
+        await store.apply(liveActivityOffered())
         #expect(counter.value == before + 1)
         let again = fields(store)
         let consent = try #require(again.liveActivityConsent)
@@ -290,15 +296,12 @@ extension PushRelayStoreTests {
         await Task.yield()
         await Task.yield()
         #expect(counter.value == before + 1)
-        // The next `/me` reading sends it once more.
-        await store.apply(liveActivityOffered())
-        #expect(counter.value == before + 2)
         // Accepted: nothing more.
+        clockBox.now = clockBox.now.addingTimeInterval(PushRelayStore.liveActivityConsentRetryPause)
         var accepted = liveActivityOffered()
         accepted.device?.liveActivityConsent = true
-        _ = fields(store)
         await store.apply(accepted)
-        #expect(counter.value == before + 2)
+        #expect(counter.value == before + 1)
         #expect(fields(store).liveActivityConsent == nil)
     }
 

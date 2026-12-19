@@ -116,7 +116,7 @@ struct WatchTransportTests {
         )
         let decoded = try #require(WatchTransport.decodeAction(WatchTransport.encode(action: action)))
         #expect(decoded == action)
-        if case let .logMeasurement(kind, value, secondary, _) = decoded.kind {
+        if case let .logMeasurement(kind, value, secondary, _, _) = decoded.kind {
             #expect(kind == .bloodPressure)
             #expect(value == 130)
             #expect(secondary == 85)

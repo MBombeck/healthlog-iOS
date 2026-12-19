@@ -160,7 +160,7 @@ struct MedicationQuickIntakeSheet: View {
         let resolved = options
         let emptyKind = MedicationLoggingEmptyState.resolve(
             hasLoadedMedications: store.hasLoadedMedications,
-            hasActiveMedications: store.medications.contains(where: \.active)
+            hasActiveMedications: store.medications.contains(where: \.countsAsActive)
         )
         if resolved.isEmpty, emptyKind != .nothingDue {
             emptyState
@@ -226,7 +226,7 @@ struct MedicationQuickIntakeSheet: View {
         MedicationLoggingEmptyStateView(
             state: MedicationLoggingEmptyState.resolve(
                 hasLoadedMedications: store.hasLoadedMedications,
-                hasActiveMedications: store.medications.contains(where: \.active)
+                hasActiveMedications: store.medications.contains(where: \.countsAsActive)
             ),
             // Build 6.1 — nothing is due, but the operator may still have taken
             // (or want to back-date) an intake.
@@ -510,7 +510,7 @@ struct MedicationQuickIntakeConfirm: View {
     /// user-level global deny-list (deny always wins). Restricting the picker
     /// to this keeps the server's 422 `injection_site.disallowed` an edge case.
     private var effectiveAllowedSites: [InjectionSite] {
-        injectionPrefs.effectiveAllowed(for: option.medication.allowedInjectionSites)
+        injectionPrefs.offeredSites(for: option.medication)
     }
 
     private var summaryCard: some View {

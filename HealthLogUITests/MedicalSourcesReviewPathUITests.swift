@@ -322,8 +322,14 @@ final class MedicalSourcesReviewPathUITests: XCTestCase {
         start.tap()
         settle(2)
 
+        // The screening note stands on the start page in front of question 1.
         if firstElement(app, "mentalHealth.form.disclaimer").waitForExistence(timeout: 6) {
             capture(app, "10a-mental-health-form-disclaimer")
+        }
+        let next = firstElement(app, "mentalHealth.intro.continue")
+        if next.waitForExistence(timeout: 6), next.isHittable {
+            next.tap()
+            settle(1.5)
         }
 
         answerQuestionnaire(app)

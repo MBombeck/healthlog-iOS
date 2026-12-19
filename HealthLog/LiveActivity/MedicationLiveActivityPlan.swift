@@ -78,7 +78,7 @@ enum MedicationLiveActivityPlan {
     ) -> DoseActivity? {
         var best: (date: Date, activity: DoseActivity)?
         for medication in medications
-            where medication.active
+            where medication.countsAsActive
             && medication.notificationsEnabled
             // v1.39.1 — nothing is ever due on a medication kept as a
             // record; v1.39.4 — nor offered on one the server calls not

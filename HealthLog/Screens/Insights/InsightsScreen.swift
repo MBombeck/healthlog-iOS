@@ -287,9 +287,13 @@ struct InsightsScreen: View {
             // Hydrate the server-first layout (instant-paint
             // cache already painted the operator's order on first frame).
             async let layoutLoad: Void = layoutStore.load()
-            // The score head's rings (daily SWR).
-            let warmDerived = derivedInsightsStore.metrics.isEmpty
-            async let derivedLoad: Void = warmDerived ? derivedInsightsStore.load() : ()
+            // The score head's rings. Asked on every fresh appearance, even
+            // when the launch already painted them from the cache
+            // (`restoreFromCache`): a row of today younger than ten minutes
+            // answers without a request, an older one or one still waiting
+            // for today's scores is read again while the painted tiles stand
+            // (wo-173: once per session froze the morning's answer).
+            async let derivedLoad: Void = derivedInsightsStore.load()
             // Cold-warm the Tagesbriefing narrative
             // fallback on first appear. `generalHealthReportText` falls back from
             // `briefingStore.summary` (AI-provider-only) to the deterministic
@@ -412,7 +416,9 @@ struct InsightsScreen: View {
     private var aiSurfacesVisible: Bool {
         guard let container = appContainer else { return false }
         // And the server's `coach` capability offers an entry.
-        return (container.aiMode != .none || container.onDeviceAICapable) && container.offersCoach
+        // WO-171: on-device capability alone no longer opens the surfaces.
+        return (container.aiMode != .none || (OnDeviceHealthText.isEnabled && container.onDeviceAICapable))
+            && container.offersCoach
     }
 
     /// Warms the `.week` narrative that backs the

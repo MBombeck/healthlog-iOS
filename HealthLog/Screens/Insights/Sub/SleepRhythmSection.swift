@@ -86,7 +86,7 @@ struct SleepRhythmSection: View {
 
 /// The rolling need-minus-got BALANCE, not a running total of every deficit:
 /// catch-up sleep pays it down and it floors at zero.
-private struct SleepDebtCard: View {
+struct SleepDebtCard: View {
     let debt: SleepDebtDTO
 
     var body: some View {
@@ -121,7 +121,18 @@ private struct SleepDebtCard: View {
     }
 
     private var caption: String {
-        debt.isCaughtUp
+        Self.caption(for: debt)
+    }
+
+    /// The line under the figure. The computed balance names its window of
+    /// nights; a device's own debt is one record's figure, so the line names
+    /// the device instead (#210, the web card's muted "WHOOP"), and
+    /// `windowNights` (always 1 there) never becomes "the last 1 night".
+    static func caption(for debt: SleepDebtDTO) -> String {
+        if let device = debt.deviceSource {
+            return SourcePriorityRow.localizedLabel(forSource: device)
+        }
+        return debt.isCaughtUp
             ? String(localized: "sleep.debt.clearCaption \(debt.windowNights)")
             : String(localized: "sleep.debt.caption \(debt.windowNights)")
     }

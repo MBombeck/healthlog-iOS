@@ -117,6 +117,11 @@ public extension OutboxQueue.Operation {
         case restoreIllnessEpisode
         case resolveIllnessEpisode
         case upsertIllnessDayLog
+        /// One symptom occurrence, `POST /api/symptoms/events`. Payload
+        /// `Payloads.CreateSymptomEvent`. A create the server folds only
+        /// through its idempotency cache, so it is held to that window like
+        /// every other create. Replay drains via `dispatchIllness`.
+        case createSymptomEvent
         // v1.25 PHI — structured-records (allergy + family-history) durable
         // writes. Each carries a dedicated Codable payload in
         // `OutboxQueue+Records.swift`; the persisted idempotency key makes a

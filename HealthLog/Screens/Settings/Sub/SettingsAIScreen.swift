@@ -63,6 +63,18 @@ struct SettingsAIScreen: View {
         HLPage {
             sourceCard
 
+            // WO-171: an earlier "On-device" choice fell back to "No
+            // assistant"; say why, calmly, until another assistant is chosen.
+            if appContainer?.aiConsentStore.showsOnDeviceRetiredNotice == true {
+                HLCard(style: .outline) {
+                    Text("ai.onDeviceRetired.note")
+                        .hlText(.prose)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityIdentifier("settings.ai.onDeviceRetired")
+            }
+
             // Reveal the inline "Own key" (BYO) entry card when the
             // user picked it (resolved `.byoKey` OR a pending intent). Works in
             // BOTH operating modes — BYO is client-side, so it never needs a

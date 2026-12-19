@@ -7,7 +7,7 @@ import Foundation
 /// step-up on it; until then it is only decoded.
 public extension MfaStatus {
     internal enum CodingKeys: String, CodingKey {
-        case totp, recoveryCodesRemaining, webauthn, passkeyNudgeDismissed, proofMethods
+        case totp, recoveryCodesRemaining, webauthn, passkeyNudgeDismissed, proofMethods, ssoSecondFactor
     }
 
     init(from decoder: Decoder) throws {
@@ -18,6 +18,8 @@ public extension MfaStatus {
         passkeyNudgeDismissed = try c.decode(Bool.self, forKey: .passkeyNudgeDismissed)
         // Tolerant: a malformed list is the same as none.
         proofMethods = try? c.decodeIfPresent([String].self, forKey: .proofMethods)
+        // Server 1.51 (#238): read only; `SsoSecondFactor` itself never throws.
+        ssoSecondFactor = try? c.decodeIfPresent(SsoSecondFactor.self, forKey: .ssoSecondFactor)
     }
 
     /// The proof methods a native client may offer. `oidc` is a browser round

@@ -4,11 +4,31 @@ import SwiftUI
 /// Answering advances between scored items, while submission always requires a
 /// deliberate button tap. PHQ-9 alone has an optional, unscored final question.
 ///
-/// Stems, items and answer labels are the server's wording in
-/// the interface language (``MentalHealthStore/activeWording``), never catalogue
-/// strings. Where that text is not a validated translation the header says so
-/// in one line and a centred text link below switches to the English original
-/// and back.
+/// A question page holds the progress ("Frage 3 von 9" over a thin line), the
+/// question large and its answers; nothing else (Alex, 13 Dec 2026). What
+/// stood over every question before (the period, the note on the original
+/// wording, the screening paragraph) stands once on the start page in front
+/// of question 1 (``MentalWellbeingIntro``), and so does the PHQ-9 and GAD-7
+/// stem, which their paper forms print once above the table too.
+///
+/// Two instruments keep a stem at the question, because their items are the
+/// second half of a sentence the stem begins (in German, Russian and
+/// others an item opens with "…"):
+/// - WHO-5: its one short stem, the two-week period, is the small
+///   line under the counter, where Alex allowed a period hint.
+/// - SCI: three section stems that change within the run
+///   (a typical night, the past month, finally); the
+///   section's stem is one caption line right above the question.
+/// No licence asks for the stem at every item (Pfizer: "No permission
+/// required to reproduce, translate, display or distribute"; WHO-5 CC
+/// BY-NC-SA 3.0 IGO and SCI CC BY-NC ask for attribution and the unchanged
+/// text); the two exceptions keep the text whole, not a licence term.
+///
+/// Stems, items and answer labels are the server's wording in the interface
+/// language (``MentalHealthStore/activeWording``), never catalogue strings.
+/// Where that text is not a validated translation a centred text link at the
+/// foot of the question switches to the English original and back; the note
+/// that says why stands on the start page.
 struct MentalWellbeingForm: View {
     @Bindable var store: MentalHealthStore
 
@@ -34,10 +54,35 @@ struct MentalWellbeingForm: View {
         hasFunctionalFollowUp && step == scoredCount
     }
 
-    /// "3 / 9" for a scored question, `nil` for the unscored follow-up.
+    /// Where the stem of a question stands.
+    enum StemPlacement: Equatable {
+        /// Once, on the start page (PHQ-9, GAD-7).
+        case introOnly
+        /// Under the counter, as the period hint (WHO-5).
+        case progressHint
+        /// One caption line right above the question (SCI's section stems).
+        case aboveQuestion
+    }
+
+    nonisolated static func stemPlacement(_ instrument: MentalHealthInstrument) -> StemPlacement {
+        switch instrument {
+        case .phq9, .gad7: .introOnly
+        case .who5: .progressHint
+        case .sci: .aboveQuestion
+        }
+    }
+
+    /// "Frage 3 von 9" for a scored question, `nil` for the unscored follow-up.
     nonisolated static func progress(step: Int, scoredCount: Int) -> (current: Int, total: Int)? {
         guard step < scoredCount else { return nil }
         return (step + 1, scoredCount)
+    }
+
+    /// How far the line under the counter is filled: the questions reached so
+    /// far, the follow-up counting as the last stretch.
+    nonisolated static func progressFraction(step: Int, totalSteps: Int) -> Double {
+        guard totalSteps > 0 else { return 0 }
+        return Double(min(max(step, 0) + 1, totalSteps)) / Double(totalSteps)
     }
 
     private var isLastStep: Bool {
@@ -46,11 +91,13 @@ struct MentalWellbeingForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: HLLayout.sectionGapBefore) {
-            instrumentHeader
-            if store.translationIsUnvalidated {
-                wordingToggle
+            VStack(spacing: HLSpace.sm) {
+                progressHeader
+                ProgressView(value: Self.progressFraction(step: step, totalSteps: totalSteps))
+                    .progressViewStyle(.linear)
+                    .accessibilityHidden(true)
+                    .accessibilityIdentifier("mentalHealth.progressLine")
             }
-            progressHeader
 
             Group {
                 if isFunctionalStep {
@@ -64,54 +111,28 @@ struct MentalWellbeingForm: View {
                 insertion: .move(edge: .trailing).combined(with: .opacity),
                 removal: .move(edge: .leading).combined(with: .opacity)
             ))
-        }
-    }
 
-    private var instrumentHeader: some View {
-        // The instrument's name is the page title while the check-in runs
-        // (MentalWellbeingScreen), so the header starts with what it asks.
-        VStack(alignment: .leading, spacing: HLSpace.xs) {
-            Text(localizedKey("mentalHealth.instrumentDescription.\(instrument.keySegment)"))
-                .hlText(.pageSubtitle)
-                .fixedSize(horizontal: false, vertical: true)
             if store.translationIsUnvalidated {
-                Text("mentalHealth.wording.unvalidatedNote")
-                    .hlText(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("mentalHealth.wording.unvalidatedNote")
-            } else {
-                // The validated wording keeps its own form of address, which
-                // is not the app's; one line says why.
-                Text("mentalHealth.wording.originalNote")
-                    .hlText(.note)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("mentalHealth.wording.originalNote")
+                wordingToggle
             }
-            // 1.0.3 (1.4.1) — screening, not diagnosis: stated before the first
-            // question, not just on the result.
-            Text("mentalHealth.disclaimer")
-                .hlText(.note)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("mentalHealth.form.disclaimer")
         }
     }
 
     /// The switch between the reader's translation and the English original,
-    /// a quiet centred text link under the header (the "Erweitert" pattern).
+    /// a quiet centred text link at the foot of the question (the "Erweitert"
+    /// pattern). It changes the question's own text, so it stays with it.
     private var wordingToggle: some View {
-        HLLinkButton(Text(store.showsEnglishOriginal ? "mentalHealth.wording.showTranslation" : "mentalHealth.wording.showOriginal")) {
-            withAnimation(.easeInOut(duration: 0.2)) { store.toggleEnglishOriginal() }
-        }
-        .disabled(store.isSubmitting)
-        .accessibilityIdentifier("mentalHealth.wording.toggle")
+        MentalWellbeingWordingToggle(store: store)
     }
 
-    /// Back and forth between the questions, around the counter. Forward
-    /// only over an answered question; answering moves on by itself.
+    /// Back and forth between the questions, around the counter. Back from
+    /// the first question returns to the start page; forward only over an
+    /// answered question; answering moves on by itself.
     private var progressHeader: some View {
         HLStepperHeader(
             title: progressTitle,
-            canGoPrevious: step > 0,
+            subtitle: progressHint,
+            canGoPrevious: true,
             canGoNext: Self.canAdvance(step: step, answers: store.answers, totalSteps: totalSteps),
             identifier: "mentalHealth.step",
             previous: goBack,
@@ -123,9 +144,16 @@ struct MentalWellbeingForm: View {
     /// follow-up is not one of the nine and carries no number.
     private var progressTitle: Text {
         if let progress = Self.progress(step: step, scoredCount: scoredCount) {
-            return Text("mentalHealth.progress \(progress.current) \(progress.total)")
+            return Text("mentalHealth.progress.question \(progress.current) \(progress.total)")
         }
         return Text("questionnaire.step.followUp")
+    }
+
+    /// WHO-5 only: its stem, the period its items complete.
+    private var progressHint: Text? {
+        guard Self.stemPlacement(instrument) == .progressHint, !isFunctionalStep,
+              let stem = wording?.stem(instrument.stemIDs[step]) else { return nil }
+        return Text(spoken(stem))
     }
 
     /// Forward is open while a later step exists and this one is answered.
@@ -136,17 +164,17 @@ struct MentalWellbeingForm: View {
 
     private func questionStep(_ index: Int) -> some View {
         VStack(alignment: .leading, spacing: HLSpace.md) {
-            if let stem = wording?.stem(instrument.stemIDs[index]) {
-                Text(spoken(stem))
-                    .font(.hlCaption)
-                    .foregroundStyle(HLText.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: HLSpace.xs) {
+                if Self.stemPlacement(instrument) == .aboveQuestion,
+                   let stem = wording?.stem(instrument.stemIDs[index])
+                {
+                    Text(spoken(stem))
+                        .hlText(.note)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("mentalHealth.item.\(index).stem")
+                }
+                questionText(index)
             }
-
-            Text(spoken(wording?.item(index) ?? ""))
-                .hlText(.objectName)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("mentalHealth.item.\(index).text")
 
             MentalHealthOptionPicker(
                 labels: anchorLabels(forItem: index),
@@ -171,8 +199,7 @@ struct MentalWellbeingForm: View {
             Text(
                 "\(Text(spoken(wording?.functional?.title ?? ""))) \(Text("mentalHealth.functionalOptional").foregroundStyle(HLText.secondary))"
             )
-            .hlText(.objectName)
-            .fixedSize(horizontal: false, vertical: true)
+            .modifier(QuestionType())
 
             MentalHealthOptionPicker(
                 labels: Dictionary(uniqueKeysWithValues: (0 ... 3).map { ($0, wording?.functional?.anchor($0) ?? "") }),
@@ -220,9 +247,20 @@ struct MentalWellbeingForm: View {
     }
 
     private func goBack() {
+        guard step > 0 else {
+            store.returnToIntro()
+            return
+        }
         withAnimation(.easeInOut(duration: 0.25)) {
             step = max(step - 1, 0)
         }
+    }
+
+    /// The question in the largest type of the page.
+    private func questionText(_ index: Int) -> some View {
+        Text(spoken(wording?.item(index) ?? ""))
+            .modifier(QuestionType())
+            .accessibilityIdentifier("mentalHealth.item.\(index).text")
     }
 
     private func goForward() {
@@ -251,6 +289,18 @@ struct MentalWellbeingForm: View {
 
     private func localizedKey(_ key: String) -> LocalizedStringKey {
         LocalizedStringKey(key)
+    }
+}
+
+/// The question is the largest text of its page, so it reads first and the
+/// answers under it read as its answers.
+private struct QuestionType: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .font(.hlTitle2.weight(.semibold))
+            .foregroundStyle(HLText.primary)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

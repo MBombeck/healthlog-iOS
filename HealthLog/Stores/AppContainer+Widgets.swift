@@ -60,7 +60,7 @@ extension AppContainer {
     static func aggregateServerCompliancePercent(
         _ store: MedicationsStore
     ) -> Int? {
-        let activeIDs = Set(store.medications.filter(\.active).map(\.id))
+        let activeIDs = Set(store.medications.filter(\.countsAsActive).map(\.id))
         return serverCompliancePercent(
             activeIDs: activeIDs,
             snapshots: store.complianceCardSnapshots,

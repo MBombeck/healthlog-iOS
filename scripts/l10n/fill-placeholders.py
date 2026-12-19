@@ -44,7 +44,7 @@ def fill(root: str, langs: common.Languages, exemptions: list[str], catalogs: li
 
 
 def self_test() -> int:
-    langs = common.Languages("en", {"de": "required", "en": "required", "nl": "pending"})
+    langs = common.Languages("en", {"de": "required", "en": "required", "nl": "pending", "zh-Hans": "pending"})
     catalog = {
         "sourceLanguage": "en",
         "strings": {
@@ -53,6 +53,12 @@ def self_test() -> int:
             "%lld days": {"localizations": {"en": {"variations": {"plural": {
                 "one": {"stringUnit": {"state": "translated", "value": "%lld day"}},
                 "other": {"stringUnit": {"state": "translated", "value": "%lld days"}}}}}}},
+            "entries, %2$lld": {"localizations": {"en": {
+                "variations": {"plural": {"one": {"stringUnit": {"state": "translated", "value": "%1$@, %2$lld entry"}},
+                                          "other": {"stringUnit": {"state": "translated", "value": "%1$@, %2$lld entries"}}}},
+                "substitutions": {"entries": {"variations": {"plural": {
+                    "one": {"stringUnit": {"state": "translated", "value": "%2$lld entry"}},
+                    "other": {"stringUnit": {"state": "translated", "value": "%2$lld entries"}}}}}}}}},
             "done.title": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Done"}},
                                              "nl": {"stringUnit": {"state": "translated", "value": "Klaar"}}}},
             "skip.me": {"localizations": {"en": {"stringUnit": {"state": "translated", "value": "Skip"}}}},
@@ -67,14 +73,14 @@ def self_test() -> int:
         second = fill(tmp, langs, ["skip."], ["Localizable.xcstrings"])
         result, _ = common.read_catalog(path)
         strings = result["strings"]
-        if first != {"nl": 2}:
-            failures.append(f"first run filled {first}, expected 2 nl")
-        if second != {"nl": 0} or open(path, encoding="utf-8").read() != after_first:
+        if first != {"nl": 3, "zh-Hans": 4}:
+            failures.append(f"first run filled {first}, expected 3 nl and 4 zh-Hans")
+        if second != {"nl": 0, "zh-Hans": 0} or open(path, encoding="utf-8").read() != after_first:
             failures.append("second run was not a no-op")
         nl = strings["a.title"]["localizations"].get("nl", {})
         if nl.get("stringUnit") != {"state": "needs_review", "value": "Title"}:
             failures.append(f"a.title nl is {nl}")
-        if not common.is_placeholder(strings["%lld days"]["localizations"]["nl"], strings["%lld days"]["localizations"]["en"]):
+        if not common.is_placeholder(strings["%lld days"]["localizations"]["nl"], strings["%lld days"]["localizations"]["en"], "nl"):
             failures.append("plural placeholder not recognised")
         if strings["done.title"]["localizations"]["nl"]["stringUnit"]["value"] != "Klaar":
             failures.append("an existing nl value was touched")
@@ -82,6 +88,32 @@ def self_test() -> int:
             failures.append("an exempt key was filled")
         if "de" in strings["%lld days"]["localizations"]:
             failures.append("a required language was filled")
+
+        # Dutch carries `one` and `other`, so its placeholder is the English
+        # block unchanged; Chinese carries `other` alone, so the placeholder
+        # must arrive in that shape or the format gate rejects the language it
+        # was just filled for.
+        dutch_plural = strings["%lld days"]["localizations"]["nl"]["variations"]["plural"]
+        if set(dutch_plural) != {"one", "other"}:
+            failures.append(f"nl plural categories are {sorted(dutch_plural)}")
+        chinese = strings["%lld days"]["localizations"]["zh-Hans"]["variations"]["plural"]
+        if set(chinese) != {"other"}:
+            failures.append(f"zh-Hans plural categories are {sorted(chinese)}")
+        chinese_other = chinese["other"]["stringUnit"]
+        if chinese_other.get("value") != "%lld days" or chinese_other.get("state") != "needs_review":
+            failures.append(f"zh-Hans plural value is {chinese_other}")
+        if not common.is_placeholder(strings["%lld days"]["localizations"]["zh-Hans"],
+                                     strings["%lld days"]["localizations"]["en"], "zh-Hans"):
+            failures.append("collapsed plural placeholder not recognised")
+        if common.is_placeholder(strings["%lld days"]["localizations"]["zh-Hans"],
+                                 strings["%lld days"]["localizations"]["en"]):
+            failures.append("a collapsed placeholder passed without its language")
+        # A plural nested under `substitutions` is a plural axis too.
+        nested = strings["entries, %2$lld"]["localizations"]["zh-Hans"]["substitutions"]["entries"]
+        if set(nested["variations"]["plural"]) != {"other"}:
+            failures.append(f"zh-Hans substituted plural categories are {sorted(nested['variations']['plural'])}")
+        if set(strings["entries, %2$lld"]["localizations"]["zh-Hans"]["variations"]["plural"]) != {"other"}:
+            failures.append("zh-Hans outer plural kept an English-only category")
     for failure in failures:
         print(f"  FAIL {failure}")
     print(f"fill-placeholders self-test: {'PASS' if not failures else 'FAIL'}")

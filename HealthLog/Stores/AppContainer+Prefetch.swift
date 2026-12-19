@@ -56,6 +56,27 @@ public extension AppContainer {
     /// sockets at once.
     static let prefetchFanoutConcurrency = 4
 
+    /// The warm-ups a signed-in launch starts once the session bootstrap
+    /// resolved. One place, so the launch request budget
+    /// (`AppLaunchRequestBudgetTests`) counts what the app really sends.
+    func warmCachesAfterLaunch() async {
+        prefetchTopMetricsSeries()
+        // Warm the daily-generated Insights caches (assessments and the
+        // comprehensive digest) so the per-metric pages paint cache-first
+        // when the user opens Insights. Fire-and-forget and
+        // backend-availability-gated.
+        await insightsPrefetch.warm()
+        // Pre-warm the avatar disk cache so the Dashboard's inline header
+        // avatar paints the cached image on the very first body pass instead
+        // of flashing the initials gradient while the per-view refresh hits
+        // the network.
+        preWarmAvatarOnLaunch()
+        // The Insights score head paints from today's cached grid on its
+        // first frame instead of after the overview's first read. A disk
+        // read, no request.
+        await serverStatsStores.derivedMetrics.restoreFromCache()
+    }
+
     /// Fire-and-forget warm-up of the SWR cache for the chart series
     /// users tap most often + the wide measurements page used for tile-state
     /// derivation. Called by `HealthLogApp` immediately after

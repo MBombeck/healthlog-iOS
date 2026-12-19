@@ -20,11 +20,13 @@ import Foundation
         /// included whether or not the server takes them yet, so a later
         /// server update asks nobody a second time.
         func requestNutrientAuthorization() async throws {
+            // The demonstration asks Apple Health for nothing.
+            guard !DemoMode.isActive else { return }
             let readTypes = Set(HealthKitFirstSheetIdentifiers.nutrients.compactMap { identifier -> HKObjectType? in
                 HKObjectType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: identifier))
             })
             guard !readTypes.isEmpty else { return }
-            try await store.requestAuthorization(toShare: [], read: readTypes)
+            try await store.requestAuthorization(toShare: [], read: HealthKitParentTypes.closing(readTypes))
         }
     }
 

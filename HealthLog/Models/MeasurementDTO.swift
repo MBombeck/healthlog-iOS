@@ -328,6 +328,9 @@ public enum ServerMeasurementType: String, Codable, Sendable, CaseIterable {
     /// Sleep need in MINUTES (server unit `minutes`). `MetricKind.sleepNeed`
     /// declares `"min"` too, so unlike `SLEEP_DURATION` there is no conversion.
     case sleepNeed = "SLEEP_NEED"
+    /// Server 1.50 (#210) — a device's own sleep debt, MINUTES, written
+    /// by the WHOOP sync once per main sleep. No conversion either.
+    case sleepDebt = "SLEEP_DEBT"
     /// Energy expenditure in KILOJOULES — never folded into
     /// `ACTIVE_ENERGY_BURNED` (kcal); the 4.184× difference would read as a
     /// step change in the chart.
@@ -398,6 +401,19 @@ public enum ServerMeasurementType: String, Codable, Sendable, CaseIterable {
     case lowCardioFitnessEvent = "LOW_CARDIO_FITNESS_EVENT"
     case bleedingAfterMenopause = "BLEEDING_AFTER_MENOPAUSE"
     case menopausalState = "MENOPAUSAL_STATE"
+
+    // MARK: - Server 1.51 (migration 0665), read-only ingest
+
+    /// Withings Body Scan water split (`kg`).
+    case extracellularWater = "EXTRACELLULAR_WATER"
+    case intracellularWater = "INTRACELLULAR_WATER"
+    /// Withings Body Scan Nerve Response Score (`score`, 0 to 100).
+    case nerveResponseScore = "NERVE_RESPONSE_SCORE"
+    /// Garmin intensity minutes, one row per day (`minutes`).
+    case moderateActivityMinutes = "MODERATE_ACTIVITY_MINUTES"
+    case vigorousActivityMinutes = "VIGOROUS_ACTIVITY_MINUTES"
+    /// The person's own night rating (`score`, 1 to 5, feature `sleep.night-rating`).
+    case sleepQualitySelf = "SLEEP_QUALITY_SELF"
 
     // MARK: - The arm for a type the server adds after this build
 
@@ -506,6 +522,7 @@ public extension ServerMeasurementType {
         case .sleepEfficiency: .sleepEfficiency
         case .sleepConsistency: .sleepConsistency
         case .sleepNeed: .sleepNeed
+        case .sleepDebt: .sleepDebt
         case .energyExpenditureKJ: .energyExpenditureKJ
         case .resilience: .resilience
         case .irregularRhythmNotification: .irregularRhythmNotification
@@ -550,6 +567,12 @@ public extension ServerMeasurementType {
         case .lowCardioFitnessEvent: .lowCardioFitnessEvent
         case .bleedingAfterMenopause: .bleedingAfterMenopause
         case .menopausalState: .menopausalState
+        case .extracellularWater: .extracellularWater
+        case .intracellularWater: .intracellularWater
+        case .nerveResponseScore: .nerveResponseScore
+        case .moderateActivityMinutes: .moderateActivityMinutes
+        case .vigorousActivityMinutes: .vigorousActivityMinutes
+        case .sleepQualitySelf: .sleepQualitySelf
         // A type this build does not know keeps its row on the
         // generic kind. `nil` stays reachable for a future server type that
         // genuinely has no domain representation; nothing takes it today.

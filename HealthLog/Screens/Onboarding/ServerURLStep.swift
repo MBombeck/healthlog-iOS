@@ -77,6 +77,11 @@ struct ServerURLStep: View {
     /// "Advanced"; the probe sends them from the draft, and they are stored
     /// with the address when the user confirms the host.
     @State private var accessHeadersError: String?
+    /// "Try without a server" is starting the demonstration.
+    @State private var demoStarting = false
+    @State private var demoFailed = false
+
+    static let tryDemoIdentifier = "onboarding.tryDemo"
 
     enum ProbeState: Equatable {
         case idle
@@ -140,6 +145,19 @@ struct ServerURLStep: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
+                    // App Review and anyone without a server of their own: the
+                    // whole app on an invented account, entirely on this device.
+                    // Under the address card, so the keyboard the field raises
+                    // never covers it.
+                    if demoFailed {
+                        HLFormErrorText(String(localized: "onboarding.serverurl.tryDemo.failed"))
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                    HLLinkButton("onboarding.serverurl.tryDemo", systemImage: "play.circle") {
+                        Task { await startDemo() }
+                    }
+                    .disabled(demoStarting || probeState == .probing)
+                    .accessibilityIdentifier(Self.tryDemoIdentifier)
                 }
                 .padding(.horizontal, HLSpace.lg)
                 .onAppear {
@@ -351,7 +369,19 @@ struct ServerURLStep: View {
     ///   the bundled default if typed manually — goes through the same
     ///   boundary sheet; the rule is path-driven, not host-driven, so the
     ///   user never gets silently-different behaviour based on what they typed.
+    /// Starts the demonstration (``AppContainer/enterDemo()``). On success
+    /// the sign-in phase moves on and the start page replaces the onboarding.
     @MainActor
+    private func startDemo() async {
+        guard let container, !demoStarting else { return }
+        demoStarting = true
+        demoFailed = false
+        urlFocused = false
+        let started = await container.enterDemo()
+        demoStarting = false
+        demoFailed = !started
+    }
+
     private func commit(urlString: String) async {
         let url: URL
         do {

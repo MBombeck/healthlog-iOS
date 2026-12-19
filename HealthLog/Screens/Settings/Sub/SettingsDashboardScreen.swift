@@ -31,6 +31,9 @@ struct SettingsDashboardScreen: View {
     // ENTRY POINT moved; selection still persists via the widgets PUT).
     @Environment(DashboardLayoutStore.self) private var layoutStore
     @State private var showHeroRings = false
+    /// The morning read's resolved rings pre-fill the score row's picker
+    /// (server 1.51); optional so a harness without it still mounts.
+    @Environment(DailyDigestStore.self) private var digestStore: DailyDigestStore?
     // The Today hero-item picker lives on the same screen as the ring
     // picker: both answer "what shows at the top of Today", and both persist
     // through the same widgets PUT.
@@ -61,7 +64,12 @@ struct SettingsDashboardScreen: View {
         .sheet(isPresented: $showHeroRings) {
             ScoreRingSelectionSheet(
                 initialSelection: layoutStore.selectedScoreRings,
-                initialOrder: layoutStore.heroRingOrder
+                initialOrder: layoutStore.heroRingOrder,
+                heroRings: HeroRingsEdit.current(
+                    layoutStore: layoutStore,
+                    digestStore: digestStore,
+                    featureKeys: featureKeys
+                )
             ) { chosen, order in
                 Task { await layoutStore.setScoreRings(selected: chosen, heroOrder: order) }
             }
@@ -114,7 +122,11 @@ struct SettingsDashboardScreen: View {
             .accessibilityIdentifier("settings.dashboard.customizeRow")
             HLSettingsActionRow(
                 title: "Score rings",
-                subtitle: "settings.dashboard.heroRings.subtitle",
+                // Server 1.51: the rings of Home's score row, in the
+                // person's order; before it, up to three for Insights.
+                subtitle: HeroRingChoice.isOpen(featureKeys: featureKeys)
+                    ? "settings.dashboard.heroRings.subtitleHome"
+                    : "settings.dashboard.heroRings.subtitle",
                 presents: .sheet
             ) {
                 showHeroRings = true
