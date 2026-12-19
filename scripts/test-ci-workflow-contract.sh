@@ -227,7 +227,8 @@ check_workflow() {
       gate = "scripts/run-serialized-xcode-gate.sh \"ci-${{ github.run_id }}\""
       debug = "-configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=-"
       locale = "-testLanguage de -testRegion DE"
-      build_for_testing = "#{gate} -- build-for-testing #{debug} -enableCodeCoverage YES"
+      q = 39.chr
+      build_for_testing = "#{gate} -- build-for-testing #{debug} -enableCodeCoverage ${{ env.HEALTHLOG_RUNNER == #{q}hosted#{q} && #{q}NO#{q} || #{q}YES#{q} }}"
       unit_gate = "#{gate} --result-label unit -- test-without-building #{debug} #{locale} -enableCodeCoverage YES -only-testing:HealthLogTests"
       ui_classes = ["AuthJourneyUITest", "LoginBounceUITests", "WebLoginJourneyUITest", "DemoModeReviewerPathUITest"].map { |name| "-only-testing:HealthLogUITests/#{name}" }.join(" ")
       ui_gate = "#{gate} --result-label ui -- test-without-building #{debug} #{locale} -retry-tests-on-failure -test-iterations 2 #{ui_classes}"
@@ -237,8 +238,46 @@ check_workflow() {
       end
       abort("the Debug build must come before the unit gate") unless run_lines.index(build_for_testing) < run_lines.index(unit_gate)
       abort("the unit gate must come before the UI gate") unless run_lines.index(unit_gate) < run_lines.index(ui_gate)
+
+      # 1.7.2 (public PR #55) — the hosted runner lost the job twice in the
+      # single unit run. On the hosted runner the unit target runs in two
+      # parts without coverage: part 2 the suites the split step lists, part 1
+      # the whole target minus exactly those. The Mac mini keeps the single
+      # gate; neither path may run on the other runner, and no part may drop.
+      mini_if = "env.HEALTHLOG_RUNNER != #{q}hosted#{q}"
+      unit_step = steps.find { |step| step["run"].to_s.lines.map(&:strip).include?(unit_gate) }
+      abort("the single unit gate must run on the Mac mini only, found #{unit_step && unit_step["if"].inspect}") unless unit_step && unit_step["if"] == mini_if
+      split_name = "Split the unit suite (hosted runner)"
+      part_names = ["Test — unit, part 1 of 2 (hosted runner)", "Test — unit, part 2 of 2 (hosted runner)"]
+      part_gates = [
+        "#{gate} --result-label unit-1 -- test-without-building #{debug} #{locale} -enableCodeCoverage NO -only-testing:HealthLogTests $(cat \"$RUNNER_TEMP/unit-part1-skips\")",
+        "#{gate} --result-label unit-2 -- test-without-building #{debug} #{locale} -enableCodeCoverage NO $(cat \"$RUNNER_TEMP/unit-part2-selectors\")"
+      ]
+      split_steps = steps.select { |step| step["name"] == split_name }
+      abort("expected exactly one #{split_name} step") unless split_steps.length == 1
+      split_step = split_steps.first
+      abort("#{split_name} must run only on the hosted runner") unless split_step["if"] == hosted_if
+      ["unit-part1-skips", "unit-part2-selectors", "-skip-testing:HealthLogTests/", "-only-testing:HealthLogTests/"].each do |needle|
+        abort("#{split_name} lacks #{needle.inspect}") unless split_step.fetch("run").include?(needle)
+      end
+      part_steps = part_names.map do |name|
+        found = steps.select { |step| step["name"] == name }
+        abort("expected exactly one #{name} step") unless found.length == 1
+        abort("#{name} must run only on the hosted runner") unless found.first["if"] == hosted_if
+        found.first
+      end
+      part_steps.zip(part_gates, part_names).each do |step, command, name|
+        count = run_lines.count(command)
+        abort("expected exactly one #{command.inspect}, found #{count}") unless count == 1
+        abort("#{command.inspect} must sit in the #{name} step") unless step.fetch("run").lines.map(&:strip).include?(command)
+      end
+      build_index = steps.index { |step| step["run"].to_s.include?(" -- build-for-testing ") }
+      order = [build_index, steps.index(split_step), steps.index(part_steps[0]), steps.index(part_steps[1])]
+      abort("the hosted unit parts must follow the build and the split, in order") unless order == order.sort && order.uniq.length == 4
+      abort("the second hosted unit part must check both parts together") unless part_steps[1].fetch("run").include?("for part in unit-1 unit-2; do")
+
       gate_actions = run_lines.select { |line| line.start_with?("scripts/run-serialized-xcode-gate.sh ") }.map { |line| line[/ -- (\S+)/, 1] }
-      expected_actions = ["build-for-testing", "test-without-building", "test-without-building", "build"]
+      expected_actions = ["build-for-testing", "test-without-building", "test-without-building", "test-without-building", "test-without-building", "build"]
       abort("the gate must be entered for #{expected_actions.inspect}, found #{gate_actions.inspect}") unless gate_actions == expected_actions
       unless free_index.nil?
         test_steps = steps.each_index.select { |index| steps[index]["run"].to_s.include?(" -- test-without-building ") }
@@ -470,6 +509,29 @@ awk '{ sub(/--result-label ui -- /, "-- "); print }' \
     "$WORKFLOW_PATH" >"$fixture_dir/ui-without-label.yml"
 if check_workflow "$fixture_dir/ui-without-label.yml" >/dev/null 2>&1; then
     fail "contract accepted a UI gate that replaces the unit result bundle"
+fi
+
+# 1.7.2 — the hosted unit split: a missing part, a part 1 that skips nothing
+# (it would run part 2's suites twice) and the single gate on the hosted runner
+# must all be rejected.
+awk '{ if ($0 !~ /--result-label unit-2 -- test-without-building/) print }' \
+    "$WORKFLOW_PATH" >"$fixture_dir/no-unit-part-2.yml"
+if check_workflow "$fixture_dir/no-unit-part-2.yml" >/dev/null 2>&1; then
+    fail "contract accepted a hosted unit run without its second part"
+fi
+
+awk '{ sub(/ \$\(cat "\$RUNNER_TEMP\/unit-part1-skips"\)$/, ""); print }' \
+    "$WORKFLOW_PATH" >"$fixture_dir/unit-part-1-skips-nothing.yml"
+if check_workflow "$fixture_dir/unit-part-1-skips-nothing.yml" >/dev/null 2>&1; then
+    fail "contract accepted a hosted unit part 1 that skips nothing"
+fi
+
+awk '
+  prev ~ /- name: Test — unit \(iOS Simulator\)$/ && /^        if: / { prev = $0; next }
+  { print; prev = $0 }
+' "$WORKFLOW_PATH" >"$fixture_dir/single-unit-on-hosted.yml"
+if check_workflow "$fixture_dir/single-unit-on-hosted.yml" >/dev/null 2>&1; then
+    fail "contract accepted the single unit gate on the hosted runner"
 fi
 
 # The producer's static gates stay in CI, each behind its self-test.

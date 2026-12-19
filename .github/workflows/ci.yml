@@ -332,9 +332,10 @@ jobs:
       #
       # Debug is compiled once, app and both test bundles, like the release
       # producer does it; the two test steps below run from these products and
-      # compile nothing. Coverage is a build setting, so it is asked for here.
+      # compile nothing. Coverage is a build setting, so it is asked for here;
+      # the hosted runner builds and tests without it (see the unit parts).
       - name: Build for testing (iOS Simulator)
-        run: scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" -- build-for-testing -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -enableCodeCoverage YES
+        run: scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" -- build-for-testing -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -enableCodeCoverage ${{ env.HEALTHLOG_RUNNER == 'hosted' && 'NO' || 'YES' }}
 
       # The same two test gates the release producer runs (ship-to-testflight
       # "unit-tests" and "ui-tests"): the whole unit target, and the three
@@ -344,8 +345,105 @@ jobs:
       # entitlements exist for the keychain-backed tests. Each gate keeps its
       # own result bundle (--result-label), so the second does not replace the
       # first.
+      #
+      # The Mac mini runs the whole unit target in one gate. The hosted runner
+      # (3 cores, 7 GB) does not survive that any more: at 1.7.2 (15,100 tests)
+      # the single run lost the runner twice, about 45 minutes in, near where
+      # the run and its coverage report end, with no log and no artifact left
+      # (public PR #55). There the target runs in two parts, each in a freshly
+      # booted simulator, without coverage. Part 2 takes the suites of the
+      # second half (by name), part 1 runs the whole target minus exactly those
+      # suites, so together they run every test and none twice; a suite that
+      # is new or renamed lands in part 1 on its own.
       - name: Test — unit (iOS Simulator)
+        if: env.HEALTHLOG_RUNNER != 'hosted'
         run: scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label unit -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -enableCodeCoverage YES -only-testing:HealthLogTests
+
+      # Top-level suite types by @Test count, from the sources (Swift Testing
+      # only; swiftformat indents a file's body one level per top-level #if).
+      # Only a type with a @Test of its own goes to part 2, so every part 2
+      # selector names a suite the gate's census can trace.
+      - name: Split the unit suite (hosted runner)
+        if: env.HEALTHLOG_RUNNER == 'hosted'
+        run: |
+          python3 - HealthLogTests "$RUNNER_TEMP" <<'PY'
+          import os, re, sys
+          root, out = sys.argv[1], sys.argv[2]
+          decl = re.compile(r"(?:@\w+(?:\([^\n]*?\))?\s+)*(?:(?:final|public|internal|private|fileprivate|nonisolated)\s+)*(?:struct|class|enum|actor|extension)\s+([A-Za-z_]\w*)")
+          counts, direct = {}, set()
+          for folder, _, files in os.walk(root):
+              for file in files:
+                  if not file.endswith(".swift"):
+                      continue
+                  current, depth = None, 0
+                  for line in open(os.path.join(folder, file), encoding="utf-8"):
+                      indent = len(line) - len(line.lstrip(" "))
+                      text = line.strip()
+                      top = indent == 4 * depth
+                      if current is None and top and text.startswith("#if"):
+                          depth += 1
+                      elif current is None and text.startswith("#endif") and indent == 4 * (depth - 1):
+                          depth -= 1
+                      elif current is None and top and decl.match(text):
+                          current = decl.match(text).group(1)
+                      elif current is not None and top and text.startswith("}"):
+                          current = None
+                      elif re.match(r"@Test\b", text):
+                          key = current or ""
+                          counts[key] = counts.get(key, 0) + 1
+                          if current and indent == 4 * depth + 4:
+                              direct.add(current)
+          total = sum(counts.values())
+          half, run, second = total // 2, 0, []
+          for name in sorted(counts):
+              if run >= half and name in direct:
+                  second.append(name)
+              run += counts[name]
+          with open(os.path.join(out, "unit-part1-skips"), "w") as f:
+              f.writelines(f"-skip-testing:HealthLogTests/{n}\n" for n in second)
+          with open(os.path.join(out, "unit-part2-selectors"), "w") as f:
+              f.writelines(f"-only-testing:HealthLogTests/{n}\n" for n in second)
+          with open(os.path.join(out, "unit-functions"), "w") as f:
+              f.write(f"{total}\n")
+          moved = sum(counts[n] for n in second)
+          print(f"unit split: {total} @Test functions in {len(counts)} suites; part 2 runs {len(second)} suites ({moved}), part 1 the other {total - moved}")
+          if not second or moved >= total:
+              sys.exit("unit split: one part would be empty")
+          PY
+
+      # Each part: every simulator shut down first, so the part starts in a
+      # fresh one and the previous test host's memory is gone; memory and disk
+      # every five minutes, so a lost runner leaves a trace in the log.
+      - name: Test — unit, part 1 of 2 (hosted runner)
+        if: env.HEALTHLOG_RUNNER == 'hosted'
+        timeout-minutes: 100
+        run: |
+          xcrun simctl shutdown all || true
+          (while sleep 300; do echo "runner: $(memory_pressure -Q | tail -1), disk free $(df -h / | awk 'NR==2 {print $4}')"; done) &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          # shellcheck disable=SC2046 # one selector per line, identifiers only
+          scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label unit-1 -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -enableCodeCoverage NO -only-testing:HealthLogTests $(cat "$RUNNER_TEMP/unit-part1-skips")
+
+      - name: Test — unit, part 2 of 2 (hosted runner)
+        if: env.HEALTHLOG_RUNNER == 'hosted'
+        timeout-minutes: 100
+        run: |
+          xcrun simctl shutdown all || true
+          (while sleep 300; do echo "runner: $(memory_pressure -Q | tail -1), disk free $(df -h / | awk 'NR==2 {print $4}')"; done) &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          # shellcheck disable=SC2046 # one selector per line, identifiers only
+          scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label unit-2 -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -enableCodeCoverage NO $(cat "$RUNNER_TEMP/unit-part2-selectors")
+          # Both parts together, against the @Test functions in the sources (a
+          # parameterised function counts at least once).
+          ran=0
+          for part in unit-1 unit-2; do
+            n="$(xcrun xcresulttool get test-results summary --path "/tmp/xcresult-hl-ci-${{ github.run_id }}-$part.xcresult" --format json | python3 -c 'import json, sys; print(json.load(sys.stdin)["totalTestCount"])')"
+            echo "$part: $n tests"
+            ran=$((ran + n))
+          done
+          functions="$(cat "$RUNNER_TEMP/unit-functions")"
+          echo "unit, both parts: $ran tests for $functions @Test functions"
+          [[ "$ran" -ge "$functions" ]] || echo "::warning::the two unit parts ran $ran tests, fewer than the $functions @Test functions in the sources"
 
       # The UI gate may retry once: iOS raises its own "Passwort sichern?"
       # sheet after a fixture login on a freshly installed app, and the three
