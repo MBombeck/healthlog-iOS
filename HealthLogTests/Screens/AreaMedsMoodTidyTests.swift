@@ -134,7 +134,13 @@ struct AreaMedsMoodTidyTests {
             MentalHealthHistoryResponse.self,
             from: Data(AreaMedsFixtures.assessmentsJSON.utf8)
         )
-        #expect(history.assessments.count == 2)
+        #expect(history.assessments.count == 3)
+        #expect(history.trends.first?.latest.takenAt.hasPrefix("2026-11-01") == true)
+        let reminders = try JSONDecoder.hlDefault.decode(
+            [MeasurementReminderRow].self,
+            from: Data(AreaMedsFixtures.screeningRemindersJSON.utf8)
+        )
+        #expect(MentalHealthStartFacts.nextDueDate(for: .phq9, in: reminders) != nil)
     }
 
     @Test("The B2-b cycle overlay decodes: an open cycle on day 10, five closed ones, phase comparisons")

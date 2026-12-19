@@ -71,6 +71,7 @@
     - criticalAlarmEnabled: nil
     - trackInjectionSites: false
     - allowedInjectionSites: 0 elements
+    - offeredInjectionSites: nil
     - externalSource: nil
     - externalId: nil
     - stockDosesRemaining: nil

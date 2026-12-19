@@ -93,27 +93,51 @@ extension DashboardStore {
     /// entries are missing from the summary. Idempotent — calling twice
     /// with the same inputs produces the same output.
     public func synthesiseMissingTiles(layout: DashboardWidgetLayout) {
+        // Remembered even before a summary is there: the first one to arrive
+        // is merged with it (``withSynthesisedTiles(_:)``).
+        synthesisLayout = layout
         guard let current = summary else { return }
-        let existingKinds: Set<MetricKind> = Set(current.metrics.map(\.kind))
-        // The rows include the resting series a visible pulse tile may show
-        // (`DashboardPulseTileSource.tileRows`), even while its own tile is hidden.
-        let synthesised: [DashboardMetric] = DashboardPulseTileSource.tileRows(in: layout).compactMap { row in
-            guard !existingKinds.contains(row.kind) else { return nil }
-            return Self.placeholder(for: row.kind, order: row.order)
-        }
-        guard !synthesised.isEmpty else { return }
-        let merged = current.metrics + synthesised
-        summary = DashboardSummary(
-            greeting: current.greeting,
-            compliance: current.compliance,
-            highlightInsight: current.highlightInsight,
-            metrics: merged,
-            lastUpdated: current.lastUpdated
-        )
+        let merged = Self.merging(placeholdersFor: layout, into: current, keeping: current)
+        guard merged != current else { return }
+        summary = merged
         // Pure tile count — operator-grade, no user data.
         // swiftlint:disable:next hllog_public_privacy_interpolation
         HLLog.ui.notice(
-            "Dashboard synthesised \(synthesised.count, privacy: .public) placeholder tiles from layout"
+            "Dashboard synthesised \(merged.metrics.count - current.metrics.count, privacy: .public) placeholder tiles from layout"
+        )
+    }
+
+    /// `value` with the placeholders of the last synthesis layout, so a
+    /// summary the server sends again never loses them between two
+    /// tile-state passes. Unchanged before the first synthesis.
+    func withSynthesisedTiles(_ value: DashboardSummary) -> DashboardSummary {
+        guard let synthesisLayout else { return value }
+        return Self.merging(placeholdersFor: synthesisLayout, into: value, keeping: summary)
+    }
+
+    /// `value` plus a placeholder for every tile row of `layout` the server
+    /// left out. The rows include the resting series a visible pulse tile may
+    /// show (`DashboardPulseTileSource.tileRows`), even while its own tile is
+    /// hidden. A placeholder `previous` already carries is kept as it is, with
+    /// the sparkline the series read gave it.
+    static func merging(
+        placeholdersFor layout: DashboardWidgetLayout,
+        into value: DashboardSummary,
+        keeping previous: DashboardSummary?
+    ) -> DashboardSummary {
+        let existingKinds: Set<MetricKind> = Set(value.metrics.map(\.kind))
+        let synthesised: [DashboardMetric] = DashboardPulseTileSource.tileRows(in: layout).compactMap { row in
+            guard !existingKinds.contains(row.kind) else { return nil }
+            let placeholder = Self.placeholder(for: row.kind, order: row.order)
+            return previous?.metrics.first { $0.id == placeholder.id } ?? placeholder
+        }
+        guard !synthesised.isEmpty else { return value }
+        return DashboardSummary(
+            greeting: value.greeting,
+            compliance: value.compliance,
+            highlightInsight: value.highlightInsight,
+            metrics: value.metrics + synthesised,
+            lastUpdated: value.lastUpdated
         )
     }
 
@@ -240,10 +264,6 @@ extension DashboardStore {
         var staging: [MetricKind: MetricDataState] = [:]
         // First pass: derive from the wide page (into staging only).
         var emptyKinds: [MetricKind] = []
-        // b241 Fix 3 — no-series kinds (`.bmi`) whose wide-page derivation came
-        // back `.empty` but that have stored rows on the kind-scoped `?type=`
-        // page; retried via `recent(kind:)` (see `fanOutKindScopedFallback`).
-        var scopedFallbackKinds: [MetricKind] = []
         for kind in kinds {
             // b241 Fix 2 — mood is a `MoodEntry`, not a `Measurement`; it never
             // appears in the `/api/measurements` wide page (the fan-out always
@@ -253,6 +273,12 @@ extension DashboardStore {
                 staging[kind] = Self.moodTileState(entries: moodEntries)
                 continue
             }
+            // HealthLog#1976 — BMI is the summary's card, not the stored
+            // `BODY_MASS_INDEX` rows on the wide page (see `bmiTileState`).
+            if kind == .bmi {
+                staging[kind] = Self.bmiTileState(card: summary?.metrics.first { $0.kind == .bmi }, now: now)
+                continue
+            }
             let state = MeasurementsRepository.deriveState(
                 allSamples: allSamples,
                 kind: kind,
@@ -260,12 +286,8 @@ extension DashboardStore {
                 now: now
             )
             staging[kind] = state
-            if case .empty = state {
-                if Self.kindSupportsSeries(kind) {
-                    emptyKinds.append(kind)
-                } else if Self.kindScopedTileFallbackKinds.contains(kind) {
-                    scopedFallbackKinds.append(kind)
-                }
+            if case .empty = state, Self.kindSupportsSeries(kind) || Self.kindReadsOwnPage(kind) {
+                emptyKinds.append(kind)
             }
         }
         // Second pass: per-kind series fallback into staging. Empty-kinds
@@ -280,22 +302,12 @@ extension DashboardStore {
             staging: &staging
         )
         guard authenticatedEffectIsCurrent(sessionLease) else { return }
-        // b241 Fix 3 — third pass: kind-scoped `?type=` fallback for no-series
-        // kinds (`.bmi`, whose `/series` the server rejects with 422). Re-reads
-        // the kind's own `/api/measurements?type=BODY_MASS_INDEX` page and derives
-        // `.ready` from the stored rows the wide page missed.
-        await fanOutKindScopedFallback(
-            kinds: scopedFallbackKinds,
-            measurementsRepo: measurementsRepo,
-            rangeDays: rangeDays,
-            now: now,
-            sessionLease: sessionLease,
-            staging: &staging
-        )
-        guard authenticatedEffectIsCurrent(sessionLease) else { return }
         // ATOMIC COMMIT — single observable update for all kinds. Sticky
         // transitions enforced inside `commitStates`.
         commitStates(staging)
+        // BMI follows the summary even where the sticky rule would keep an
+        // older verdict (a `.ready` from a previous build's stored rows).
+        syncBMITileStateWithSummary(now: now)
         // Universal sparkline hydration: for every kind that landed `.ready`
         // (whether via wide page or series fallback), if the summary's
         // sparkline for that kind is empty (synthesized placeholder or
@@ -508,10 +520,10 @@ extension DashboardStore {
         now: Date,
         sessionLease: AuthenticatedSessionLease
     ) async -> SeriesFallbackResult? {
-        let series: MeasurementSeries
+        let measurements: [Measurement]
         do {
             try sessionLease.requireCurrent()
-            series = try await measurementsRepo.series(kind: kind, days: rangeDays)
+            measurements = try await measurementsRepo.tileFallbackReadings(kind: kind, days: rangeDays)
             try sessionLease.requireCurrent()
         } catch {
             guard sessionLease.isCurrent else { return nil }
@@ -519,8 +531,7 @@ extension DashboardStore {
             HLLog.api.warning("Dashboard series fallback failed for \(kind.rawValue, privacy: .private): \(detail, privacy: .private)")
             return nil
         }
-        guard !series.points.isEmpty else { return nil }
-        let measurements = ChartDetailStore.measurementsFromSeriesPoints(series.points, kind: kind)
+        guard !measurements.isEmpty else { return nil }
         let cutoff = now.addingTimeInterval(-Double(rangeDays) * 86400)
         let inRange = measurements.filter { $0.recordedAt >= cutoff }
         let derived = MetricDataState.derive(
@@ -548,7 +559,9 @@ extension DashboardStore {
         let values = MetricSeriesProjection.project(inRange, kind: kind)
         var didReplace = false
         let updatedMetrics: [DashboardMetric] = current.metrics.map { metric in
-            guard metric.kind == kind else { return metric }
+            // A pulse card the server filled with the resting heart rate
+            // (#242) never takes the raw pulse series as its sparkline.
+            guard metric.kind == kind, PulseMeasureRule.shownKind(of: metric) == kind else { return metric }
             didReplace = true
             return DashboardMetric(
                 id: metric.id,
@@ -561,7 +574,8 @@ extension DashboardStore {
                 sparkline: values,
                 updatedAt: metric.updatedAt, trendSentiment: metric.trendSentiment, direction: metric.direction,
                 titleKey: metric.titleKey, unitKey: metric.unitKey,
-                trendWindow: metric.deliversTrendWindow ? .delivered(metric.trendWindowDays) : .absent
+                trendWindow: metric.deliversTrendWindow ? .delivered(metric.trendWindowDays) : .absent,
+                pulseMeasure: metric.pulseMeasure
             )
         }
         guard didReplace else { return }
@@ -572,6 +586,15 @@ extension DashboardStore {
             metrics: updatedMetrics,
             lastUpdated: current.lastUpdated
         )
+    }
+
+    /// Kinds without a series route whose tile falls back to the kind's own
+    /// page of readings when the wide page holds none. RMSSD only: the HRV
+    /// slot shows it on an account that has any (#2013), and a nightly
+    /// series sits far outside the wide page of a watch that streams heart
+    /// rate all day.
+    nonisolated static func kindReadsOwnPage(_ kind: MetricKind) -> Bool {
+        kind == .hrvRMSSD
     }
 
     /// `true` when the server's `/api/measurements/series` endpoint
@@ -585,7 +608,7 @@ extension DashboardStore {
     /// iOS-local F2 additions (`walkingSpeed`, `walkingAsymmetry`,
     /// `walkingStepLength`, `bmi`) stay `false` — tiles render from the
     /// HK-cached sparkline only until the server adds those enum cases.
-    static func kindSupportsSeries(_ kind: MetricKind) -> Bool {
+    nonisolated static func kindSupportsSeries(_ kind: MetricKind) -> Bool {
         switch kind {
         case .bodyTemperature, .walkingSpeed, .walkingAsymmetry, .walkingStepLength, .walkingDoubleSupport,
              .walkingSteadiness,
@@ -616,7 +639,7 @@ extension DashboardStore {
              .phq9Score, .gad7Score, .who5Score, .sciScore,
              .recoveryScore, .stressScore, .strainScore, .hrvRMSSD,
              .dayStrain, .workoutStrain, .sleepPerformance, .sleepEfficiency,
-             .sleepConsistency, .sleepNeed, .energyExpenditureKJ, .resilience, .exerciseMinutes, .standMinutes, .standHours,
+             .sleepConsistency, .sleepNeed, .sleepDebt, .energyExpenditureKJ, .resilience, .exerciseMinutes, .standMinutes, .standHours,
              .irregularRhythmNotification, .highHeartRateEvent, .lowHeartRateEvent, .mindfulMinutes, .stateOfMindValence, .afibBurden,
              .walkingSteadinessEvent, .breathingDisturbanceEvent, .bodyBattery, .stressLevel, .trainingReadiness, .acuteTrainingLoad,
              .bloodKetones, .basalEnergy, .indoorCO2, .indoorTemperature, .indoorHumidity,
@@ -625,6 +648,9 @@ extension DashboardStore {
              .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
              .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
              .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
+             // Server 1.51: Body Scan water split and nerve score, Garmin intensity minutes.
+             .extracellularWater, .intracellularWater, .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,
+             .sleepQualitySelf,
              // Build 7 / item 7.3 — mood is not a `Measurement`; no series
              // endpoint. The tile renders from the summary snapshot.
              .mood,

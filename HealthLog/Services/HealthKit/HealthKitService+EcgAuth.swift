@@ -33,6 +33,8 @@ import Foundation
         /// the first sheet asks for the same type through
         /// ``HealthKitService/defaultReadTypes``.
         func requestEcgAuthorization() async throws {
+            // The demonstration asks Apple Health for nothing.
+            guard !DemoMode.isActive else { return }
             try await store.requestAuthorization(
                 toShare: [],
                 read: [HKObjectType.electrocardiogramType()]

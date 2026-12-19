@@ -59,10 +59,9 @@ struct AISourceOptionsTests {
 
     @Test("On-device available card when model is available")
     func onDeviceAvailable() {
-        let option = AISourceOptions
-            .offered(onDeviceAvailability: .available)
-            .first { $0.mode == .onDevice }
-        #expect(option?.state == .available)
+        // WO-171: the card itself is retired (see `capableShape`); its state
+        // logic stays pinned for the day `OnDeviceHealthText` turns back on.
+        #expect(AISourceOptions.onDeviceCardState(for: .available) == .available)
     }
 
     @Test("On-device hidden on permanently incapable hardware")
@@ -74,10 +73,8 @@ struct AISourceOptionsTests {
 
     @Test("On-device disabled-with-recovery when Apple Intelligence is off")
     func onDeviceDisabledAIOff() {
-        let option = AISourceOptions
-            .offered(onDeviceAvailability: .appleIntelligenceNotEnabled)
-            .first { $0.mode == .onDevice }
-        guard case let .disabledWithReason(reason, recovery) = option?.state else {
+        let state = AISourceOptions.onDeviceCardState(for: .appleIntelligenceNotEnabled)
+        guard case let .disabledWithReason(reason, recovery) = state else {
             Issue.record("Expected disabledWithReason for appleIntelligenceNotEnabled")
             return
         }
@@ -87,10 +84,8 @@ struct AISourceOptionsTests {
 
     @Test("On-device disabled-passive when model is downloading")
     func onDeviceDisabledModelNotReady() {
-        let option = AISourceOptions
-            .offered(onDeviceAvailability: .modelNotReady)
-            .first { $0.mode == .onDevice }
-        guard case let .disabledWithReason(reason, recovery) = option?.state else {
+        let state = AISourceOptions.onDeviceCardState(for: .modelNotReady)
+        guard case let .disabledWithReason(reason, recovery) = state else {
             Issue.record("Expected disabledWithReason for modelNotReady")
             return
         }
@@ -100,9 +95,9 @@ struct AISourceOptionsTests {
 
     // MARK: - Full column shape
 
-    @Test("Capable device offers exactly {none, onDevice, online, byoKey}")
+    @Test("Capable device offers exactly {none, online, byoKey}: On-device is retired (WO-171)")
     func capableShape() {
-        #expect(modes(.available) == [.none, .onDevice, .online, .byoKey])
+        #expect(modes(.available) == [.none, .online, .byoKey])
     }
 
     @Test("Ineligible device offers exactly {none, online, byoKey}")

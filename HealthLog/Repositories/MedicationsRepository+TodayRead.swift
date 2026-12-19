@@ -108,8 +108,11 @@ extension MedicationsRepository {
     }
 
     /// Logout and account change: the next account reads unconditionally.
+    /// The held list layout goes with it (#204), so the next account
+    /// never sees the previous one's order.
     public func forgetTodayRead() {
         todayRead = TodayReadMemory()
+        listLayoutHeld = nil
     }
 
     static func asOf(of response: HTTPURLResponse) -> Date? {

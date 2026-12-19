@@ -238,6 +238,29 @@ struct MedicationCoursesTests {
         }
     }
 
+    @Test("The card and its start button carry the web's words (medications.course.title, .startNew)")
+    func webWording() throws {
+        let expected: [String: [String: String]] = [
+            "med.courses.title": [
+                "de": "Einnahmephasen", "en": "Courses", "nl": "Kuren", "es": "Tratamientos", "ko": "복용 기간"
+            ],
+            "med.lifecycle.start": [
+                "de": "Neue Einnahmephase starten", "en": "Start a new course", "nl": "Nieuwe kuur starten",
+                "es": "Empezar un nuevo tratamiento", "ko": "새 복용 기간 시작"
+            ],
+            "med.courses.edit.title": [
+                "de": "Phase bearbeiten", "en": "Edit course", "nl": "Kuur bewerken",
+                "es": "Editar tratamiento", "ko": "복용 기간 수정"
+            ]
+        ]
+        for (key, languages) in expected {
+            let entry = try CatalogProbe.entry(key)
+            for (language, value) in languages {
+                #expect(entry[language] == value, "\(key) \(language)")
+            }
+        }
+    }
+
     @Test("A course list that is partly malformed keeps the readable courses")
     func lossyDecode() throws {
         let json = #"{"courses":[{"id":"c-1","startsOn":"2026-09-01","status":"ENDED"},{"startsOn":"2026-10-01"},{"id":"c-3","startsOn":"2026-11-01","status":"WHATEVER"}],"canStartCourse":true}"#

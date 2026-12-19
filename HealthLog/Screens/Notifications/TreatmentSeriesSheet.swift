@@ -9,10 +9,17 @@ import SwiftUI
 /// whose list cannot be read stays away, and an edit then leaves its value as
 /// it is (the patch sends only what changed). Ending and reopening sit on the
 /// series page, as `endedOn` is its own action there.
+///
+/// On a server with `care.treatment-series-conditions` (1.51, #239) the
+/// conditions are a multiple choice, the circles the document's condition
+/// links use, and the set goes as `episodeIds`; an older server keeps the
+/// one-condition picker and `episodeId`.
 struct TreatmentSeriesSheet: View {
     let repository: TreatmentSeriesRepository
     let editing: TreatmentSeriesDTO?
     let onSaved: (TreatmentSeriesDTO) -> Void
+    /// Read once per sheet: a key arriving mid-edit must not switch the body.
+    private let multipleConditions: Bool
 
     @Environment(\.appContainer) private var appContainer
     @State private var draft: TreatmentSeriesDraft
@@ -26,6 +33,7 @@ struct TreatmentSeriesSheet: View {
         self.repository = repository
         self.editing = editing
         self.onSaved = onSaved
+        multipleConditions = ServerFeatureKeys.isOpen(.treatmentSeriesConditions)
         let start = TreatmentSeriesDraft(editing: editing)
         _draft = State(initialValue: start)
         _baseline = State(initialValue: start)
@@ -59,6 +67,9 @@ struct TreatmentSeriesSheet: View {
                 countSection
                 whenSection
                 peopleSection
+                if multipleConditions, !conditions.isEmpty {
+                    conditionsSection
+                }
                 Section("series.form.note") {
                     TextField("series.form.note", text: $draft.note, axis: .vertical)
                         .lineLimit(2 ... 5)
@@ -138,13 +149,13 @@ struct TreatmentSeriesSheet: View {
 
     @ViewBuilder
     private var peopleSection: some View {
-        if !practitioners.isEmpty || !conditions.isEmpty {
+        if !practitioners.isEmpty || (!multipleConditions && !conditions.isEmpty) {
             Section {
                 if !practitioners.isEmpty {
                     practitionerPicker("series.prescriber", selection: $draft.prescriberId)
                     practitionerPicker("series.performer", selection: $draft.performerId)
                 }
-                if !conditions.isEmpty {
+                if !multipleConditions, !conditions.isEmpty {
                     Picker(selection: $draft.episodeId) {
                         Text("series.form.seriesNone").tag(nil as String?)
                         ForEach(conditions) { Text(verbatim: $0.label).tag(Optional($0.id)) }
@@ -152,6 +163,22 @@ struct TreatmentSeriesSheet: View {
                         HLRowTitle("series.condition")
                     }
                 }
+            }
+        }
+    }
+
+    /// Several conditions at once, in the order they were chosen.
+    private var conditionsSection: some View {
+        Section("Conditions") {
+            ForEach(conditions) { episode in
+                HLChoiceRow(
+                    title: Text(verbatim: episode.label),
+                    isSelected: draft.episodeIds.contains(episode.id),
+                    mode: .multiple
+                ) {
+                    draft.toggleCondition(episode.id)
+                }
+                .accessibilityIdentifier("series.form.condition.\(episode.id)")
             }
         }
     }
@@ -198,16 +225,20 @@ struct TreatmentSeriesSheet: View {
         do {
             let saved: TreatmentSeriesDTO
             if let editing {
-                let patch = draft.patch(against: editing)
+                let patch = draft.patch(against: editing, multipleConditions: multipleConditions)
                 guard !patch.isEmpty else { return true }
                 saved = try await repository.update(id: editing.id, patch)
             } else {
-                saved = try await repository.create(draft.createBody())
+                saved = try await repository.create(draft.createBody(multipleConditions: multipleConditions))
             }
             onSaved(saved)
             return true
         } catch {
-            saveError = String(localized: "series.saveFailed")
+            // A condition gone meanwhile: nothing was written, the sheet
+            // stays open with the choice to correct.
+            saveError = TreatmentSeriesRefusal.isConditionNotFound(error)
+                ? String(localized: "series.conditionNotFound")
+                : String(localized: "series.saveFailed")
             return false
         }
     }

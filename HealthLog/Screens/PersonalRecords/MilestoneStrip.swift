@@ -84,10 +84,10 @@ struct Milestone: Identifiable, Equatable {
     }
 
     /// A streak row from `StreakComputer`: its slot carries the catalog's
-    /// streak word in every language ("Serie", "streak", "reeks", "연속", "racha").
+    /// streak word in every language ("Serie", "streak", "reeks", "연속", "racha", "серия").
     private static func isStreak(_ record: PersonalRecord) -> Bool {
         let slot = (record.base.metricSlot ?? "").lowercased()
-        return ["serie", "streak", "reeks", "연속", "racha"].contains { slot.contains($0) }
+        return ["serie", "streak", "reeks", "연속", "racha", "серия"].contains { slot.contains($0) }
     }
 }
 

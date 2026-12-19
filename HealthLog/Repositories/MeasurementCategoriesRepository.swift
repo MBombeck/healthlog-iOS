@@ -298,6 +298,8 @@ public struct CategoryAssignmentMap: Codable, Sendable, Equatable {
             "SLEEP_EFFICIENCY": "sleep",
             "SLEEP_CONSISTENCY": "sleep",
             "SLEEP_NEED": "sleep",
+            // Server 1.50 (#210): the device's own sleep debt.
+            "SLEEP_DEBT": "sleep",
             "RECOVERY_SCORE": "scores",
             "STRESS_SCORE": "scores",
             "STRAIN_SCORE": "scores",
@@ -350,7 +352,14 @@ public struct CategoryAssignmentMap: Codable, Sendable, Equatable {
             "HYPERTENSION_EVENT": "cardiovascular",
             "LOW_CARDIO_FITNESS_EVENT": "cardiovascular",
             "BLEEDING_AFTER_MENOPAUSE": "body",
-            "MENOPAUSAL_STATE": "body"
+            "MENOPAUSAL_STATE": "body",
+            // Server 1.51 `categories.ts`.
+            "EXTRACELLULAR_WATER": "body",
+            "INTRACELLULAR_WATER": "body",
+            "NERVE_RESPONSE_SCORE": "body",
+            "MODERATE_ACTIVITY_MINUTES": "activity",
+            "VIGOROUS_ACTIVITY_MINUTES": "activity",
+            "SLEEP_QUALITY_SELF": "sleep"
         ]
     )
 }

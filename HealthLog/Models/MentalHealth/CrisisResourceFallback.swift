@@ -7,7 +7,7 @@ import Foundation
 // POST response — that is the authoritative source and is rendered when present.
 // But a positive item-9 must NEVER go unsignposted, so the client ALSO bundles
 // every set of the server's `src/lib/mental-health/crisis-resources.ts`
-// (verbatim, server tag v1.47.2) and resolves one when:
+// (verbatim, server `release/v1.51.0`, #1989 and #1990) and resolves one when:
 //
 //   - the upload fails / is offline (no 201 → no server `crisis`), OR
 //   - the server fails the request or omits `crisis` despite `item9Flagged`
@@ -19,15 +19,16 @@ import Foundation
 // country code, then the language. The store sends and resolves
 // ``AppLanguage/regionTag`` (`de-AT`, `nl-BE`, `en-US`, `ko-KR`), so the
 // fallback lands on the same set the server would have sent: 142 in Austria,
-// 1813 in Belgium, 988 in the US, 109 in South Korea, Portugal's lines for an
-// English interface in Portugal (never the Brazilian lines alone). The NAMES
+// 1813 in Belgium, 988 in the US, 109 in South Korea, 3114 in France, 12356
+// in mainland China, Portugal's lines for an English interface in Portugal
+// (never the Brazilian lines alone). The NAMES
 // are CLIENT i18n (`mentalHealth.crisisResource.<id>.name`, from the server's
 // `messages/*.json`); only the contact lines + emergency numbers are literal
 // here.
 //
 // ⚠️ MAINTENANCE: these phone numbers / URLs are a clinical-safety surface. They
 // duplicate server-owned data and must be kept in lockstep with
-// `crisis-resources.ts` (`CrisisResourceFallbackLockstepTests` pins v1.47.2).
+// `crisis-resources.ts` (`CrisisResourceFallbackLockstepTests` pins v1.51.0).
 // Stale numbers are a hazard.
 public enum CrisisResourceFallback {
     /// International fallback (default, incl. plain "en") — emergency 112.
@@ -171,17 +172,91 @@ public enum CrisisResourceFallback {
             + [CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])]
     )
 
+    /// Mainland China (region "cn") — the national psychological assistance
+    /// hotline 12356 (National Health Commission, every province since
+    /// 1 May 2025, at least 18 hours a day, hours set by each province).
+    /// Emergency 120, the national number for medical emergencies; 112 is not
+    /// dependable there.
+    static let mainlandChina = CrisisResourceSet(
+        emergencyNumber: "120",
+        resources: [
+            CrisisResource(id: "psychologicalAssistance12356", contacts: ["12356"]),
+            CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])
+        ]
+    )
+
+    /// Taiwan (region "tw") — 119 for the ambulance and the fire service; no
+    /// crisis line of its own yet, the worldwide directory.
+    static let taiwan = CrisisResourceSet(
+        emergencyNumber: "119",
+        resources: [CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])]
+    )
+
+    /// Hong Kong (region "hk") — 999; the worldwide directory.
+    static let hongKong = CrisisResourceSet(
+        emergencyNumber: "999",
+        resources: [CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])]
+    )
+
+    /// Macao (region "mo") — 999; the worldwide directory.
+    static let macao = CrisisResourceSet(
+        emergencyNumber: "999",
+        resources: [CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])]
+    )
+
+    /// France (region "fr", and French without a region) — 3114, the
+    /// national suicide prevention number, around the clock and free.
+    /// Emergency 112.
+    static let france = CrisisResourceSet(
+        emergencyNumber: "112",
+        resources: [
+            CrisisResource(id: "numero3114", contacts: ["3114", "3114.fr"]),
+            CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])
+        ]
+    )
+
+    /// Italy (region "it", and Italian without a region) — Telefono Amico
+    /// Italia, around the clock since September 2026, an ordinary Milan
+    /// number. Emergency 112.
+    static let italy = CrisisResourceSet(
+        emergencyNumber: "112",
+        resources: [
+            CrisisResource(id: "telefonoAmico", contacts: ["02 2327 2327", "telefonoamico.it"]),
+            CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])
+        ]
+    )
+
+    /// Poland (region "pl", and Polish without a region) — 116 123 for
+    /// adults in emotional crisis, 116 111 for children and young people,
+    /// both around the clock, free and anonymous. Emergency 112.
+    static let poland = CrisisResourceSet(
+        emergencyNumber: "112",
+        resources: [
+            CrisisResource(id: "telefonZaufania116123", contacts: ["116 123"]),
+            CrisisResource(id: "telefonZaufania116111", contacts: ["116 111", "116111.pl"]),
+            CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])
+        ]
+    )
+
     /// Country sets reached by a region subtag, whatever the language
-    /// (server `BY_REGION`).
+    /// (server `BY_REGION`). Russia has no set: no national line for adults
+    /// with a primary source, so it keeps the worldwide directory.
     static let byRegion: [String: CrisisResourceSet] = [
         "at": austria,
         "be": belgium,
         "br": brazil,
         "ch": switzerland,
+        "cn": mainlandChina,
         "de": germany,
+        "fr": france,
+        "hk": hongKong,
+        "it": italy,
         "kr": southKorea,
+        "mo": macao,
         "nl": netherlands,
+        "pl": poland,
         "pt": portugal,
+        "tw": taiwan,
         "us": unitedStates
     ]
 
@@ -197,7 +272,7 @@ public enum CrisisResourceFallback {
     }
 
     /// Resolve a bundled set from a locale string, line for line the server's
-    /// `crisisResourcesForLocale` (v1.47.2). Always returns SOMETHING
+    /// `crisisResourcesForLocale` (v1.51.0). Always returns SOMETHING
     /// actionable (never `nil`).
     public static func forLocale(_ locale: String?) -> CrisisResourceSet {
         let lc = (locale ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -212,6 +287,12 @@ public enum CrisisResourceFallback {
         if language == "pt" { return portugueseSpeaking }
         if language == "nl" { return dutchSpeaking }
         if language == "ko" { return southKorea }
+        // French, Italian and Polish without a region the table knows: the
+        // country where the language is mostly read, its line named with the
+        // country, 112 first.
+        if language == "fr" { return france }
+        if language == "it" { return italy }
+        if language == "pl" { return poland }
         return international
     }
 }

@@ -11,8 +11,16 @@ struct DoctorReportDutchLocaleTests {
 
     @Test("ReportLocale ships one case per interface language")
     func oneCasePerInterfaceLanguage() {
-        #expect(ReportLocale.allCases == [.de, .en, .nl, .ko, .es])
+        #expect(ReportLocale.allCases == [.de, .en, .nl, .ko, .es, .ru, .zhHans])
         #expect(AppLanguage.allCases.map { ReportLocale($0) } == ReportLocale.allCases)
+    }
+
+    @Test("the picker offers a report language only once its table ships")
+    func pickerOffersShippedTablesOnly() {
+        let listed = Set(CatalogLanguages.listed)
+        #expect(ReportLocale.offered.map(\.rawValue) == ReportLocale.allCases.map(\.rawValue).filter(listed.contains))
+        // zh-Hans ships its table while it is `pending`, so the picker offers it.
+        #expect(ReportLocale.offered.contains(.zhHans) == listed.contains("zh-Hans"))
     }
 
     @Test("NL formats dates and numbers as nl_NL")

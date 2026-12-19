@@ -91,6 +91,11 @@ public final class AIConsentStore {
     /// `revision` read at the call site is required anymore.
     public private(set) var revision: Int = 0
 
+    /// `+OnDeviceRetirement` re-renders observers after the migration.
+    func bumpRevisionForRetirement() {
+        bumpRevision()
+    }
+
     /// Bumps ``revision`` so any Observation-tracking body re-evaluates after a
     /// mode-input mutation. Wrapping-safe (`&+`); never on a hot path.
     private func bumpRevision() {
@@ -119,7 +124,8 @@ public final class AIConsentStore {
     public private(set) var explicitPromptToken: Int = 0
 
     private let keychain: KeychainStoring
-    private let defaults: UserDefaults
+    /// Internal (not private) so `+OnDeviceRetirement` can migrate the flag.
+    let defaults: UserDefaults
     /// Keychain account prefix for the per-provider grant record
     /// (`ai-consent.<provider>`). `internal` so the logout cascade
     /// (`AppContainer+Logout`) and the 401-bridge keychain wipe
@@ -195,6 +201,7 @@ public final class AIConsentStore {
     public init(keychain: KeychainStoring, defaults: UserDefaults = .standard) {
         self.keychain = keychain
         self.defaults = defaults
+        retireOnDeviceModeIfNeeded()
     }
 
     /// Returns true if the user has granted consent for the active
@@ -466,7 +473,9 @@ public final class AIConsentStore {
         if isAnyProviderGranted() {
             return .online
         }
-        if isOnDeviceEnabled {
+        // WO-171: the on-device arm no longer answers health questions, so a
+        // leftover flag never resolves `.onDevice` (`OnDeviceHealthText`).
+        if isOnDeviceEnabled, OnDeviceHealthText.isEnabled {
             return .onDevice
         }
         return .none
@@ -646,6 +655,9 @@ public final class AIConsentStore {
             }
             // `.none` closes EVERY remote-AI gate, server-managed included.
             revokeServerManaged()
+        case .onDevice where !OnDeviceHealthText.isEnabled:
+            // WO-171: no caller can turn the retired arm back on.
+            return setMode(.none, activeProvider: activeProvider, requestOnlineConsent: requestOnlineConsent)
         case .onDevice:
             setOnDeviceEnabled(true)
             setOnlineIntentPending(false)

@@ -78,7 +78,7 @@ public enum MedicationWindowStatus: Equatable, Sendable {
         lateMinutes: Int = defaultLateMinutes,
         missedMinutes: Int = defaultMissedMinutes
     ) -> MedicationWindowStatus? {
-        guard medication.active else { return nil }
+        guard medication.countsAsActive else { return nil }
 
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = timeZone
@@ -258,7 +258,7 @@ public enum MedicationWindowStatus: Equatable, Sendable {
         medication: Medication,
         now: Date = .now
     ) -> MedicationWindowStatus? {
-        guard medication.active,
+        guard medication.countsAsActive,
               medication.hasOpenOverdueDose,
               let due = medication.nextDueAt,
               due <= now else { return nil }

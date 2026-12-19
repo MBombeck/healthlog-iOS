@@ -24,10 +24,14 @@
     struct InsightsRequestBudgetTests {
         /// The most one landing on a metric may ask for. It builds the page
         /// and its two neighbours, each with its series, its list, its range
-        /// comparison and its usual-range line.
-        static let firstVisitBudget = 18
-        /// The most the first opening of the tab may ask for, cold.
-        static let openBudget = 31
+        /// comparison and its usual-range line (14 measured on blood
+        /// pressure, #204; the targets are read once per opening, not
+        /// once per page).
+        static let firstVisitBudget = 14
+        /// The most the first opening of the tab may ask for, cold: 27 reads
+        /// of the screen, and the container's reachability probe
+        /// (`/api/health`) when it lands inside the window.
+        static let openBudget = 28
 
         @Test("opening, paging, returning and foregrounding stay inside their request budgets")
         func requestBudgetPerEvent() async throws {
@@ -75,6 +79,11 @@
                 #expect(cost.requests.count <= Self.firstVisitBudget, "\(kind) asked \(cost.requests.count) times")
                 #expect(cost.repeated.isEmpty, "\(kind) asked twice for \(cost.repeated)")
             }
+            // #204: the targets are one row for every page; a page that
+            // reads them again is a reader without the shared cache.
+            let targetReads = ([open] + Array(firstVisits.values)).flatMap(\.requests)
+                .count { $0 == "GET /api/insights/targets" }
+            #expect(targetReads <= 1, "the targets were read \(targetReads) times over the opening and four pages")
             #expect(
                 firstVisits.values.contains { $0.requests.contains { $0.contains("/api/measurements/series") } },
                 "no metric page loaded its series: the pager was not reached"
@@ -94,7 +103,12 @@
             func analyticsReads(pillars: Bool) async throws -> Int {
                 let rig = try await ScreenBudgetRig(rewrite: pillars ? Self.addingPillars : nil) { InsightsContainerScreen() }
                 defer { rig.tearDown() }
-                let open = try await rig.measureOpen()
+                // The score's head reads the pillars and then the course's
+                // history, in one task: once the history was asked for, the
+                // pillar read has either gone out or been left out.
+                let open = try await rig.measureOpen {
+                    $0.container.healthScoreStore.score != nil && $0.asked("GET /api/insights/score-history")
+                }
                 rig.printReport("INSIGHTS-BUDGET pillars \(pillars)")
                 #expect(rig.container.healthScoreStore.score != nil, "the score never loaded")
                 return open.requests.count { $0 == "GET /api/analytics" }

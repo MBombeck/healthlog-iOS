@@ -39,6 +39,10 @@ public final class MentalHealthStore {
     public private(set) var phase: Phase = .choose
     /// Screener history (newest-first). Derived DTOs only — no item answers.
     public private(set) var history: [MentalHealthAssessmentDTO] = []
+    /// The server's change per screener against its meaningful-change
+    /// threshold (1.44), from the same read as ``history``. Empty before the
+    /// first read, on an older server and on a cache row from before the trends.
+    public private(set) var trends: [MentalHealthTrendDTO] = []
     public private(set) var isLoading = false
     public private(set) var isSubmitting = false
     public private(set) var lastError: String?
@@ -53,6 +57,12 @@ public final class MentalHealthStore {
 
     /// The instrument being administered in the `.form` / `.result` phase.
     public private(set) var activeInstrument: MentalHealthInstrument = .phq9
+    /// The start page of a check-in is showing: what it asks, the period,
+    /// the screening and privacy notes, then "Weiter". Every ``begin(_:)``
+    /// sets it, so the first question never appears without the page in
+    /// front of it (1.0.3, App Review 1.4.1: the screening note stands
+    /// before the first question).
+    public private(set) var isOnIntro = false
     /// In-flight per-item answers (0–3; `-1` = unanswered). PHI — held only until
     /// the result is rendered, never persisted / logged.
     public private(set) var answers: [Int] = []
@@ -84,6 +94,11 @@ public final class MentalHealthStore {
         /// sends one (1.46.0+), otherwise what this form showed. Drives the
         /// one "not a validated translation" line on the result.
         public var wording: AssessmentWording?
+        /// The server row behind the result (`nil` on the provisional offline
+        /// result): the chart finds the new point by it and the change line
+        /// counts only a trend that ends on it.
+        public var assessmentID: String?
+        public var takenAt: String?
 
         /// The gentle nudge shows on the concerning side of the threshold. The
         /// THRESHOLD is the server's (`actionThreshold` from the POST response,
@@ -149,7 +164,9 @@ public final class MentalHealthStore {
             isReloading = false
         }
         do {
-            history = try await repository.history()
+            let snapshot = try await repository.historySnapshot()
+            history = snapshot.assessments
+            trends = snapshot.trends
             lastError = nil
         } catch {
             applyError(error)
@@ -205,7 +222,20 @@ public final class MentalHealthStore {
         showsEnglishOriginal = false
         result = nil
         lastError = nil
+        isOnIntro = true
         phase = .form
+    }
+
+    /// Leave the start page for the first question.
+    public func startQuestions() {
+        guard phase == .form else { return }
+        isOnIntro = false
+    }
+
+    /// Back from the first question to the start page; the answers stay.
+    public func returnToIntro() {
+        guard phase == .form else { return }
+        isOnIntro = true
     }
 
     /// Return to the instrument chooser (discards the in-flight answers).
@@ -215,6 +245,7 @@ public final class MentalHealthStore {
         showsEnglishOriginal = false
         result = nil
         lastError = nil
+        isOnIntro = false
         phase = .choose
     }
 
@@ -355,7 +386,9 @@ public final class MentalHealthStore {
             item9Flagged: a.item9Flagged,
             crisis: crisis,
             serverDerived: true,
-            wording: a.wording ?? shownWording
+            wording: a.wording ?? shownWording,
+            assessmentID: a.id.isEmpty ? nil : a.id,
+            takenAt: a.takenAt.isEmpty ? nil : a.takenAt
         )
     }
 
@@ -386,6 +419,8 @@ public final class MentalHealthStore {
     /// logout so the next user never inherits the predecessor's screener data.
     public func clearOnLogout() {
         history = []
+        trends = []
+        isOnIntro = false
         detailInstrument = nil
         detailHistory = []
         detailError = nil
@@ -404,8 +439,9 @@ public final class MentalHealthStore {
 
     /// Test-only — seed the in-memory history without a network round-trip so the
     /// logout-wipe suite can prove `clearOnLogout` purges it.
-    func seedForTesting(history: [MentalHealthAssessmentDTO]) {
+    func seedForTesting(history: [MentalHealthAssessmentDTO], trends: [MentalHealthTrendDTO] = []) {
         self.history = history
+        self.trends = trends
     }
 
     /// Test-only — drive an offline-failure submit deterministically (the

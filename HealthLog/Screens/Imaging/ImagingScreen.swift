@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// **Imaging** (server 1.50.0, `records.imaging`, #203; web `/imaging`):
-/// one group of rows, newest exam first. A row is the exam (type, body part
+/// one group of rows per year, newest exam first. A row is the exam (type, body part
 /// and side) over one meta line (day and clinic); the trailing value is how
 /// many files are filed against it. A tap opens the exam; on a wide window
 /// the exam stands beside the list, as on the lab results page.
@@ -104,16 +104,20 @@ struct ImagingScreen: View {
     @ViewBuilder
     private func examRows(store: ImagingStore, layout: HLListDetailLayout.Resolution) -> some View {
         let selectedID = layout.isSideBySide ? selection.resolvedOrFirst(in: examIDs) : nil
-        Section {
-            ForEach(store.exams) { exam in
-                row(exam, store: store, layout: layout, isSelected: exam.id == selectedID)
+        // One group per year: a long history (40 exams) reads in steps.
+        ForEach(ImagingPresentation.yearGroups(store.exams)) { group in
+            Section {
+                ForEach(group.exams) { exam in
+                    row(exam, store: store, layout: layout, isSelected: exam.id == selectedID)
+                }
+            } header: {
+                HLSectionHeader(verbatim: group.title, rank: .group)
             }
-        } header: {
-            HLSectionHeader(verbatim: String(localized: "imaging.examsHeading"), rank: .group)
-        } footer: {
+            .hlFormRowSurface()
+        }
+        Section {} footer: {
             HLSyncStatusFooter(screenLoading: store.isLoading)
         }
-        .hlFormRowSurface()
     }
 
     @ViewBuilder

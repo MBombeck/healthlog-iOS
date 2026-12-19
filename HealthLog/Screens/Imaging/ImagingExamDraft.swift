@@ -90,3 +90,42 @@ struct ImagingExamDraft: Equatable {
         text.count > limit ? String(text.prefix(limit)) : text
     }
 }
+
+/// The files the exam sheet put into the vault itself (#1672). An upload
+/// lands in the vault at once, before the exam is saved; when the sheet is
+/// thrown away, or a fresh upload is unlinked again, the file would stay in
+/// Documents with nothing pointing at it. Only what this sheet made is
+/// cleaned up: a duplicate's existing document and a file picked from the
+/// vault were there before and stay.
+struct ImagingSheetUploads: Equatable {
+    /// Ids of documents this sheet created, in upload order.
+    private(set) var created: [String] = []
+
+    var isEmpty: Bool {
+        created.isEmpty
+    }
+
+    mutating func note(_ file: DocumentStoredFile) {
+        guard file.isNew, !created.contains(file.id) else { return }
+        created.append(file.id)
+    }
+
+    /// The created files the exam does not keep: all of them when the sheet
+    /// is discarded (`linked` empty), else the ones unlinked before saving.
+    func leftBehind(keeping linked: [String]) -> [String] {
+        let kept = Set(linked)
+        return created.filter { !kept.contains($0) }
+    }
+
+    /// Moves `ids` to the vault's trash (soft delete, restorable for 30
+    /// days), one at a time; a failure leaves that file where it is.
+    /// Returns the ids that went.
+    @discardableResult
+    static func trash(_ ids: [String], using repository: DocumentsRepository) async -> [String] {
+        var trashed: [String] = []
+        for id in ids where await (try? repository.delete(id: id)) == true {
+            trashed.append(id)
+        }
+        return trashed
+    }
+}

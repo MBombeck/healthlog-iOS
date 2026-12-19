@@ -205,9 +205,23 @@ final class WatchSessionCoordinator: NSObject {
             await onMarkIntake?(intakeId, status, at) ?? .failed
         case let .logMood(score, _):
             await onLogMood?(score, at) ?? .failed
-        case let .logMeasurement(kind, value, secondary, _):
-            await onLogMeasurement?(kind, value, secondary, at) ?? .failed
+        case .logMeasurement:
+            await measurementOutcome(action.kind.measurementCaptures, at: at)
         }
+    }
+
+    /// #51 — write the reading, then its optional pulse with the SAME time
+    /// through the same capture path, so the pulse lands as the reading's
+    /// pulse exactly like a phone or web entry. No pulse without its reading.
+    private func measurementOutcome(_ captures: [WatchMeasurementCapture], at: Date) async -> WatchAckOutcome {
+        guard let onLogMeasurement, let reading = captures.first else { return .failed }
+        let readingOutcome = await onLogMeasurement(reading.kind, reading.value, reading.secondary, at)
+        guard readingOutcome != .failed, let pulse = captures.dropFirst().first else { return readingOutcome }
+        let pulseOutcome = await onLogMeasurement(pulse.kind, pulse.value, pulse.secondary, at)
+        if pulseOutcome == .failed {
+            log.warning("watch blood-pressure pulse not saved; the reading stands")
+        }
+        return WatchAckOutcome.combined(reading: readingOutcome, pulse: pulseOutcome)
     }
 
     /// Send a phone→watch acknowledgement. Durable `transferUserInfo`; failure

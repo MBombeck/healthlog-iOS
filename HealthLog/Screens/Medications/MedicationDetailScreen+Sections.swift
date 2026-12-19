@@ -39,6 +39,9 @@ struct MedicationHeroSection: View {
     /// The dose the server resolved as current (`complianceDisplay.currentDose`,
     /// #191); `nil` before the compliance read and from an older server.
     var currentDose: ComplianceCurrentDose?
+    /// Opens the editor at the plan, for a mirrored medication without one
+    /// (HealthLog #1865). `nil` shows the note without the way.
+    var onSetUpSchedule: (() -> Void)?
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// The medallion grows with the title next to it.
     @ScaledMetric(relativeTo: .title2) private var medallionSide: CGFloat = 44
@@ -98,6 +101,12 @@ struct MedicationHeroSection: View {
                     }
                 }
 
+                // #1865: Apple Health shares no schedule; the plan is set
+                // up once here, then adherence counts.
+                if medication.needsScheduleFromAppleHealth {
+                    AppleHealthScheduleHint(medicationId: medication.id, setUp: onSetUpSchedule)
+                }
+
                 // The badges wrap as whole chips, line by line, so a large
                 // text size never splits "Aktiv" into letters.
                 if hasBadges {
@@ -114,7 +123,7 @@ struct MedicationHeroSection: View {
                         ) {
                             HLBadge(cls, tone: .neutral)
                         }
-                        if medication.active {
+                        if medication.countsAsActive {
                             HLBadge(String(localized: "Active"), icon: "checkmark", tone: .success)
                         }
                         if !medication.tracksIntake {
@@ -136,7 +145,7 @@ struct MedicationHeroSection: View {
 
     private var hasBadges: Bool {
         drug != nil || MedicationTreatmentClassOption.visibleName(forWireValue: medication.treatmentClass) != nil
-            || medication.active || !medication.tracksIntake
+            || medication.countsAsActive || !medication.tracksIntake
             || MedicationCourseBadge.resolve(medication) != nil
     }
 

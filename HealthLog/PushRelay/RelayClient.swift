@@ -45,7 +45,7 @@ public struct URLSessionRelayTransport: RelayTransport {
     public init() {}
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-        let configuration = URLSessionConfiguration.ephemeral
+        let configuration = DemoMode.guarded(URLSessionConfiguration.ephemeral)
         configuration.timeoutIntervalForRequest = 10
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration)

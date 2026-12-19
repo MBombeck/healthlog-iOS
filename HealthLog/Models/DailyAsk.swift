@@ -91,6 +91,10 @@ public struct DailyAsk: Codable, Sendable, Equatable, Identifiable {
         /// emergency card is ready for Apple Wallet. "Add" goes the way the
         /// Wallet push goes; "Later" is the day's `ask.later`.
         case emergencyWallet = "emergency_wallet"
+        /// Server 1.51, behind `sleep.night-rating` (#236): last night
+        /// is in and unrated. "Rate" (`sleep.rate`, no `href`) opens the five
+        /// faces in a sheet; "Later" is the day's `ask.later`.
+        case sleepRating = "sleep_rating"
     }
 
     public var kindToken: Kind? {
@@ -115,20 +119,43 @@ public extension DailyMorning {
     struct Scores: Decodable, Sendable, Equatable {
         public let sleep: Score?
         public let readiness: Score?
+        /// Server 1.51 (#232): the device's own recovery score of today,
+        /// on its 0 to 100 scale, without a band; `line` names the vendor.
+        public let recovery: Score?
+        /// Server 1.51 (#232): today's doses. `ring.score` is the
+        /// progress, `line` the tally ("2/3") the ring shows in its centre.
+        public let medications: Score?
+        /// Server 1.51 (#232): today's place in the cycle, the `CYCLE`
+        /// ring. `ring.score` is the progress through the cycle, never
+        /// banded; ``Score/cycle`` holds the day it shows.
+        public let cycle: Score?
 
-        public init(sleep: Score?, readiness: Score?) {
+        public init(
+            sleep: Score?,
+            readiness: Score?,
+            recovery: Score? = nil,
+            medications: Score? = nil,
+            cycle: Score? = nil
+        ) {
             self.sleep = sleep
             self.readiness = readiness
+            self.recovery = recovery
+            self.medications = medications
+            self.cycle = cycle
         }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             sleep = try? c.decodeIfPresent(Score.self, forKey: .sleep)
             readiness = try? c.decodeIfPresent(Score.self, forKey: .readiness)
+            recovery = try? c.decodeIfPresent(Score.self, forKey: .recovery)
+            medications = try? c.decodeIfPresent(Score.self, forKey: .medications)
+            // A cycle tile without its facts has no day to show: no tile.
+            cycle = (try? c.decodeIfPresent(Score.self, forKey: .cycle)).flatMap { $0.cycle == nil ? nil : $0 }
         }
 
         private enum CodingKeys: String, CodingKey {
-            case sleep, readiness
+            case sleep, readiness, recovery, medications, cycle
         }
     }
 
@@ -144,12 +171,16 @@ public extension DailyMorning {
         /// Additive: `nil` leaves the full glossary name in place.
         public let shortLabel: String?
         public let href: String
+        /// Only on the cycle tile (server 1.51): the day, phase and next
+        /// start behind the ring.
+        public let cycle: CycleFacts?
 
-        public init(ring: Ring, line: String?, shortLabel: String? = nil, href: String) {
+        public init(ring: Ring, line: String?, shortLabel: String? = nil, href: String, cycle: CycleFacts? = nil) {
             self.ring = ring
             self.line = line
             self.shortLabel = shortLabel
             self.href = href
+            self.cycle = cycle
         }
 
         public init(from decoder: Decoder) throws {
@@ -160,10 +191,11 @@ public extension DailyMorning {
             shortLabel = (try? c.decodeIfPresent(String.self, forKey: .shortLabel))
                 .flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
             href = (try? c.decodeIfPresent(String.self, forKey: .href)) ?? ""
+            cycle = try? c.decodeIfPresent(CycleFacts.self, forKey: .cycle)
         }
 
         private enum CodingKeys: String, CodingKey {
-            case ring, line, shortLabel, href
+            case ring, line, shortLabel, href, cycle
         }
     }
 }

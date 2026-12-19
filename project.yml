@@ -17,7 +17,7 @@ settings:
     # 2026-08-21 three of them hardcoded "0.19.0" instead — the same split as
     # the build number below, and it would have shipped a stale marketing
     # version on the first release that changed one.
-    MARKETING_VERSION: "1.7.0"
+    MARKETING_VERSION: "1.7.2"
     # 11-03 THE SINGLE FROZEN BUILD-NUMBER ALLOCATION POINT.
     #
     # This is the ONLY `CURRENT_PROJECT_VERSION:` assignment in this file, and
@@ -477,6 +477,8 @@ targets:
           - nl
           - ko
           - es
+          - ru
+          - zh-Hans
         # No server identity is compiled into the distributed app. HTTPS uses
         # system trust and the user enters a server during onboarding.
     settings:
@@ -714,6 +716,11 @@ targets:
       # crosses the target boundary cleanly.
       - path: HealthLog/DesignSystem/HLTimeFormat.swift
       - path: HealthLog/Services/AIConsentStore.swift
+      # WO-171 — AIConsentStore retires a stored on-device choice in its init
+      # (`+OnDeviceRetirement`, gated by `OnDeviceHealthText`), so any target
+      # compiling the store compiles both. Foundation-only.
+      - path: HealthLog/Services/AIConsentStore+OnDeviceRetirement.swift
+      - path: HealthLog/Services/AI/OnDeviceHealthText.swift
       # v0.13 — AIConsentStore references BYOProviderID (the BYO-key consent
       # namespace), so any target compiling it must also compile this type.
       - path: HealthLog/Services/AI/BYO/BYOProviderID.swift
@@ -745,6 +752,9 @@ targets:
       - path: HealthLog/Services/APIClient+ServerVersion.swift
       # The typed 422 refusals APIClient.swift throws (phase config, profile).
       - path: HealthLog/Services/APIClient+IssuesRefusal.swift
+      # #240 — APIClient.swift asks the module route gate before a request.
+      - path: HealthLog/Services/APIClient+ModuleRoutes.swift
+      - path: HealthLog/Services/ModuleRouteGate.swift
       # Phase 09 / plan 09-02 — `APIClientProtocol` carries the file-backed
       # upload requirement, so any target compiling APIClient.swift must also
       # compile the request value it names. Foundation-only.
@@ -822,6 +832,8 @@ targets:
           - nl
           - ko
           - es
+          - ru
+          - zh-Hans
         # The extension follows the same operator-neutral system-trust posture
         # as the host app and carries no compiled server identity.
         # WidgetKit extension point — without this the extension never
@@ -916,6 +928,8 @@ targets:
           - nl
           - ko
           - es
+          - ru
+          - zh-Hans
         HLPushKeychainGroup: $(AppIdentifierPrefix)dev.healthlog.app.push
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
@@ -996,6 +1010,8 @@ targets:
           - nl
           - ko
           - es
+          - ru
+          - zh-Hans
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.healthlog.app.watchkitapp
@@ -1071,6 +1087,8 @@ targets:
           - nl
           - ko
           - es
+          - ru
+          - zh-Hans
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:

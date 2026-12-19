@@ -215,7 +215,7 @@ public extension MedicationsStore {
         var synthesised: [MedicationIntake] = []
         // v1.39.4 — no placeholder for a medication the server calls
         // not actionable today: the server's today list has none either.
-        for medication in medications where medication.active && medication.offersIntakeActions {
+        for medication in medications where medication.countsAsActive && medication.offersIntakeActions {
             let context = MedicationRecurrenceEngine.Context(
                 medication: medication,
                 timeZone: timeZone,
@@ -403,19 +403,20 @@ public extension MedicationsStore {
 /// The active and archived lists (moved from `+CRUD.swift` in MED, 1.5.0, to
 /// make room for the course actions; unchanged).
 public extension MedicationsStore {
-    /// Derived: rows the user has not archived (UI's "active" tab).
+    /// Derived: rows the user has not archived and whose course has not
+    /// ended (UI's "active" tab, server #1954: `active && courseStatus != ENDED`).
     ///
     /// Honours the saved per-account manual `order` from
     /// `/api/medications/layout` so the list matches the web/other devices.
     /// An empty saved order is a pure passthrough (plain server order).
     var activeMedications: [Medication] {
-        listLayout.applied(to: medications.filter(\.active), id: \.id)
+        listLayout.applied(to: medications.filter(\.countsAsActive), id: \.id)
     }
 
-    /// Derived: archived rows, newest-first.
+    /// Derived: archived or ended rows, newest-first.
     var archivedMedications: [Medication] {
         medications
-            .filter { !$0.active }
+            .filter { !$0.countsAsActive }
             .sorted { ($0.archivedAt ?? .distantPast) > ($1.archivedAt ?? .distantPast) }
     }
 }

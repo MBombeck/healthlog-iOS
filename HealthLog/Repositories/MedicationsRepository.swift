@@ -31,6 +31,9 @@ public actor MedicationsRepository {
     var listLayoutToken: String?
     /// #204: the layout read on the wire, joined by a second load.
     var listLayoutInFlight: Task<MedicationListLayout, Error>?
+    /// #204: the layout that last landed, and when
+    /// (``listLayoutFreshFor``).
+    var listLayoutHeld: (layout: MedicationListLayout, at: Date)?
 
     /// The today read held for `If-None-Match`, with its `HealthLog-As-Of`.
     var todayRead = TodayReadMemory()

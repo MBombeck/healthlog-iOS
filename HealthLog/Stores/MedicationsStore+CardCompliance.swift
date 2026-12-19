@@ -199,7 +199,7 @@ public extension MedicationsStore {
         guard authenticatedEffectIsCurrent(sessionLease) else { return }
         // v1.39.1 — a medication kept as a record has no adherence to
         // fetch; its card says "not tracked" without a request.
-        let active = medications.filter { $0.active && $0.tracksIntake }.map(\.id)
+        let active = medications.filter { $0.countsAsActive && $0.tracksIntake }.map(\.id)
         guard !active.isEmpty else { return }
         // Build 6.3 — one batched round trip (`GET /api/medications/compliance`)
         // warms every scheduled card, replacing the per-card N-request fan-out.
@@ -258,7 +258,7 @@ public extension MedicationsStore {
         sessionLease: AuthenticatedSessionLease
     ) async {
         guard authenticatedEffectIsCurrent(sessionLease) else { return }
-        let active = Set(medications.filter { $0.active && $0.tracksIntake }.map(\.id))
+        let active = Set(medications.filter { $0.countsAsActive && $0.tracksIntake }.map(\.id))
         if active == lastComplianceFanoutIDs,
            let last = lastComplianceFanoutAt,
            now.timeIntervalSince(last) < Self.complianceFanoutThrottle

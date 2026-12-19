@@ -22,6 +22,9 @@ import SwiftUI
 /// **MDR boundary** is unchanged — this is hygiene/rotation guidance, never a
 /// dosing recommendation; the surrounding `InjectionSitePicker` owns that copy.
 struct InjectionBodyMap: View {
+    /// The effective allowed set (allow-list minus global exclusions). Only
+    /// these sites are drawn and tappable.
+    let available: [InjectionSite]
     let lastUsed: InjectionSite?
     let suggested: InjectionSite?
     let selected: InjectionSite?
@@ -30,19 +33,29 @@ struct InjectionBodyMap: View {
     /// Fractional positions on the `InjectionBody` asset (front view). Tuned
     /// against the rendered silhouette — see the calibration note above.
     ///
-    /// The two lowest leg markers (`thighLeft` /
-    /// `thighRight`) were dropped from the map per operator feedback (the
-    /// calibrated thigh points sat awkwardly low on the silhouette). The
-    /// `InjectionSite` enum keeps the thigh cases (server wire-compat); they
-    /// simply no longer render a body-map dot.
-    private static let positions: [InjectionSite: UnitPoint] = [
+    /// Every site the server can name has a dot. The thigh dots once sat at
+    /// knee height and were dropped (June 2026); without them a medication
+    /// restricted to the thighs offered nothing to tap (HealthLog#1784). They
+    /// now sit on the upper thigh, where the injection zone is.
+    nonisolated static let positions: [InjectionSite: UnitPoint] = [
         .armLeft: UnitPoint(x: 0.262, y: 0.360),
         .armRight: UnitPoint(x: 0.738, y: 0.360),
         .abdomenLeftUpper: UnitPoint(x: 0.435, y: 0.405),
         .abdomenRightUpper: UnitPoint(x: 0.565, y: 0.405),
         .abdomenLeftLower: UnitPoint(x: 0.435, y: 0.475),
-        .abdomenRightLower: UnitPoint(x: 0.565, y: 0.475)
+        .abdomenRightLower: UnitPoint(x: 0.565, y: 0.475),
+        .thighLeft: UnitPoint(x: 0.405, y: 0.608),
+        .thighRight: UnitPoint(x: 0.595, y: 0.608)
     ]
+
+    /// The sites that get a dot: exactly the ones the medication offers
+    /// (its allow-list minus the person's global exclusions), in the stable
+    /// `serverCases` order. A site outside that set has no dot at all, so the
+    /// map never shows a place the medication does not allow (HealthLog#1784).
+    nonisolated static func markedSites(available: [InjectionSite]) -> [InjectionSite] {
+        let offered = Set(available)
+        return InjectionSite.serverCases.filter { offered.contains($0) && positions[$0] != nil }
+    }
 
     /// The asset's intrinsic aspect (width / height) — keeps the body frame the
     /// exact shape the fractions were calibrated against, so a dot never drifts
@@ -78,7 +91,7 @@ struct InjectionBodyMap: View {
                 .foregroundStyle(HLText.tertiary)
                 .accessibilityHidden(true)
 
-            ForEach(InjectionSite.serverCases, id: \.self) { site in
+            ForEach(Self.markedSites(available: available), id: \.self) { site in
                 if let point = Self.positions[site] {
                     dot(for: site)
                         .position(x: point.x * bodyWidth, y: point.y * bodyHeight)

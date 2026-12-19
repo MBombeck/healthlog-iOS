@@ -20,7 +20,7 @@ struct SymptomQuickEntryPage: View {
                     mode: .create(definitions),
                     episode: nil,
                     episodes: episodes,
-                    repository: container.map { SymptomEventsRepository(api: $0.api) },
+                    repository: container.map { SymptomEventsRepository(api: $0.api, outbox: $0.outbox) },
                     onDone: {}
                 )
             } else {

@@ -149,6 +149,8 @@ public final class NotificationServicesStore {
     }
 
     public func testNtfy() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         ntfyWorking = true
         ntfyError = nil
         ntfyTestSucceeded = false
@@ -186,6 +188,8 @@ public final class NotificationServicesStore {
     }
 
     public func testTelegram() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         telegramWorking = true
         telegramError = nil
         telegramTestSucceeded = false
@@ -235,6 +239,8 @@ public final class NotificationServicesStore {
     }
 
     public func testWebhook() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         webhookWorking = true
         webhookError = nil
         webhookTestSucceeded = false
@@ -252,6 +258,17 @@ public final class NotificationServicesStore {
         }
     }
 
+    /// The sentence under the Telegram card for the last failure, `nil`
+    /// when there is none. See ``TelegramErrorWording``.
+    public var telegramErrorText: String? {
+        telegramError.map(TelegramErrorWording.sentence(for:))
+    }
+
+    /// Whether the Telegram card shows its "send only" line.
+    public var showsTelegramSendOnly: Bool {
+        telegram?.isSendOnly == true
+    }
+
     // MARK: - Lifecycle
 
     public func clearOnLogout() {
@@ -267,5 +284,23 @@ public final class NotificationServicesStore {
         webhookTestSucceeded = false
         ntfyTestFailure = nil
         webhookTestFailure = nil
+    }
+}
+
+/// The sentence a refused Telegram save shows.
+///
+/// Server 1.51 (HealthLog#2091) switches the channel on as send only when
+/// Telegram cannot reach the server, so an address problem no longer refuses
+/// the save. The one refusal left at enable is a bot token Telegram rejects:
+/// `422` with `meta.errorCode` `telegram.webhook.invalidToken`. Every other
+/// failure keeps its usual wording.
+enum TelegramErrorWording {
+    static let invalidTokenCode = "telegram.webhook.invalidToken"
+
+    static func sentence(for error: HLError) -> String {
+        if case let .server(_, code, _) = error, code == invalidTokenCode {
+            return String(localized: "notifications.telegram.error.invalidToken")
+        }
+        return error.userFacingDescription
     }
 }

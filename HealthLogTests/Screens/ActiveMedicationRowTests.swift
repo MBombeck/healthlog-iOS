@@ -43,8 +43,8 @@ struct ActiveMedicationRowDisplayStateTests {
         #expect(ActiveMedicationDisplayState.from(medication: med).badgeTitle == nil)
     }
 
-    @Test("`from(medication:)` maps active=false to .beendet (chip renders)")
-    func archivedMedicationMapsToBeendet() {
+    @Test("`from(medication:)` maps active=false on a course that has not ended to .pausiert (chip renders)")
+    func switchedOffMedicationMapsToPausiert() {
         let med = Medication(
             id: "med-2",
             name: "Metformin",
@@ -52,8 +52,8 @@ struct ActiveMedicationRowDisplayStateTests {
             schedule: MedicationSchedule(times: []),
             active: false
         )
-        #expect(ActiveMedicationDisplayState.from(medication: med) == .beendet)
-        #expect(ActiveMedicationDisplayState.from(medication: med).badgeTitle == "Beendet")
+        #expect(ActiveMedicationDisplayState.from(medication: med) == .pausiert)
+        #expect(ActiveMedicationDisplayState.from(medication: med).badgeTitle == "Pausiert")
     }
 }
 

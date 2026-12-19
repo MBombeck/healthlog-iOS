@@ -181,6 +181,14 @@ public final class AppContainer {
     /// importer the sync runs. Lazy so the composition block stays as it is;
     /// first read by `installHealthSyncOrchestration` at the end of `init`.
     lazy var clinicalLabRecordsStore = Self.makeClinicalLabRecordsStore(api: api, keychain: keychain, idiom: deviceProfile.idiom)
+    /// Meals from Apple Health (server 1.50.0, #208). Lazy for the same
+    /// reason; `nil` where the app does not read Apple Health.
+    lazy var nutritionMealImporter = Self.makeNutritionMealImporter(
+        api: api,
+        keychain: keychain,
+        moduleGate: moduleGate,
+        readsHealthKit: healthKit != nil && HealthKitAvailabilityPolicy(idiom: deviceProfile.idiom).readsHealthKit
+    )
     /// The emergency card in Apple Wallet (#193). Lazy and inert until
     /// the server lists `profile.emergency-card-apple-wallet`.
     lazy var emergencyWalletStore = makeEmergencyWalletStore()
@@ -213,6 +221,8 @@ public final class AppContainer {
     public let illnessStore: IllnessStore // PHI
     public let seizuresStore: SeizuresStore // PHI — seizure diary (server v1.48.0), holds the quick-log timer
     public let imagingStore: ImagingStore // PHI — imaging exams (server 1.50.0, records.imaging)
+    public let visitsStore: VisitsStore // PHI — the visit list, read-only (HealthLog#2043)
+    public let vaccinationsStore: VaccinationsStore // PHI — doses, lot and note (HealthLog#2057)
     public let documentsStore: DocumentsStore // PHI — document vault
     public let allergiesStore: AllergiesStore // v1.25 PHI
     public let familyHistoryStore: FamilyHistoryStore // v1.25 PHI
@@ -277,7 +287,10 @@ public final class AppContainer {
         apiSessionConfiguration: URLSessionConfiguration? = nil,
         // Test seam for the notification-permission read; `nil` = the system's.
         notificationsAuthorized: (@Sendable () async -> Bool)? = nil,
-        deviceProfile: DeviceProfile = .phone
+        deviceProfile: DeviceProfile = .phone,
+        // Test seam for the App Group widget snapshot file; a unit-test host
+        // has no provisioned App Group, so the default store writes nothing.
+        widgetSnapshotStore: WidgetSnapshotStore = WidgetSnapshotStore()
     ) {
         self.environment = environment
         self.keychain = keychain
@@ -570,7 +583,7 @@ public final class AppContainer {
                 medicationLiveActivityController = MedicationLiveActivityController()
             #endif
         #endif
-        widgetSnapshotWriter = WidgetSnapshotWriter() // Hooks in configureRuntimeWiring
+        widgetSnapshotWriter = WidgetSnapshotWriter(store: widgetSnapshotStore) // Hooks in configureRuntimeWiring
         spotlightCoordinator = SpotlightCoordinator() // Hooks in configureRuntimeWiring
         aiCapabilityGate = AICapabilityGate() // Before MoodStore: its on-device tagger reads it
         moodStore = Self.makeMoodStore(
@@ -645,6 +658,10 @@ public final class AppContainer {
         illnessStore = IllnessStore(repository: illnessRepo, undo: undo)
         seizuresStore = SeizuresStore(repository: SeizuresRepository(api: apiClient))
         imagingStore = ImagingStore(repository: ImagingRepository(api: apiClient))
+        // Read when the visit page opens, never at launch (`AppLaunchRequestBudgetTests`).
+        visitsStore = VisitsStore(repository: VisitsRepository(api: apiClient, swr: coordinator))
+        // Read when the vaccination page opens, never at launch.
+        vaccinationsStore = VaccinationsStore(repository: VaccinationsRepository(api: apiClient, swr: coordinator))
         documentsStore = DocumentsStore(repository: documentsRepo, undo: undo) // shared undo pill
         documentsStore.bindAuthenticatedSessionRegistry(
             authenticatedSessionRegistry,

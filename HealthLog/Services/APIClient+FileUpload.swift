@@ -84,6 +84,7 @@ public extension APIClient {
         defer { invalidateAuthMeSnapshot() }
         do {
             try refuseWhileMfaEnrollmentHeld(path: request.path, method: request.method)
+            try refuseWhileModuleOff(path: request.path)
             let (data, response) = try await executeOneShotFileUpload(request)
             return try recordingFailure(method: request.method, path: request.path, response: response, data: data) {
                 try ensureSuccess(response: response, data: data)

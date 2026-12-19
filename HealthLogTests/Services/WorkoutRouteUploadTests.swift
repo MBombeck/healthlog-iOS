@@ -225,7 +225,9 @@
             let route = HKSeriesType.workoutRoute()
             #expect(!HealthKitService.defaultReadTypes.contains(route))
             #expect(!HealthKitService.defaultWriteTypes.contains { $0 == route })
-            #expect(HealthKitService.workoutRouteReadTypes == [route])
+            // #1741: the workout type rides along, HealthKit grants a route
+            // only with its parent. Nothing else is asked.
+            #expect(HealthKitService.workoutRouteReadTypes == [route, HKObjectType.workoutType()])
         }
     }
 

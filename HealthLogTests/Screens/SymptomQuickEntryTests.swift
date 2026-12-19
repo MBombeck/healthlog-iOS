@@ -39,10 +39,10 @@ struct SymptomQuickEntryTests {
     @Test("The filter matches the name in any case and keeps the picked chip")
     func filterKeepsPicked() {
         let list = [definition("1", "Kopfschmerz"), definition("2", "Übelkeit"), definition("3", "Schwindel"), definition("4", nil)]
-        #expect(SymptomChipPicker.filtered(list, filter: "  ", picked: nil).count == 4)
-        #expect(SymptomChipPicker.filtered(list, filter: "kopf", picked: nil).map(\.id) == ["1"])
-        #expect(SymptomChipPicker.filtered(list, filter: "übel", picked: "3").map(\.id) == ["2", "3"])
-        #expect(SymptomChipPicker.filtered(list, filter: "zzz", picked: nil).isEmpty)
+        #expect(SymptomChipPicker.filtered(list, filter: "  ", picked: []).count == 4)
+        #expect(SymptomChipPicker.filtered(list, filter: "kopf", picked: []).map(\.id) == ["1"])
+        #expect(SymptomChipPicker.filtered(list, filter: "übel", picked: ["3"]).map(\.id) == ["2", "3"])
+        #expect(SymptomChipPicker.filtered(list, filter: "zzz", picked: []).isEmpty)
     }
 
     // MARK: - Quick entry

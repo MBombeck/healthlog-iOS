@@ -91,6 +91,21 @@ extension MoreScreen {
             }
             .accessibilityIdentifier(Layout.imagingRow.accessibilityIdentifier)
         }
+        // Visits (HealthLog#2043), read-only, beside imaging. Core on the
+        // server (no module); gone on a server without the route.
+        if VisitsAvailability.isAvailable(
+            serverVersion: KnownServerVersion.observed.value,
+            routeMissing: container?.visitsStore.isRouteMissing == true
+        ), listsRow(for: .visits) {
+            NavigationLink(value: MoreRoute.visits) {
+                HLSettingsRow(
+                    icon: Layout.visitsRow.icon,
+                    title: LocalizedStringKey(Layout.visitsRow.title),
+                    subtitle: Layout.visitsRow.subtitle.map { LocalizedStringKey($0) }
+                )
+            }
+            .accessibilityIdentifier(Layout.visitsRow.accessibilityIdentifier)
+        }
         // v1.18.3 — illness/condition journal, default-ON.
         // v1.26 W-ABOUT-ME → v1.26.1 W-ABOUT-ME-RECONCILE — briefly
         // re-parented into the "Über mich" hub, then RESTORED here as a
@@ -120,6 +135,23 @@ extension MoreScreen {
                 )
             }
             .accessibilityIdentifier(Layout.seizuresRow.accessibilityIdentifier)
+        }
+        // Vaccinations (HealthLog#2057) after the seizure diary, as on the
+        // web. Default-on module, surface-gated; gone on a server without
+        // the route.
+        if VaccinationsAvailability.isAvailable(
+            moduleEnabled: container?.moduleGate.isEnabled(.vaccinations) != false,
+            serverVersion: KnownServerVersion.observed.value,
+            routeMissing: container?.vaccinationsStore.isRouteMissing == true
+        ), listsRow(for: .vaccinations) {
+            NavigationLink(value: MoreRoute.vaccinations) {
+                HLSettingsRow(
+                    icon: Layout.vaccinationsRow.icon,
+                    title: LocalizedStringKey(Layout.vaccinationsRow.title),
+                    subtitle: Layout.vaccinationsRow.subtitle.map { LocalizedStringKey($0) }
+                )
+            }
+            .accessibilityIdentifier(Layout.vaccinationsRow.accessibilityIdentifier)
         }
         // Document vault ("Dokumente") — opt-in `inboundDocuments` module
         // (server ships it OFF by default). Same `!= false` gate idiom; the

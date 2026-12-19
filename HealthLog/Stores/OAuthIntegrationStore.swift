@@ -278,6 +278,8 @@ public final class OAuthIntegrationCore {
     /// Publishes the result on ``lastTestResult``; a rejected token / timeout
     /// surfaces on ``error``.
     public func testConnection() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         guard supportsConnectionTest else { return }
         isWorking = true
         error = nil

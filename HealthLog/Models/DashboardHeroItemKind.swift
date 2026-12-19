@@ -47,11 +47,20 @@ public enum HeroItemKind: String, Codable, Sendable, CaseIterable, Hashable {
     /// switches offer it, and only behind `daily.ask-emergency-wallet`: an
     /// older server answers the token with a `422`.
     case featureOffer = "feature_offer"
+    /// The ask for a rating of last night (`DailyAsk.kind` `sleep_rating`).
+    /// The server's second ask-only category (server 1.51, #236), after
+    /// `feature_offer` in `HERO_ITEM_KINDS`. Offered and sent only behind
+    /// `sleep.night-rating`: an older server answers the token with a `422`.
+    case sleepRating = "sleep_rating"
+
+    /// The categories only the ask card knows (server `ASK_ONLY_CATEGORIES`).
+    public static let askOnlyKinds: [HeroItemKind] = [.featureOffer, .sleepRating]
 
     /// The eight kinds the "Worth a look" picker offers, as it always did.
-    /// `upcoming_visit` and `feature_offer` are not among them: that picker
-    /// never showed them, and saving it leaves their stored choice as it is.
-    public static let railKinds: [HeroItemKind] = allCases.filter { $0 != .upcomingVisit && $0 != .featureOffer }
+    /// `upcoming_visit` and the ask-only categories are not among them: that
+    /// picker never showed them, and saving it leaves their stored choice as
+    /// it is.
+    public static let railKinds: [HeroItemKind] = allCases.filter { $0 != .upcomingVisit && !askOnlyKinds.contains($0) }
 
     /// Server `.max(PRIORITY_ITEM_KINDS.length)` on the widgets PUT schema
     /// (`route.ts:157-160`) — the whole catalogue, i.e. "select everything" is
@@ -64,8 +73,13 @@ public enum HeroItemKind: String, Codable, Sendable, CaseIterable, Hashable {
     public static let declaredHeader = "X-HealthLog-Hero-Item-Kinds"
 
     /// Every kind the app knows, `feature_offer` included, comma-separated in
-    /// the server's `HERO_ITEM_KINDS` order.
-    public static let declaredHeaderValue = allCases.map(\.rawValue).joined(separator: ",")
+    /// the server's `HERO_ITEM_KINDS` order. `sleep_rating` only where the
+    /// server lists `sleep.night-rating`: the app shows that switch and the
+    /// ask there and nowhere else, so it names the category nowhere else.
+    public static func declaredHeaderValue(featureKeys: String?) -> String {
+        let rates = ServerFeatureKeys.isOpen(.sleepNightRating, in: featureKeys)
+        return allCases.filter { $0 != .sleepRating || rates }.map(\.rawValue).joined(separator: ",")
+    }
 
     /// Localized picker label. German values are taken VERBATIM from the web
     /// reference (`messages/de.json` → `dashboard.heroItems`), which the parity
@@ -97,6 +111,8 @@ public enum HeroItemKind: String, Codable, Sendable, CaseIterable, Hashable {
             String(localized: "settings.dashboard.asks.kind.visits")
         case .featureOffer:
             String(localized: "settings.dashboard.asks.kind.featureOffer")
+        case .sleepRating:
+            String(localized: "settings.dashboard.asks.kind.sleepRating")
         }
     }
 }

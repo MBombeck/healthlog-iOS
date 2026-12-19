@@ -16,7 +16,11 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
     public var validUntil: Date?
     public var prescriberId: String?
     public var performerId: String?
+    /// The one condition, for a server without
+    /// `care.treatment-series-conditions`.
     public var episodeId: String?
+    /// The condition set in link order, for a server with the key.
+    public var episodeIds: [String] = []
     public var note = ""
 
     public static let plannedRange = 1 ... 500
@@ -34,6 +38,7 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
         prescriberId = series.prescriber?.id
         performerId = series.performer?.id
         episodeId = series.condition?.id
+        episodeIds = series.conditions.map(\.id)
         note = series.note ?? ""
     }
 
@@ -46,8 +51,22 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
             && plannedSessions.map(Self.plannedRange.contains) ?? true
     }
 
-    /// `POST /api/treatment-series`.
-    public func createBody(calendar: Calendar = .current) -> TreatmentSeriesWrite {
+    /// Adds `id` to the set, or takes it out; a new one goes last, the order
+    /// the server keeps. The server caps the set at 100.
+    public mutating func toggleCondition(_ id: String) {
+        if let index = episodeIds.firstIndex(of: id) {
+            episodeIds.remove(at: index)
+        } else if episodeIds.count < Self.conditionLimit {
+            episodeIds.append(id)
+        }
+    }
+
+    public static let conditionLimit = 100
+
+    /// `POST /api/treatment-series`. `multipleConditions` is whether the
+    /// server names `care.treatment-series-conditions`: then the set goes as
+    /// `episodeIds`, else the one condition as `episodeId`, never both.
+    public func createBody(calendar: Calendar = .current, multipleConditions: Bool = false) -> TreatmentSeriesWrite {
         var body = TreatmentSeriesWrite()
         body.title = .set(trimmedTitle)
         body.kind = .set(kind)
@@ -56,15 +75,23 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
         if let validUntil { body.validUntil = .set(Self.dayKey(validUntil, calendar: calendar)) }
         if let prescriberId { body.prescriberId = .set(prescriberId) }
         if let performerId { body.performerId = .set(performerId) }
-        if let episodeId { body.episodeId = .set(episodeId) }
+        if multipleConditions {
+            if !episodeIds.isEmpty { body.episodeIds = .set(episodeIds) }
+        } else if let episodeId {
+            body.episodeId = .set(episodeId)
+        }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmedNote.isEmpty { body.note = .set(trimmedNote) }
         return body
     }
 
     /// `PATCH /api/treatment-series/{id}`: the fields that differ from
-    /// `original`.
-    public func patch(against original: TreatmentSeriesDTO, calendar: Calendar = .current) -> TreatmentSeriesWrite {
+    /// `original`. An unchanged condition set sends neither condition key.
+    public func patch(
+        against original: TreatmentSeriesDTO,
+        calendar: Calendar = .current,
+        multipleConditions: Bool = false
+    ) -> TreatmentSeriesWrite {
         let before = TreatmentSeriesDraft(editing: original, calendar: calendar)
         var body = TreatmentSeriesWrite()
         if trimmedTitle != before.trimmedTitle { body.title = .set(trimmedTitle) }
@@ -76,7 +103,11 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
         if untilKey != before.validUntil.map({ Self.dayKey($0, calendar: calendar) }) { body.validUntil = Self.field(untilKey) }
         if prescriberId != before.prescriberId { body.prescriberId = Self.field(prescriberId) }
         if performerId != before.performerId { body.performerId = Self.field(performerId) }
-        if episodeId != before.episodeId { body.episodeId = Self.field(episodeId) }
+        if multipleConditions {
+            if episodeIds != before.episodeIds { body.episodeIds = .set(episodeIds) }
+        } else if episodeId != before.episodeId {
+            body.episodeId = Self.field(episodeId)
+        }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedNote != before.note.trimmingCharacters(in: .whitespacesAndNewlines) {
             body.note = Self.field(trimmedNote.isEmpty ? nil : trimmedNote)

@@ -38,12 +38,15 @@ public enum CacheKey: Hashable, Sendable {
     /// newest-N page by a high-frequency kind on a HealthKit power-user.
     case measurementsRecentKind(type: String, limit: Int)
     case measurementSeries(kind: MetricKind, days: Int)
-    /// Per-kind has-data availability slice
-    /// (`GET /api/analytics?slice=summaries`). Carries an all-time
-    /// `count` per server `MeasurementType`, the same per-kind signal the
-    /// web tab-strip gates its pills on. Distinct from `measurementsRecent`
-    /// (a last-N-rows page that under-reports low-frequency kinds on a
-    /// HealthKit power-user — the operator-reported "BP/pulse missing" bug).
+    /// The summaries slice (`GET /api/analytics?slice=summaries`). Carries
+    /// an all-time `count` per server `MeasurementType`, the same per-kind
+    /// signal the web tab-strip gates its pills on, plus the `latest` /
+    /// `avg30` the metric page and the recovery family read: one row for
+    /// every reader, so Insights asks for the slice once (#204).
+    /// Distinct from `measurementsRecent` (a last-N-rows page that
+    /// under-reports low-frequency kinds on a HealthKit power-user — the
+    /// operator-reported "BP/pulse missing" bug). The raw key carries `v2`
+    /// so a row cached without `latest` / `recoveryEmpty` is never served.
     case measurementAvailability
     case medicationsList
     /// v0.14.1 INV-med-cadence-phantom (BUG 2) — the today-scope intake list
@@ -94,8 +97,8 @@ public enum CacheKey: Hashable, Sendable {
     /// AUD-6 Critical #1 — the advisor daily briefing
     /// (`GET /api/insights/generate`). Day-anchored on the Berlin calendar day
     /// (`BerlinDayKey.string`) like every sibling daily-scoped key
-    /// (`.insightStatus`, `.insightsNarrative`, `.derivedMetric`, `.rhythmEvents`,
-    /// `.insightsRecovery`). It was previously a STATIC key with a flat 24h TTL:
+    /// (`.insightStatus`, `.insightsNarrative`, `.derivedMetric`, `.rhythmEvents`).
+    /// It was previously a STATIC key with a flat 24h TTL:
     /// yesterday morning's briefing was SWR-served via the `.cached` arm all of
     /// today (with a fresh-looking timestamp), so the user saw stale prose every
     /// morning until a manual pull-to-refresh. Anchoring to the Berlin day makes a
@@ -145,18 +148,11 @@ public enum CacheKey: Hashable, Sendable {
     /// flips the row to a structural miss when the day rolls. `period` is the
     /// lowercase `NarrativeDTO.Period.rawValue`; `locale` keeps de/en prose apart.
     case insightsNarrative(period: String, locale: String, day: String)
-    /// The recovery family, built from
-    /// `GET /api/analytics?slice=summaries`. It carries each type's
-    /// `latest` and `avg30`, which move during the day, so the row is fresh
-    /// for five minutes like the availability slice; `day` still flips it to
-    /// a structural miss at the Berlin-day rollover. The raw key carries `v2`
-    /// so a family cached by 1.3 (no averages) is never served to 1.4.
-    case insightsRecovery(day: String)
     /// v1.25 — the three read-only "clinical signals" awareness
     /// reads. Each is pure server compute recomputed ~once per Berlin day, so a
     /// Berlin-day-anchored key paints the host card cache-first on launch +
     /// revalidates; `day` flips the row to a structural miss when the day rolls
-    /// (same model as `.insightsRecovery` / `.derivedMetric`).
+    /// (same model as `.derivedMetric`).
     ///   - health-status:       `GET /api/insights/health-status`
     ///   - breathing-screening: `GET /api/insights/breathing-screening`
     ///   - labs-changes:        `GET /api/insights/labs-changes`
@@ -237,6 +233,17 @@ public enum CacheKey: Hashable, Sendable {
     /// mirrors the labs list. `CustomMetricsRepository` invalidates it on every
     /// successful write, including entry writes.
     case customMetrics
+    /// The visit list (`GET /api/encounters`, both arms; HealthLog#2043).
+    /// Read only when the page opens, never at launch. Cache-first so the
+    /// visits are readable offline; 60s TTL like the other record lists. The
+    /// app writes no visits, so nothing invalidates it but the TTL, a pull to
+    /// refresh and the logout purge.
+    case visits
+    /// The vaccinations (`GET /api/vaccinations`; HealthLog#2057). Read only
+    /// when the page opens, never at launch. Cache-first so the doses are
+    /// readable offline; 60s TTL like the other record lists. Every write
+    /// that lands invalidates it.
+    case vaccinations
 }
 
 public extension CacheKey {
@@ -254,7 +261,7 @@ public extension CacheKey {
         case let .measurementsRecent(limit): "measurementsRecent:\(limit)"
         case let .measurementsRecentKind(type, limit): "measurementsRecentKind:\(type):\(limit)"
         case let .measurementSeries(kind, days): "measurementSeries:\(kind.rawValue):\(days)"
-        case .measurementAvailability: "measurementAvailability"
+        case .measurementAvailability: "measurementAvailability.v2"
         case .medicationsList: "medicationsList"
         case let .medicationsTodayIntakes(day): "medicationsTodayIntakes:\(day)"
         case let .medicationsCompliance(days): "medicationsCompliance:\(days)"
@@ -275,7 +282,6 @@ public extension CacheKey {
         case let .derivedMetric(metric, day): "derivedMetric:\(metric):\(day)"
         case let .derivedBatch(token, day): "derivedBatch:\(token):\(day)"
         case let .insightsNarrative(period, locale, day): "insightsNarrative:\(period):\(locale):\(day)"
-        case let .insightsRecovery(day): "insightsRecovery.v2:\(day)"
         case let .insightsEcg(day): "insightsEcg:\(day)"
         case let .insightsHealthStatus(day): "insightsHealthStatus:\(day)"
         case let .insightsBreathingScreening(day): "insightsBreathingScreening:\(day)"
@@ -293,6 +299,8 @@ public extension CacheKey {
         case .familyHistory: "familyHistory"
         case .mentalHealthHistory: "mentalHealthHistory"
         case .customMetrics: "customMetrics"
+        case .visits: "visits"
+        case .vaccinations: "vaccinations"
         }
     }
 
@@ -314,6 +322,11 @@ public extension CacheKey {
         // HealthLog#1499: a briefing the card cannot show is not today's
         // answer for the day; it is asked for again after five minutes.
         case .dailyBriefing: 5 * 60
+        // wo-173: a score grid whose scores still rest on an earlier day, have
+        // no value or are being computed is not today's answer; the next
+        // read asks again (pull to refresh, reopening Insights, the warm
+        // re-poll). A cached copy still paints while that read runs.
+        case .derivedMetric, .derivedBatch: 0
         default: staleAfter
         }
     }
@@ -387,23 +400,26 @@ public extension CacheKey {
         // keeps `staleAfter` deterministic and can never out-live the day-key
         // flip (same model as `.insightStatus` / `.dailyBriefing`).
         case .rhythmEvents: 24 * 60 * 60
-        case .derivedMetric: 24 * 60 * 60
-        case .derivedBatch: 24 * 60 * 60
+        // The score grid is NOT once a day: the server scores the night as
+        // soon as it is uploaded, often after the app first read the grid
+        // that morning. A day-long ceiling froze the early "not from today"
+        // answer until midnight (wo-173). Ten minutes lets a reopened
+        // Insights pick up the scored night; the day rollover stays with the
+        // key, and a row still waiting for today's scores is stale at once
+        // (``staleAfterWhenEmpty``, ``DerivedBatchResponse/isEmptyAnswer``).
+        case .derivedMetric: 10 * 60
+        case .derivedBatch: 10 * 60
         // The narrative is warmed at most ~once per period server-side; the
         // Berlin-day discriminator baked into the key forces the structural miss
         // + refetch on day rollover. A 24h ceiling keeps `staleAfter`
         // deterministic (same model as `.derivedMetric` / `.insightStatus`).
         case .insightsNarrative: 24 * 60 * 60
-        // The recovery family carries `latest` / `avg30`, which move
-        // as readings arrive, so it is fresh for five minutes like
-        // `.measurementAvailability` (see the case doc).
-        case .insightsRecovery: 5 * 60
         // v1.25 clinical signals — recomputed ~once per Berlin day server-side;
         // the Berlin-day discriminator baked into each key forces the structural
-        // miss + refetch on day rollover (same model as `.insightsRecovery`).
+        // miss + refetch on day rollover (same model as `.derivedMetric`).
         // The ECG list is near-static; the Berlin-day discriminator in the
         // key forces the structural miss + refetch on day rollover (same model
-        // as `.insightsRecovery`).
+        // as `.derivedMetric`).
         case .insightsEcg: 24 * 60 * 60
         case .insightsHealthStatus: 24 * 60 * 60
         case .insightsBreathingScreening: 24 * 60 * 60
@@ -435,6 +451,8 @@ public extension CacheKey {
         case .familyHistory: 60
         case .mentalHealthHistory: 60
         case .customMetrics: 60
+        case .visits: 60
+        case .vaccinations: 60
         }
     }
 }

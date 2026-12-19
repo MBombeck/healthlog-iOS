@@ -2,7 +2,7 @@ import Foundation
 
 /// Build 3 / item 3.2 — the curated seed catalog offered in the biomarker
 /// CREATE form, mirroring the web `BIOMARKER_CATALOG`
-/// (`src/lib/labs/biomarker-catalog.ts`, 30 entries) and the panel-grouped
+/// (`src/lib/labs/biomarker-catalog.ts`, 48 entries) and the panel-grouped
 /// picker it feeds (`biomarker-form.tsx:86-95, 167-202`).
 ///
 /// **This is NOT a table and NOT server state.** Picking a seed only PRE-FILLS
@@ -48,9 +48,23 @@ struct BiomarkerSeed: Identifiable, Hashable {
         let resolved = String(localized: String.LocalizationValue(key))
         return resolved == key ? slug : resolved
     }
+
+    /// The name a picked seed gives the marker: the display name with plain
+    /// spaces, as the web stores it (a translation may keep "250 Hz" together
+    /// with a no-break space).
+    var markerName: String {
+        displayName.replacingOccurrences(of: "\u{00A0}", with: " ")
+    }
+
+    /// Whether `biomarker.explainer.<slug>` explains this seed. The eye and
+    /// hearing test seeds have none (web `seedHasDescription`): a marker made
+    /// from one shows its own note on its page.
+    var hasExplainer: Bool {
+        !panel.isUndescribed
+    }
 }
 
-/// The ten panel groups the seed picker sections by. Mirrors the web
+/// The twelve panel groups the seed picker sections by. Mirrors the web
 /// `BIOMARKER_PANELS` order exactly so the two catalogs read the same
 /// top-to-bottom.
 enum BiomarkerSeedPanel: String, CaseIterable, Hashable {
@@ -64,6 +78,13 @@ enum BiomarkerSeedPanel: String, CaseIterable, Hashable {
     case liver
     case electrolytes
     case bloodCount
+    case vision
+    case hearing
+
+    /// Panels whose seeds carry no explainer (web `UNDESCRIBED_PANELS`).
+    var isUndescribed: Bool {
+        self == .vision || self == .hearing
+    }
 
     /// Localized panel label (`labs.catalog.panel.<key>`). This is ALSO the
     /// string written into the biomarker's `panel` field when a seed is
@@ -77,7 +98,7 @@ enum BiomarkerSeedPanel: String, CaseIterable, Hashable {
 }
 
 enum BiomarkerSeedCatalog {
-    /// All 30 seeds, in the web catalog's order.
+    /// All 48 seeds, in the web catalog's order.
     static let all: [BiomarkerSeed] = [
         // Lipids
         .init(slug: "total-cholesterol", panel: .lipids, unit: "mg/dL", lowerBound: nil, upperBound: 200),
@@ -118,8 +139,25 @@ enum BiomarkerSeedCatalog {
         .init(slug: "hemoglobin", panel: .bloodCount, unit: "g/dL", lowerBound: 12, upperBound: 17.5),
         .init(slug: "hematocrit", panel: .bloodCount, unit: "%", lowerBound: 36, upperBound: 50),
         .init(slug: "wbc", panel: .bloodCount, unit: "10³/µL", lowerBound: 4, upperBound: 11),
-        .init(slug: "platelets", panel: .bloodCount, unit: "10³/µL", lowerBound: 150, upperBound: 400)
-    ]
+        .init(slug: "platelets", panel: .bloodCount, unit: "10³/µL", lowerBound: 150, upperBound: 400),
+        // Eye test (server 1.50): acuity as a decimal, a number without a
+        // unit; sphere and cylinder in dioptres carry a sign and no window.
+        .init(slug: "visual-acuity-right", panel: .vision, unit: LabUnit.unity, lowerBound: nil, upperBound: nil),
+        .init(slug: "visual-acuity-left", panel: .vision, unit: LabUnit.unity, lowerBound: nil, upperBound: nil),
+        .init(slug: "sphere-right", panel: .vision, unit: "dpt", lowerBound: nil, upperBound: nil),
+        .init(slug: "sphere-left", panel: .vision, unit: "dpt", lowerBound: nil, upperBound: nil),
+        .init(slug: "cylinder-right", panel: .vision, unit: "dpt", lowerBound: nil, upperBound: nil),
+        .init(slug: "cylinder-left", panel: .vision, unit: "dpt", lowerBound: nil, upperBound: nil)
+    ] + hearingSeeds
+
+    /// Hearing test (server 1.50): the pure-tone threshold per audiogram
+    /// octave and ear in dB HL, right before left as on the web. The upper
+    /// bound is the WHO line for normal hearing (20 dB), an editable default.
+    private static let hearingSeeds: [BiomarkerSeed] = [250, 500, 1000, 2000, 4000, 8000].flatMap { hertz in
+        ["right", "left"].map { ear in
+            BiomarkerSeed(slug: "hearing-\(hertz)-\(ear)", panel: .hearing, unit: "dB HL", lowerBound: nil, upperBound: 20)
+        }
+    }
 
     /// Seeds in one panel, in catalog order. Empty panels are the caller's
     /// problem to skip (the web does the same).

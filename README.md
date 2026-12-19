@@ -48,7 +48,7 @@
 
 HealthLog is a health tracker for iPhone, iPad and Apple Watch that stores everything on a server you run yourself. It keeps Apple Health (HealthKit) in two-way sync with that server, reminds you about your medications, and shows blood pressure, weight, glucose, sleep and your other readings as charts you can actually read. It is meant for people who self-host things: in a homelab, on a NAS or on a small VPS.
 
-The app needs a [HealthLog server](https://github.com/MBombeck/HealthLog) to talk to. It has no built-in server and no default address. On first launch you enter the URL of your own instance, and every reading you log lands in the same database your HealthLog web app reads from. If you don't have a server yet, you can look around on the public demo first (see below).
+The app needs a [HealthLog server](https://github.com/MBombeck/HealthLog) to talk to. It has no built-in server and no default address. On first launch you enter the URL of your own instance, and every reading you log lands in the same database your HealthLog web app reads from. If you don't have a server yet, you can look around first: in the app's own demo or on the public demo server (see below).
 
 This repository holds the full source of the app. Each [release](https://github.com/MBombeck/healthlog-iOS/releases) here matches an App Store build, and the [CHANGELOG](CHANGELOG.md) lists what changed.
 
@@ -56,7 +56,7 @@ This repository holds the full source of the app. Each [release](https://github.
 
 The easiest way is the [App Store](https://apps.apple.com/app/id6769501341). HealthLog costs a small one-time price there, with no subscription and no in-app purchases. The price helps cover Apple's yearly developer fee. If the price is a problem for you, write to [marc@healthlog.dev](mailto:marc@healthlog.dev) and you'll get a free code, no questions asked. The [App Store announcement](https://github.com/MBombeck/healthlog-iOS/discussions/8) has the background.
 
-There are two free alternatives. The [TestFlight beta](https://testflight.apple.com/join/bucuTBpa) gets new builds before the App Store does. You can also build the app yourself from this repository; the steps are further down.
+There are two free alternatives. The [TestFlight beta](https://testflight.apple.com/join/bucuTBpa) gets new builds before the App Store does; right now that is 1.7.2. You can also build the app yourself from this repository; the steps are further down.
 
 ## On the iPad
 
@@ -75,7 +75,11 @@ The iPad talks to your server like the web app does. Apple Health stays on the i
   </picture>
 </p>
 
-## Try it with the demo server
+## Try it with the demo
+
+The quickest look needs no server at all. On the first screen, tap "Try without a server". The app opens an invented account that stays on the device, and "End demo" under More erases it again. This demo is in 1.7.2 on TestFlight.
+
+To try it against a real server:
 
 1. Install the app and open it. The first screen asks for a server address.
 2. Enter `https://demo.healthlog.dev`.
@@ -100,7 +104,7 @@ The demo holds about a year of synthetic data. You can browse all of it, but cha
 - **Modules.** A module you switch off, on the server or under Settings, is gone everywhere in the app: tab, sidebar, links, widgets, Shortcuts and reminders. A link that still points at it lands on Home and says why.
 - **App icons.** Besides the default icon there are Light, Holiday, Cyber and Gold, under Settings > Appearance.
 
-The app is available in English, German, Dutch, Korean and Spanish. Translations are made in Tolgee at [translate.healthlog.dev](https://translate.healthlog.dev). How the app picks its language and how a new one gets in: [docs/localization.md](docs/localization.md).
+The app is available in English, German, Dutch, Korean and Spanish. Russian and Simplified Chinese are in TestFlight and still being completed. Translations are made in Tolgee at [translate.healthlog.dev](https://translate.healthlog.dev). How the app picks its language and how a new one gets in: [docs/localization.md](docs/localization.md).
 
 ## What syncs with Apple Health
 

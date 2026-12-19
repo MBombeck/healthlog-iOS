@@ -99,8 +99,8 @@ struct AuthenticatedShellTabsTests {
         let layout = ShellLayout(sizeClass: .regular, enabledSections: Self.allOpen.subtracting([.labs, .cycle]))
         let ids = AuthenticatedShell.sidebarGroups(for: layout).flatMap(\.items).map(\.destination)
         #expect(ids == [
-            .timeline, .measurements, .illness, .seizures, .mentalWellbeing, .workouts, .imaging, .documents, .checkups,
-            .medicalSources
+            .timeline, .measurements, .illness, .seizures, .mentalWellbeing, .workouts, .imaging, .visits, .vaccinations,
+            .documents, .checkups, .medicalSources
         ])
     }
 
@@ -109,7 +109,7 @@ struct AuthenticatedShellTabsTests {
         let layout = ShellLayout(sizeClass: .regular, enabledSections: Self.allOpen)
         let groups = AuthenticatedShell.sidebarGroups(for: layout)
         let keys = groups.map(\.titleKey) + groups.flatMap(\.items).map(\.titleKey)
-        #expect(keys.count == 14)
+        #expect(keys.count == 16)
         for language in ["de", "en", "nl"] {
             let path = try #require(Bundle.main.path(forResource: language, ofType: "lproj"))
             let bundle = try #require(Bundle(path: path))

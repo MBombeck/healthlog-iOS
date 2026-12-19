@@ -134,10 +134,19 @@ struct BiomarkerDetailScreen: View {
                     }
                 }
             }
-            // A marker measured only long ago can lie beyond the page.
-            .task(id: marker?.id ?? analyte) {
+            // A marker measured only long ago can lie beyond the page. The
+            // unit is part of the key: a unit set later relabels every reading.
+            .task(id: Self.historyKey(marker: marker, analyte: analyte)) {
                 if pageMayBeTruncated { history = await store.fetchHistory(biomarkerId: marker?.id, analyte: analyte) }
             }
+    }
+
+    /// What the history fetch hangs on: the marker and its unit (server 1.50
+    /// lets a marker without a unit take one, and every reading's unit
+    /// changes with it), else the analyte.
+    static func historyKey(marker: BiomarkerDTO?, analyte: String) -> String {
+        guard let marker else { return analyte }
+        return "\(marker.id)|\(marker.unit)"
     }
 
     /// The marker page: the same blocks pushed and beside the table.

@@ -339,11 +339,7 @@ public extension MeasurementsRepository {
     }
 
     private func fetchAvailabilityDirect() async throws -> MeasurementAvailabilityDTO {
-        let req: APIRequest<MeasurementAvailabilityDTO> = .get(
-            "/api/analytics",
-            query: [("slice", "summaries")]
-        )
-        return try await api.send(req)
+        try await api.send(MeasurementAvailabilityDTO.request)
     }
 
     /// Pure: map the summaries slice → the set of `MetricKind`s with ≥1
@@ -477,6 +473,7 @@ private extension MetricKind {
         case .sleepEfficiency: "sleepEfficiency"
         case .sleepConsistency: "sleepConsistency"
         case .sleepNeed: "sleepNeed"
+        case .sleepDebt: "sleepDebt"
         case .energyExpenditureKJ: "energyExpenditureKj"
         case .resilience: "resilience"
         case .irregularRhythmNotification: "irregularRhythmNotification"
@@ -523,6 +520,13 @@ private extension MetricKind {
         case .lowCardioFitnessEvent: "lowCardioFitnessEvent"
         case .bleedingAfterMenopause: "bleedingAfterMenopause"
         case .menopausalState: "menopausalState"
+        // Server 1.51 read-only types: list page only.
+        case .extracellularWater: "extracellularWater"
+        case .intracellularWater: "intracellularWater"
+        case .nerveResponseScore: "nerveResponseScore"
+        case .moderateActivityMinutes: "moderateActivityMinutes"
+        case .vigorousActivityMinutes: "vigorousActivityMinutes"
+        case .sleepQualitySelf: "sleepQualitySelf"
         // Build 7 / item 7.3 — mood is not a `Measurement` and has no
         // `/api/measurements/series` kind; `kindSupportsSeries` short-circuits
         // before this key is ever used, so the token is unused-but-auditable.

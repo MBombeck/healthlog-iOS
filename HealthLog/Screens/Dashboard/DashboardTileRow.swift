@@ -120,6 +120,17 @@ enum DashboardTileRow {
         expanded ? count : min(count, max(1, capacity))
     }
 
+    /// The tiles that stand for `shape`. Only the plain row stops at its
+    /// capacity, the rest waits for "All values". Home D has no "All values",
+    /// so every tile the person chose stands there, wrapping into further
+    /// rows of the same columns: Blood pressure, Resting heart rate, Sleep
+    /// and Mood on the web are the same four tiles on the phone, never the
+    /// first two of them.
+    static func shownTiles<Item>(_ items: [Item], shape: Shape, capacity: Int, expanded: Bool) -> [Item] {
+        guard shape == .row else { return items }
+        return Array(items.prefix(shownCount(count: items.count, capacity: capacity, expanded: expanded)))
+    }
+
     /// What Home draws from its tiles.
     enum Shape: Equatable {
         /// Server 1.49 (no `tiles.order`) without plan D: every tile in its
@@ -129,9 +140,10 @@ enum DashboardTileRow {
         /// "All values" opens the rest in place in their chart form.
         case row
         /// Home D, as the web's start page (`page-client.tsx`,
-        /// `dashboard-tiles.tsx`): the one row of the tiles the person chose,
-        /// "All values" opens the rest as tiles in the same grid, and under
-        /// them the charts the layout switches on (``DashboardHomeCharts``).
+        /// `dashboard-tiles.tsx`): every tile the person chose, in the row's
+        /// columns and wrapping under it (no "All values", Alex, 29 Nov
+        /// 2026), and under them the charts the layout switches on
+        /// (``DashboardHomeCharts``).
         case rowAndCharts
     }
 
@@ -143,13 +155,16 @@ enum DashboardTileRow {
         return hasServerOrder ? .row : .everyTile
     }
 
-    /// The columns of the row's grid: closed the closed row's, open on Home D
-    /// the same columns for every tile, so the rest wraps under the row as on
-    /// the web. `nil` is Today's grid, the tiles in their chart form.
+    /// The columns of the row's grid: closed the closed row's. On Home D the
+    /// row's columns for every tile, so the tiles past the first row wrap
+    /// under it as on the web, and fewer tiles than the row holds share the
+    /// width. `nil` is Today's grid, the tiles in their chart form.
     static func gridColumns(shape: Shape, capacity: Int, shownCount: Int, expanded: Bool) -> Int? {
-        if shape == .everyTile { return nil }
-        if !expanded { return rowColumns(capacity: capacity, count: shownCount) }
-        return shape == .rowAndCharts ? max(1, capacity) : nil
+        switch shape {
+        case .everyTile: nil
+        case .rowAndCharts: rowColumns(capacity: capacity, count: shownCount)
+        case .row: expanded ? nil : rowColumns(capacity: capacity, count: shownCount)
+        }
     }
 
     /// Whether the shape has "All values": only the plain row. Home D shows

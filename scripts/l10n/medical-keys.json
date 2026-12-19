@@ -15,7 +15,8 @@
     "life.derived.",
     "life.screening.",
     "life.auditC.result.",
-    "targets.status."
+    "targets.status.",
+    "coach.crisis."
   ],
   "keys": [
     "coach.aiGeneratedNote",

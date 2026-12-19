@@ -88,3 +88,46 @@ extension AuthService {
         return .transient
     }
 }
+
+// MARK: - The refresh runs under background time (#1741)
+
+extension AuthService {
+    /// The lease name; a fixed literal, never data.
+    static let refreshLeaseName = "auth.refresh"
+
+    /// Runs ``sendRefresh(_:sentRefreshToken:generation:)`` under a
+    /// background-execution lease that is taken BEFORE the send and released
+    /// once the rotated pair is in the Keychain, or the refresh has failed.
+    ///
+    /// **Why (#1741).** The server rotates the refresh token with every call.
+    /// When iOS suspends the app while the response is on the wire, the app
+    /// keeps the token the server has already spent; the next refresh is a
+    /// replay, `401 auth.refresh.reuse`, and the person is signed out. The
+    /// assertion buys the seconds the response needs to land and be persisted.
+    ///
+    /// **Expiry breaks nothing.** On expiry the production lease cancels the
+    /// body's task. A cancelled send would throw the server's answer away, the
+    /// very loss this lease guards against, so the refresh runs in its own
+    /// task, which does not inherit that cancellation: it completes (or is
+    /// suspended and completes on resume) and persists the pair like any other.
+    ///
+    /// **A refused lease sends nothing** and answers ``RefreshOutcome/transient``:
+    /// no time means no safe window for a single-use token. The session stays,
+    /// the request fails this once, the next 401 refreshes again.
+    func leasedRefresh(
+        _ req: APIRequest<NativeLoginResponse>,
+        sentRefreshToken: String,
+        generation: UInt64
+    ) async -> RefreshOutcome {
+        let leased = try? await refreshLease.withLease(named: Self.refreshLeaseName) { [self] in
+            await Task {
+                await sendRefresh(req, sentRefreshToken: sentRefreshToken, generation: generation)
+            }.value
+        }
+        guard let outcome = leased else {
+            HLLog.auth.notice("Refresh deferred: no background execution time was granted.")
+            return .transient
+        }
+        return outcome
+    }
+}

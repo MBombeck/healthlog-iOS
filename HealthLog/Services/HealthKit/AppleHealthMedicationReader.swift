@@ -36,6 +36,8 @@ import Foundation
         }
 
         public func requestAuthorization() async throws {
+            // The demonstration asks Apple Health for nothing.
+            guard !DemoMode.isActive else { return }
             // GH #47 crash fix: per-object read authorization applies ONLY to the
             // medication OBJECT type (`HKUserAnnotatedMedicationType`). Dose events
             // are `HKSample`s — `HKMedicationDoseEventType: HKSampleType` — and do

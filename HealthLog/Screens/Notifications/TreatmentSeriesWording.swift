@@ -10,25 +10,26 @@ enum TreatmentSeriesWording {
         return trimmed.isEmpty ? String(localized: "series.untitled") : trimmed
     }
 
-    /// The status pill, `nil` for a status this build does not know.
+    /// The status pill, `nil` for a status this build does not know. A
+    /// series past its last valid day is over like any other finished course
+    /// (#229, web #1988): `expired` still arrives on the wire but reads
+    /// "Completed"; the count beside it says whether sessions were left.
     static func status(_ status: TreatmentSeriesStatus) -> String? {
         switch status {
         case .planned: String(localized: "series.status.planned")
         case .active: String(localized: "series.status.active")
-        case .completed: String(localized: "series.status.completed")
-        case .expired: String(localized: "series.status.expired")
+        case .completed, .expired: String(localized: "series.status.completed")
         case .unknown: nil
         }
     }
 
-    /// The web's tones: planned neutral, active info, completed success,
-    /// expired warning.
+    /// The web's tones: only a running series is marked. A finished one is
+    /// neutral like an ended medication, however it ended; running out of a
+    /// prescription is not a warning (#229).
     static func tone(_ status: TreatmentSeriesStatus) -> HLBadge.Tone {
         switch status {
-        case .planned, .unknown: .neutral
+        case .planned, .completed, .expired, .unknown: .neutral
         case .active: .info
-        case .completed: .success
-        case .expired: .warning
         }
     }
 

@@ -30,11 +30,12 @@ public extension DocumentsStore {
         }
     }
 
-    /// ``upload(_:)`` with the id of the document the file now is: the new
-    /// one, the existing one of a same-bytes re-upload, or the one a `409
+    /// ``upload(_:)`` with the document the file now is: the new one, the
+    /// existing one of a same-bytes re-upload, or the one a `409
     /// duplicateExists` names. A caller that files the document against a
-    /// record (an imaging exam) links that id.
-    func uploadReturningId(_ draft: DocumentUploadDraft) async -> Result<String, DocumentOperationError> {
+    /// record (an imaging exam) links that id; only a new one may it throw
+    /// away again (``DocumentStoredFile/isNew``).
+    func uploadReturningId(_ draft: DocumentUploadDraft) async -> Result<DocumentStoredFile, DocumentOperationError> {
         guard let owner = captureWriteOwner() else { return .failure(.notAuthenticated) }
         lastUploadError = nil
         highlightedDocumentId = nil
@@ -53,11 +54,11 @@ public extension DocumentsStore {
                 highlightedDocumentId = outcome.document.id
             }
             await load()
-            return .success(outcome.document.id)
+            return .success(DocumentStoredFile(id: outcome.document.id, isNew: !outcome.isDuplicate))
         } catch let duplicate as DocumentUploadDuplicate {
             guard ownsWrite(owner) else { return .failure(.superseded) }
             highlightedDocumentId = duplicate.existingId
-            return .success(duplicate.existingId)
+            return .success(DocumentStoredFile(id: duplicate.existingId, isNew: false))
         } catch {
             guard ownsWrite(owner) else { return .failure(.superseded) }
             let classified = Self.classify(error)

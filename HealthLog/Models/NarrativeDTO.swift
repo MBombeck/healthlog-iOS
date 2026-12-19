@@ -63,6 +63,17 @@ public struct NarrativeDTO: Codable, Sendable, Equatable {
             self.text = text
             self.updatedAt = updatedAt
         }
+
+        private enum CodingKeys: String, CodingKey {
+            case text, updatedAt
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            // HealthLog#1761 — the review is Insights model prose.
+            text = try AIEvidenceBlock.stripped(c.decode(String.self, forKey: .text))
+            updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt)
+        }
     }
 
     /// The two periods the route accepts (closed enum mirrors the server's

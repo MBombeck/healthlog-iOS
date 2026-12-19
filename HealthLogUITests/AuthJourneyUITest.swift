@@ -521,7 +521,7 @@ final class AuthJourneyUITest: XCTestCase {
         // Logout drops the session → RootView swaps back to onboarding.
         let welcome = app.buttons["onboarding.welcome.cta"]
         let welcomeAppeared = welcome.waitForExistence(timeout: 25)
-        if !welcomeAppeared { attachFailureDiagnostics(app: app, label: "logout-welcome-missing") }
+        if !welcomeAppeared { attachLogoutState(app) }
         XCTAssertTrue(welcomeAppeared, "Logout should return to the onboarding welcome screen")
     }
 

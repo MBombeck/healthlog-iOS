@@ -59,7 +59,13 @@ import UserNotifications
                 if ProcessInfo.processInfo.arguments.contains("-uitest-relay-in-flow") { store.asksInSignInFlow = true }
             #endif
             notifications.relaySilentGate = { [weak store] userInfo in
-                await store?.silentDecision(userInfo: userInfo) ?? .notInEnvelopeMode
+                guard let store else { return .notInEnvelopeMode }
+                let decision = await store.silentDecision(userInfo: userInfo)
+                // #223: a silent push wakes the app; a relay the person
+                // wants and the server lost is bound again (the server sends
+                // one to a device that needs a new binding).
+                Task { await store.healCheck() }
+                return decision
             }
             notifications.relayTapGate = { [weak store] identifier, isRemote, userInfo in
                 store?.allowsTap(requestIdentifier: identifier, isRemote: isRemote, userInfo: userInfo) ?? true
@@ -72,6 +78,8 @@ import UserNotifications
         /// asked (a relay without it delivers nothing), then the relay and
         /// Live Activity updates over it are consented.
         func turnOnPushRelayFromQuestion() async {
+            // No relay in the demo: a short notice instead.
+            guard !DemoNotice.intercept() else { return }
             if await notifications.currentSettings().authorizationStatus == .notDetermined {
                 _ = await notifications.requestAuthorization()
             }
@@ -89,6 +97,7 @@ import UserNotifications
                 Task { await service.noteMedicationDelivery(report) }
             }
             wireRelayDataChanged()
+            wireRelayReceipts()
             wireRelayFollowUps()
             wireRelayDoseActivities()
             let relay = pushRelay
@@ -96,6 +105,15 @@ import UserNotifications
             notificationClearOnLogoutHook = { [weak relay] in
                 await relay?.handleSignOut()
                 await purge?()
+            }
+        }
+
+        /// #231: a verified tap reports its receipt soon, quietly, through
+        /// the handshake's own repository.
+        func wireRelayReceipts() {
+            let syncState = serverStatsRepos.syncState
+            pushRelay.reportReceipts = {
+                Task { await syncState.startReportingReceipts() }
             }
         }
 
@@ -206,7 +224,12 @@ import UserNotifications
                 // Device test 27.11.: a background refresh and every silent
                 // push enumerate the relay's Activities and report what the
                 // server lacks, before the wake touches the app's own.
-                controller.relayPass = { [weak observer] in await observer?.endWhereDone() }
+                let relay = pushRelay
+                controller.relayPass = { [weak observer, weak relay] in
+                    // #223: the background wake heals the relay first.
+                    await relay?.healCheck()
+                    await observer?.endWhereDone()
+                }
                 notifications.relayActivityPass = { [weak observer] in await observer?.endWhereDone() }
                 // The one ending for a dose recorded on this device, whichever
                 // surface wrote it: both kinds of Activity of that dose end.

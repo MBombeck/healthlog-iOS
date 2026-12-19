@@ -177,7 +177,8 @@ struct MedicationsScreen: View {
                             isExpanded: $showArchived,
                             onUnarchive: { medication in
                                 Task { await store.unarchive(id: medication.id, releasingFrom: visibility) }
-                            }
+                            },
+                            onOpen: { medication in router.medsPath.append(MedicationDetailRoute(id: medication.id)) }
                         )
                     }
                 }

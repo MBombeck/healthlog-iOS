@@ -284,7 +284,8 @@ public enum BMIClassification: String, Codable, Sendable, CaseIterable {
         self = Self.normalise(category)
     }
 
-    private static func normalise(_ raw: String) -> BMIClassification {
+    /// Also reads the targets route's wording ("Obesity Grade I").
+    static func normalise(_ raw: String) -> BMIClassification {
         let key = raw.lowercased().replacingOccurrences(of: " ", with: "_")
         switch key {
         case "underweight": return .underweight

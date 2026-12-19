@@ -25,18 +25,31 @@ public struct SleepNightDTO: Codable, Sendable, Equatable {
     public let naps: [SleepSession]
     /// Server 1.50 B (#197): the night metrics to draw over the main
     /// night's timeline. `nil` without a main night, on a `reconstructed`
-    /// one and from a server before 1.50; a malformed block degrades to `nil`
-    /// rather than costing the night.
+    /// one without a ``SleepSession/timeline`` and from a server before 1.50;
+    /// a malformed block degrades to `nil` rather than costing the night. On
+    /// a reconstructed night with a timeline (#209) they lie over that
+    /// timeline's span.
     public let overlays: SleepNightOverlays?
+    /// Server 1.51 (#236, feature `sleep.night-rating`): the person's own
+    /// rating of the night, 5 very good to 1 very poor, `nil` when unrated.
+    /// Absent before 1.51 and in a night cached before it; a value outside
+    /// 1 to 5 reads as unrated rather than costing the night.
+    public let rating: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case main, naps, overlays
+        case main, naps, overlays, rating
     }
 
-    public init(main: SleepSession?, naps: [SleepSession], overlays: SleepNightOverlays? = nil) {
+    public init(main: SleepSession?, naps: [SleepSession], overlays: SleepNightOverlays? = nil, rating: Int? = nil) {
         self.main = main
         self.naps = naps
         self.overlays = overlays
+        self.rating = rating.flatMap(SleepRatingLevel.init(rawValue:))?.rawValue
+    }
+
+    /// The same night with another rating: what a saved tap leaves behind.
+    public func with(rating: Int?) -> SleepNightDTO {
+        SleepNightDTO(main: main, naps: naps, overlays: overlays, rating: rating)
     }
 
     public init(from decoder: Decoder) throws {
@@ -44,9 +57,15 @@ public struct SleepNightDTO: Codable, Sendable, Equatable {
         main = try c.decodeIfPresent(SleepSession.self, forKey: .main)
         // `naps` may be omitted entirely on a no-nap night — decode to [].
         naps = try c.decodeIfPresent([SleepSession].self, forKey: .naps) ?? []
-        // A reconstructed night has no timeline to lay a line on; the server
-        // sends `null` then, and the app holds to that even if it did not.
-        overlays = main?.reconstructed == true ? nil : (try? c.decodeIfPresent(SleepNightOverlays.self, forKey: .overlays)).flatMap(\.self)
+        // A reconstructed night without another writer's order has no
+        // timeline to lay a line on; the server sends `null` then, and the
+        // app holds to that even if it did not.
+        let noTimeline = main?.reconstructed == true && main?.timeline == nil
+        overlays = noTimeline ? nil : (try? c.decodeIfPresent(SleepNightOverlays.self, forKey: .overlays)).flatMap(\.self)
+        rating = (try? c.decodeIfPresent(Int.self, forKey: .rating))
+            .flatMap(\.self)
+            .flatMap(SleepRatingLevel.init(rawValue:))?
+            .rawValue
     }
 }
 
@@ -98,11 +117,16 @@ public struct SleepSession: Codable, Sendable, Equatable {
     /// clock times in that zone (``ReadingTimeZone``); `night` is already the
     /// wake day there.
     public let timeZone: String?
+    /// #209 (server 1.50) — on a `reconstructed` session, the order
+    /// another writer of the same sleep recorded; the hypnogram draws it in
+    /// place of ``segments``. `nil` on a measured session, without such a
+    /// writer and on an older server; a malformed block degrades to `nil`.
+    public let timeline: SleepNightTimeline?
 
     private enum CodingKeys: String, CodingKey {
         case night, source, start, end
         case asleepMinutes, inBedMinutes, awakeMinutes, awakenings
-        case stages, segments, reconstructed, sourceDiscrepancy, timeZone
+        case stages, segments, reconstructed, sourceDiscrepancy, timeZone, timeline
     }
 
     public init(
@@ -118,7 +142,8 @@ public struct SleepSession: Codable, Sendable, Equatable {
         segments: [SleepSegment],
         reconstructed: Bool = false,
         sourceDiscrepancy: SleepSourceDiscrepancy? = nil,
-        timeZone: String? = nil
+        timeZone: String? = nil,
+        timeline: SleepNightTimeline? = nil
     ) {
         self.night = night
         self.source = source
@@ -133,6 +158,7 @@ public struct SleepSession: Codable, Sendable, Equatable {
         self.reconstructed = reconstructed
         self.sourceDiscrepancy = sourceDiscrepancy
         self.timeZone = timeZone
+        self.timeline = timeline
     }
 
     public init(from decoder: Decoder) throws {
@@ -181,6 +207,9 @@ public struct SleepSession: Codable, Sendable, Equatable {
         // Additive (#181): absent on older servers, `null` in the profile
         // zone; a non-string degrades to "no zone", never a lost night.
         timeZone = try? c.decodeIfPresent(String.self, forKey: .timeZone)
+        // Additive (#209): absent before 1.50, `null` on a measured
+        // night; a malformed block is "no recorded order", never a lost night.
+        timeline = try? c.decodeIfPresent(SleepNightTimeline.self, forKey: .timeline)
     }
 
     /// Decodes an optionally-fractional minute count and rounds it to `Int` —
@@ -197,7 +226,7 @@ public struct SleepSession: Codable, Sendable, Equatable {
 
     /// Wrapper that swallows a single segment's decode failure (unknown future
     /// stage string, malformed span) so the surrounding night still decodes.
-    private struct LossySegment: Decodable {
+    struct LossySegment: Decodable {
         let segment: SleepSegment?
         init(from decoder: Decoder) {
             segment = try? SleepSegment(from: decoder)
@@ -220,6 +249,7 @@ public struct SleepSession: Codable, Sendable, Equatable {
         try c.encode(reconstructed, forKey: .reconstructed)
         try c.encodeIfPresent(sourceDiscrepancy, forKey: .sourceDiscrepancy)
         try c.encodeIfPresent(timeZone, forKey: .timeZone)
+        try c.encodeIfPresent(timeline, forKey: .timeline)
     }
 }
 

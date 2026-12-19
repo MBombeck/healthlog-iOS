@@ -15,11 +15,27 @@ import SwiftUI
 /// dosing recommendation. Copy uses "Vorschlag laut Rotationsplan",
 /// never "you must".
 public struct InjectionSitePicker: View {
+    @Environment(InjectionSitePrefsStore.self) private var injectionPrefs
     @State private var store: InjectionSiteStore
     @State private var stagedSite: InjectionSite?
+    /// The medication whose sites the map offers.
+    private let medication: Medication
 
-    public init(store: InjectionSiteStore) {
+    public init(store: InjectionSiteStore, medication: Medication) {
         _store = State(initialValue: store)
+        self.medication = medication
+    }
+
+    /// Same set the take-a-dose sheets offer: the server's resolved offer,
+    /// or against an older server the allow-list minus the person's global
+    /// exclusions (HealthLog#1784).
+    private var effectiveAllowedSites: [InjectionSite] {
+        injectionPrefs.offeredSites(for: medication)
+    }
+
+    /// The rotation hint only names a site the map can offer.
+    private var suggestedSite: InjectionSite? {
+        store.suggestedNextSite.flatMap { effectiveAllowedSites.contains($0) ? $0 : nil }
     }
 
     public var body: some View {
@@ -32,6 +48,7 @@ public struct InjectionSitePicker: View {
         }
         // Each row's delete asks first; the question hangs here, not on the menu.
         .hlDeleteConfirmation()
+        .task { await injectionPrefs.refresh() }
     }
 
     // MARK: - Sections
@@ -48,7 +65,7 @@ public struct InjectionSitePicker: View {
     /// renders there before the first site is known.
     @ViewBuilder
     private var rotationLine: some View {
-        if let suggested = store.suggestedNextSite {
+        if let suggested = suggestedSite {
             let text = Text(String(
                 format: String(localized: "Vorschlag laut Rotationsplan: %@"),
                 suggested.localizedLabel
@@ -108,12 +125,13 @@ public struct InjectionSitePicker: View {
                 rotationLine
                 lastInjectionLine
                 InjectionBodyMap(
+                    available: effectiveAllowedSites,
                     lastUsed: store.lastUsedSite,
-                    suggested: store.suggestedNextSite,
+                    suggested: suggestedSite,
                     selected: stagedSite
                 ) { site in
                     // Without a dose to put it on, the map only shows.
-                    guard store.canSetSite else { return }
+                    guard store.canSetSite, effectiveAllowedSites.contains(site) else { return }
                     stagedSite = stagedSite == site ? nil : site
                 }
                 if let notice = store.notice {

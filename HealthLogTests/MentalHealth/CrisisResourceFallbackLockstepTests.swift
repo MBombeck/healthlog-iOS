@@ -13,7 +13,9 @@ import Testing
 /// This suite is the lockstep guard. The canonical expected sets below are the
 /// pinned copy of the server data (tag `v1.47.2`, re-pinned 2026-11-14: South
 /// Korea, and the region subtag now decides before the language, so "en-BE"
-/// gets Belgium and "de-DE" Germany alone). Every
+/// gets Belgium and "de-DE" Germany alone; re-pinned 2026-12-09 against
+/// `release/v1.51.0` with #1989 and #1990: France, Italy, Poland, mainland
+/// China, and the emergency numbers of Taiwan, Hong Kong and Macao). Every
 /// bundled emergency number, resource id, and contact line is asserted by FULL
 /// structural equality (`CrisisResourceSet: Equatable`) — so editing ANY digit,
 /// url, id, or ordering fails here loudly. It also pins the coarse locale→region
@@ -27,7 +29,7 @@ import Testing
 ///
 /// Pure (no network, no global `MockURLProtocol` handler) → no `.serialized`
 /// needed and immune to the cross-suite handler-stomping flakiness landmine.
-@Suite("Crisis-resource fallback lockstep (server v1.47.2)")
+@Suite("Crisis-resource fallback lockstep (server v1.51.0)")
 struct CrisisResourceFallbackLockstepTests {
     // MARK: - Canonical expected fixtures (pinned copy of server `crisis-resources.ts`)
 
@@ -212,7 +214,7 @@ struct CrisisResourceFallbackLockstepTests {
     /// region hint resolves to that country's own set — only a REGIONLESS `de*`
     /// falls through to the combined DE/AT/CH set. Covered below.
     @Test("regionless de* → German-speaking DE/AT/CH set (case-insensitive)", arguments: [
-        "de", "DE", "de-LU", "de_IT", "de-Latn"
+        "de", "DE", "de-LU", "de_SE", "de-Latn"
     ])
     func mapsGermanPrefixes(_ locale: String) {
         #expect(CrisisResourceFallback.forLocale(locale) == Self.expectedGermanSpeaking)
@@ -253,7 +255,7 @@ struct CrisisResourceFallbackLockstepTests {
     }
 
     @Test("everything else → International (incl. plain en, en-GB, other langs, empty, nil)", arguments: [
-        "en", "en-GB", "en-CA", "en-AU", "fr", "fr-FR", "es", "",
+        "en", "en-GB", "en-CA", "en-AU", "es", "ru", "ru-RU", "zh", "",
         "  ", "xx", "german", "brazil", "nlx", "kor", "korea"
     ])
     func mapsOtherLocalesToInternational(_ locale: String) {
@@ -317,7 +319,7 @@ struct CrisisResourceFallbackLockstepTests {
         #expect(CrisisResourceFallback.forLocale("en_US_POSIX") == Self.expectedUnitedStates)
         #expect(CrisisResourceFallback.forLocale("nl_BE_x") == Self.expectedBelgium)
         #expect(CrisisResourceFallback.forLocale("pt_PT_x") == Self.expectedPortugal)
-        #expect(CrisisResourceFallback.forLocale("zh-Hant-TW") == Self.expectedInternational)
+        #expect(CrisisResourceFallback.forLocale("zh-Hant-TW") == Self.directoryOnly(emergency: "119"))
         #expect(CrisisResourceFallback.forLocale(" ko-KR ") == Self.expectedSouthKorea)
     }
 
@@ -420,5 +422,82 @@ struct CrisisResourceFallbackLockstepTests {
                 || set.resources.map(\.id) == ["dargeboteneHand", "findahelpline"]
             #expect(isCanonical, "\(probe)")
         }
+    }
+}
+
+// MARK: - Server 1.51 (#1989, #1990): France, Italy, Poland, mainland China
+
+extension CrisisResourceFallbackLockstepTests {
+    /// France ("fr", French without a region) — 3114. Emergency 112.
+    static let expectedFrance = CrisisResourceSet(
+        emergencyNumber: "112",
+        resources: [
+            CrisisResource(id: "numero3114", contacts: ["3114", "3114.fr"]),
+            CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])
+        ]
+    )
+
+    /// Italy ("it", Italian without a region) — Telefono Amico Italia. Emergency 112.
+    static let expectedItaly = CrisisResourceSet(
+        emergencyNumber: "112",
+        resources: [
+            CrisisResource(id: "telefonoAmico", contacts: ["02 2327 2327", "telefonoamico.it"]),
+            CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])
+        ]
+    )
+
+    /// Poland ("pl", Polish without a region) — 116 123 adults, 116 111
+    /// children and young people. Emergency 112.
+    static let expectedPoland = CrisisResourceSet(
+        emergencyNumber: "112",
+        resources: [
+            CrisisResource(id: "telefonZaufania116123", contacts: ["116 123"]),
+            CrisisResource(id: "telefonZaufania116111", contacts: ["116 111", "116111.pl"]),
+            CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])
+        ]
+    )
+
+    /// Mainland China (region "cn") — 12356. Emergency 120.
+    static let expectedMainlandChina = CrisisResourceSet(
+        emergencyNumber: "120",
+        resources: [
+            CrisisResource(id: "psychologicalAssistance12356", contacts: ["12356"]),
+            CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])
+        ]
+    )
+
+    /// Taiwan 119, Hong Kong and Macao 999: the directory, no line of their own.
+    static func directoryOnly(emergency: String) -> CrisisResourceSet {
+        CrisisResourceSet(
+            emergencyNumber: emergency,
+            resources: [CrisisResource(id: "findahelpline", contacts: ["findahelpline.com"])]
+        )
+    }
+
+    @Test("France, Italy, Poland and mainland China match the pinned fixtures")
+    func server151SetsInLockstep() {
+        for tag in ["fr", "FR", "fr-FR", "fr_FR", "en-FR", "fr-CA"] {
+            #expect(CrisisResourceFallback.forLocale(tag) == Self.expectedFrance, "\(tag)")
+        }
+        for tag in ["it", "it-IT", "it_IT", "en-IT"] {
+            #expect(CrisisResourceFallback.forLocale(tag) == Self.expectedItaly, "\(tag)")
+        }
+        for tag in ["pl", "pl-PL", "pl_PL", "de-PL"] {
+            #expect(CrisisResourceFallback.forLocale(tag) == Self.expectedPoland, "\(tag)")
+        }
+        for tag in ["zh-CN", "zh_CN", "zh-Hans-CN", "en-CN"] {
+            #expect(CrisisResourceFallback.forLocale(tag) == Self.expectedMainlandChina, "\(tag)")
+        }
+        // The region still decides first: French in Belgium or Switzerland,
+        // Italian in Switzerland.
+        #expect(CrisisResourceFallback.forLocale("fr-BE") == Self.expectedBelgium)
+        #expect(CrisisResourceFallback.forLocale("it-CH") == CrisisResourceFallback.byRegion["ch"])
+        // German in Italy: the region decides, Italy's line (it was the DE/AT/CH set).
+        #expect(CrisisResourceFallback.forLocale("de_IT") == Self.expectedItaly)
+        #expect(CrisisResourceFallback.forLocale("zh-TW") == Self.directoryOnly(emergency: "119"))
+        #expect(CrisisResourceFallback.forLocale("zh-HK") == Self.directoryOnly(emergency: "999"))
+        #expect(CrisisResourceFallback.forLocale("zh-MO") == Self.directoryOnly(emergency: "999"))
+        // Russia keeps the international set (findahelpline), as on the server.
+        #expect(CrisisResourceFallback.forLocale("ru-RU") == Self.expectedInternational)
     }
 }

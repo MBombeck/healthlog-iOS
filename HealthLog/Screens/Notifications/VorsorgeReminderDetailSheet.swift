@@ -3,8 +3,9 @@ import SwiftUI
 /// **The bottom-to-top detail sheet a Vorsorge card
 /// opens on tap.**
 ///
-/// Its anatomy mirrors `MentalHealthInstrumentDetail` 1:1 so the two families
-/// feel identical: a sheet scaffold + `ScrollView`, the Next/Last block on
+/// Its anatomy mirrored the former wellbeing start sheet, which gave way to
+/// the start page in front of a check-in (13 Dec 2026): a sheet scaffold +
+/// `ScrollView`, the Next/Last block on
 /// top, the primary action (the SAME `VorsorgeCard.primaryAction` branch as the
 /// card), then the shared ``HistoryLineChart`` of the linked metric's readings
 /// with the recent "date · value" rows below. Presented at the scaffold's
@@ -13,12 +14,13 @@ import SwiftUI
 ///
 /// Three arms (``VorsorgeCard/detailArm(for:)``):
 /// - **metric** — the linked metric's reading history + recent "date · value" rows.
-/// - **screening** — the severity-band chart ("score · band" annotation, same
-///   `mentalHealth.band.*` keys) + a "check-in" action + a reference row into the
-///   mental-health surface. The crisis / item-9 UI is NOT duplicated here.
+/// - **screening** — a "check-in" action, the severity-band chart ("score ·
+///   band" annotation, same `mentalHealth.band.*` keys) behind a "Verlauf" row
+///   so no score stands beside the start (#211), and a reference row into
+///   the mental-health surface. The crisis / item-9 UI is NOT duplicated here.
 /// - **free-text** — no chart: Next/Last + location (if set) + mark-done.
 struct VorsorgeReminderDetailSheet: View {
-    /// The size the wellbeing detail opens at too (``MentalHealthInstrumentDetail``).
+    /// The standard sheet size, the one the wellbeing detail opened at too.
     static let size = HLSheetSize.standard
     /// It slides up, closes by a swipe and holds nothing typed: no cross
     /// (Alex, 29 Nov 2026; `docs/ui-standards.md` section 23).
@@ -187,12 +189,26 @@ struct VorsorgeReminderDetailSheet: View {
 
     // MARK: - Screening arm
 
+    /// The sheet carries the check-in's start, so the screener's scores and
+    /// bands do not stand in it: seeing the last result right before answering
+    /// pulls the new answers toward it (#211, web 1.50). The trend is one
+    /// deliberate step further, behind "Verlauf".
     @ViewBuilder
     private func screeningBody(model: VorsorgeDetailModel, instrument: MentalHealthInstrument) -> some View {
-        if model.isLoading, model.points.isEmpty {
-            loadingState
-        } else if !model.points.isEmpty {
-            chart(model: model, bandByID: bandByID(model: model, instrument: instrument))
+        if !model.points.isEmpty {
+            HLCard(layout: .rows) {
+                NavigationLink {
+                    HLPage {
+                        chart(model: model, bandByID: bandByID(model: model, instrument: instrument))
+                    }
+                    .navigationTitle(Text("vorsorge.detail.history"))
+                    .navigationBarTitleDisplayMode(.inline)
+                } label: {
+                    HLRow("vorsorge.detail.history", accessory: .chevron)
+                }
+                .buttonStyle(.hlRow)
+                .accessibilityIdentifier("vorsorge.detail.screening.history")
+            }
         }
         // The crisis / item-9 UI is NOT duplicated here — it stays owned by the
         // mental-health surface. We only point the way there.

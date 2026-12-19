@@ -179,7 +179,7 @@ struct AskCoachSheet: View {
                 // flips the mode back so `content` re-renders into the private path.
                 serverConsentSurface(
                     container: container,
-                    onDeviceCapable: store.service.isReady,
+                    onDeviceCapable: store.onDeviceArmAvailable,
                     // Gate the External AI path on a real provider so
                     // the chooser can mark it unavailable + route to setup instead
                     // of opening a consent sheet that noops + silently bounces.
@@ -197,8 +197,15 @@ struct AskCoachSheet: View {
                     },
                     onNeedsProvider: { showCoachProviderNeeded = true }
                 )
-            } else if store.service.availability == .available {
+            } else if store.onDeviceArmAvailable {
                 conversationSurface(store: store)
+            } else if !OnDeviceHealthText.isEnabled {
+                // WO-171: without External AI or an own key there is no
+                // assistant; the on-device model answers no health question.
+                unavailableSurface(
+                    title: String(localized: "coach.noAssistant.title"),
+                    message: String(localized: "ai.onDeviceRetired.note")
+                )
             } else {
                 onDeviceUnavailableSurface(availability: store.service.availability)
             }
@@ -252,7 +259,9 @@ struct AskCoachSheet: View {
             // reach the coach on a capable device — knows the answer never leaves
             // the iPhone. It is the welcome's one subtitle now; the
             // generic "ask me about your data" line it stood under is gone.
-            welcomeLockup(privateNote: !store.usingServerFallback && !store.usingBYO)
+            // WO-171: only while the on-device arm really answers
+            // (`showsOnDevicePrivacyNote`), so never in 1.7.1.
+            welcomeLockup(privateNote: store.showsOnDevicePrivacyNote)
             suggestionChipsSection(store: store)
         }
     }
@@ -320,7 +329,8 @@ struct AskCoachSheet: View {
                     : nil
             )
             .overlay(alignment: .top) {
-                if let error = store.lastError {
+                // WO-171: the guardrail notice stands in the transcript.
+                if let error = store.lastError, !error.isOnDeviceGuardrail {
                     errorBanner(error)
                         .padding(.horizontal, HLSpace.lg)
                         .padding(.top, HLSpace.sm)

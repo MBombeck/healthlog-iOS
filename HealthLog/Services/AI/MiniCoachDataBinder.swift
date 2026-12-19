@@ -51,7 +51,9 @@ struct MiniCoachDataBinder {
                 en: "(no measurements or mood entries available in the window)",
                 nl: "(geen metingen of stemmingsregistraties beschikbaar in het tijdvenster)",
                 ko: "(기간 안에 측정값이나 기분 기록이 없음)",
-                es: "(no hay mediciones ni registros de estado de ánimo en el periodo)"
+                es: "(no hay mediciones ni registros de estado de ánimo en el periodo)",
+
+                ru: "(в этом периоде нет измерений и записей настроения)"
             )
         }
 
@@ -98,7 +100,9 @@ struct MiniCoachDataBinder {
             en: "Latest reading per metric (\(count) total measurements):",
             nl: "Laatste waarde per meting (\(count) metingen in totaal):",
             ko: "지표별 최근 값(전체 측정 \(count)건):",
-            es: "Último valor por métrica (\(count) mediciones en total):"
+            es: "Último valor por métrica (\(count) mediciones en total):",
+
+            ru: "Последнее значение по каждому показателю (всего измерений: \(count)):"
         )
         return header + "\n" + lines.joined(separator: "\n")
     }
@@ -118,7 +122,9 @@ struct MiniCoachDataBinder {
             en: "Window: last 7 days (\(window.count) measurements, \(moodWindow.count) mood entries)",
             nl: "Periode: laatste 7 dagen (\(window.count) metingen, \(moodWindow.count) stemmingsregistraties)",
             ko: "기간: 최근 7일(측정 \(window.count)건, 기분 기록 \(moodWindow.count)건)",
-            es: "Periodo: últimos 7 días (\(window.count) mediciones, \(moodWindow.count) registros de estado de ánimo)"
+            es: "Periodo: últimos 7 días (\(window.count) mediciones, \(moodWindow.count) registros de estado de ánimo)",
+
+            ru: "Период: последние 7 дней (измерений: \(window.count), записей настроения: \(moodWindow.count))"
         )
         var lines: [String] = [header]
         let grouped = Dictionary(grouping: window, by: \.kind)
@@ -140,7 +146,9 @@ struct MiniCoachDataBinder {
                     en: "%@: min %d, max %d, avg %.1f",
                     nl: "%@: min %d, max %d, avg %.1f",
                     ko: "%@: 최소 %d, 최대 %d, 평균 %.1f",
-                    es: "%@: mín. %d, máx. %d, media %.1f"
+                    es: "%@: mín. %d, máx. %d, media %.1f",
+
+                    ru: "%@: мин. %d, макс. %d, сред. %.1f"
                 )
                 lines.append(String(format: row, label, minScore, maxScore, avg))
             }
@@ -164,7 +172,9 @@ struct MiniCoachDataBinder {
                 en: "(no measurements in window)",
                 nl: "(geen metingen in het tijdvenster)",
                 ko: "(기간 안에 측정값 없음)",
-                es: "(no hay mediciones en el periodo)"
+                es: "(no hay mediciones en el periodo)",
+
+                ru: "(в этом периоде нет измерений)"
             )
         }
         let header = language.pick(
@@ -172,7 +182,9 @@ struct MiniCoachDataBinder {
             en: "History window: \(sorted.count) measurements between earliest and latest entry",
             nl: "Verloopvenster: \(sorted.count) metingen tussen eerste en laatste registratie",
             ko: "기록 기간: 첫 기록과 마지막 기록 사이 측정 \(sorted.count)건",
-            es: "Historial: \(sorted.count) mediciones entre el primer y el último registro"
+            es: "Historial: \(sorted.count) mediciones entre el primer y el último registro",
+
+            ru: "История: \(sorted.count) измерений между первой и последней записью"
         )
         var lines = [header]
         let earliest = language.pick(
@@ -180,14 +192,18 @@ struct MiniCoachDataBinder {
             en: "earliest: ",
             nl: "eerste registratie: ",
             ko: "첫 기록: ",
-            es: "primer registro: "
+            es: "primer registro: ",
+
+            ru: "первая запись: "
         )
         let latest = language.pick(
             de: "letzter Eintrag: ",
             en: "latest: ",
             nl: "laatste registratie: ",
             ko: "마지막 기록: ",
-            es: "último registro: "
+            es: "último registro: ",
+
+            ru: "последняя запись: "
         )
         lines.append(earliest + format(measurement: first, language: language))
         lines.append(latest + format(measurement: last, language: language))
@@ -197,7 +213,9 @@ struct MiniCoachDataBinder {
                 en: "mood entries in window: ",
                 nl: "stemmingsregistraties in het tijdvenster: ",
                 ko: "기간 안의 기분 기록 수: ",
-                es: "registros de estado de ánimo en el periodo: "
+                es: "registros de estado de ánimo en el periodo: ",
+
+                ru: "записей настроения в периоде: "
             )
             lines.append(moodCount + String(moods.count))
         }
@@ -220,14 +238,16 @@ struct MiniCoachDataBinder {
             en: "Comparison: last 7 days (recent, \(recent.count) measurements) vs. previous 7 days (prior, \(prior.count) measurements)",
             nl: "Vergelijking: laatste 7 dagen (nu, \(recent.count) metingen) vs. de 7 dagen daarvoor (daarvoor, \(prior.count) metingen)",
             ko: "비교: 최근 7일(최근, 측정 \(recent.count)건)과 그 전 7일(이전, 측정 \(prior.count)건)",
-            es: "Comparación: últimos 7 días (ahora, \(recent.count) mediciones) frente a los 7 días anteriores (antes, \(prior.count) mediciones)"
+            es: "Comparación: últimos 7 días (ahora, \(recent.count) mediciones) frente a los 7 días anteriores (antes, \(prior.count) mediciones)",
+
+            ru: "Сравнение: последние 7 дней (недавние, измерений: \(recent.count)) и предыдущие 7 дней (ранее, измерений: \(prior.count))"
         )
         // The row words echo the header's labels; the English rows used to
         // carry the German "jetzt" / "davor" under an English header.
-        let nowWord = language.pick(de: "jetzt", en: "recent", nl: "nu", ko: "최근", es: "ahora")
-        let priorWord = language.pick(de: "davor", en: "prior", nl: "daarvoor", ko: "이전", es: "antes")
+        let nowWord = language.pick(de: "jetzt", en: "recent", nl: "nu", ko: "최근", es: "ahora", ru: "недавние")
+        let priorWord = language.pick(de: "davor", en: "prior", nl: "daarvoor", ko: "이전", es: "antes", ru: "ранее")
         // Korean counts with a counter word ("최근 1건, 이전 0건").
-        let counter = language.pick(de: "", en: "", nl: "", ko: "건", es: "")
+        let counter = language.pick(de: "", en: "", nl: "", ko: "건", es: "", ru: "")
         var lines: [String] = [header]
         let recentGrouped = Dictionary(grouping: recent, by: \.kind)
         let priorGrouped = Dictionary(grouping: prior, by: \.kind)
@@ -249,7 +269,9 @@ struct MiniCoachDataBinder {
                 en: "mood entries",
                 nl: "stemmingsregistraties",
                 ko: "기분 기록",
-                es: "registros de estado de ánimo"
+                es: "registros de estado de ánimo",
+
+                ru: "записи настроения"
             )
             lines.append("\(label): \(nowWord) \(recentMood)\(counter), \(priorWord) \(priorMood)\(counter)")
         }
@@ -260,7 +282,7 @@ struct MiniCoachDataBinder {
 
     /// The word for a mood line in the digest.
     private func moodLabel(_ language: AppLanguage) -> String {
-        language.pick(de: "Stimmung", en: "mood", nl: "stemming", ko: "기분", es: "estado de ánimo")
+        language.pick(de: "Stimmung", en: "mood", nl: "stemming", ko: "기분", es: "estado de ánimo", ru: "настроение")
     }
 
     private func format(measurement: Measurement, language: AppLanguage) -> String {
@@ -287,7 +309,9 @@ struct MiniCoachDataBinder {
                 en: "%@: n=%d, min %.1f, max %.1f, avg %@",
                 nl: "%@: n=%d, min %.1f, max %.1f, avg %@",
                 ko: "%@: %d건, 최소 %.1f, 최대 %.1f, 평균 %@",
-                es: "%@: n=%d, mín. %.1f, máx. %.1f, media %@"
+                es: "%@: n=%d, mín. %.1f, máx. %.1f, media %@",
+
+                ru: "%@: n=%d, мин. %.1f, макс. %.1f, сред. %@"
             )
             return String(format: row, label, group.count, minVal, maxVal, avgText)
         }
@@ -298,7 +322,9 @@ struct MiniCoachDataBinder {
             en: "\(label): n=\(group.count)",
             nl: "\(label): n=\(group.count)",
             ko: "\(label): \(group.count)건",
-            es: "\(label): n=\(group.count)"
+            es: "\(label): n=\(group.count)",
+
+            ru: "\(label): n=\(group.count)"
         )
     }
 
@@ -306,7 +332,7 @@ struct MiniCoachDataBinder {
     /// ("7.5시간", "8000걸음"), the way the Korean interface writes them;
     /// symbol units (kg, bpm, mmHg) keep the space every language uses.
     private func withUnit(_ number: String, kind: MetricKind, language: AppLanguage) -> String {
-        let koreanWord = language.pick(de: nil, en: nil, nl: nil, ko: koreanUnitWord(for: kind), es: nil)
+        let koreanWord = language.pick(de: nil, en: nil, nl: nil, ko: koreanUnitWord(for: kind), es: nil, ru: nil)
         guard let koreanWord else { return "\(number) \(kind.unit)" }
         return number + koreanWord
     }
@@ -333,7 +359,7 @@ struct MiniCoachDataBinder {
     private func displayName(for kind: MetricKind, language: AppLanguage) -> String {
         switch language {
         case .en: englishName(for: kind)
-        case .de, .nl, .ko, .es: kind.displayName
+        case .de, .nl, .ko, .es, .ru, .zhHans: kind.displayName
         }
     }
 
@@ -415,6 +441,7 @@ struct MiniCoachDataBinder {
         case .sleepEfficiency: "sleep efficiency"
         case .sleepConsistency: "sleep consistency"
         case .sleepNeed: "sleep need"
+        case .sleepDebt: "sleep debt"
         case .energyExpenditureKJ: "energy expenditure"
         case .resilience: "resilience"
         case .irregularRhythmNotification: "irregular rhythm notification"

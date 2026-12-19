@@ -367,7 +367,10 @@ public actor APIClient: APIClientProtocol {
     /// next `/api/auth/me` refresh. The closure runs fire-and-forget (the
     /// surfaced `HLError.moduleDisabled(_:)` is the authoritative signal; the
     /// gate mirror is a convenience). The argument is the `meta.module` key.
-    private var onModuleDisabled: (@Sendable (String) async -> Void)?
+    var onModuleDisabled: (@Sendable (String) async -> Void)?
+    /// #240: the module map every request is checked against before it
+    /// goes out (`APIClient+ModuleRoutes.swift`).
+    nonisolated let moduleRoutes: ModuleRouteGate
     /// Server 1.50 — the second-factor hold (`APIClient+MfaEnrollmentHold.swift`).
     var mfaEnrollmentHold = MfaEnrollmentHoldState()
     /// Optional refresh-attempt closure (siehe `05-auth-flows.md §3.1`). Wenn
@@ -406,8 +409,10 @@ public actor APIClient: APIClientProtocol {
         onUnauthorized: (@Sendable () async -> Void)? = nil,
         refreshHandler: (@Sendable () async -> RefreshOutcome)? = nil,
         failureLog: RecentFailureLog = .shared,
-        retryClock: APIRetryClock = .live
+        retryClock: APIRetryClock = .live,
+        moduleRoutes: ModuleRouteGate = ModuleRouteGate()
     ) {
+        self.moduleRoutes = moduleRoutes
         self.failureLog = failureLog
         self.retryClock = retryClock
         self.environment = environment
@@ -416,7 +421,8 @@ public actor APIClient: APIClientProtocol {
         self.onUnauthorized = onUnauthorized
         self.refreshHandler = refreshHandler
 
-        let config = sessionConfiguration
+        // No request reaches the network while the demonstration runs.
+        let config = DemoMode.guarded(sessionConfiguration)
         Self.disableCookies(config)
         config.timeoutIntervalForRequest = 20
         config.timeoutIntervalForResource = 60
@@ -636,7 +642,7 @@ public actor APIClient: APIClientProtocol {
     /// other request and only then surfaces as `.unauthorized`.
     public func streamLines(_ request: APIRequest<Data>) async throws -> AsyncThrowingStream<String, Error> {
         if request.method != .get { invalidateAuthMeSnapshot() }
-        try refuseWhileMfaEnrollmentHeld(path: request.path, method: request.method, body: request.body)
+        try refuseBeforeSending(path: request.path, method: request.method, body: request.body)
         var urlRequest = try buildURLRequest(request)
         let transport: URLSession = if request.failFast {
             authSession
@@ -817,8 +823,9 @@ public actor APIClient: APIClientProtocol {
     // swiftlint:disable:next cyclomatic_complexity
     func execute(_ request: APIRequest<some Any>) async throws -> (Data, HTTPURLResponse) {
         // Server 1.50: nothing goes out that the server refuses until the
-        // account has a second factor (`APIClient+MfaEnrollmentHold`).
-        try refuseWhileMfaEnrollmentHeld(path: request.path, method: request.method, body: request.body)
+        // account has a second factor (`APIClient+MfaEnrollmentHold`), and
+        // nothing for a module that is off (#240).
+        try refuseBeforeSending(path: request.path, method: request.method, body: request.body)
         var urlRequest = try buildURLRequest(request)
         var attempt = 0
         let maxRetries = request.maxRetries
@@ -1538,10 +1545,10 @@ public actor APIClient: APIClientProtocol {
         // gate auto-mirrors OFF and the surface disappears immediately, exactly
         // like every other module. `IllnessRepository.isIllnessDisabled` already
         // recognises both the typed `.moduleDisabled("illness")` and the raw form.
-        if response.statusCode == 403,
-           let meta = envelope?.meta,
-           meta.errorCode == "module.disabled" || meta.errorCode == "illness.disabled",
-           let module = meta.module, !module.isEmpty
+        // #240: the cycle and seizure guards answer with their own codes
+        // (`cycle.disabled` without `meta.module`), read on the same path.
+        if response.statusCode == 403, let meta = envelope?.meta,
+           let module = Self.disabledModule(errorCode: meta.errorCode, module: meta.module)
         {
             if let handler = onModuleDisabled {
                 Task { await handler(module) }

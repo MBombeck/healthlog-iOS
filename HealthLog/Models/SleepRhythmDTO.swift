@@ -89,14 +89,25 @@ public struct SleepDebtDTO: Decodable, Sendable, Equatable {
     public let windowNights: Int
     public let nightsUntilReady: Int
     /// The `MeasurementSource` the figure resolves FROM. `"COMPUTED"` means
-    /// HealthLog's own rolling-balance estimate (the only producer today) —
-    /// the card discloses that so the number is never mistaken for a
-    /// wearable's native debt, which uses a different need model.
+    /// HealthLog's own rolling-balance estimate — the card discloses that so
+    /// the number is never mistaken for a wearable's native debt, which uses a
+    /// different need model. Server 1.50 (#210) can send a device here
+    /// (`"WHOOP"`): then the figure is that device's own debt from its last
+    /// sleep record, `windowNights` is `1`, and the server never sends the
+    /// computed balance beside it.
     public let source: String?
 
     /// `true` when the balance is asserted AND settled at zero.
     public var isCaughtUp: Bool {
         state == .ready && debtMinutes <= 0
+    }
+
+    /// The device whose own debt this is (`"WHOOP"`), or `nil` for
+    /// HealthLog's computed balance. An older server sends no source, which
+    /// was always the computed balance.
+    public var deviceSource: String? {
+        guard let source, !source.isEmpty, source.uppercased() != "COMPUTED" else { return nil }
+        return source
     }
 
     private enum CodingKeys: String, CodingKey {

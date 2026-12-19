@@ -142,15 +142,42 @@ public final class SeizuresStore {
     public private(set) var lastRecorded: SeizureEventDTO?
     /// The type the quick log offers next: the one of the newest seizure.
     public private(set) var pickedTypeId: String?
+    /// Seizures before the diary's window that "Load more" brought in,
+    /// newest first. The summary stays the server's 90 days.
+    public private(set) var olderEvents: [SeizureEventDTO] = []
+    /// How far back the list reaches, in days: the diary's own 90 at first,
+    /// then 90 more with every "Load more", up to three years.
+    public private(set) var reachDays = SeizuresStore.windowDays
+    public private(set) var isLoadingOlder = false
+    /// An older read held more seizures than the server returns at once.
+    public private(set) var olderTruncated = false
+    /// Seizure ids a link asked for that the server does not know.
+    public private(set) var notFoundIDs: Set<String> = []
+    /// Seizure ids being looked up outside what is loaded.
+    public private(set) var lookingUpIDs: Set<String> = []
+    /// Seizures a link opened that lie outside everything else loaded.
+    private var linked: [String: SeizureEventDTO] = [:]
 
     private let repository: SeizuresRepository
     private let timerStore: SeizureTimerStore
+    private let eventReadOpen: @MainActor () -> Bool
+    private let now: @MainActor () -> Date
     private var generation = 0
 
+    /// The diary's own window, in days.
+    public nonisolated static let windowDays = 90
+
     /// Picks up a timer the app was ended with.
-    init(repository: SeizuresRepository, timerStore: SeizureTimerStore) {
+    init(
+        repository: SeizuresRepository,
+        timerStore: SeizureTimerStore,
+        eventReadOpen: @escaping @MainActor () -> Bool = { ServerFeatureKeys.isOpen(.seizuresEventRead) },
+        now: @escaping @MainActor () -> Date = { Date() }
+    ) {
         self.repository = repository
         self.timerStore = timerStore
+        self.eventReadOpen = eventReadOpen
+        self.now = now
         timer = timerStore.load()
     }
 
@@ -170,6 +197,7 @@ public final class SeizuresStore {
             apply(fresh)
             isDisabled = false
             lastError = nil
+            try await refreshBeyondWindow(started: started)
         } catch {
             guard started == generation else { return }
             applyError(error)
@@ -178,6 +206,43 @@ public final class SeizuresStore {
 
     public var types: [SeizureTypeDTO] {
         diary?.activeTypes ?? []
+    }
+
+    /// The list "Recorded seizures": the diary's window and every older
+    /// seizure loaded since, newest first, each once.
+    public var events: [SeizureEventDTO] {
+        let recent = diary?.events ?? []
+        let known = Set(recent.map(\.id))
+        return recent + olderEvents.filter { !known.contains($0.id) }
+    }
+
+    /// `true` while the list does not yet reach three years back.
+    public var canLoadOlder: Bool {
+        diary != nil && reachDays < SeizuresRepository.maxDiarySpanDays
+    }
+
+    /// Reaches 90 days further back, at most three years in all.
+    public func loadOlder() async {
+        guard canLoadOlder, !isLoadingOlder else { return }
+        let started = generation
+        let next = min(reachDays + Self.windowDays, SeizuresRepository.maxDiarySpanDays)
+        let today = now()
+        // One day of overlap with what is loaded, so no seizure falls between.
+        let to = Self.daysBack(reachDays - 1, from: today)
+        let from = Self.daysBack(next, from: today)
+        isLoadingOlder = true
+        defer { if started == generation { isLoadingOlder = false } }
+        do {
+            let page = try await repository.diary(from: from, to: to)
+            guard started == generation else { return }
+            olderEvents = Self.merged(olderEvents, page.events)
+            olderTruncated = olderTruncated || page.truncated
+            reachDays = next
+            lastError = nil
+        } catch {
+            guard started == generation else { return }
+            applyError(error)
+        }
     }
 
     // MARK: - Quick log
@@ -258,7 +323,33 @@ public final class SeizuresStore {
     }
 
     public func event(id: String) -> SeizureEventDTO? {
-        diary?.events.first { $0.id == id }
+        diary?.events.first { $0.id == id } ?? olderEvents.first { $0.id == id } ?? linked[id]
+    }
+
+    /// Finds a seizure a link opened when it is not loaded: the diary first
+    /// (a cold start), then the server beyond the window (``lookUp(_:near:)``).
+    /// Only when that finds nothing is the id in ``notFoundIDs``.
+    /// `day`: the seizure's day, when the link knows it (calendar, day view).
+    public func resolve(eventID id: String, near day: Date? = nil) async {
+        if diary == nil { await load() }
+        guard diary != nil, event(id: id) == nil, !lookingUpIDs.contains(id) else { return }
+        let started = generation
+        lookingUpIDs.insert(id)
+        defer { if started == generation { lookingUpIDs.remove(id) } }
+        do {
+            let found = try await lookUp(id, near: day)
+            guard started == generation else { return }
+            if let found {
+                linked[id] = found
+                notFoundIDs.remove(id)
+            } else {
+                notFoundIDs.insert(id)
+            }
+            lastError = nil
+        } catch {
+            guard started == generation else { return }
+            applyError(error)
+        }
     }
 
     // MARK: - Rescue doses
@@ -320,6 +411,13 @@ public final class SeizuresStore {
         keep(nil)
         lastRecorded = nil
         pickedTypeId = nil
+        olderEvents = []
+        reachDays = Self.windowDays
+        isLoadingOlder = false
+        olderTruncated = false
+        notFoundIDs = []
+        lookingUpIDs = []
+        linked = [:]
     }
 
     /// Test seam: a diary without a request.
@@ -328,6 +426,60 @@ public final class SeizuresStore {
     }
 
     // MARK: - Private
+
+    /// One seizure outside the loaded window, or `nil` when the server has
+    /// none by that id. With `seizures.event-read` (server 1.50) the single
+    /// read; without it the diary around `day` when the link knows the day,
+    /// then once the last three years.
+    private func lookUp(_ id: String, near day: Date?) async throws -> SeizureEventDTO? {
+        if eventReadOpen() {
+            return try await repository.event(id: id)
+        }
+        if let day {
+            let around = try await repository.diary(from: Self.daysBack(2, from: day), to: Self.daysBack(-2, from: day))
+            if let hit = around.events.first(where: { $0.id == id }) { return hit }
+        }
+        let today = now()
+        let span = try await repository.diary(
+            from: Self.daysBack(SeizuresRepository.maxDiarySpanDays, from: today), to: today
+        )
+        return span.events.first { $0.id == id }
+    }
+
+    /// After a fresh diary: the older seizures and the linked ones again, so
+    /// an edit or a delete shows there too.
+    private func refreshBeyondWindow(started: Int) async throws {
+        if reachDays > Self.windowDays {
+            let today = now()
+            let page = try await repository.diary(
+                from: Self.daysBack(reachDays, from: today), to: Self.daysBack(Self.windowDays - 1, from: today)
+            )
+            guard started == generation else { return }
+            olderEvents = Self.merged([], page.events)
+            olderTruncated = page.truncated
+        }
+        for (id, stored) in linked where diary?.events.contains(where: { $0.id == id }) != true
+            && !olderEvents.contains(where: { $0.id == id })
+        {
+            let fresh = try await lookUp(id, near: SeizureDateFormat.parse(stored.onsetAt))
+            guard started == generation else { return }
+            linked[id] = fresh
+            if fresh == nil { notFoundIDs.insert(id) }
+        }
+    }
+
+    private static func daysBack(_ days: Int, from date: Date) -> Date {
+        date.addingTimeInterval(-Double(days) * 86400)
+    }
+
+    /// Each seizure once, newest first.
+    private static func merged(_ held: [SeizureEventDTO], _ fresh: [SeizureEventDTO]) -> [SeizureEventDTO] {
+        var byID: [String: SeizureEventDTO] = [:]
+        for event in held + fresh {
+            byID[event.id] = event
+        }
+        return byID.values.sorted { ($0.onsetAt, $0.id) > ($1.onsetAt, $1.id) }
+    }
 
     /// Every change of the timer goes to disk with it.
     private func keep(_ state: SeizureTimerState?) {

@@ -108,6 +108,7 @@ private struct ShellSplitView: View {
             ShellSidebarList(layout: layout, selection: $selection)
         } detail: {
             ShellDetailColumn(tab: selection, layout: layout)
+                .hlDemoBanner()
         }
         .navigationSplitViewStyle(.automatic)
         // Only a crossing of the line changes the column, so the person's

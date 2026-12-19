@@ -19,6 +19,7 @@
       "Day strain",
       "Energy expenditure",
       "Exercise minutes",
+      "Extracellular water",
       "FEV1",
       "Falls",
       "Fat mass",
@@ -31,11 +32,14 @@
       "Indoor temperature",
       "Inhaler usage",
       "Insights",
+      "Intracellular water",
       "Measurements",
       "Medications",
       "Menopausal state",
+      "Moderate activity",
       "Mood",
       "Muscle mass",
+      "Nerve response score",
       "Oxygen saturation",
       "PHQ-9 score",
       "Pain",
@@ -51,6 +55,7 @@
       "Running speed",
       "Sleep",
       "Sleep consistency",
+      "Sleep debt",
       "Sleep disturbances",
       "Sleep efficiency",
       "Sleep performance",
@@ -65,6 +70,7 @@
       "Training readiness",
       "Unknown metric",
       "Vascular age",
+      "Vigorous activity",
       "Visceral fat",
       "Walking asymmetry",
       "Walking steadiness",
@@ -125,13 +131,16 @@
       "measurements.shortTypeWho5Score",
       "measurements.shortTypeWorkoutEffortScore",
       "measurements.shortTypeWristTemperature",
+      "measurements.typeSleepQualitySelf",
       "measurements.typeStrainScore",
       "measurements.typeStressScore",
       "measurements.typeVo2Max",
       "more.mentalWellbeing.title",
       "reminders.manage.title",
       "seizures.title",
-      "sources.hub.title"
+      "sources.hub.title",
+      "vaccinations.title",
+      "visits.title"
     ],
     "areaHeader": [
       "About",
@@ -205,7 +214,10 @@
       "sleep.composition.section",
       "sleep.hypnogram.section",
       "sleep.naps.section",
-      "sleep.rhythm.section"
+      "sleep.rhythm.section",
+      "vaccinations.form.note",
+      "visits.field.outcome",
+      "visits.field.reason"
     ],
     "groupHeader": [
       "Context",
@@ -255,6 +267,7 @@
       "cycle.settings.priors.header",
       "cycle.settings.privacy.header",
       "cycle.settings.secondarySymptom.header",
+      "demo.more.title",
       "documents.managed.header",
       "documents.upload.quotaAlmostFull",
       "environment.coverage.section",
@@ -266,7 +279,6 @@
       "familyHistory.add.section.onset",
       "illness.journal.section.active",
       "illness.journal.section.resolved",
-      "imaging.examsHeading",
       "imaging.form.documents",
       "labs.analyte.none",
       "measurement.form.recordedAt.section",
@@ -297,11 +309,14 @@
       "seizures.types.archived",
       "sessions.section.browser",
       "settings.appearance.insightsTabs.section",
+      "settings.dashboard.heroRings.onHome",
       "settings.passkeys.registered",
       "settings.passkeys.web.title",
       "symptoms.field.note",
       "visit.next.notable.title",
-      "visit.next.title"
+      "visit.next.title",
+      "visits.past",
+      "visits.upcoming"
     ],
     "cardTitle": [
       "Notifications from your server",
@@ -421,6 +436,7 @@
       "medications.composition.edit.title",
       "meds.quick.confirm.title",
       "meds.quick.title",
+      "mentalHealth.card.history",
       "mood.tags.manage.title",
       "nutrients.energyBalance.title",
       "nutrients.list.title",
@@ -452,8 +468,10 @@
       "settings.support.title",
       "sharing.unified.title",
       "sleep.hypnogram.title",
+      "sleep.rating.lastNight",
       "symptoms.add",
-      "timeline.title"
+      "timeline.title",
+      "vorsorge.detail.history"
     ]
   },
   "accepted": [
@@ -655,6 +673,14 @@
     },
     {
       "kind": "tabTitle",
+      "key": "Extracellular water",
+      "languages": [
+        "de"
+      ],
+      "reason": "Glossary term (web-glossary.json, server 1.51), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
       "key": "Flights climbed",
       "languages": [
         "nl"
@@ -683,11 +709,48 @@
     },
     {
       "kind": "tabTitle",
+      "key": "Intracellular water",
+      "languages": [
+        "de"
+      ],
+      "reason": "Glossary term (web-glossary.json, server 1.51), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
       "key": "Menopausal state",
       "languages": [
         "es"
       ],
       "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Moderate activity",
+      "languages": [
+        "es"
+      ],
+      "reason": "Glossary term (web-glossary.json, server 1.51), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Nerve response score",
+      "languages": [
+        "en",
+        "nl",
+        "es"
+      ],
+      "reason": "Glossary term (web-glossary.json, server 1.51), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.typeSleepQualitySelf",
+      "languages": [
+        "de",
+        "en",
+        "nl",
+        "es"
+      ],
+      "reason": "Glossary name of metric.sleepQualitySelf (server 1.51, #236); its short form (measurements.shortTypeSleepQualitySelf) comes with the app's glossary copy of release/v1.51.0, which is still pinned at v1.50.0"
     },
     {
       "kind": "tabTitle",
@@ -810,6 +873,14 @@
         "es"
       ],
       "reason": "web parity, shared metric name"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Vigorous activity",
+      "languages": [
+        "nl"
+      ],
+      "reason": "Glossary term (web-glossary.json, server 1.51), binding for app and web; no shorter form allowed"
     },
     {
       "kind": "tabTitle",

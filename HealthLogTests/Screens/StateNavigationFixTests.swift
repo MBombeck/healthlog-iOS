@@ -9,11 +9,13 @@ struct StateNavigationFixTests {
     @Test("Z4: a pushed seizure page loads, fails or says missing, never stays blank")
     func seizureDetailPhases() {
         typealias Screen = SeizureEventDetailScreen
-        #expect(Screen.phase(hasEvent: false, diaryLoaded: false, isLoading: false, hasError: false) == .loading)
-        #expect(Screen.phase(hasEvent: false, diaryLoaded: false, isLoading: true, hasError: false) == .loading)
-        #expect(Screen.phase(hasEvent: false, diaryLoaded: false, isLoading: false, hasError: true) == .failed)
-        #expect(Screen.phase(hasEvent: false, diaryLoaded: true, isLoading: false, hasError: false) == .missing)
-        #expect(Screen.phase(hasEvent: true, diaryLoaded: true, isLoading: true, hasError: true) == .shown)
+        #expect(Screen.phase(hasEvent: false, diaryLoaded: false, isLoading: false, hasError: false, notFound: false) == .loading)
+        #expect(Screen.phase(hasEvent: false, diaryLoaded: false, isLoading: true, hasError: false, notFound: false) == .loading)
+        #expect(Screen.phase(hasEvent: false, diaryLoaded: false, isLoading: false, hasError: true, notFound: false) == .failed)
+        #expect(Screen.phase(hasEvent: false, diaryLoaded: true, isLoading: false, hasError: false, notFound: true) == .missing)
+        // Not in the window is not "not found" yet: the store still looks beyond it.
+        #expect(Screen.phase(hasEvent: false, diaryLoaded: true, isLoading: false, hasError: false, notFound: false) == .loading)
+        #expect(Screen.phase(hasEvent: true, diaryLoaded: true, isLoading: true, hasError: true, notFound: true) == .shown)
     }
 
     @Test("Z5: switching inactive allergies off filters the loaded list, the records stay")

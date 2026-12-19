@@ -180,16 +180,21 @@ struct SWRCacheUpdatePathTests {
         }
         #expect(dashboard == FixtureSummary(day: "2026-08-24", score: 71, entries: 3))
 
+        // The one deliberate drift: `.measurementAvailability` moved to a
+        // `v2` raw key when the recovery family started reading the same row
+        // (#204), so a row b267 wrote without `latest` / `recoveryEmpty`
+        // is a structural miss, never served as an empty recovery page. The
+        // row is still in the store under its old hash; the next read
+        // replaces it.
         let availability = await Self.firstPaint(
             .measurementAvailability,
             as: FixtureAvailability.self,
             from: store.cache
         ) { FixtureAvailability(kinds: []) }
-        guard case let .cached(kinds, _)? = availability else {
-            Issue.record("measurementAvailability did not read back: \(String(describing: availability))")
-            return
+        if case .cached? = availability {
+            Issue.record("b267's measurementAvailability row was served under the v2 key")
         }
-        #expect(kinds == FixtureAvailability(kinds: ["weight", "pulse", "mood"]))
+        #expect(CacheKey.measurementAvailability.canonicalString == "measurementAvailability.v2")
     }
 
     @Test("Beide Date-Zweige des geteilten Decoders überleben den Update-Pfad")

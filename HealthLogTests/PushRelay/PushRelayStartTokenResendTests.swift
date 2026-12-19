@@ -44,7 +44,9 @@ extension PushRelayStoreTests {
         _ = fields(store)
         #expect(fields(store).liveActivityStart == nil)
 
-        // The relay did not take the consent: it is due again, the token rides along.
+        // The relay did not take the consent: after the pause it is due
+        // again (#241), the token rides along.
+        clockBox.now = clockBox.now.addingTimeInterval(PushRelayStore.liveActivityConsentRetryPause)
         await store.apply(liveActivityOffered())
         let withConsent = fields(store)
         #expect(withConsent.liveActivityConsent != nil)

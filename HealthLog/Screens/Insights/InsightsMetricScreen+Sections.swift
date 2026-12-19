@@ -42,7 +42,11 @@ extension InsightsMetricScreen {
     private var metricHeaderActions: HLTabHeaderActions {
         var items: [HLTabHeaderAction] = [
             .info(
-                InsightsMetricInfo.content(for: kind, showsCorrelation: correlationPanel != nil),
+                InsightsMetricInfo.content(
+                    for: kind,
+                    showsCorrelation: correlationPanel != nil,
+                    sleepDebtDevice: sleepDebtDevice
+                ),
                 identifier: "insights.metric.info.\(kind.rawValue)"
             )
         ]
@@ -286,7 +290,7 @@ extension InsightsMetricScreen {
     var sleepDerivedBlock: some View {
         if kind == .sleep {
             // The composition chart follows the page's period control.
-            SleepInsightsBlock(rangeDays: store.range.rawValue)
+            SleepInsightsBlock(rangeDays: store.range.rawValue) { sleepDebtDevice = $0 }
         }
     }
 
@@ -443,7 +447,10 @@ extension InsightsMetricScreen {
     /// The resting-pulse band (server type `PULSE`) lands on the resting heart
     /// rate page, never next to raw pulse.
     var statusTargetItem: InsightsTargetsResponseDTO.TargetItem? {
-        guard let type = MetricChartMath.bandTargetType(for: kind) else { return nil }
+        // BMI has no band of its own to edit, but its row carries the server's
+        // BMI (HealthLog#1976).
+        let type = kind == .bmi ? InsightsMetricStatusDescriptor.bmiTargetType : MetricChartMath.bandTargetType(for: kind)
+        guard let type else { return nil }
         return insightsTargetsStore.target(forType: type)
     }
 

@@ -81,6 +81,18 @@ public struct ModuleStateMirror: @unchecked Sendable {
     public func clear() {
         defaults?.removeObject(forKey: Self.defaultsKey)
     }
+
+    /// The map a fresh process gates its requests with until `/api/auth/me`
+    /// answers (``ModuleRouteGate``, #240): the stored record's. `nil`
+    /// (all on) under XCTest, where the shared App Group holds whatever an
+    /// earlier test left there.
+    public static func launchModules(
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        mirror: ModuleStateMirror = ModuleStateMirror()
+    ) -> [String: Bool]? {
+        guard environment["XCTestConfigurationFilePath"] == nil else { return nil }
+        return mirror.read()?.modules
+    }
 }
 
 /// Which widget belongs to which module, and what it says while that module

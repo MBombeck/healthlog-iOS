@@ -337,44 +337,87 @@ struct InsightsMetricStatusCardTests {
         #expect(!pulseLabel.contains(". ."), "An absent slot leaves no empty clause behind.")
         #expect(pulseLabel.hasPrefix(pulse.title), "The summary still opens with the metric.")
     }
+}
 
-    // MARK: - BMI path (honest: WEIGHT summary must NOT be mislabeled)
-
-    @Test("BMI uses the server BMI value, never the WEIGHT summary average")
-    func bmiUsesBmiValueNotWeightSummary() {
-        // The digest carries a WEIGHT summary (BMI's availabilitySummaryKey) with
-        // a weight average of 78.5 — that must NEVER surface as the BMI headline.
+/// HealthLog#1976 — the BMI card reads the server's `BMI` targets row, the way
+/// weight reads its own: its 30-day mean under "30-day average", its WHO chip.
+@Suite("Insights BMI status card reads the targets row")
+struct InsightsMetricStatusBMITests {
+    @Test("BMI headline is the targets row's average30, never digest.bmi, the latest or the WEIGHT mean")
+    func bmiHeadlineIsTheServerMean() {
         let digest = ComprehensiveDigest(
             summaries: ["WEIGHT": MetricSummary(avg30: 78.5)],
-            bmi: 24.2,
-            bmiClassification: .normal
+            bmi: 17.9,
+            bmiClassification: .underweight
         )
         let descriptor = InsightsMetricStatusDescriptor.build(
             kind: .bmi,
             digest: digest,
-            target: nil,
-            latestValue: nil
+            target: Self.bmiRow(current: 18.4, average30: 18.2, category: "Underweight"),
+            latestValue: 17.9
         )
-        // Locale-agnostic: compare against the SAME formatter the card uses, so
-        // the assertion holds whether the runner is en (24.2) or de (24,2).
-        let expected = 24.2.formatted(.number.precision(.fractionLength(1)))
-        let weightAvg = 78.5.formatted(.number.precision(.fractionLength(1)))
-        #expect(descriptor.headlineValue == expected, "BMI headline is the BMI value, not the weight average.")
-        #expect(descriptor.headlineValue != weightAvg, "The WEIGHT summary average must NOT be shown as a BMI mean.")
-        #expect(descriptor.chipLabel != nil, "BMI shows its WHO classification chip.")
+        // Locale-agnostic: the SAME formatter the card uses (en 18.2, de 18,2).
+        let fmt = { (value: Double) in value.formatted(.number.precision(.fractionLength(1))) }
+        #expect(descriptor.headlineValue == fmt(18.2), "Under \"30-day average\" stands the server's 30-day mean.")
+        #expect(descriptor.headlineValue != fmt(17.9), "digest.bmi is a latest value, not a mean.")
+        #expect(descriptor.headlineValue != fmt(78.5), "The WEIGHT mean is no BMI.")
+        #expect(descriptor.chipLabel != nil, "The row's WHO classification is the chip.")
     }
 
-    @Test("BMI with no server BMI value falls back to the latest BMI reading, not WEIGHT")
-    func bmiFallsBackToLatest() {
-        let digest = ComprehensiveDigest(summaries: ["WEIGHT": MetricSummary(avg30: 78.5)])
+    @Test("BMI without a targets row shows no headline: a latest value is not a 30-day mean")
+    func bmiWithoutRowHasNoHeadline() {
         let descriptor = InsightsMetricStatusDescriptor.build(
             kind: .bmi,
-            digest: digest,
+            digest: ComprehensiveDigest(bmi: 23.7, bmiClassification: .normal),
             target: nil,
             latestValue: 23.7
         )
-        let expected = 23.7.formatted(.number.precision(.fractionLength(1)))
-        #expect(descriptor.headlineValue == expected, "BMI falls back to the latest BMI reading.")
+        #expect(descriptor.headlineValue == nil)
+        #expect(descriptor.chipLabel != nil, "Without a row the digest's chip still stands in.")
+    }
+
+    @Test("BMI row without a classification (a child's record) shows no WHO chip, whatever the digest says")
+    func bmiChildRecordHasNoChip() {
+        let descriptor = InsightsMetricStatusDescriptor.build(
+            kind: .bmi,
+            digest: ComprehensiveDigest(bmi: 17.0, bmiClassification: .underweight),
+            target: Self.bmiRow(current: 17.0, average30: 17.1, category: nil),
+            latestValue: nil
+        )
+        #expect(descriptor.chipLabel == nil)
+        #expect(descriptor.targetBandCaption == nil)
+        #expect(descriptor.headlineValue != nil)
+    }
+
+    @Test("the targets row's category token maps onto the WHO classification", arguments: [
+        ("Underweight", BMIClassification.underweight), ("Normal", .normal), ("Overweight", .overweight),
+        ("Obesity Grade I", .obeseGradeI), ("Obesity Grade II", .obeseGradeII), ("Obesity Grade III", .obeseGradeIII),
+        ("Something new", .unknown)
+    ])
+    func bmiRowCategoryMaps(token: String, expected: BMIClassification) {
+        #expect(BMIClassification.normalise(token) == expected)
+    }
+
+    static func bmiRow(current: Double?, average30: Double?, category: String?) -> InsightsTargetsResponseDTO.TargetItem {
+        InsightsTargetsResponseDTO.TargetItem(
+            type: "BMI",
+            label: "BMI",
+            current: current,
+            average30: average30,
+            trend: .stable,
+            unit: "kg/m²",
+            range: category == nil ? nil : .init(min: 18.5, max: 24.9),
+            classification: category.map { .init(category: $0, color: "var(--warning)") },
+            source: "WHO",
+            daysInRange7d: 0,
+            daysLogged7d: 3,
+            daysInRange30d: 0,
+            daysLogged30d: 12,
+            lastMetGoalAt: nil,
+            streakDays: 0,
+            insufficientData: false,
+            consistency7d: []
+        )
     }
 }
 

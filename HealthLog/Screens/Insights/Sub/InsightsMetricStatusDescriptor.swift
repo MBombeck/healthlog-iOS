@@ -11,10 +11,11 @@ import Foundation
 ///     digest's BP fields (`bpClassification`, `bpPctInTarget`, `bpTargets`,
 ///     `summaries["BLOOD_PRESSURE_SYS"/"…DIA"]`). The ESH guideline caption is
 ///     attached.
-///   • **BMI** — WHO classification chip from `digest.bmiClassification`, value
-///     from `digest.bmi` (BMI's summary key is `WEIGHT`, a *weight* average, so
-///     we MUST NOT surface `summaries["WEIGHT"].avg30` as a BMI mean — the BMI
-///     headline is the latest computed BMI only). No in-target pct / band today.
+///   • **BMI** — the server's `BMI` targets row (HealthLog#1976): the headline
+///     is its `average30` (weight's 30-day mean over the profile height
+///     squared), the WHO chip its `classification`. Never `digest.bmi` (a
+///     latest value) and never a stored `BODY_MASS_INDEX` row. No in-target
+///     pct / band today.
 ///   • **every other metric** — value from the server's 30-day mean
 ///     (`summaries[key].avg30` of the digest, else of the summaries slice),
 ///     chip + Zielband + in-target pct from the **targets payload**
@@ -35,8 +36,8 @@ enum InsightsMetricStatusDescriptor {
     ///   - kind: the metric whose page is rendering.
     ///   - digest: the `GET /api/insights/comprehensive` envelope (or `nil`).
     ///   - target: the matching `GET /api/insights/targets` row (or `nil`).
-    ///   - latestValue: the latest charted reading (BMI's headline fallback
-    ///     only; a generic metric never shows it as its 30-day average).
+    ///   - latestValue: the latest charted reading. No card shows it as its
+    ///     30-day average; kept for callers that pass it.
     ///   - sparklineValues: the chronological chart values (`store.chartPoints`)
     ///     used to draw the target-less **Verlauf** for non-targeted kinds
     ///     (v0.14.4 D1). `nil`/<2 points → no sparkline. BP keeps its full anatomy
@@ -60,7 +61,12 @@ enum InsightsMetricStatusDescriptor {
         case .bloodPressure:
             buildBloodPressure(kind: kind, digest: digest)
         case .bmi:
-            buildBMI(kind: kind, digest: digest, latestValue: latestValue, sparklineValues: sparklineValues)
+            buildBMI(
+                kind: kind,
+                digest: digest,
+                target: target.flatMap { $0.type == bmiTargetType ? $0 : nil },
+                sparklineValues: sparklineValues
+            )
         default:
             buildGeneric(
                 kind: kind,
@@ -192,18 +198,33 @@ enum InsightsMetricStatusDescriptor {
 
     // MARK: - BMI (WHO)
 
+    /// The `/api/insights/targets` row type that carries the server's BMI.
+    static let bmiTargetType = "BMI"
+
+    /// HealthLog#1976 — BMI reads like weight. The card sits under "30-day
+    /// average", so its headline is the server's 30-day BMI mean
+    /// (`targets[BMI].average30`, weight's 30-day mean over the profile height
+    /// squared) and nothing else. It used to show `digest.bmi`, the latest
+    /// value, under that heading. Without the row (no height on the profile,
+    /// a server without the targets route) there is no headline.
+    ///
+    /// The WHO chip is the row's `classification` (from `current`); the row
+    /// leaves it out for a child's record and so does the card. Only without
+    /// any row does the digest's classification stand in, as before.
     private static func buildBMI(
         kind: MetricKind,
         digest: ComprehensiveDigest?,
-        latestValue: Double?,
+        target: InsightsTargetsResponseDTO.TargetItem?,
         sparklineValues: [Double]?
     ) -> InsightsMetricStatusCard.Descriptor {
-        // BMI's summary key is `WEIGHT`; surfacing that avg as a BMI mean would
-        // be a lie. The honest BMI headline is the server-computed BMI value
-        // (`digest.bmi`), falling back to the latest charted BMI reading.
-        let value = digest?.bmi ?? latestValue
-        let headline = value.map { HLValueFormat.number($0, fractionDigits: 1 ... 1) }
-        let classification = digest?.bmiClassification
+        let headline = target?.average30
+            .flatMap { $0.isFinite ? $0 : nil }
+            .map { HLValueFormat.number($0, fractionDigits: 1 ... 1) }
+        let classification: BMIClassification? = if let target {
+            target.classification.map { BMIClassification.normalise($0.category) }
+        } else {
+            digest?.bmiClassification
+        }
         return InsightsMetricStatusCard.Descriptor(
             title: kind.displayName,
             // 1.4.1 — the BMI chip and its band hint are WHO 2000 bands. BP has

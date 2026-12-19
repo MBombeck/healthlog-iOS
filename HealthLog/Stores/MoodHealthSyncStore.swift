@@ -35,6 +35,9 @@ public final class MoodHealthSyncStore {
     private let moodRepo: MoodRepository
     private let keychain: KeychainStoring
     private let defaults: UserDefaults
+    /// The switch per account, so the same account finds it again after a
+    /// sign-out (#1741).
+    @ObservationIgnored private let memory: HealthSyncSwitchMemory
 
     static let prefKey = "hl.mood.syncWithAppleHealth"
 
@@ -48,13 +51,18 @@ public final class MoodHealthSyncStore {
         self.moodRepo = moodRepo
         self.keychain = keychain
         self.defaults = defaults
+        memory = HealthSyncSwitchMemory(prefKey: Self.prefKey, defaults: defaults, keychain: keychain)
         enabled = defaults.bool(forKey: Self.prefKey)
     }
 
     /// Restore the importer on launch when the toggle is already on (the
     /// observer doesn't survive process death). Cheap no-op when off.
     public func activateIfEnabled() async {
-        guard enabled, let healthKit else { return }
+        guard enabled else { return }
+        // Update path: a switch turned on before the memory existed is
+        // recorded for its account at the first launch that sees it.
+        memory.remember(true)
+        guard let healthKit else { return }
         await healthKit.startMoodImport(repo: moodRepo, userID: userID())
     }
 
@@ -87,10 +95,12 @@ public final class MoodHealthSyncStore {
             }
             enabled = true
             defaults.set(true, forKey: Self.prefKey)
+            memory.remember(true)
             await healthKit?.startMoodImport(repo: moodRepo, userID: userID())
         } else {
             enabled = false
             defaults.set(false, forKey: Self.prefKey)
+            memory.remember(false)
             await healthKit?.stopMoodImport()
         }
     }
@@ -111,7 +121,23 @@ public final class MoodHealthSyncStore {
         guard !enabled else { return }
         enabled = true
         defaults.set(true, forKey: Self.prefKey)
+        memory.remember(true)
         await healthKit?.startMoodImport(repo: moodRepo, userID: userID())
+    }
+
+    /// A sign-in of the account that had the switch on turns it back on
+    /// (#1741). No permission question: the grant was given before and
+    /// outlives the sign-out. Another account finds nothing and stays off.
+    public func restoreRememberedChoice() async {
+        guard !enabled, memory.recallsOn() else { return }
+        enabled = true
+        defaults.set(true, forKey: Self.prefKey)
+        await healthKit?.startMoodImport(repo: moodRepo, userID: userID())
+    }
+
+    /// Account deletion: the switch is forgotten with the account.
+    public func forgetRememberedChoice() {
+        memory.forgetLeavingAccount()
     }
 
     /// Reset Apple-Health mood sync on logout / user-change.
@@ -125,6 +151,8 @@ public final class MoodHealthSyncStore {
     /// forced off (no auto-activation until an explicit re-opt-in) and the
     /// just-logged-out user's anchor is cleared so re-enabling never silently
     /// sweeps the full history.
+    /// The per-account memory stays (#1741): the same account gets the
+    /// switch back at its next sign-in, through ``restoreRememberedChoice()``.
     public func deactivateOnLogout() async {
         await healthKit?.resetMoodImport()
         enabled = false

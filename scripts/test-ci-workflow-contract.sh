@@ -229,7 +229,7 @@ check_workflow() {
       locale = "-testLanguage de -testRegion DE"
       build_for_testing = "#{gate} -- build-for-testing #{debug} -enableCodeCoverage YES"
       unit_gate = "#{gate} --result-label unit -- test-without-building #{debug} #{locale} -enableCodeCoverage YES -only-testing:HealthLogTests"
-      ui_classes = ["AuthJourneyUITest", "LoginBounceUITests", "WebLoginJourneyUITest"].map { |name| "-only-testing:HealthLogUITests/#{name}" }.join(" ")
+      ui_classes = ["AuthJourneyUITest", "LoginBounceUITests", "WebLoginJourneyUITest", "DemoModeReviewerPathUITest"].map { |name| "-only-testing:HealthLogUITests/#{name}" }.join(" ")
       ui_gate = "#{gate} --result-label ui -- test-without-building #{debug} #{locale} -retry-tests-on-failure -test-iterations 2 #{ui_classes}"
       [build_for_testing, unit_gate, ui_gate].each do |command|
         count = run_lines.count(command)

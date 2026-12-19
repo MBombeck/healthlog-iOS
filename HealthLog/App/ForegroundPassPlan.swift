@@ -69,7 +69,8 @@ enum ForegroundPassPlan {
         [.outboxDrain],
         [.insightsWarm],
         [.swrCacheSweep],
-        [.doctorReportSweep]
+        [.doctorReportSweep],
+        [.relayReceipts]
     ]
 
     /// Whether `shape` runs `later` strictly after `earlier` has finished — that
@@ -233,12 +234,12 @@ enum ForegroundPassPlan {
             // foreground.
             case .badgeRefresh, .moodReminder, .medicationLoad, .moodRevalidate:
                 runsCheapMembers && isAuthenticated
-            case .networkRevalidate, .outboxDrain, .healthKitStats, .dashboardSummary, .insightsWarm:
+            case .networkRevalidate, .outboxDrain, .healthKitStats, .dashboardSummary, .insightsWarm, .relayReceipts:
                 isAuthenticated
             }
         }
 
-        /// The whole adapter table. A dictionary rather than a fifteen-armed
+        /// The whole adapter table. A dictionary rather than a sixteen-armed
         /// switch: the arms carry no logic — the gates are in ``admits(_:)`` —
         /// so a `switch` here would only be a branch count.
         private var adapters: [ForegroundMember: ForegroundWork] {
@@ -257,7 +258,8 @@ enum ForegroundPassPlan {
                 .dashboardSummary: dashboardSummary,
                 .insightsWarm: insightsWarm,
                 .swrCacheSweep: swrCacheSweep,
-                .doctorReportSweep: Builder.doctorReportSweep
+                .doctorReportSweep: Builder.doctorReportSweep,
+                .relayReceipts: relayReceipts
             ]
         }
 
@@ -442,6 +444,14 @@ enum ForegroundPassPlan {
         /// actor inside the call.
         private var swrCacheSweep: ForegroundWork {
             { [container] _ in await container.sweepSWRCacheOnForeground() }
+        }
+
+        /// #231: an envelope this device opened and the server has not
+        /// heard of yet is reported soon, in a quiet handshake the repository
+        /// owns, so the deadline cannot cancel it. Without such a receipt it
+        /// sends nothing.
+        private var relayReceipts: ForegroundWork {
+            { [container] _ in await container.serverStatsRepos.syncState.startReportingReceipts() }
         }
 
         /// Sweep doctor-report PDF/FHIR residue older than

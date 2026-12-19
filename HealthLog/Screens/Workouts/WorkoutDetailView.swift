@@ -112,13 +112,17 @@ struct WorkoutDetailView: View {
             if let elev = resolved.elevationM, elev > 0 {
                 StatTile(label: "Höhenmeter", value: elev, unit: .meters, icon: "mountain.2.fill")
             }
+            if let strain = Self.strain(performance: resolved.performance, metadata: resolved.metadata) {
+                StatTile(label: "Strain", value: strain, unit: .plain, fractionDigits: 1 ... 1, icon: "bolt.fill")
+            }
         }
     }
 
-    // MARK: - Metadata section (W-B182 — WHOOP strain / altitude / quality)
+    // MARK: - Metadata section (W-B182 — WHOOP altitude / quality)
 
     /// WHOOP (and any future provider) metadata the server stores in
-    /// `Workout.metadata`: strain, altitude gain, recording quality. Renders
+    /// `Workout.metadata`: altitude gain, recording quality. The strain
+    /// stands in the figures grid above (``strain(performance:metadata:)``). Renders
     /// only the fields that are present; the whole section disappears when there
     /// is no metadata (Apple Watch workouts typically carry none).
     @ViewBuilder
@@ -128,9 +132,6 @@ struct WorkoutDetailView: View {
                 GridItem(.flexible(), spacing: HLSpace.md),
                 GridItem(.flexible(), spacing: HLSpace.md)
             ], spacing: HLSpace.md) {
-                if let strain = meta.whoopWorkoutStrain, strain > 0 {
-                    StatTile(label: "Strain", value: strain, unit: .plain, fractionDigits: 1 ... 1, icon: "bolt.fill")
-                }
                 if let altitude = meta.altitudeGainMeter, altitude > 0 {
                     StatTile(label: "Höhenmeter", value: altitude, unit: .meters, icon: "mountain.2.fill")
                 }
@@ -144,7 +145,6 @@ struct WorkoutDetailView: View {
     /// True iff at least one metadata field is worth rendering.
     /// `nonisolated` — pure decode helper, callable off the main actor (tests).
     nonisolated static func hasDisplayableMetadata(_ meta: WorkoutMetadataDTO) -> Bool {
-        if let s = meta.whoopWorkoutStrain, s > 0 { return true }
         if let a = meta.altitudeGainMeter, a > 0 { return true }
         if normalizedPercent(meta.percentRecorded) != nil { return true }
         return false

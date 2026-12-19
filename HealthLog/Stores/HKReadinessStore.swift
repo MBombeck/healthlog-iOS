@@ -196,7 +196,8 @@ public final class HKReadinessStore {
     /// `isConnected` ist dort per Definition `false`, der Banner zeigt den
     /// Deeplink.
     public var shouldShowDashboardBanner: Bool {
-        guard state.shouldShowBanner else { return false }
+        // The demonstration offers no Apple Health connection.
+        guard !DemoMode.isActive, state.shouldShowBanner else { return false }
         // Sync-truth override: if a real HK→server batch has landed (or the
         // user has been through the sheet and didn't decline), treat them as
         // connected and suppress the banner — the write-auth proxy lies for
@@ -262,7 +263,7 @@ public final class HKReadinessStore {
             // Snapshot der Status pro Write-Type. Read-Types würden immer
             // `.notDetermined` zurückgeben (Apple-Privacy) — daher useless als
             // Signal.
-            let statuses = service.authorizationStatuses(for: service.defaultWriteTypes())
+            let statuses = await Self.readWriteStatuses(of: service)
             writeAuthorizationStatuses = statuses
             // Bestehende Installationen ohne Marker: Er heilt sich aus Belegen,
             // die zu DIESEM Konto gehören (Sync, Anker, Marker unter
@@ -282,6 +283,24 @@ public final class HKReadinessStore {
             writeAuthorizationStatuses = [:]
         #endif
     }
+
+    #if canImport(HealthKit)
+        /// The write statuses, read on ``HealthKitBlockingRead``'s queue.
+        /// `HKHealthStore.authorizationStatus(for:)` is synchronous XPC to
+        /// `healthd`; while `healthd` is still starting (a freshly booted
+        /// device or simulator) each call waits, for minutes under load. On
+        /// this `@MainActor` store the read froze the UI; moved to the
+        /// cooperative pool, three concurrent refreshes took most of its
+        /// threads and the sign-out stalled (1.7.1 candidate,
+        /// AuthJourneyUITest). The store only awaits the answer.
+        nonisolated static func readWriteStatuses(
+            of service: any HealthKitServiceProtocol
+        ) async -> [String: AuthStatus] {
+            await HealthKitBlockingRead.run {
+                service.authorizationStatuses(for: service.defaultWriteTypes())
+            }
+        }
+    #endif
 
     /// Pure State-Computation — als `static` extrahiert damit Tests sie ohne
     /// echten HKHealthStore aufrufen können. `nonisolated` damit der Test ohne
@@ -357,7 +376,7 @@ public final class HKReadinessStore {
             // Fortschritt aus (`.unknown` → `.partiallyGranted`), obwohl
             // HealthKit gar nichts geändert hatte, und die No-Op-Erkennung
             // schwieg. Der Status-Vergleich kennt diese Buchführung nicht.
-            let statusesBeforeRequest = service.authorizationStatuses(for: service.defaultWriteTypes())
+            let statusesBeforeRequest = await Self.readWriteStatuses(of: service)
 
             do {
                 let sheet = firstSheetTypes(for: service)
@@ -809,7 +828,9 @@ extension BackgroundSyncCoordinator: BackgroundSyncCoordinatorProtocol {}
         ///
         /// `nonisolated` — gleiches Pattern wie `authorizationStatus(for:)`:
         /// `HKHealthStore.authorizationStatus(for:)` ist von Apple als
-        /// thread-safe dokumentiert, kein Actor-Hop nötig.
+        /// thread-safe dokumentiert, kein Actor-Hop nötig. Aber synchrones
+        /// XPC zu `healthd`: nie vom Main-Thread aufrufen, siehe
+        /// ``HKReadinessStore/readWriteStatuses(of:)``.
         nonisolated func authorizationStatuses(
             for types: Set<HKSampleType>
         ) -> [String: HKReadinessStore.AuthStatus] {

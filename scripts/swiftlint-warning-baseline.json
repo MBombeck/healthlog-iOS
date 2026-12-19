@@ -48,7 +48,7 @@
       "line": 30,
       "character": 8,
       "rule_id": "type_body_length",
-      "reason": "Enum body should span 350 lines or less excluding comments and whitespace: currently spans 399 lines",
+      "reason": "Enum body should span 350 lines or less excluding comments and whitespace: currently spans 403 lines",
       "severity": "warning"
     },
     {
@@ -176,7 +176,7 @@
       "line": 74,
       "character": 12,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 83 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 85 lines",
       "severity": "warning"
     },
     {
@@ -237,7 +237,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet+Transcript.swift",
-      "line": 137,
+      "line": 152,
       "character": 25,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -245,7 +245,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet+Transcript.swift",
-      "line": 189,
+      "line": 210,
       "character": 25,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -253,7 +253,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet+Transcript.swift",
-      "line": 238,
+      "line": 259,
       "character": 17,
       "rule_id": "hl_no_material_bar",
       "reason": "Leisten unten sind `hlBottomBar { }` (System-safeAreaBar mit Kante); Flächen im Inhalt sind HLCard.",
@@ -261,7 +261,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 247,
+      "line": 254,
       "character": 37,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -269,7 +269,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 325,
+      "line": 335,
       "character": 25,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -277,7 +277,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 362,
+      "line": 372,
       "character": 13,
       "rule_id": "hl_no_material_bar",
       "reason": "Leisten unten sind `hlBottomBar { }` (System-safeAreaBar mit Kante); Flächen im Inhalt sind HLCard.",
@@ -285,7 +285,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 379,
+      "line": 389,
       "character": 41,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -293,7 +293,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 392,
+      "line": 402,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -301,7 +301,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 393,
+      "line": 403,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -309,7 +309,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 410,
+      "line": 420,
       "character": 41,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -317,7 +317,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 414,
+      "line": 424,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -325,7 +325,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 415,
+      "line": 425,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -541,7 +541,7 @@
     },
     {
       "file": "HealthLog/Screens/Insights/Sub/SleepStageCompositionCard.swift",
-      "line": 127,
+      "line": 116,
       "character": 22,
       "rule_id": "large_tuple",
       "reason": "Tuples should have at most 2 members",
@@ -549,7 +549,7 @@
     },
     {
       "file": "HealthLog/Screens/Labs/BiomarkerEditorSheet.swift",
-      "line": 166,
+      "line": 178,
       "character": 29,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -613,7 +613,7 @@
     },
     {
       "file": "HealthLog/Screens/Medications/EditMedicationSheet.swift",
-      "line": 202,
+      "line": 207,
       "character": 21,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -621,7 +621,7 @@
     },
     {
       "file": "HealthLog/Screens/Medications/EditMedicationSheet.swift",
-      "line": 206,
+      "line": 211,
       "character": 25,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -861,15 +861,55 @@
     },
     {
       "file": "HealthLog/Services/AI/MiniCoachDataBinder.swift",
-      "line": 341,
+      "line": 21,
+      "character": 1,
+      "rule_id": "type_body_length",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 361 lines",
+      "severity": "warning"
+    },
+    {
+      "file": "HealthLog/Services/AI/MiniCoachDataBinder.swift",
+      "line": 367,
       "character": 13,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 85 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 86 lines",
+      "severity": "warning"
+    },
+    {
+      "file": "HealthLog/Services/AI/MoodTagExtractionService.swift",
+      "line": 287,
+      "character": 12,
+      "rule_id": "function_body_length",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 61 lines",
+      "severity": "warning"
+    },
+    {
+      "file": "HealthLog/Services/AI/OnDeviceBriefingService.swift",
+      "line": 264,
+      "character": 12,
+      "rule_id": "function_body_length",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 71 lines",
+      "severity": "warning"
+    },
+    {
+      "file": "HealthLog/Services/AI/PrivacyFirstPromptBuilder.swift",
+      "line": 302,
+      "character": 32,
+      "rule_id": "function_body_length",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 86 lines",
+      "severity": "warning"
+    },
+    {
+      "file": "HealthLog/Services/AI/TrendObservationsService.swift",
+      "line": 297,
+      "character": 12,
+      "rule_id": "function_body_length",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 62 lines",
       "severity": "warning"
     },
     {
       "file": "HealthLog/Services/APIClient.swift",
-      "line": 818,
+      "line": 824,
       "character": 5,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 86 lines",
@@ -880,12 +920,12 @@
       "line": 24,
       "character": 8,
       "rule_id": "type_body_length",
-      "reason": "Actor body should span 350 lines or less excluding comments and whitespace: currently spans 437 lines",
+      "reason": "Actor body should span 350 lines or less excluding comments and whitespace: currently spans 455 lines",
       "severity": "warning"
     },
     {
       "file": "HealthLog/Services/Devices/DeviceReadingForwarder.swift",
-      "line": 278,
+      "line": 279,
       "character": 13,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 79 lines",
@@ -925,7 +965,7 @@
     },
     {
       "file": "HealthLog/Services/HealthKit/CycleHealthKitWriter.swift",
-      "line": 209,
+      "line": 211,
       "character": 21,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -933,7 +973,7 @@
     },
     {
       "file": "HealthLog/Services/HealthKit/CycleHealthKitWriter.swift",
-      "line": 247,
+      "line": 249,
       "character": 17,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -1040,23 +1080,23 @@
       "line": 41,
       "character": 12,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 79 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 84 lines",
       "severity": "warning"
     },
     {
       "file": "HealthLog/Stores/AppContainer+HealthSyncOrchestrator.swift",
-      "line": 127,
+      "line": 131,
       "character": 12,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 82 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 87 lines",
       "severity": "warning"
     },
     {
       "file": "HealthLog/Stores/AppContainer+Logout.swift",
-      "line": 239,
+      "line": 241,
       "character": 5,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 83 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 88 lines",
       "severity": "warning"
     },
     {
@@ -1105,22 +1145,6 @@
       "character": 14,
       "rule_id": "type_body_length",
       "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 422 lines",
-      "severity": "warning"
-    },
-    {
-      "file": "HealthLog/Stores/DashboardStore+MetricStates.swift",
-      "line": 203,
-      "character": 12,
-      "rule_id": "cyclomatic_complexity",
-      "reason": "Function should have complexity 12 or less; currently complexity is 14",
-      "severity": "warning"
-    },
-    {
-      "file": "HealthLog/Stores/DashboardStore+MetricStates.swift",
-      "line": 203,
-      "character": 12,
-      "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 67 lines",
       "severity": "warning"
     },
     {
@@ -1436,6 +1460,14 @@
       "severity": "warning"
     },
     {
+      "file": "HealthLogTests/Services/AI/OnDeviceLanguageSafetyTests.swift",
+      "line": 29,
+      "character": 1,
+      "rule_id": "type_body_length",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 373 lines",
+      "severity": "warning"
+    },
+    {
       "file": "HealthLogTests/Services/AppleHealthMedicationImporterTestSupport.swift",
       "line": 107,
       "character": 42,
@@ -1456,7 +1488,7 @@
       "line": 20,
       "character": 1,
       "rule_id": "type_body_length",
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 469 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 470 lines",
       "severity": "warning"
     },
     {
@@ -1584,7 +1616,7 @@
       "line": 35,
       "character": 5,
       "rule_id": "type_body_length",
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 466 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 468 lines",
       "severity": "warning"
     },
     {

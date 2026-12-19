@@ -188,6 +188,7 @@ struct MedicationDraftHeuristicTests {
         let all = MedicationDraftHeuristic.doseFormKeywords
             + MedicationDraftHeuristic.dutchDoseFormKeywords
             + MedicationDraftHeuristic.spanishDoseFormKeywords
+            + MedicationDraftHeuristic.russianDoseFormKeywords
         #expect(lexicon.count == all.count)
         #expect(Set(lexicon) == Set(all))
     }

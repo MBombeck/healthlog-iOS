@@ -296,11 +296,12 @@
 
         // MARK: - Category switches
 
-        @Test("the ask card's switches are the web's six categories, in its order")
+        @Test("the ask card's switches are the web's seven categories, in its order")
         func optionalKinds() {
-            // `OPTIONAL_ASK_KINDS` of `src/lib/daily/ask-intents.ts`.
+            // `OPTIONAL_ASK_KINDS` of `src/lib/daily/ask-intents.ts` (1.51).
             #expect(TodayHomeD.optionalAskKinds.map(\.rawValue) == [
-                "dose_window", "preventive_care", "upcoming_visit", "coach_checkin", "sync_issue", "feature_offer"
+                "dose_window", "preventive_care", "upcoming_visit", "coach_checkin", "sync_issue", "feature_offer",
+                "sleep_rating"
             ])
             for kind in TodayHomeD.optionalAskKinds {
                 #expect(!kind.label.isEmpty)

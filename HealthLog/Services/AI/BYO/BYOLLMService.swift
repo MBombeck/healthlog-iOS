@@ -60,7 +60,7 @@ public actor BYOLLMService {
     /// A fresh ephemeral session with **no** cert-pinning delegate — the 3rd-
     /// party provider hosts are not ours to pin (research §4.7).
     public static func makeDefaultSession() -> URLSession {
-        let config = URLSessionConfiguration.ephemeral
+        let config = DemoMode.guarded(URLSessionConfiguration.ephemeral)
         config.httpCookieStorage = nil
         config.urlCache = nil
         config.timeoutIntervalForRequest = 60

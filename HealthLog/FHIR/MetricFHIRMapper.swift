@@ -496,14 +496,16 @@ public enum MetricFHIRMapper {
              .phq9Score, .gad7Score, .who5Score, .sciScore,
              .recoveryScore, .stressScore, .strainScore, .hrvRMSSD,
              .dayStrain, .workoutStrain, .sleepPerformance, .sleepEfficiency,
-             .sleepConsistency, .sleepNeed, .energyExpenditureKJ, .resilience, .exerciseMinutes, .standMinutes, .standHours,
+             .sleepConsistency, .sleepNeed, .sleepDebt, .energyExpenditureKJ, .resilience, .exerciseMinutes, .standMinutes, .standHours,
              .irregularRhythmNotification, .highHeartRateEvent, .lowHeartRateEvent, .mindfulMinutes, .stateOfMindValence, .afibBurden,
              .walkingSteadinessEvent, .breathingDisturbanceEvent, .bodyBattery, .stressLevel, .trainingReadiness, .acuteTrainingLoad,
              .bloodKetones, .basalEnergy, .indoorCO2, .indoorTemperature, .indoorHumidity,
              .insulinDelivery, .peakExpiratoryFlow, .fev1, .fvc, .inhalerUsage, .runningPower, .runningSpeed,
              .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
              .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
-             .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState:
+             .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
+             .extracellularWater, .intracellularWater, .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,
+             .sleepQualitySelf:
             additiveSignalMapping(for: kind)
 
         // Build 7 / item 7.3 — mood is a subjective self-report with no LOINC we
@@ -592,14 +594,16 @@ public enum MetricFHIRMapper {
              // exhaustive + auditable.)
              .recoveryScore, .stressScore, .strainScore, .hrvRMSSD,
              .dayStrain, .workoutStrain, .sleepPerformance, .sleepEfficiency,
-             .sleepConsistency, .sleepNeed, .energyExpenditureKJ, .resilience, .exerciseMinutes, .standMinutes, .standHours,
+             .sleepConsistency, .sleepNeed, .sleepDebt, .energyExpenditureKJ, .resilience, .exerciseMinutes, .standMinutes, .standHours,
              .irregularRhythmNotification, .highHeartRateEvent, .lowHeartRateEvent, .mindfulMinutes, .stateOfMindValence,
              .walkingSteadinessEvent, .breathingDisturbanceEvent, .bodyBattery, .stressLevel, .trainingReadiness, .acuteTrainingLoad,
              .bloodKetones, .basalEnergy, .indoorCO2, .indoorTemperature, .indoorHumidity,
              .insulinDelivery, .peakExpiratoryFlow, .fev1, .fvc, .inhalerUsage, .runningPower, .runningSpeed,
              .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
              .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
-             .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState:
+             .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
+             .extracellularWater, .intracellularWater, .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,
+             .sleepQualitySelf:
             .activity
         // Build 3 / item 3.3 — the four screener SUM scores are
         // patient-reported instruments, the same `survey` bucket `painNRS`

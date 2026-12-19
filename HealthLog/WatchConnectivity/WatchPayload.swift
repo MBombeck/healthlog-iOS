@@ -49,6 +49,25 @@ public enum WatchMeasurementKind: String, Codable, Sendable, Hashable, CaseItera
     public var id: String {
         rawValue
     }
+
+    /// The pulse bounds the phone's `MeasurementRanges` accepts for a typed
+    /// pulse. The optional pulse after a wrist blood-pressure reading uses the
+    /// same bounds, so the watch never sends one the phone would refuse.
+    public static let pulseRange: ClosedRange<Double> = 30 ... 250
+}
+
+/// One measurement the phone writes for a wrist quick-capture.
+public struct WatchMeasurementCapture: Sendable, Equatable {
+    public let kind: WatchMeasurementKind
+    public let value: Double
+    /// The BP diastolic, `nil` for scalar kinds.
+    public let secondary: Double?
+
+    public init(kind: WatchMeasurementKind, value: Double, secondary: Double? = nil) {
+        self.kind = kind
+        self.value = value
+        self.secondary = secondary
+    }
 }
 
 /// **The unit the wrist enters glucose in: the account's.** Raw values
@@ -515,7 +534,26 @@ public enum WatchActionKind: Codable, Sendable, Equatable {
     /// bridges `kind` onto `MetricKind` and funnels the value into the SAME
     /// `MeasurementsStore` capture path the app's `MeasureSheet` uses (server
     /// write + Outbox + HK mirror) — no parallel write path.
-    case logMeasurement(kind: WatchMeasurementKind, value: Double, secondary: Double?, at: Date)
+    ///
+    /// `pulse` (#51) is the optional pulse typed after a blood-pressure
+    /// reading. The phone files it the way the web and the phone do: a PULSE
+    /// row of its own with the reading's time, which the server treats as the
+    /// cuff's pulse of that reading. `nil` everywhere else and from an older
+    /// watch build (the key is simply absent).
+    case logMeasurement(kind: WatchMeasurementKind, value: Double, secondary: Double?, at: Date, pulse: Double? = nil)
+
+    /// The writes a measurement action asks for, the reading first. A blood
+    /// pressure with a pulse inside ``WatchMeasurementKind/pulseRange`` adds a
+    /// pulse capture; a pulse on any other kind, or out of range, is dropped.
+    /// Empty for the non-measurement kinds.
+    public var measurementCaptures: [WatchMeasurementCapture] {
+        guard case let .logMeasurement(kind, value, secondary, _, pulse) = self else { return [] }
+        var captures = [WatchMeasurementCapture(kind: kind, value: value, secondary: secondary)]
+        if kind == .bloodPressure, let pulse, WatchMeasurementKind.pulseRange.contains(pulse) {
+            captures.append(WatchMeasurementCapture(kind: .pulse, value: pulse))
+        }
+        return captures
+    }
 }
 
 /// An action the watch asks the phone to perform. Encoded into a durable
@@ -561,7 +599,7 @@ public struct WatchAction: Codable, Sendable, Equatable, Identifiable {
     /// When the wrist was tapped, whatever the transport took to deliver it.
     public var tappedAt: Date {
         switch kind {
-        case let .markIntake(_, _, at), let .logMood(_, at), let .logMeasurement(_, _, _, at): at
+        case let .markIntake(_, _, at), let .logMood(_, at), let .logMeasurement(_, _, _, at, _): at
         }
     }
 
@@ -577,9 +615,9 @@ public struct WatchAction: Codable, Sendable, Equatable, Identifiable {
 
     /// Convenience: a quick-capture measurement action with a fresh id.
     public static func logMeasurement(
-        kind: WatchMeasurementKind, value: Double, secondary: Double? = nil, at: Date
+        kind: WatchMeasurementKind, value: Double, secondary: Double? = nil, at: Date, pulse: Double? = nil
     ) -> WatchAction {
-        WatchAction(kind: .logMeasurement(kind: kind, value: value, secondary: secondary, at: at))
+        WatchAction(kind: .logMeasurement(kind: kind, value: value, secondary: secondary, at: at, pulse: pulse))
     }
 }
 
@@ -594,6 +632,15 @@ public enum WatchAckOutcome: String, Codable, Sendable, Equatable {
     /// The phone couldn't accept the write at all (e.g. not signed in) — show
     /// "Couldn't save."
     case failed
+
+    /// #51 — the wrist's answer for a reading plus its optional pulse. The
+    /// reading decides: failed stays failed and a queued pulse turns a saved
+    /// reading into "will sync". A failed pulse leaves the reading's answer,
+    /// because a retry would write the landed reading a second time.
+    public static func combined(reading: WatchAckOutcome, pulse: WatchAckOutcome?) -> WatchAckOutcome {
+        guard reading != .failed, let pulse else { return reading }
+        return pulse == .queued ? .queued : reading
+    }
 }
 
 /// A tiny phone→watch acknowledgement for one action `id`. Durable

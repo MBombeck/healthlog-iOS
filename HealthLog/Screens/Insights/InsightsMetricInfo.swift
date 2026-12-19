@@ -11,9 +11,13 @@ import Foundation
 /// A section only appears for a card the page can actually show: the
 /// correlation card needs its pairing.
 enum InsightsMetricInfo {
+    /// `sleepDebtDevice`: the device whose own sleep debt the sleep page
+    /// shows (``SleepDebtDTO/deviceSource``); the computed balance's
+    /// explanation then stays out, as on the web card (#210).
     static func content(
         for kind: MetricKind,
-        showsCorrelation: Bool
+        showsCorrelation: Bool,
+        sleepDebtDevice: String? = nil
     ) -> HLInfoContent {
         HLInfoContent(
             title: kind.displayName,
@@ -21,7 +25,7 @@ enum InsightsMetricInfo {
             about: about(for: kind),
             // The explainer's typical ranges rest on these references.
             topic: HLSourcesLink.isRenderable(.metric(kind)) ? .metric(kind) : nil,
-            sections: sections(for: kind, showsCorrelation: showsCorrelation),
+            sections: sections(for: kind, showsCorrelation: showsCorrelation, sleepDebtDevice: sleepDebtDevice),
             // RMSSD is a way of measuring HRV: it reads the HRV guide.
             learnMoreConcept: kind == .hrvRMSSD ? MetricKind.hrv.rawValue : kind.rawValue
         )
@@ -43,7 +47,8 @@ enum InsightsMetricInfo {
 
     private static func sections(
         for kind: MetricKind,
-        showsCorrelation: Bool
+        showsCorrelation: Bool,
+        sleepDebtDevice: String?
     ) -> [HLInfoContent.Section] {
         var sections: [HLInfoContent.Section?] = []
         switch kind {
@@ -62,10 +67,14 @@ enum InsightsMetricInfo {
                 lead: String(localized: "insights.intraday.caption")
             ))
         case .sleep:
-            sections.append(HLInfoContent.Section(
-                title: String(localized: "sleep.debt.title"),
-                paragraphs: [String(localized: "sleep.debt.computedInfo")]
-            ))
+            // The computed balance's explanation; a device's own debt is
+            // not HealthLog's estimate, so the section stays out.
+            if sleepDebtDevice == nil {
+                sections.append(HLInfoContent.Section(
+                    title: String(localized: "sleep.debt.title"),
+                    paragraphs: [String(localized: "sleep.debt.computedInfo")]
+                ))
+            }
             sections.append(HLInfoContent.Section(
                 title: String(localized: "sleep.chronotype.title"),
                 paragraphs: [String(localized: "sleep.chronotype.info")]

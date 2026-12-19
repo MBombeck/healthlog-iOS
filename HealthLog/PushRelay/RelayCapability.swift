@@ -82,6 +82,9 @@ public struct RelayCapability: Sendable, Equatable {
         /// Only an explicit `envelope: null` turns envelope mode off; a block
         /// without the key says nothing.
         public var reportsEnvelope: Bool = false
+        /// #223: the block named `relayState` at all. A block without it
+        /// says nothing about the binding, so nothing is bound again for it.
+        public var reportsRelayState: Bool = false
         /// **#196 (server 1.50, `push.live-activity-token-state`).**
         /// `liveActivityStartToken`: the server holds a push-to-start token
         /// for this row that the relay still takes. `nil` when the block does
@@ -129,7 +132,8 @@ public struct RelayCapability: Sendable, Equatable {
             reportsEnvelope: Bool = false,
             intakeSyncReason: IntakeSyncReason? = nil,
             liveActivityStartTokenHeld: Bool? = nil,
-            liveActivityPushTokenHeld: Bool? = nil
+            liveActivityPushTokenHeld: Bool? = nil,
+            reportsRelayState: Bool = false
         ) {
             self.transport = transport
             self.envelope = envelope
@@ -145,6 +149,7 @@ public struct RelayCapability: Sendable, Equatable {
             self.reportsEnvelope = reportsEnvelope || envelope != nil
             self.liveActivityStartTokenHeld = liveActivityStartTokenHeld
             self.liveActivityPushTokenHeld = liveActivityPushTokenHeld
+            self.reportsRelayState = reportsRelayState
         }
     }
 
@@ -306,7 +311,9 @@ public struct RelayCapability: Sendable, Equatable {
             intakeSync: intakeSync(device["intakeSync"]).state,
             senderKeys: keys(device["senderKeys"]),
             relayInstanceId: device["relayInstanceId"] as? String,
-            liveActivityConsent: device["liveActivityConsent"] as? Bool ?? false,
+            // #241: a block without the flag (an older server) owes
+            // nothing; only an explicit `false` signs the consent again.
+            liveActivityConsent: device["liveActivityConsent"] as? Bool ?? true,
             liveActivityStarted: (device["liveActivityStarted"] as? [String: Any]).flatMap { started in
                 (started["medicationId"] as? String).map {
                     Device.StartedDose(
@@ -319,7 +326,8 @@ public struct RelayCapability: Sendable, Equatable {
             reportsEnvelope: device.keys.contains("envelope"),
             intakeSyncReason: intakeSync(device["intakeSync"]).reason,
             liveActivityStartTokenHeld: device["liveActivityStartToken"] as? Bool,
-            liveActivityPushTokenHeld: device["liveActivityPushToken"] as? Bool
+            liveActivityPushTokenHeld: device["liveActivityPushToken"] as? Bool,
+            reportsRelayState: device["relayState"] is String
         )
     }
 

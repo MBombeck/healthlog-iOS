@@ -110,7 +110,7 @@ public extension MedicalSourceCatalog {
         case .waistCircumference, .waistToHeight: [.who2011Waist]
         case .steps, .distanceWalkingRunning: [.stepsSaintMaurice2020, .tudorLocke2011Steps, .who2020PhysicalActivity]
         case .activeEnergy, .flightsClimbed, .energyExpenditureKJ: [.who2020PhysicalActivity]
-        case .sleep, .sleepScore, .sleepEfficiency, .sleepConsistency, .sleepNeed, .sleepPerformance, .sleepDisturbanceCount:
+        case .sleep, .sleepScore, .sleepEfficiency, .sleepConsistency, .sleepNeed, .sleepDebt, .sleepPerformance, .sleepDisturbanceCount:
             [.aasm2015AdultSleep, .hirshkowitz2015NsfSleep, .cdc2024Sleep]
         case .pulseWaveVelocity, .vascularAge: [.escEsh2018Pwv]
         case .phq9Score: [.kroenke2001Phq9]

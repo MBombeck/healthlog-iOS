@@ -448,7 +448,7 @@ enum ValueFormatter {
         case .phq9Score, .gad7Score, .who5Score, .sciScore,
              .recoveryScore, .stressScore, .strainScore,
              .sleepPerformance, .sleepEfficiency, .sleepConsistency,
-             .sleepNeed, .energyExpenditureKJ, .resilience,
+             .sleepNeed, .sleepDebt, .energyExpenditureKJ, .resilience,
              .irregularRhythmNotification, .highHeartRateEvent, .lowHeartRateEvent,
              .walkingSteadinessEvent, .breathingDisturbanceEvent, .bodyBattery, .stressLevel, .trainingReadiness, .acuteTrainingLoad,
              .exerciseMinutes, .standMinutes, .standHours, .mindfulMinutes,
@@ -456,6 +456,8 @@ enum ValueFormatter {
              .peakExpiratoryFlow, .inhalerUsage, .runningPower, .runningGroundContactTime, .cyclingDistance, .rowingDistance,
              .hypertensionEvent,
              .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
+             .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,
+             .sleepQualitySelf,
              // Build 7 / item 7.3 — mood is a whole-number daily score.
              .mood,
              // The audio-exposure event is a whole occurrence count.
@@ -468,6 +470,7 @@ enum ValueFormatter {
         // because the formatter is a general helper, not because the report
         // happens not to build such a row.
         case .hrvRMSSD, .dayStrain, .workoutStrain, .afibBurden, .bloodKetones, .indoorTemperature,
+             .extracellularWater, .intracellularWater,
              .insulinDelivery, .runningVerticalOscillation, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore, .unknown: 1
         }
     }

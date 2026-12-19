@@ -61,7 +61,7 @@ struct MedicationIntakeForm: View {
     /// Active meds only. v1.39.1: a medication kept as a record offers no
     /// intake, and v1.39.4 neither does one the server calls not actionable today.
     private var candidates: [Medication] {
-        store.medications.filter { $0.active && $0.offersIntakeActions }
+        store.medications.filter { $0.countsAsActive && $0.offersIntakeActions }
     }
 
     private var medication: Medication? {

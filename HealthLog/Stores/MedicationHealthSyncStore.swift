@@ -69,6 +69,9 @@ public final class MedicationHealthSyncStore {
     /// Where the importer keeps its dose ledger. Production keeps the default;
     /// a test points it at an isolated suite before the first sweep.
     var ledgerStorage: HealthSyncCursorStorage = .standard
+    /// The switch per account, so the same account finds it again after a
+    /// sign-out (#1741).
+    @ObservationIgnored private let memory: HealthSyncSwitchMemory
 
     static let prefKey = "hl.medications.syncWithAppleHealth"
 
@@ -84,6 +87,7 @@ public final class MedicationHealthSyncStore {
         self.keychain = keychain
         self.reader = reader
         self.defaults = defaults
+        memory = HealthSyncSwitchMemory(prefKey: Self.prefKey, defaults: defaults, keychain: keychain)
         isAvailable = reader?.isAvailable ?? false
         // Force off when the feature isn't available so a stale pref can't claim
         // a sync that can't run.
@@ -102,7 +106,26 @@ public final class MedicationHealthSyncStore {
     /// when off / unavailable.
     public func activateIfEnabled() async {
         guard enabled, isAvailable else { return }
+        // Update path: a switch turned on before the memory existed is
+        // recorded for its account at the first launch that sees it.
+        memory.remember(true)
         await runSweep()
+    }
+
+    /// A sign-in of the account that had the switch on turns it back on
+    /// (#1741): first sweep, then the dose observer. No permission question,
+    /// the grant outlives the sign-out. Another account stays off.
+    public func restoreRememberedChoice() async {
+        guard isAvailable, !enabled, memory.recallsOn() else { return }
+        enabled = true
+        defaults.set(true, forKey: Self.prefKey)
+        await runSweep()
+        await startObservingIfEnabled()
+    }
+
+    /// Account deletion: the switch is forgotten with the account.
+    public func forgetRememberedChoice() {
+        memory.forgetLeavingAccount()
     }
 
     /// Trigger a mirror sweep if the feature is on (foreground / BG hook).
@@ -197,11 +220,13 @@ public final class MedicationHealthSyncStore {
             }
             enabled = true
             defaults.set(true, forKey: Self.prefKey)
+            memory.remember(true)
             await runSweep()
             await startObservingIfEnabled()
         } else {
             enabled = false
             defaults.set(false, forKey: Self.prefKey)
+            memory.remember(false)
             importer = nil
             mirrorIssue = nil
             await stopObserving()
@@ -210,6 +235,7 @@ public final class MedicationHealthSyncStore {
 
     /// Reset on logout / user-change: force the toggle off + clear the per-user
     /// mirror registry so the next user starts clean (mirrors the mood importer).
+    /// The per-account memory stays (#1741), see ``restoreRememberedChoice()``.
     public func deactivateOnLogout() async {
         await stopObserving()
         registry().reset()

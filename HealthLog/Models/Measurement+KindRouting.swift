@@ -237,6 +237,7 @@ extension MetricKind {
         .sleepEfficiency: "SLEEP_EFFICIENCY",
         .sleepConsistency: "SLEEP_CONSISTENCY",
         .sleepNeed: "SLEEP_NEED",
+        .sleepDebt: "SLEEP_DEBT",
         .energyExpenditureKJ: "ENERGY_EXPENDITURE_KJ",
         .resilience: "RESILIENCE",
         .irregularRhythmNotification: "IRREGULAR_RHYTHM_NOTIFICATION",
@@ -286,6 +287,14 @@ extension MetricKind {
         .hypertensionEvent: "HYPERTENSION_EVENT",
         .lowCardioFitnessEvent: "LOW_CARDIO_FITNESS_EVENT",
         .bleedingAfterMenopause: "BLEEDING_AFTER_MENOPAUSE",
-        .menopausalState: "MENOPAUSAL_STATE"
+        .menopausalState: "MENOPAUSAL_STATE",
+        // Server 1.51.
+        .extracellularWater: "EXTRACELLULAR_WATER",
+        .intracellularWater: "INTRACELLULAR_WATER",
+        .nerveResponseScore: "NERVE_RESPONSE_SCORE",
+        .moderateActivityMinutes: "MODERATE_ACTIVITY_MINUTES",
+        .vigorousActivityMinutes: "VIGOROUS_ACTIVITY_MINUTES",
+        // Server 1.51, written by the night rating (`PUT /api/sleep/rating`).
+        .sleepQualitySelf: "SLEEP_QUALITY_SELF"
     ]
 }

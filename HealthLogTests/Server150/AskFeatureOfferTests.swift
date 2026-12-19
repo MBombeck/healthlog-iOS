@@ -61,7 +61,7 @@
         private static let asksOnly = "daily.asks"
         /// What a 1.50 server stores: every kind on, plus a kind of a server
         /// newer than this build.
-        private static let stored150 = HeroItemKind.allCases.map(\.rawValue) + ["future_kind"]
+        private static let stored150 = HeroItemKind.allCases.filter { $0 != .sleepRating }.map(\.rawValue) + ["future_kind"]
 
         /// Exactly the save of `SettingsDashboardScreen`: the sheet's result,
         /// held to what this server takes, through the store.
@@ -159,7 +159,7 @@
         @Test("update path: a 1.49 server never gets feature_offer, even from a layout without the field")
         func olderServerNeverGetsTheToken() async {
             // What 1.49 stores: the nine kinds it knows.
-            let stored149 = HeroItemKind.allCases.filter { $0 != .featureOffer }.map(\.rawValue)
+            let stored149 = HeroItemKind.allCases.filter { !HeroItemKind.askOnlyKinds.contains($0) }.map(\.rawValue)
             await withMigrationDone {
                 let (server, store) = await loadedStore(kinds: stored149)
                 let offered = TodayHomeD.offeredAskKinds(featureKeys: Self.asksOnly)
@@ -168,9 +168,10 @@
             }
             // A layout without the field resolves to every kind; the save holds it back.
             let all = TodayHomeD.sendable(HeroItemKind.allCases, featureKeys: Self.asksOnly, stored: nil)
-            #expect(all == HeroItemKind.allCases.filter { $0 != .featureOffer })
-            #expect(TodayHomeD.sendable(HeroItemKind.allCases, featureKeys: Self.walletKey, stored: nil) == HeroItemKind.allCases)
-            #expect(TodayHomeD.sendable(HeroItemKind.allCases, featureKeys: nil, stored: ["feature_offer"]) == HeroItemKind.allCases)
+            #expect(all == HeroItemKind.allCases.filter { !HeroItemKind.askOnlyKinds.contains($0) })
+            let withoutSleep = HeroItemKind.allCases.filter { $0 != .sleepRating }
+            #expect(TodayHomeD.sendable(HeroItemKind.allCases, featureKeys: Self.walletKey, stored: nil) == withoutSleep)
+            #expect(TodayHomeD.sendable(HeroItemKind.allCases, featureKeys: nil, stored: ["feature_offer"]) == withoutSleep)
         }
 
         @Test("the switch is named with the web's words in all five languages")

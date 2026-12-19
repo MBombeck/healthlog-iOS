@@ -102,6 +102,10 @@ public struct WidgetSnapshotWriter {
                 latestMeasurement: current?.latestMeasurement,
                 metricGlances: current?.metricGlances ?? [],
                 timeFormatRaw: mapped.timeFormatRaw,
+                // The open slots of the next day: without them the dose
+                // widget knows only a dose already inside its surface window
+                // and reads "Nothing due" until the app runs again.
+                upcomingDoses: mapped.upcomingDoses,
                 generatedAt: mapped.generatedAt
             )
             // Diff before reload. `onIntakesDidChange` fires on
@@ -111,6 +115,7 @@ public struct WidgetSnapshotWriter {
             // write AND the per-kind reload, so a no-op burns neither the
             // per-day reload budget nor extension wake energy.
             let doseChanged = current?.nextDose != snapshot.nextDose
+                || current?.upcomingDoses != snapshot.upcomingDoses
             let complianceChanged = current?.compliance != snapshot.compliance
             // Unchanged content still moves the stamp once it ages: the widgets
             // read `generatedAt` as "the app looked", and an old stamp on a quiet
@@ -156,6 +161,7 @@ public struct WidgetSnapshotWriter {
                     // Preserve the med-refresh-owned time-format so a mood-only
                     // write doesn't reset the widget's clock to AUTO.
                     timeFormatRaw: current.timeFormatRaw,
+                    upcomingDoses: current.upcomingDoses,
                     generatedAt: now
                 ),
                 reloadKinds: [WidgetKind.mood]
@@ -185,6 +191,7 @@ public struct WidgetSnapshotWriter {
                     latestMeasurement: current.latestMeasurement,
                     metricGlances: current.metricGlances,
                     timeFormatRaw: current.timeFormatRaw,
+                    upcomingDoses: current.upcomingDoses,
                     generatedAt: now
                 ),
                 reloadKinds: [WidgetKind.healthScore]
@@ -222,6 +229,7 @@ public struct WidgetSnapshotWriter {
                     latestMeasurement: latest,
                     metricGlances: glances,
                     timeFormatRaw: current.timeFormatRaw,
+                    upcomingDoses: current.upcomingDoses,
                     generatedAt: now
                 ),
                 reloadKinds: [WidgetKind.latestMeasurement]

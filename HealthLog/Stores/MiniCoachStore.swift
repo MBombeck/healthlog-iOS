@@ -190,7 +190,7 @@ public final class MiniCoachStore: BoxBackedPHIStore {
             .assistant
         case .refusedByClassifier, .refusedBySafetyFilter:
             .refused
-        case .unsupported, .capabilityNotAllowed, .generationFailed:
+        case .unsupported, .capabilityNotAllowed, .generationFailed, .crisisGate:
             .system
         }
         messages.append(Message(role: role, text: outcome.reply))

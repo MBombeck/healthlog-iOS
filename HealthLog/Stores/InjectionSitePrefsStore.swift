@@ -98,6 +98,12 @@ public final class InjectionSitePrefsStore {
         InjectionSiteEffectiveSet.effective(allowed: allowed, globalExcluded: excluded)
     }
 
+    /// The sites to offer for a medication: the server's resolved offer when
+    /// it sends one (#212), else the local derivation above.
+    public func offeredSites(for medication: Medication) -> [InjectionSite] {
+        medication.offeredInjectionSites(globalExcluded: excluded)
+    }
+
     /// Drop the previous user's
     /// deny-list on logout (it reveals injection-therapy use) and reset the
     /// TTL so the next user's first read always fetches fresh.

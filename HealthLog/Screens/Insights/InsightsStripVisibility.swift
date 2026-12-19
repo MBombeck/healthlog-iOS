@@ -19,7 +19,7 @@ struct InsightsStripContext: Equatable {
     var onPillTap: @MainActor (InsightsTabSelection) -> Void
     var onCustomize: @MainActor () -> Void
     var availabilityNote: String?
-    /// The measure the HRV page shows (`RecoveryInsightsStore.displayKind(for:)`):
+    /// The measure the HRV page shows (`RecoveryInsightsStore.displayKind(for:blocked:)`):
     /// SDNN and RMSSD are different statistics with different names, so the
     /// pill names the one on the page.
     var hrvShownAs: MetricKind = .hrv

@@ -156,7 +156,8 @@
 
         @Test("hasDisplayableMetadata true only when a field is present + positive")
         func displayableMetadata() {
-            #expect(WorkoutDetailView.hasDisplayableMetadata(.init(whoopWorkoutStrain: 12.3)))
+            // #210 — the strain moved into the figures grid.
+            #expect(!WorkoutDetailView.hasDisplayableMetadata(.init(whoopWorkoutStrain: 12.3)))
             #expect(WorkoutDetailView.hasDisplayableMetadata(.init(altitudeGainMeter: 50)))
             #expect(!WorkoutDetailView.hasDisplayableMetadata(.init()))
             #expect(!WorkoutDetailView.hasDisplayableMetadata(.init(whoopWorkoutStrain: 0)))

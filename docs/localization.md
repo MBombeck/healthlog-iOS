@@ -1,6 +1,6 @@
 # Localization
 
-HealthLog speaks German, English, Dutch, Korean and Spanish (Dutch thanks to the contribution in #29, Korean to #34). This page describes how the app decides which language it speaks, what it tells the server, the rules for medical text, the on-device model, the doctor report, and how a new language gets in. The checklist at the end was walked through with Dutch in 1.5, then with Korean, then with Spanish in 1.7.
+HealthLog speaks German, English, Dutch, Korean and Spanish, with Russian and Simplified Chinese on the way (Dutch thanks to the contribution in #29, Korean to #34, Russian to #48, seeded from the web interface's own Russian translation, Chinese to #47). This page describes how the app decides which language it speaks, what it tells the server, the rules for medical text, the on-device model, the doctor report, and how a new language gets in. The checklist at the end was walked through with Dutch in 1.5, then with Korean, then with Spanish in 1.7.
 
 ## How the app picks its language
 
@@ -12,7 +12,7 @@ What `AppLanguage` offers:
 
 | | Use |
 |---|---|
-| `AppLanguage.current` | the interface language (`de`, `en`, `nl`, `ko`, `es`) |
+| `AppLanguage.current` | the interface language (`de`, `en`, `nl`, `ko`, `es`, `ru`) |
 | `serverCode` | the `locale` for every server route that takes all interface languages |
 | `chatServerCode()` | the `locale` for the Coach and document chat bodies, see below |
 | `regionTag` | `<language>-<REGION>` from the device region (`nl-BE`, `de-AT`, `en-PT`), for fields that take a free tag |
@@ -63,7 +63,7 @@ To update: bump the tag in the script call and in `QuestionnaireWordingCatalog.s
 - `AppLanguageTests` and `AppLanguageRequestLocaleTests` pin the rules above, including a French device (resolved with the same algorithm iOS uses at launch) and the chat bodies against servers 1.46.1, 1.46.2 and an unknown one.
 - `AppLanguage.$pinned.withValue(.nl) { ... }` runs code under another interface language inside a unit test. The unit suite itself runs German (`-testLanguage de -testRegion DE`), because it checks German copy.
 - Catalog tests take their languages from `AppLanguage.allCases` and the gate status in `scripts/l10n/languages.json` (`HealthLogTests/Support/CatalogLanguages.swift`): `required` languages must be complete, `pending` ones are only checked for what is there.
-- UI tests launch a language through `UITestLanguage` (`HealthLogUITests/Support/UITestLanguage.swift`): `de`, `en`, `nl`, `ko`, `es`, and `pseudoDouble`, the English interface with every string doubled (`-NSDoubleLocalizedStrings YES`) to find truncation before a longer language exists. The screenshot sweep takes `HL_SWEEP_LANG=de|en|nl|ko|es|pseudo`, the marketing rig `HL_MARKETING_LANG`.
+- UI tests launch a language through `UITestLanguage` (`HealthLogUITests/Support/UITestLanguage.swift`): `de`, `en`, `nl`, `ko`, `es`, `ru`, and `pseudoDouble`, the English interface with every string doubled (`-NSDoubleLocalizedStrings YES`) to find truncation before a longer language exists. The screenshot sweep takes `HL_SWEEP_LANG=de|en|nl|ko|es|pseudo`, the marketing rig `HL_MARKETING_LANG`.
 
 ## Medical text
 
@@ -147,6 +147,80 @@ Walked through with Dutch in 1.5 (units L10N-CORE to L10N-FINAL). In order:
 Spanish (`es`) came in with 1.7 (#185). Its strings were seeded from the web's `messages/es.json` (server `release/v1.49.0`) wherever the English text and its meaning match an app key, so the app and the web use the same words; the rest was translated for the app in neutral Spanish that reads in Spain and Latin America alike, with tú. One bundle serves every Spanish region (`es-ES`, `es-MX`, `es-419`). Plurals carry `one`, `many` and `other` (CLDR); `many` repeats `other`.
 
 The PHQ-9, GAD-7 and WHO-5 are the validated Spanish versions the server reproduces (server v1.46.6 wording modules); the SCI is HealthLog's own translation and offers the English original, as in German and Dutch. The AUDIT-C stays in English with `validatedLocale: false`, as the server sends it. Every medical key (the list above, and every key that is `needs_review` in Dutch or Korean) stays `needs_review` in Spanish until a Spanish speaker has read it, so `check-catalog-format.py --release` stops on Spanish until `signoff-medical.py --language es` has run.
+
+## Russian (pending)
+
+Russian (`ru`) came in through public PR #48 (@l1137l), from the other side
+than Spanish: the web interface (server 1.47.0 and later) was already Russian,
+so the app follows the web instead of inventing a second vocabulary.
+
+- **Pending, not yet required.** `languages.json` lists `ru` as `pending`. Two
+  things are open before it can turn `required`: the keys added after 1.7.0
+  still carry the English placeholder (their pass runs in Tolgee), and the
+  medical sign-off below. `CrisisGate` reads Russian since WO-172, together
+  with fr, it, pl, pt and zh, whatever the interface language; issue #53
+  (@l1137l) brought a native corpus of 46 sentences (crisis, emergency and
+  harmless look-alikes), pinned word for word in
+  `CrisisGateRussianCorpusTests`. The crisis card's Russian text is
+  `needs_review` like every medical key.
+
+- **Seeded from the web.** 2 917 of the 7 327 app keys whose English text matches
+  a web message verbatim carry the web's Russian wording character for
+  character, placeholders rewritten (`{count}` becomes `%1$lld`); the rest was
+  translated for the app against the web's glossary, so a term means the same
+  thing on the phone and in the browser.
+- **Glossary.** `scripts/l10n/web-glossary.json` already carries Russian terms
+  for all 175 concepts ("Сводка" for the dashboard, "Измерения", "Лекарства",
+  "Приём", "Аналитика", "Тренер"), and `check-web-glossary.py` holds the app to
+  them, anchors and retired synonyms alike.
+- **Register.** The web addresses the reader with "вы", the app does too: one
+  voice in both interfaces beats a phone that tutoyer's what the browser
+  addresses politely.
+- **Plurals.** Russian carries `one`, `few`, `many` and `other` (CLDR): "1
+  запись", "2 записи", "5 записей", and `other` for fractions.
+- **Typography.** No em dash, en dash, middle dot, arrow or bullet in any
+  value, the same gate as every other language; a definition reads "X: Y"
+  instead of the Russian "X — это Y".
+- **Questionnaires.** PHQ-9, GAD-7, WHO-5 and SCI come from the server's own
+  Russian modules (`src/lib/mental-health/wording/*/ru.ts`, tag `v1.50.0`),
+  which are HealthLog's working translation and say `validated: false`, so the
+  form offers the English original, as the SCI does in every language.
+- **On-device features.** `MDRSafetyFilter+Russian` and
+  `MiniCoachAskClassifier+Russian` carry the Russian rows (23 and 9 of them),
+  and every prompt builder has a Russian block with the same guardrails; the
+  refusal corpus and the paraphrases live in `OnDeviceLanguageSafetyTests`.
+- **Medical keys.** Every Russian value of a medical key lands as
+  `needs_review` and stays so until a Russian speaker with a medical background
+  has read the review sheet and `signoff-medical.py --language ru` has run.
+
+## Chinese, Simplified (pending)
+
+Simplified Chinese (`zh-Hans`) came in through issue #47 (@Remedy233). The code
+side (`AppLanguage.zhHans`, script-aware resolution, the empty safety rows that
+keep every on-device path closed) arrived first; the strings came from the
+Tolgee project, where the translation was done.
+
+- **Pending, not yet required.** `languages.json` lists `zh-Hans` as `pending`
+  and `CFBundleLocalizations` lists it in all five targets. The MDR and
+  ask-classifier rows are still empty, so `OnDeviceLanguageGate` stays closed
+  for Chinese until they land in their own change.
+- **Taken from Tolgee key by key.** A Chinese value was taken only where the
+  English text in Tolgee still matches the catalog and its format specifiers
+  (type and count, `${…}` tokens in Siri phrases) match English. Keys whose
+  English changed after the Tolgee import, keys with `substitutions` (Tolgee
+  flattens them) and keys added after the import carry the English
+  placeholder until their next Tolgee pass.
+- **Plurals.** Chinese has one CLDR category, so every plural carries `other`
+  alone.
+- **Medical keys** are `needs_review` in Chinese without exception; none is
+  signed off.
+- **Permission texts.** `zh-Hans.lproj/InfoPlist.strings` was written for the
+  app, in the terms the Tolgee translation uses.
+- **Questionnaires.** The server has no Chinese wording modules yet, so there
+  is no `questionnaire-wording.zh-Hans.json`: the screener shows the English
+  original, as the server does. `CatalogLanguages.withoutServerWording` keeps
+  the lockstep tests to the languages that have a file; drop `zh-Hans` there
+  once `sync-questionnaire-wording.py` writes it.
 
 ## Siri and Shortcuts phrases
 

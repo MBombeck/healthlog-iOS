@@ -274,8 +274,8 @@ public enum DoctorReportSpecBuilder {
     /// not as a recurrence-rule.
     static func makeMedicationsBlock(medications: [Medication]) -> DoctorReportSpec.MedicationsBlock? {
         guard !medications.isEmpty else { return nil }
-        let active = medications.filter(\.active).map(makeRow(_:))
-        let archived = medications.filter { !$0.active }.map(makeRow(_:))
+        let active = medications.filter(\.countsAsActive).map(makeRow(_:))
+        let archived = medications.filter { !$0.countsAsActive }.map(makeRow(_:))
         if active.isEmpty, archived.isEmpty {
             return nil
         }
@@ -308,7 +308,7 @@ public enum DoctorReportSpecBuilder {
         periodDays: Int,
         report: MedicationComplianceReport? = nil
     ) -> DoctorReportSpec.AdherenceBlock? {
-        let active = medications.filter(\.active)
+        let active = medications.filter(\.countsAsActive)
         guard !active.isEmpty else { return nil }
         // The report's own window when the server answered for it,
         // else `compliance30` as before (the notes then say so).

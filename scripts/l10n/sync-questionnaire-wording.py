@@ -88,10 +88,14 @@ PUNCTUATION = [
         "nl", "PHQ9", "items[5]", "uzelf — of het", "uzelf, of het",
         "The em dash before \"of\" becomes a comma, the same change as in the English item (R2 3.4).",
     ),
+    (
+        "ru", "PHQ9", "items[7]", "обычного — или, наоборот", "обычного, или, наоборот",
+        "The em dash before \"или\" becomes a comma, the same change as in the English and Dutch item 7 (R2 3.4).",
+    ),
 ]
 
 # Range word for "<number>–<number>" in answer labels.
-RANGE_WORD = {"de": "bis", "en": "to", "nl": "tot", "ko": "~", "es": "a"}
+RANGE_WORD = {"de": "bis", "en": "to", "nl": "tot", "ko": "~", "es": "a", "ru": "до"}
 # Korean writes a range with a tilde and no spaces ("46~60분"), not a word.
 RANGE_TIGHT = {"ko"}
 RANGE = re.compile(r"(\d)–(\d)")

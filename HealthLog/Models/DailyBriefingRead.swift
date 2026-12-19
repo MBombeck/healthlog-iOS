@@ -85,7 +85,8 @@ public struct DailyBriefingRead: Codable, Sendable, Hashable {
     /// counts as shown when the card stays empty, and never as missing when
     /// the card has text.
     public static func renderableText(briefing: DailyBriefing?, summary: String?) -> String? {
-        for candidate in [briefing?.paragraph, summary] {
+        // HealthLog#1761 — the summary is model prose too.
+        for candidate in [briefing?.paragraph, AIEvidenceBlock.stripped(summary)] {
             if let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty { return text }
         }
         return nil

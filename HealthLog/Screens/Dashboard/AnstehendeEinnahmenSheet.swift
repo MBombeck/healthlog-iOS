@@ -460,7 +460,7 @@ extension AnstehendeEinnahmenSheet {
         let todayRows: [SheetRow] = todayIntakes
             .filter { $0.scheduledAt >= startOfToday && $0.scheduledAt < endOfToday }
             .compactMap { intake -> SheetRow? in
-                guard let med = medsById[intake.medicationId], med.active else { return nil }
+                guard let med = medsById[intake.medicationId], med.countsAsActive else { return nil }
                 return SheetRow(
                     intake: intake,
                     medication: med,

@@ -45,14 +45,22 @@
         @Bindable var stage: ScreenBudgetStage
         let renderCounter: InsightsRenderCounter
         let screen: AnyView
+        /// The whole app root brings its own tabs: no tab around it.
+        let bare: Bool
 
         var body: some View {
-            TabView(selection: $stage.tab) {
-                Tab("Screen", systemImage: "chart.xyaxis.line", value: 0) {
+            Group {
+                if bare {
                     screen
-                }
-                Tab("Other", systemImage: "house", value: 1) {
-                    Color.clear
+                } else {
+                    TabView(selection: $stage.tab) {
+                        Tab("Screen", systemImage: "chart.xyaxis.line", value: 0) {
+                            screen
+                        }
+                        Tab("Other", systemImage: "house", value: 1) {
+                            Color.clear
+                        }
+                    }
                 }
             }
             .environment(\.scenePhase, stage.phase)
@@ -88,9 +96,17 @@
         ///   server; empty is a 1.49 server (no chart context, no morning read).
         /// - Parameter rewrite: changes the fixture answer of a path before it
         ///   goes out (a newer server's field on an old fixture).
+        /// - Parameter bare: hosts the view as it is, without the rig's tab
+        ///   around it (the app root, which brings the shell's own tabs), and
+        ///   counts the session bootstrap with the opening, as a launch does.
+        /// - Parameter beforeHosting: runs once the session is signed in and
+        ///   before the view comes up, counted with the opening (the launch
+        ///   warm-ups `HealthLogApp` starts after the session bootstrap).
         init(
             features: [String] = [],
             rewrite: (@Sendable (_ path: String, _ body: Data) -> Data)? = nil,
+            bare: Bool = false,
+            beforeHosting: (@MainActor (AppContainer) async -> Void)? = nil,
             screen: @escaping () -> some View
         ) async throws {
             let recorder = ScreenRequestRecorder()
@@ -99,11 +115,19 @@
             self.recorder = recorder
             self.stage = stage
             self.stalls = stalls
-            MockURLProtocol.install { request in Self.answer(request, recorder: recorder, rewrite: rewrite) }
+            // A host of its own: a rig torn down a moment ago keeps loading in
+            // the background (its container lives on until its tasks end) and
+            // asks the same fake server. Only this rig's host is counted, so
+            // what one rig measures never depends on how fast the one before
+            // it wound down.
+            let ownHost = "screen-budget-\(UUID().uuidString.prefix(8).lowercased()).healthlog.local"
+            MockURLProtocol.install { request in
+                Self.answer(request, recorder: recorder, countedHost: ownHost, rewrite: rewrite)
+            }
             previousFeatureKeys = UserDefaults.standard.string(forKey: ServerFeatureKeys.defaultsKey)
             if features.isEmpty { ServerFeatureKeys.forget() } else { ServerFeatureKeys.record(features) }
 
-            let base = "https://screen-budget.healthlog.local"
+            let base = "https://\(ownHost)"
             let keychain = InMemoryKeychain()
             try keychain.setString(base, forKey: KeychainKey.serverURL)
             try keychain.setString("budget-bearer-token", forKey: KeychainKey.authToken)
@@ -137,15 +161,19 @@
                     container: container,
                     stage: stage,
                     renderCounter: renderCounter,
-                    screen: AnyView(screen())
+                    screen: AnyView(screen()),
+                    bare: bare
                 )
             )
             self.host = host
             let window = UIWindow(windowScene: scene)
             self.window = window
             window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
-            recorder.mark()
+            // The app root is a launch: the session bootstrap's own reads
+            // count with it. A screen's opening starts here.
+            if !bare { recorder.mark() }
             stalls.start()
+            await beforeHosting?(container)
             window.rootViewController = host
             window.isHidden = false
         }
@@ -154,6 +182,7 @@
         private nonisolated static func answer(
             _ request: URLRequest,
             recorder: ScreenRequestRecorder,
+            countedHost: String,
             rewrite: (@Sendable (String, Data) -> Data)? = nil
         ) -> (HTTPURLResponse, Data?) {
             let url = request.url!
@@ -161,10 +190,11 @@
             let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             var (status, body) = seriesKindsAnswer(path: url.path, query: query)
                 ?? emptySeriesAnswer(path: url.path, query: query)
+                ?? emptyObjectAnswer(path: url.path)
                 ?? SweepFixtures.response(forPath: url.path, method: method, query: query)
                 ?? HermeticFixtures.response(forPath: url.path, method: method, query: query)
             if let rewrite { body = rewrite(url.path, body) }
-            recorder.record(method: method, url: url, bytes: body.count)
+            if url.host == countedHost { recorder.record(method: method, url: url, bytes: body.count) }
             return (
                 HTTPURLResponse(
                     url: url,
@@ -190,6 +220,26 @@
                 return nil
             }
             return (200, Data(emptySeries(kind: kind).utf8))
+        }
+
+        /// The empty answers the server sends for an account without
+        /// targets, device events or a saved medication list layout. The
+        /// fixtures' catch-all `[]` is not
+        /// one: it failed to decode, nothing was cached, and the next reader
+        /// asked again, so the launch and Insights each counted a read the
+        /// app never sends twice against a real server.
+        private nonisolated static func emptyObjectAnswer(path: String) -> (Int, Data)? {
+            let body = switch path {
+            case "/api/insights/targets":
+                #"{"targets":[],"pageSummary":{"targetsMetThisWeek":0,"totalTargets":0,"streakHighlight":null}}"#
+            case "/api/insights/rhythm-events":
+                #"{"events":[],"hasEvents":false}"#
+            case "/api/medications/layout":
+                #"{"version":1,"view":"cards","order":[],"updatedAt":null}"#
+            default:
+                nil as String?
+            }
+            return body.map { (200, Data($0.utf8)) }
         }
 
         private nonisolated static func emptySeries(kind: some StringProtocol) -> String {
@@ -230,6 +280,32 @@
         func measureOpen(_ name: String = "open") async throws -> ScreenEventCost {
             try await settle()
             return note(name)
+        }
+
+        /// The cost of the first appearance, taken once `loaded` holds and
+        /// the screen has settled after it. A test whose claim needs a load
+        /// to have run to its end waits on the state that says so, not on a
+        /// quiet spell on the wire: a slow runner then takes longer, it does
+        /// not measure less. The deadline only ends a wait that would never
+        /// end; it does not decide the result.
+        func measureOpen(
+            _ name: String = "open",
+            until loaded: @MainActor (ScreenBudgetRig) -> Bool
+        ) async throws -> ScreenEventCost {
+            let deadline = ContinuousClock.now + .seconds(120)
+            while !loaded(self) {
+                guard ContinuousClock.now < deadline else { throw ScreenBudgetRigError.neverLoaded(name) }
+                host.view.layoutIfNeeded()
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            try await settle()
+            return note(name)
+        }
+
+        /// Whether a request whose route starts with `prefix` was answered
+        /// since the last mark.
+        func asked(_ prefix: String) -> Bool {
+            recorder.sinceMark().contains { $0.hasPrefix(prefix) }
         }
 
         /// Runs `action`, lets the screen settle and returns what it cost.
@@ -297,6 +373,7 @@
 
     enum ScreenBudgetRigError: Error {
         case notSignedIn
+        case neverLoaded(String)
     }
 
     /// The stores `HealthLogApp` puts into the environment, as far as the

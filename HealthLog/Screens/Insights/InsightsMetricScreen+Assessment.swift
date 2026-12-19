@@ -51,7 +51,7 @@ extension InsightsMetricScreen {
     /// `fetchAssessment`), and the server envelope (`hasProvider`) carries the
     /// authoritative hide/show. `.none` / on-device / BYO still never fetch.
     func loadAssessment() async {
-        guard externalAIChosen,
+        guard readsAssessment, externalAIChosen,
               let repo = appContainer?.metricInsightsRepo else
         {
             assessment = nil

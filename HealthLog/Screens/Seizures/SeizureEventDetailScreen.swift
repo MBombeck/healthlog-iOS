@@ -8,6 +8,8 @@ struct SeizureEventDetailScreen: View {
 
     let store: SeizuresStore
     let eventID: String
+    /// The seizure's day when the link knows it.
+    var day: Date?
 
     @State private var showEdit = false
     @State private var showAddDose = false
@@ -17,24 +19,32 @@ struct SeizureEventDetailScreen: View {
     }
 
     /// Z4 — what the page can show for `eventID`. A push opens the page
-    /// before the diary is in, or for a seizure the loaded window lacks.
+    /// before the diary is in, or for a seizure the loaded window lacks:
+    /// "not found" only once the store looked beyond the window too.
     enum Phase: Equatable {
         case shown, loading, failed, missing
     }
 
-    nonisolated static func phase(hasEvent: Bool, diaryLoaded: Bool, isLoading: Bool, hasError: Bool) -> Phase {
+    nonisolated static func phase(
+        hasEvent: Bool,
+        diaryLoaded: Bool,
+        isLoading: Bool,
+        hasError: Bool,
+        notFound: Bool
+    ) -> Phase {
         if hasEvent { return .shown }
         if isLoading { return .loading }
         if hasError { return .failed }
-        return diaryLoaded ? .missing : .loading
+        return diaryLoaded && notFound ? .missing : .loading
     }
 
     private var phase: Phase {
         Self.phase(
             hasEvent: event != nil,
             diaryLoaded: store.diary != nil,
-            isLoading: store.isLoading,
-            hasError: store.lastError != nil
+            isLoading: store.isLoading || store.lookingUpIDs.contains(eventID),
+            hasError: store.lastError != nil,
+            notFound: store.notFoundIDs.contains(eventID)
         )
     }
 
@@ -45,7 +55,7 @@ struct SeizureEventDetailScreen: View {
                 HLInlineProgress()
                     .hlStateFreeArea()
             case .failed:
-                HLErrorState("seizures.loadError") { await store.load() }
+                HLErrorState("seizures.loadError") { await store.resolve(eventID: eventID, near: day) }
                     .hlStateFreeArea()
             case .missing:
                 HLEmptyState(icon: "waveform.path.ecg", title: "seizures.detail.notFound")
@@ -77,10 +87,10 @@ struct SeizureEventDetailScreen: View {
         .hlPageActions(pageActions)
         .hlDeleteConfirmation()
         .accessibilityIdentifier("seizures.detail")
-        // A push for a seizure the store does not hold: read the diary once
-        // (a cold start, or a seizure logged since the last read).
+        // A push for a seizure the store does not hold: the diary (a cold
+        // start), then the server beyond its window (an older seizure).
         .task {
-            if event == nil, !store.isLoading { await store.load() }
+            if event == nil { await store.resolve(eventID: eventID, near: day) }
         }
         .sheet(isPresented: $showEdit) {
             if let event { SeizureEventSheet(store: store, editing: event) }

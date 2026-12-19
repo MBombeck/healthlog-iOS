@@ -141,7 +141,7 @@ extension URLSession {
     /// (the documented model — the bundled pin set cannot cover BYO
     /// instances). Caller is responsible for `invalidateAndCancel()`.
     static func healthLogProbeSession(pinner: CertificatePinner) -> URLSession {
-        let config = URLSessionConfiguration.ephemeral
+        let config = DemoMode.guarded(URLSessionConfiguration.ephemeral)
         config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         APIClient.disableCookies(config)
         let delegate = PinningDelegate(pinner: pinner)

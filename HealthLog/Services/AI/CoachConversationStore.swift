@@ -316,6 +316,12 @@ public final class CoachConversationStore {
     /// arms never produce suggestions.
     public private(set) var pendingSuggestion: CoachServerService.CoachReminderSuggestion?
 
+    /// **WO-171** — the fixed crisis or emergency card for the latest turn,
+    /// set by ``applyCrisisGate(to:)`` when ``CrisisGate`` fired and no model
+    /// was asked. Ephemeral like ``pendingSuggestion``: a new turn or a new
+    /// conversation clears it.
+    public internal(set) var crisisNotice: CrisisGateNotice?
+
     /// **v1.18.1** — set after `actOnSuggestion` succeeds so the card can
     /// show a brief "reminder created" confirmation before it clears. `nil` once
     /// the suggestion is cleared.
@@ -429,6 +435,9 @@ public final class CoachConversationStore {
         turnTask?.cancel()
         let task = Task { @MainActor [weak self] in
             guard let self else { return }
+            // WO-171: a crisis or an acute emergency never reaches a model, on
+            // any arm, whatever the capability says.
+            if applyCrisisGate(to: userText) { return }
             // The operator / the person may have switched the Coach
             // off (or the record does not admit it): say so, run nothing.
             if let refusal = coachCapabilityRefusal() {
@@ -557,6 +566,11 @@ public final class CoachConversationStore {
         // a prior server/BYO turn's notice never lingers on a private turn.
         usingServerFallback = false
         usingBYO = false
+        // WO-171: the on-device model answers no health question.
+        guard OnDeviceHealthText.isEnabled else {
+            lastError = .foundationModelsUnavailable
+            return
+        }
         #if canImport(FoundationModels)
             isResponding = true
             defer { isResponding = false }
@@ -621,7 +635,9 @@ public final class CoachConversationStore {
                     }
                     // Fails closed: no half (and unfiltered) insight stays.
                     dropStreamingAssistant(didAppend: didAppend)
-                    lastError = .modelResponseFailed(error)
+                    // WO-171: Apple's guardrail gets its own honest notice
+                    // instead of "Response failed. Please try again."
+                    lastError = Self.isOnDeviceGuardrailBlock(error) ? .onDeviceGuardrail : .modelResponseFailed(error)
                     return
                 }
             }
@@ -644,7 +660,7 @@ public final class CoachConversationStore {
     /// error-banner surfaces a retry CTA (no new error surface — the
     /// banner already covers `.foundationModelsUnavailable` /
     /// `.modelResponseFailed`).
-    private func runServerTurn(userText: String) async {
+    func runServerTurn(userText: String) async {
         guard let serverService else {
             lastError = .foundationModelsUnavailable
             return
@@ -821,6 +837,7 @@ public final class CoachConversationStore {
         // v1.18.1 — a fresh conversation drops any pending cadence card.
         pendingSuggestion = nil
         lastSuggestionAction = nil
+        crisisNotice = nil
         // Drop the hoisted on-device session so "Neue
         // Unterhaltung" really starts fresh: a kept session would leak
         // the cleared transcript into the model context of the next turn.
@@ -833,8 +850,6 @@ public final class CoachConversationStore {
         // A360 H1/H2 — a fresh conversation drops the prior metric scope so a
         // later unscoped open isn't narrowed to a stale metric.
         launchScope = nil
-        usingServerFallback = false
-        usingBYO = false
         messageIndex.clear()
         // CO4/CO5 — drop the per-entity provenance + token stashes (the entity
         // ids they keyed are gone with the transcript).
@@ -846,6 +861,11 @@ public final class CoachConversationStore {
         // signed-out sentinel) so the right partition is hit.
         let userID = userIDProvider()
         persistence?.clear(userID: userID)
+        // WO-171 — re-derive the egress arm from the current pick, exactly as
+        // opening the sheet does. Clearing both flags here made the empty
+        // "New conversation" claim the private on-device path while External
+        // AI or an own key was answering.
+        seedIntendedArm()
     }
 
     /// Logout-time wipe: clears both in-memory chat and persisted
@@ -864,6 +884,7 @@ public final class CoachConversationStore {
         chat = []
         lastError = nil
         isResponding = false
+        crisisNotice = nil
         // The next signed-in user must never inherit the prior
         // user's on-device model context.
         service.resetSession()

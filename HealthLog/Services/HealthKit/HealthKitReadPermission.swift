@@ -30,8 +30,10 @@ import Foundation
 /// no proof and reads nothing until its sheet ran.
 enum HealthKitReadPermission {
     /// `true` once the account's Apple Health sheet has been answered.
+    /// Never while the demonstration runs: it reads nothing from Apple Health.
     nonisolated static func isGranted(userID: String?, defaults: UserDefaults = .standard) -> Bool {
-        defaults.bool(forKey: HKReadinessStore.requestedKey(for: userID))
+        guard !DemoMode.isActive else { return false }
+        return defaults.bool(forKey: HKReadinessStore.requestedKey(for: userID))
     }
 
     /// The same question for the account the keychain holds now.
@@ -43,6 +45,7 @@ enum HealthKitReadPermission {
     /// authorization request calls it as soon as the sheet returns, before any
     /// importer is asked to start.
     nonisolated static func noteAnswered(userID: String?, defaults: UserDefaults = .standard) {
+        guard !DemoMode.isActive else { return }
         defaults.set(true, forKey: HKReadinessStore.requestedKey(for: userID))
     }
 

@@ -26,14 +26,26 @@ public struct DailyMorning: Decodable, Sendable, Equatable {
     /// The sleep score and readiness for the score row on Home (#203,
     /// server PR #1622). `nil` from a server that does not send them yet.
     public let scores: Scores?
+    /// The start page's score row as the server resolved it (server 1.51,
+    /// #232, behind ``ServerFeatureKey/dashboardHeroRings``). `nil` from
+    /// a server or a cache before it: the row keeps its three rings.
+    public let heroRings: HeroRings?
     /// ISO-8601 instant the morning was read (never rendered).
     public let generatedAt: String
 
-    public init(lead: Lead, cards: [Card], toDo: CardTitle? = nil, scores: Scores? = nil, generatedAt: String) {
+    public init(
+        lead: Lead,
+        cards: [Card],
+        toDo: CardTitle? = nil,
+        scores: Scores? = nil,
+        heroRings: HeroRings? = nil,
+        generatedAt: String
+    ) {
         self.lead = lead
         self.cards = cards
         self.toDo = toDo
         self.scores = scores
+        self.heroRings = heroRings
         self.generatedAt = generatedAt
     }
 
@@ -43,11 +55,12 @@ public struct DailyMorning: Decodable, Sendable, Equatable {
         cards = Array(Self.lossy(Card.self, from: c, forKey: .cards).prefix(Self.maxCards))
         toDo = try? c.decodeIfPresent(CardTitle.self, forKey: .toDo)
         scores = try? c.decodeIfPresent(Scores.self, forKey: .scores)
+        heroRings = try? c.decodeIfPresent(HeroRings.self, forKey: .heroRings)
         generatedAt = try c.decodeIfPresent(String.self, forKey: .generatedAt) ?? ""
     }
 
     private enum CodingKeys: String, CodingKey {
-        case lead, cards, toDo, scores, generatedAt
+        case lead, cards, toDo, scores, heroRings, generatedAt
     }
 
     /// `cards.maxItems` of the contract.

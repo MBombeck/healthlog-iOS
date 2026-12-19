@@ -19,8 +19,9 @@ public struct MedicationDetailScreen: View {
     /// wrong plan text ("Täglich 08:00" for a weekly med) can be corrected
     /// in place. Holds the medication being edited; non-nil presents the
     /// shared `EditMedicationSheet`.
-    /// Internal so the bar's menu (+Lifecycle) can open the sheet.
-    @State var editing: Medication?
+    /// Internal so the bar's menu (+Lifecycle) can open the sheet. Carries
+    /// where the sheet lands ("Dosis ändern" opens it at the packaging).
+    @State var editing: MedicationEditRequest?
     /// The question before "End" from the bar's menu, and what a pause,
     /// resume or end from there answered (+Lifecycle).
     @State var showEndConfirm = false
@@ -208,7 +209,8 @@ public struct MedicationDetailScreen: View {
                 ),
                 // #205: the next dose from the server's `nextDueAt` /
                 // `currentDose`, not from the local recurrence rule.
-                currentDose: store.compliance?.complianceDisplay?.currentDose
+                currentDose: store.compliance?.complianceDisplay?.currentDose,
+                onSetUpSchedule: { editing = .setUpSchedule(store.medication) }
             )
 
             // #191 point 5: today's open dose with its state, and Take,
@@ -314,6 +316,7 @@ public struct MedicationDetailScreen: View {
                     sideEffectsStore: sideEffectsStore,
                     penInventoryStore: penInventoryStore,
                     injectionSiteStore: injectionSiteStore,
+                    medication: store.medication,
                     catalogPrefill: PenInventoryPrefill(
                         manufacturer: store.drug?.brands.first,
                         doseStrength: store.medication.dose
@@ -327,7 +330,10 @@ public struct MedicationDetailScreen: View {
                 // tracking on, not just one catalog; mirror that here.
                 // Self-suppresses for oral meds or tracking-off via
                 // `injectionSiteCaptureEnabled` (isInjection && track).
-                InjectionSitePicker(store: injectionSiteStore)
+                InjectionSitePicker(
+                    store: injectionSiteStore,
+                    medication: store.medication
+                )
             }
 
             // Ledger-first Verlauf. When the
@@ -416,7 +422,10 @@ public struct MedicationDetailScreen: View {
                 NotesSection(text: notes)
             }
 
-            MedicationCoursesSection(medication: store.medication) // Courses, under "Erweitert"
+            // Courses, under "Erweitert"; "Dosis ändern" opens the editor at the packaging.
+            MedicationCoursesSection(medication: store.medication) {
+                editing = .changeDose(store.medication)
+            }
 
             MedicationCompositionSection(model: composition, medication: store.medication) {
                 await related.reload()
@@ -489,15 +498,16 @@ public struct MedicationDetailScreen: View {
             cancel: MedicationEndQuestion(medication: store.medication).cancel,
             action: { runLifecycle(.end) }
         )
-        .sheet(item: $editing) { medication in
+        .sheet(item: $editing) { request in
             EditMedicationSheet(
-                medication: medication,
+                medication: request.medication,
                 onSaved: {
                     editing = nil
                     // Reload so a corrected plan / name shows immediately on
                     // the detail screen (see `reloadAfterWrite`).
                     Task { await reloadAfterWrite() }
-                }
+                },
+                landing: request.landing
             )
         }
         // Generic supply editor (register / correct / mark / delete).

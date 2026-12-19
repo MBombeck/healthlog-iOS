@@ -69,6 +69,8 @@ public extension MedicationWireDTO {
     /// The fields the server answers beyond the memberwise init, verbatim.
     private func foldServerFields(into medication: inout Medication) {
         medication.categoryLabel = categoryLabel
+        // An entry this build cannot name cannot be drawn, so it is not offered.
+        medication.offeredInjectionSites = offeredInjectionSites?.compactMap(InjectionSite.parse)
         // An ended course stops every reminder from its `endedAt`
         // on; the server's `remindersActive` already says so, the fold keeps a
         // row that carries only `endedAt` honest too.

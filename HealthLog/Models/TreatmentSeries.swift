@@ -30,6 +30,11 @@ public struct TreatmentSeriesDTO: Decodable, Sendable, Equatable, Identifiable {
     public let nextSessionAt: Date?
     public let prescriber: SeriesPractitioner?
     public let performer: SeriesPractitioner?
+    /// The conditions the series treats, in link order (server 1.51, dev
+    /// #239). A server before 1.51 sends only `condition`; then this holds
+    /// that one, so every reader looks here alone.
+    public let conditions: [SeriesLinkedCondition]
+    /// Deprecated since 1.51 (removed in 1.52): the first of `conditions`.
     public let condition: SeriesLinkedCondition?
     public let note: String?
     /// The detail read only: every live session, oldest first.
@@ -51,6 +56,7 @@ public struct TreatmentSeriesDTO: Decodable, Sendable, Equatable, Identifiable {
         prescriber: SeriesPractitioner? = nil,
         performer: SeriesPractitioner? = nil,
         condition: SeriesLinkedCondition? = nil,
+        conditions: [SeriesLinkedCondition]? = nil,
         note: String? = nil,
         visits: [EncounterDTO] = []
     ) {
@@ -68,14 +74,15 @@ public struct TreatmentSeriesDTO: Decodable, Sendable, Equatable, Identifiable {
         self.nextSessionAt = nextSessionAt
         self.prescriber = prescriber
         self.performer = performer
-        self.condition = condition
+        self.conditions = conditions ?? condition.map { [$0] } ?? []
+        self.condition = condition ?? self.conditions.first
         self.note = note
         self.visits = visits
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, title, kind, plannedSessions, startsOn, validUntil, endedOn, status, sessions
-        case firstSessionAt, lastSessionAt, nextSessionAt, prescriber, performer, condition, note, visits
+        case firstSessionAt, lastSessionAt, nextSessionAt, prescriber, performer, conditions, condition, note, visits
     }
 
     public init(from decoder: Decoder) throws {
@@ -94,7 +101,15 @@ public struct TreatmentSeriesDTO: Decodable, Sendable, Equatable, Identifiable {
         nextSessionAt = try? c.decodeIfPresent(Date.self, forKey: .nextSessionAt)
         prescriber = try? c.decodeIfPresent(SeriesPractitioner.self, forKey: .prescriber)
         performer = try? c.decodeIfPresent(SeriesPractitioner.self, forKey: .performer)
-        condition = try? c.decodeIfPresent(SeriesLinkedCondition.self, forKey: .condition)
+        let single = try? c.decodeIfPresent(SeriesLinkedCondition.self, forKey: .condition)
+        // `conditions` when the server sends it (1.51), else the one
+        // `condition` of an older server; one unreadable entry drops alone.
+        if let list = try? c.decodeIfPresent([Lenient<SeriesLinkedCondition>].self, forKey: .conditions) {
+            conditions = list.compactMap(\.value)
+        } else {
+            conditions = single.map { [$0] } ?? []
+        }
+        condition = single ?? conditions.first
         note = try? c.decodeIfPresent(String.self, forKey: .note)
         let rows = (try? c.decodeIfPresent([Lenient<EncounterDTO>].self, forKey: .visits)) ?? []
         visits = rows.compactMap(\.value)
@@ -189,26 +204,37 @@ public struct SeriesPractitioner: Decodable, Sendable, Equatable, Hashable, Iden
     }
 }
 
-/// `condition`: the illness the series treats. `redacted` with no label when
-/// the grant does not cover the illness section.
+/// One of `conditions` (`EncounterLinkedTarget`): an illness the series
+/// treats. `redacted` with no label when the grant does not cover the
+/// illness section.
 public struct SeriesLinkedCondition: Decodable, Sendable, Equatable, Hashable {
     public let id: String
     public let label: String?
+    /// `YYYY-MM-DD`, the day the illness began.
+    public let date: String?
     public let redacted: Bool
 
-    public init(id: String, label: String?, redacted: Bool = false) {
+    public init(id: String, label: String?, date: String? = nil, redacted: Bool = false) {
         self.id = id
         self.label = label
+        self.date = date
         self.redacted = redacted
     }
 
-    private enum CodingKeys: String, CodingKey { case id, label, redacted }
+    private enum CodingKeys: String, CodingKey { case id, label, date, redacted }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         label = try? c.decodeIfPresent(String.self, forKey: .label)
+        date = try? c.decodeIfPresent(String.self, forKey: .date)
         redacted = (try? c.decodeIfPresent(Bool.self, forKey: .redacted)) == true
+    }
+
+    /// The label the person may see: none for a redacted or unnamed one.
+    public var visibleLabel: String? {
+        guard !redacted, let label = label?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty else { return nil }
+        return label
     }
 }
 
@@ -279,7 +305,11 @@ public struct TreatmentSeriesWrite: Encodable, Sendable, Equatable {
     public var endedOn: RecordPatchField<String> = .unchanged
     public var prescriberId: RecordPatchField<String> = .unchanged
     public var performerId: RecordPatchField<String> = .unchanged
+    /// Deprecated since 1.51: the one condition a server without
+    /// `care.treatment-series-conditions` takes. Never sent with `episodeIds`.
     public var episodeId: RecordPatchField<String> = .unchanged
+    /// The whole condition set (1.51, replace semantics; `[]` unlinks all).
+    public var episodeIds: RecordPatchField<[String]> = .unchanged
     public var note: RecordPatchField<String> = .unchanged
 
     public init() {}
@@ -291,7 +321,7 @@ public struct TreatmentSeriesWrite: Encodable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case title, kind, plannedSessions, startsOn, validUntil, endedOn, prescriberId, performerId, episodeId, note
+        case title, kind, plannedSessions, startsOn, validUntil, endedOn, prescriberId, performerId, episodeId, episodeIds, note
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -305,6 +335,7 @@ public struct TreatmentSeriesWrite: Encodable, Sendable, Equatable {
         try prescriberId.encode(into: &c, forKey: .prescriberId)
         try performerId.encode(into: &c, forKey: .performerId)
         try episodeId.encode(into: &c, forKey: .episodeId)
+        try episodeIds.encode(into: &c, forKey: .episodeIds)
         try note.encode(into: &c, forKey: .note)
     }
 }
@@ -373,6 +404,14 @@ public struct SeriesVisitUpdate: Encodable, Sendable, Equatable {
 /// while the sheet was open.
 public enum TreatmentSeriesRefusal {
     public static let seriesNotFoundCode = "encounter.series-not-found"
+    /// A series write naming a condition that is gone, foreign or in the
+    /// trash (404, server 1.51); nothing was written.
+    public static let conditionNotFoundCode = "treatment_series.condition-not-found"
+
+    public static func isConditionNotFound(_ error: Error) -> Bool {
+        guard case let HLError.server(status, code, _) = error else { return false }
+        return status == 404 && code == conditionNotFoundCode
+    }
 
     public static func isSeriesNotFound(_ error: Error) -> Bool {
         guard case let HLError.server(status, code, _) = error else { return false }

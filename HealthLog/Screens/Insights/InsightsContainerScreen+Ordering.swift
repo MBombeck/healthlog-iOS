@@ -72,7 +72,7 @@ extension InsightsContainerScreen {
     ///    lit INSTANTLY.
     ///
     /// RMSSD has no page of its own; it is shown on the HRV page
-    /// (`RecoveryInsightsStore.displayKind(for:)`). An account whose wearable
+    /// (`RecoveryInsightsStore.displayKind(for:blocked:)`). An account whose wearable
     /// only reports RMSSD therefore lights the HRV page too, or it would reach
     /// its readings nowhere.
     var liveAvailableKinds: Set<MetricKind> {

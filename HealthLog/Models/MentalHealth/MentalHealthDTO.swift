@@ -270,9 +270,14 @@ public struct CreateAssessmentResponse: Codable, Sendable, Equatable {
 /// newest-first). Raw item answers are never present.
 public struct MentalHealthHistoryResponse: Codable, Sendable, Equatable {
     public let assessments: [MentalHealthAssessmentDTO]
+    /// Server 1.44: each screener's change against its meaningful-change
+    /// threshold, over the whole history rather than the page. Empty on an
+    /// older server; a trend this client cannot read drops out alone.
+    public let trends: [MentalHealthTrendDTO]
 
-    public init(assessments: [MentalHealthAssessmentDTO]) {
+    public init(assessments: [MentalHealthAssessmentDTO], trends: [MentalHealthTrendDTO] = []) {
         self.assessments = assessments
+        self.trends = trends
     }
 
     /// **Parity 1.6a — element-wise lossy decode.**
@@ -292,6 +297,7 @@ public struct MentalHealthHistoryResponse: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let rows = try c.decodeIfPresent([LossyAssessmentRow].self, forKey: .assessments) ?? []
         assessments = rows.compactMap(\.value)
+        trends = (try? c.decodeIfPresent([LossyElement<MentalHealthTrendDTO>].self, forKey: .trends))?.compactMap(\.value) ?? []
     }
 
     /// Decodes one history row, yielding `nil` instead of throwing.

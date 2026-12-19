@@ -488,19 +488,49 @@ public struct MfaStatus: Decodable, Sendable, Equatable {
     public let passkeyNudgeDismissed: Bool
     /// KONTO (#157, server 1.46.2) — see `MfaStatus+ProofMethods.swift`.
     public let proofMethods: [String]?
+    /// Server 1.51 (#238): the web account's choice whether the identity
+    /// provider's own second step is enough at a browser SSO sign-in. Read
+    /// only, never shown: native SSO always asks for the factor. Absent on an
+    /// older server; a malformed value decodes to empty fields.
+    public let ssoSecondFactor: SsoSecondFactor?
+
+    /// `ssoSecondFactor` on `GET /api/auth/me/mfa`. Decodes leniently: a field
+    /// of the wrong type, or a value that is not an object, leaves the field `nil`
+    /// instead of failing the whole status read.
+    public struct SsoSecondFactor: Decodable, Sendable, Equatable {
+        public let choosable: Bool?
+        public let askAtSsoSignIn: Bool?
+
+        public init(choosable: Bool?, askAtSsoSignIn: Bool?) {
+            self.choosable = choosable
+            self.askAtSsoSignIn = askAtSsoSignIn
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case choosable, askAtSsoSignIn
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try? decoder.container(keyedBy: CodingKeys.self)
+            choosable = try? c?.decodeIfPresent(Bool.self, forKey: .choosable)
+            askAtSsoSignIn = try? c?.decodeIfPresent(Bool.self, forKey: .askAtSsoSignIn)
+        }
+    }
 
     public init(
         totp: Totp,
         recoveryCodesRemaining: Int,
         webauthn: [SecurityKey],
         passkeyNudgeDismissed: Bool,
-        proofMethods: [String]? = nil
+        proofMethods: [String]? = nil,
+        ssoSecondFactor: SsoSecondFactor? = nil
     ) {
         self.totp = totp
         self.recoveryCodesRemaining = recoveryCodesRemaining
         self.webauthn = webauthn
         self.passkeyNudgeDismissed = passkeyNudgeDismissed
         self.proofMethods = proofMethods
+        self.ssoSecondFactor = ssoSecondFactor
     }
 }
 

@@ -141,8 +141,10 @@ struct HeroRingOrderTests {
     @Test("HeroRingID mirrors the server HERO_RING_IDS set")
     func heroRingIDsMirrorServer() {
         #expect(Set(HeroRingID.allCases.map(\.rawValue)) == [
-            "HEALTH_SCORE", "READINESS", "RECOVERY_SCORE", "SLEEP_SCORE", "MED_COMPLIANCE"
+            "HEALTH_SCORE", "READINESS", "RECOVERY_SCORE", "SLEEP_SCORE", "MED_COMPLIANCE", "CYCLE"
         ])
+        // The cycle ring (server 1.51) is no score ring of the old picker.
+        #expect(HeroRingID.cycle.scoreRing == nil)
         #expect(HeroRingID.healthScore.scoreRing == nil)
         #expect(HeroRingID(.recovery).scoreRing == .recovery)
     }

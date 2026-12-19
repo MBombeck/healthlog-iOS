@@ -4,7 +4,7 @@ import Testing
 
 // swiftlint:disable force_unwrapping
 
-/// Mood + BMI dashboard tile data fixes. Pins the three contracts the
+/// Mood + BMI dashboard tile data fixes. Pins the contracts the
 /// b241 investigation nailed down (server confirmed 483 mood rows + 35 BMI rows,
 /// yet both tiles rendered a headline with an empty series):
 ///
@@ -13,10 +13,8 @@ import Testing
 ///   `/api/measurements` fan-out always derived `.empty(.noData)`. The tile
 ///   state now comes from the `MoodStore` snapshot instead — non-empty ⇒
 ///   `.ready`, empty ⇒ `.empty(.noData)`.
-/// - **Fix 3 (BMI kind-scoped fallback):** `.bmi` has no `/series` endpoint, so
-///   when the wide page misses its rows the tile stays `.empty`. A kind-scoped
-///   `recent(kind: .bmi)` fallback (now resolving to `?type=BODY_MASS_INDEX`)
-///   re-hydrates it to `.ready`.
+/// - **BMI tile:** since HealthLog#1976 the summary's BMI card, see
+///   `BMIServerResolvedTests` (the kind-scoped `BODY_MASS_INDEX` fallback is gone).
 /// - **BMI request shape + availability key** — `recent(kind: .bmi)` hits
 ///   `/api/measurements?type=BODY_MASS_INDEX` and its rows stay `.bmi`.
 ///
@@ -382,62 +380,6 @@ struct DashboardStoreMoodBmiTileTests {
         #expect(!rows.isEmpty)
         #expect(rows.allSatisfy { $0.kind == .bmi })
         #expect(rows.first?.primaryValue == 24.5)
-    }
-
-    // MARK: - Fix 3 — BMI tile state via kind-scoped fallback
-
-    /// Fix 3 — the wide `/api/measurements?limit=400` page carries NO BMI rows
-    /// (HK power-user's recent rows are steps/HR), so BMI derives `.empty` from
-    /// the fan-out. The kind-scoped fallback then re-reads
-    /// `/api/measurements?type=BODY_MASS_INDEX` and hydrates the tile to `.ready`.
-    /// `.bmi` has no `/series` endpoint, so this must NOT go through the series
-    /// fallback.
-    @Test("BMI empty in wide page → kind-scoped fallback synthesizes .ready")
-    @MainActor
-    func bmiEmptyTriggersKindScopedFallback() async throws {
-        let api = makeAPIClient()
-        let measurementsRepo = try MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true))
-        let store = DashboardStore(repo: DashboardRepository(api: api))
-        let now = Date(timeIntervalSince1970: 1_700_000_000)
-        let bmiRowIso = iso(now.addingTimeInterval(-86400))
-        let bmiTypePayload = Data(
-            ("{\"data\":{\"measurements\":[{\"id\":\"b1\",\"type\":\"BODY_MASS_INDEX\",\"value\":24.5,\"measuredAt\":\""
-                + bmiRowIso + "\"}]}}").utf8
-        )
-        let emptyWide = emptyMeasurementsPayload()
-        nonisolated(unsafe) var seriesCallCount = 0
-        MockURLProtocol.install { request in
-            let response = HTTPURLResponse(
-                url: request.url!,
-                statusCode: 200,
-                httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Type": "application/json"]
-            )!
-            let path = request.url?.path ?? ""
-            let query = request.url?.query ?? ""
-            if path.contains("/api/measurements/series") {
-                seriesCallCount += 1
-                return (response, emptyWide)
-            }
-            // Kind-scoped page → BMI rows; plain wide page → empty.
-            if query.contains("type=BODY_MASS_INDEX") {
-                return (response, bmiTypePayload)
-            }
-            return (response, emptyWide)
-        }
-        await store.refreshMetricStates(
-            kinds: [.bmi],
-            measurementsRepo: measurementsRepo,
-            rangeDays: 30,
-            now: now
-        )
-        guard case let .ready(latest, _) = store.metricStates[.bmi] else {
-            Issue.record("Expected .ready for BMI after kind-scoped fallback, got \(String(describing: store.metricStates[.bmi]))")
-            return
-        }
-        #expect(latest.primaryValue == 24.5)
-        #expect(latest.kind == .bmi)
-        #expect(seriesCallCount == 0, "BMI has no /series endpoint — the fallback must be kind-scoped, not series")
     }
 }
 

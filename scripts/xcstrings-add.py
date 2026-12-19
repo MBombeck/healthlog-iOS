@@ -95,7 +95,7 @@ def main() -> int:
                 and common.has_text(locs.get(langs.source))
                 and not common.is_exempt(key, exemptions)
             ):
-                locs[lang] = common.placeholder_from(locs[langs.source])
+                locs[lang] = common.placeholder_from(locs[langs.source], lang)
                 placeholders[lang] += 1
             if not common.has_text(locs.get(lang)):
                 gaps[lang].append(key)

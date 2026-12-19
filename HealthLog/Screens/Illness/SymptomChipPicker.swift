@@ -1,14 +1,16 @@
 import SwiftUI
 
-/// The symptoms to log as chips, one to pick, as on the web's quick entry.
+/// The symptoms to log as chips, as on the web's quick entry: each chip
+/// toggles, so several that came together are picked in one go (#45).
 ///
 /// From ``filterThreshold`` + 1 symptoms on (the server admits 30 of one's
 /// own since 1.48.4, plus the built-in ones Apple Health created) a filter
-/// field stands above the chips; the picked chip stays while the filter
+/// field stands above the chips; the picked chips stay while the filter
 /// hides the others, so a choice never disappears.
 struct SymptomChipPicker: View {
     let definitions: [SymptomDefinition]
-    @Binding var selection: String?
+    let picked: [String]
+    let onToggle: (String) -> Void
     @State private var filter = ""
 
     /// The web's `SYMPTOM_FILTER_THRESHOLD`: up to this many chips fit a
@@ -20,16 +22,16 @@ struct SymptomChipPicker: View {
     }
 
     /// The chips a filter leaves: every one whose name holds the text, and
-    /// the picked one (the web's `filterSymptomChips`).
+    /// the picked ones (the web's `filterSymptomChips`).
     nonisolated static func filtered(
         _ definitions: [SymptomDefinition],
         filter: String,
-        picked: String?
+        picked: [String]
     ) -> [SymptomDefinition] {
         let needle = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !needle.isEmpty else { return definitions }
         return definitions.filter { definition in
-            definition.id == picked
+            picked.contains(definition.id)
                 || (definition.label ?? "").localizedStandardContains(needle)
         }
     }
@@ -42,7 +44,7 @@ struct SymptomChipPicker: View {
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("symptoms.edit.filter")
             }
-            let shown = Self.filtered(definitions, filter: filter, picked: selection)
+            let shown = Self.filtered(definitions, filter: filter, picked: picked)
             if shown.isEmpty {
                 HLEmptyNote("symptoms.filter.empty")
             } else {
@@ -50,9 +52,9 @@ struct SymptomChipPicker: View {
                     ForEach(shown) { definition in
                         HLChip(
                             verbatim: SymptomEventFormat.label(definition.label),
-                            isSelected: selection == definition.id
+                            isSelected: picked.contains(definition.id)
                         ) {
-                            selection = selection == definition.id ? nil : definition.id
+                            onToggle(definition.id)
                         }
                         .accessibilityIdentifier("symptoms.chip.\(definition.id)")
                     }

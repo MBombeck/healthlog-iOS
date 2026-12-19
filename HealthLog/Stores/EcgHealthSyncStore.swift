@@ -47,6 +47,9 @@ public final class EcgHealthSyncStore {
     /// closure so the store does not need the coordinator's concrete type.
     private let resetAnchor: @Sendable () async -> Void
     private let defaults: UserDefaults
+    /// The switch per account, so the same account finds it again after a
+    /// sign-out (#1741).
+    @ObservationIgnored private let memory: HealthSyncSwitchMemory
 
     /// `nonisolated` because the coordinator reads this pref off the main actor
     /// (see ``isOptedIn(in:)``) — a background sweep must not have to hop to the
@@ -57,12 +60,14 @@ public final class EcgHealthSyncStore {
         healthKit: AnyHealthKitWriter?,
         sync: (any EcgSyncing)?,
         resetAnchor: @escaping @Sendable () async -> Void = {},
-        defaults: UserDefaults = .standard
+        defaults: UserDefaults = .standard,
+        keychain: KeychainStoring? = nil
     ) {
         self.healthKit = healthKit
         self.sync = sync
         self.resetAnchor = resetAnchor
         self.defaults = defaults
+        memory = HealthSyncSwitchMemory(prefKey: Self.prefKey, defaults: defaults, keychain: keychain)
         enabled = defaults.bool(forKey: Self.prefKey)
     }
 
@@ -70,7 +75,25 @@ public final class EcgHealthSyncStore {
     /// off — and the coordinator self-gates as well, so a stale call is safe.
     public func activateIfEnabled() async {
         guard enabled else { return }
+        // Update path: a switch turned on before the memory existed is
+        // recorded for its account at the first launch that sees it.
+        memory.remember(true)
         await sync?.triggerEcgSync()
+    }
+
+    /// A sign-in of the account that had the switch on turns it back on
+    /// (#1741) and sweeps from the start, since the sign-out cleared the
+    /// cursor. No permission question. Another account stays off.
+    public func restoreRememberedChoice() async {
+        guard !enabled, memory.recallsOn() else { return }
+        enabled = true
+        defaults.set(true, forKey: Self.prefKey)
+        await sync?.triggerEcgSync()
+    }
+
+    /// Account deletion: the switch is forgotten with the account.
+    public func forgetRememberedChoice() {
+        memory.forgetLeavingAccount()
     }
 
     /// Flip the switch.
@@ -101,10 +124,12 @@ public final class EcgHealthSyncStore {
             }
             enabled = true
             defaults.set(true, forKey: Self.prefKey)
+            memory.remember(true)
             await sync?.triggerEcgSync()
         } else {
             enabled = false
             defaults.set(false, forKey: Self.prefKey)
+            memory.remember(false)
             await resetAnchor()
         }
     }
@@ -129,12 +154,14 @@ public final class EcgHealthSyncStore {
         guard !enabled else { return }
         enabled = true
         defaults.set(true, forKey: Self.prefKey)
+        memory.remember(true)
         await sync?.triggerEcgSync()
     }
 
     /// Logout / user change: force the switch OFF and clear the cursor, so the
     /// next user on this device never inherits either the consent or the
-    /// position in the previous user's ECG stream.
+    /// position in the previous user's ECG stream. The per-account memory
+    /// stays (#1741), see ``restoreRememberedChoice()``.
     public func deactivateOnLogout() async {
         enabled = false
         defaults.set(false, forKey: Self.prefKey)

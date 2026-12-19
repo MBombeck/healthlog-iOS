@@ -433,6 +433,20 @@ public struct DoctorReportSpec: Sendable, Equatable {
         public init(exams: [ImagingExam]) {
             self.exams = exams.sorted { ($0.dayKey ?? "", $0.id) < ($1.dayKey ?? "", $1.id) }
         }
+
+        /// The exams whose day lies in the report window, both ends taken as
+        /// calendar days in `calendar`'s zone; `nil` when none does, so the
+        /// report carries no empty imaging section. The window is the one the
+        /// report states (#1672: the table listed every exam ever recorded).
+        public func within(start: Date, end: Date, calendar: Calendar = .current) -> ImagingBlock? {
+            let first = CalendarDate.key(forPicked: start, calendar: calendar)
+            let last = CalendarDate.key(forPicked: end, calendar: calendar)
+            let kept = exams.filter { exam in
+                guard let day = exam.dayKey else { return false }
+                return day >= first && day <= last
+            }
+            return kept.isEmpty ? nil : ImagingBlock(exams: kept)
+        }
     }
 
     // MARK: - Footer
@@ -461,6 +475,12 @@ public enum ReportLocale: String, Sendable, Equatable, CaseIterable {
     case nl
     case ko
     case es
+    case ru
+    /// The bundle tag, like `AppLanguage.zhHans`: the report's own table is
+    /// read from `zh-Hans.lproj`. The server takes `zh-CN`, which
+    /// ``ReportLocale/exportServerCode(serverAcceptsDutch:serverAcceptsKorean:serverAcceptsSpanish:serverAcceptsChinese:)``
+    /// answers for it.
+    case zhHans = "zh-Hans"
 
     /// The report language for an interface language. Exhaustive on purpose:
     /// a new `AppLanguage` must not compile until the report speaks it.
@@ -471,6 +491,8 @@ public enum ReportLocale: String, Sendable, Equatable, CaseIterable {
         case .nl: self = .nl
         case .ko: self = .ko
         case .es: self = .es
+        case .ru: self = .ru
+        case .zhHans: self = .zhHans
         }
     }
 

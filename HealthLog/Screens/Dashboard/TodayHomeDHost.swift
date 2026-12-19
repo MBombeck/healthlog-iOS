@@ -52,9 +52,14 @@ struct TodayAsksHost: View {
     @Environment(MedicationsStore.self) private var medicationsStore
     @Environment(\.appContainer) private var container
     @Environment(\.openURL) private var openURL
+    /// The `sleep_rating` ask whose faces are open (#236).
+    @State private var ratingAsk: DailyAsk?
 
     var body: some View {
         TodayAsksCard(asks: store.shownAsks, onAction: perform)
+            .sheet(item: $ratingAsk) { ask in
+                SleepRatingAskSheet { level in await rateSleep(ask, level) }
+            }
     }
 
     private func perform(_ ask: DailyAsk, _ action: DailyPriorityItem.Action) {
@@ -88,9 +93,26 @@ struct TodayAsksHost: View {
         case .emergencyWallet:
             store.noteAskOpened()
             Task { await addEmergencyCardToWallet() }
+        case .rateSleep:
+            ratingAsk = ask
         case .none:
             break
         }
+    }
+
+    /// Last night's rating from the ask's sheet. The row stays under the
+    /// sheet while the rating is on its way (the card, and with it the
+    /// sheet, would go with the last row); once it landed the sheet closes,
+    /// the row leaves and the digest is read again, which no longer carries
+    /// the ask. `nil` when it landed.
+    private func rateSleep(_ ask: DailyAsk, _ level: SleepRatingLevel) async -> SleepRatingSaveFailure? {
+        guard let repository = container?.sleepNightRepo else { return .other }
+        return await SleepRatingAsk.rate(
+            ask,
+            level,
+            save: { try await repository.rate(dayKey: $0, rating: $1) },
+            settled: { Task { await store.settleAsk(itemKey: ask.itemKey) { true } } }
+        )
     }
 
     /// The emergency card's "Add", as the "ready for Wallet" push does it

@@ -53,11 +53,28 @@ public final class RecoveryInsightsStore {
         RecoveryPageLayout(family: family)
     }
 
-    /// The measure the page for `kind` shows. The HRV page shows RMSSD when
-    /// the server reports no SDNN reading in the last 30 days but an RMSSD one;
-    /// every other kind shows itself.
-    public func displayKind(for kind: MetricKind) -> MetricKind {
-        kind == .hrv && family?.hrvShowsRMSSD == true ? .hrvRMSSD : kind
+    /// The measure the page for `kind` shows. The HRV page shows the
+    /// account's HRV measure (``HRVMeasureRule``): RMSSD whenever there is any,
+    /// SDNN only without, and SDNN while the family has not loaded. Every other
+    /// kind shows itself. `blocked` holds the kinds a switched-off module hides.
+    public func displayKind(for kind: MetricKind, blocked: Set<MetricKind> = []) -> MetricKind {
+        guard kind == .hrv else { return kind }
+        return family?.hrvMeasure(blocked: blocked) ?? .hrv
+    }
+
+    /// The other HRV measure the page for `shown` leaves out although the
+    /// account has readings of it: SDNN beside an RMSSD page. It keeps a page
+    /// of its own, never a line in the RMSSD chart. `nil` on every other page.
+    /// No module owns SDNN, so nothing switched off can hide it.
+    public func otherHRVMeasure(besides shown: MetricKind) -> MetricKind? {
+        guard shown == .hrvRMSSD, family?.hrvMeasuresWithReadings.contains(.hrv) == true else { return nil }
+        return .hrv
+    }
+
+    /// Test-only: sets the family without a load. Internal, so only
+    /// `@testable` consumers see it.
+    func seedFamilyForTesting(_ value: RecoveryInsightsDTO?) {
+        family = value
     }
 
     public func load() async {

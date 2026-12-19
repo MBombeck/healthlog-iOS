@@ -84,6 +84,25 @@ struct WidgetWriterDiffTests {
         #expect(store.read()?.generatedAt == later)
     }
 
+    @Test("The dose refresh writes the next day's open slots, and the other paths keep them")
+    func upcomingSlotsReachTheFile() async throws {
+        let (writer, store) = makeWriter()
+        // 08:00 now; 13:00 and 20:00 open: outside the surface window, so the
+        // widget names them only from the carried slots.
+        let meds = [med(times: [TimeOfDay(hour: 13, minute: 0), TimeOfDay(hour: 20, minute: 0)])]
+        writer.refresh(medications: meds, derivedIntakes: [], now: now)
+        await writer.drainPendingWrites()
+        let written = try #require(store.read())
+        #expect(!written.upcomingDoses.isEmpty, "the widget would read Nothing due until the app runs again")
+        #expect(written.upcomingDoses.allSatisfy { $0.medicationId == "med-1" && $0.scheduledAt > now })
+
+        writer.refreshMood(recentMood: WidgetSnapshot.RecentMood(score: 4, loggedAt: now), now: now)
+        writer.refreshHealthScore(nil, now: now)
+        writer.refreshLatestMeasurement(nil, glances: [], now: now)
+        await writer.drainPendingWrites()
+        #expect(store.read()?.upcomingDoses == written.upcomingDoses)
+    }
+
     @Test("Mood refresh skips when the glance is unchanged")
     func skipsIdenticalMood() async {
         let (writer, store) = makeWriter()

@@ -76,7 +76,7 @@ struct MedicationQuickIntakeOptions: Equatable {
             .sorted { $0.scheduledAt < $1.scheduledAt }
             .compactMap { intake -> IntakeOption? in
                 guard let med = medications.first(where: { $0.id == intake.medicationId }),
-                      med.active, med.offersIntakeActions else { return nil }
+                      med.countsAsActive, med.offersIntakeActions else { return nil }
                 return IntakeOption(intake: intake, medication: med)
             }
         // Due from the moment the slot's window opens, as the card says it.
@@ -100,7 +100,7 @@ struct MedicationQuickIntakeOptions: Equatable {
         let asNeeded = medications
             // v1.39.1 — a medication kept as a record offers no intake;
             // v1.39.4 — nor one the server calls not actionable today.
-            .filter { $0.active && $0.asNeeded && $0.offersIntakeActions && !dueMedicationIDs.contains($0.id) }
+            .filter { $0.countsAsActive && $0.asNeeded && $0.offersIntakeActions && !dueMedicationIDs.contains($0.id) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         return MedicationQuickIntakeOptions(due: due, asNeeded: asNeeded, later: later)
     }

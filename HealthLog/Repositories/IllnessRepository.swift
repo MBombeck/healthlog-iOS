@@ -337,6 +337,13 @@ public actor IllnessRepository {
         _ = try await api.send(req)
     }
 
+    /// Replay drain for `createSymptomEvent`. Symptoms ride the illness
+    /// module, so its repository drains them; the wire is the symptom
+    /// repository's own.
+    public func replayCreateSymptomEvent(_ body: SymptomEventCreate, idempotencyKey: String) async throws {
+        try await SymptomEventsRepository(api: api).replayCreate(body, idempotencyKey: idempotencyKey)
+    }
+
     // MARK: - Outbox write-ahead helper
 
     /// Stores the write before it is sent and removes it once it has landed

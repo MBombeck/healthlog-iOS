@@ -87,8 +87,9 @@ public struct SymptomEventPatch: Encodable, Sendable, Equatable {
     }
 }
 
-/// `POST /api/symptoms/events`.
-public struct SymptomEventCreate: Encodable, Sendable, Equatable {
+/// `POST /api/symptoms/events`. `Decodable` too, so an offline write is
+/// stored in the outbox and replayed as it was (`createSymptomEvent`).
+public struct SymptomEventCreate: Codable, Sendable, Equatable {
     public let definitionId: String
     public let occurredAt: String
     public let intensity: Int

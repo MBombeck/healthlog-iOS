@@ -63,7 +63,11 @@ extension PushRelayStoreTests {
         let signature = try #require(Data(relayBase64URL: consent.signature))
         #expect(RelayStatement.verify(text, signature: signature, publicKey: key))
         #expect(fields(store).liveActivityConsent == nil, "once")
-        // Not yet accepted by the relay: sent again on the next reading.
+        // Not yet accepted by the relay: not again at once (#241), but on
+        // the first reading after the pause.
+        await store.apply(liveActivityOffered())
+        #expect(fields(store).liveActivityConsent == nil)
+        clockBox.now = clockBox.now.addingTimeInterval(PushRelayStore.liveActivityConsentRetryPause)
         await store.apply(liveActivityOffered())
         #expect(fields(store).liveActivityConsent != nil)
     }
@@ -250,8 +254,11 @@ extension PushRelayStoreTests {
         let sentStart = try #require(body.liveActivityStart.flatMap { $0 })
         #expect(sentStart.token == start)
         #expect(body.relayStartedActivities.map(\.token) == [update])
-        // The relay has not taken the consent yet: the next reading, still
-        // `direct`, owes it again.
+        // The relay has not taken the consent yet: not again at once (dev
+        // #241), but the first reading after the pause, still `direct`, owes
+        // it again.
+        #expect(!store.noteLiveActivityState(boundButDirect()))
+        clockBox.now = clockBox.now.addingTimeInterval(PushRelayStore.liveActivityConsentRetryPause)
         #expect(store.noteLiveActivityState(boundButDirect()))
         #expect(fields(store).liveActivityConsent != nil)
     }

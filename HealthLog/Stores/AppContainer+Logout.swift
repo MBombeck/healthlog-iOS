@@ -152,6 +152,8 @@ public extension AppContainer {
             illnessStore,
             seizuresStore,
             imagingStore,
+            visitsStore,
+            vaccinationsStore,
             documentsStore,
             allergiesStore,
             familyHistoryStore,
@@ -384,6 +386,13 @@ public extension AppContainer {
         // The hidden-medication selection outlives a sign-out of its account,
         // not the account itself; it resolves the partition before the sweep forgets it.
         if reason == .accountDeleted { medicationVisibilityStore.wipeSelection() }
+        // The Apple Health switches are remembered per account so the same
+        // account gets them back (#1741); a deleted account takes them along.
+        if reason == .accountDeleted {
+            moodHealthSyncStore.forgetRememberedChoice()
+            medicationHealthSyncStore.forgetRememberedChoice()
+            ecgHealthSyncStore.forgetRememberedChoice()
+        }
         for clearable in logoutClearables {
             clearable.clearOnLogout()
         }

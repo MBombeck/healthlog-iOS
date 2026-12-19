@@ -196,7 +196,7 @@ enum TimelinePalette {
             HLColor.wellnessRecoveryHue
         case .weight, .bmi, .bodyFat, .fatMass, .leanBodyMass, .muscleMass, .waistCircumference, .bodyWater:
             HLColor.wellnessVascularHue
-        case .sleep, .sleepScore, .sleepPerformance, .sleepEfficiency, .sleepNeed, .sleepConsistency:
+        case .sleep, .sleepScore, .sleepPerformance, .sleepEfficiency, .sleepNeed, .sleepDebt, .sleepConsistency:
             HLColor.wellnessHrvBalanceHue
         case .steps, .activeEnergy, .dayStrain, .strainScore, .flightsClimbed, .distanceWalkingRunning:
             HLColor.wellnessTagesformHue

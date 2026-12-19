@@ -29,8 +29,8 @@ extension AuthenticatedShell {
     }
 
     /// A sidebar tab carries the title and symbol of its More row, so the
-    /// same place reads the same in both.
-    static func sidebarItem(for destination: SidebarDestination) -> SidebarItem {
+    /// same place reads the same in both. One flat case per destination.
+    static func sidebarItem(for destination: SidebarDestination) -> SidebarItem { // swiftlint:disable:this cyclomatic_complexity
         let row: MoreScreen.Layout.Row = switch destination {
         case .timeline: MoreScreen.Layout.timelineRow
         case .measurements: MoreScreen.Layout.measurementsRow
@@ -41,6 +41,8 @@ extension AuthenticatedShell {
         case .workouts: MoreScreen.Layout.workoutsRow
         case .labs: MoreScreen.Layout.labsRow
         case .imaging: MoreScreen.Layout.imagingRow
+        case .visits: MoreScreen.Layout.visitsRow
+        case .vaccinations: MoreScreen.Layout.vaccinationsRow
         case .documents: MoreScreen.Layout.documentsRow
         case .checkups: MoreScreen.Layout.vorsorgeRow
         case .medicalSources: MoreScreen.Layout.medicalSourcesRow

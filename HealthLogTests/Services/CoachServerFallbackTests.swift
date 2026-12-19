@@ -450,7 +450,7 @@ struct CoachServerFallbackTests {
     }
 
     @MainActor
-    @Test("no explicit pick on an AI-capable device keeps on-device authoritative")
+    @Test("no explicit pick on an AI-capable device: the consented server answers (WO-171, no on-device Coach)")
     func noExplicitPickOnCapableDeviceStaysOnDevice() {
         let service = LocalLLMService(forcedAvailability: .available)
         #expect(service.isReady == true)
@@ -462,8 +462,11 @@ struct CoachServerFallbackTests {
             serverService: server,
             serverConsentGate: { true }
         )
-        // No `prefersServerArm` resolver → not an explicit pick.
-        #expect(store.shouldUseServerFallback == false)
+        // No `prefersServerArm` resolver → not an explicit pick. WO-171: the
+        // on-device arm answers no health question, so the consented server
+        // arm takes the turn instead of a dead on-device Coach.
+        #expect(store.onDeviceArmAvailable == false)
+        #expect(store.shouldUseServerFallback == true)
         #expect(store.serverFallbackNeedsConsent == false)
     }
 

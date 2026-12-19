@@ -357,7 +357,7 @@ jobs:
       # own branch and in the release producer.
       - name: Test — release UI gate (iOS Simulator)
         if: env.HEALTHLOG_RUNNER != 'hosted'
-        run: scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label ui -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -retry-tests-on-failure -test-iterations 2 -only-testing:HealthLogUITests/AuthJourneyUITest -only-testing:HealthLogUITests/LoginBounceUITests -only-testing:HealthLogUITests/WebLoginJourneyUITest
+        run: scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label ui -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -retry-tests-on-failure -test-iterations 2 -only-testing:HealthLogUITests/AuthJourneyUITest -only-testing:HealthLogUITests/LoginBounceUITests -only-testing:HealthLogUITests/WebLoginJourneyUITest -only-testing:HealthLogUITests/DemoModeReviewerPathUITest
 
       # 1.5 MATRIX — public #2 (build 273): a NON-weak reference to a HealthKit
       # symbol that only exists from iOS 26 aborted the launch on iOS 18 in

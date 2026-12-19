@@ -45,7 +45,7 @@ extension ExportStore {
             mood: base.mood,
             labs: labs,
             illnesses: illnesses,
-            imaging: imaging,
+            imaging: imaging?.within(start: start, end: end, calendar: calendar),
             footer: base.footer
         )
         guard let bundle = try? DoctorReportToFHIRBundle.bundle(from: spec) else { return nil }

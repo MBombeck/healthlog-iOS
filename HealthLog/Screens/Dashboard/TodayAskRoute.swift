@@ -26,11 +26,15 @@ enum TodayAskRoute: Equatable {
     /// push goes, straight to PassKit's add sheet for a live pass, to Wallet
     /// for an installed one, else the Wallet card under About me.
     case emergencyWallet
+    /// `sleep.rate` (`sleep_rating`, server 1.51, #236): the sheet with
+    /// the five faces; one tap saves last night's rating and closes it.
+    case rateSleep
     /// An intent this build does not know and that names no page.
     case none
 
     static let snoozePrefix = "dose.snooze:"
     static let laterPrefix = "ask.later:"
+    static let sleepRateIntent = "sleep.rate"
 
     /// `kind` is the ask's own (`DailyAsk.kind`). An ask of a kind with a
     /// way of its own in the app goes that way whatever its other actions
@@ -40,6 +44,7 @@ enum TodayAskRoute: Equatable {
         if let id = suffix(of: intent, after: snoozePrefix) { return .snoozeDose(medicationId: id) }
         if let key = suffix(of: intent, after: laterPrefix) { return .later(dismissKey: key) }
         if kind == DailyAsk.Kind.emergencyWallet.rawValue { return .emergencyWallet }
+        if kind == DailyAsk.Kind.sleepRating.rawValue || intent == sleepRateIntent { return .rateSleep }
         switch intent {
         case "dose.log": return .takeDose
         case "relay.yes": return .relayYes
@@ -60,7 +65,7 @@ enum TodayAskRoute: Equatable {
     var takesRowAway: Bool {
         switch self {
         case .snoozeDose, .later: true
-        case .takeDose, .relayYes, .relayNo, .noticeLater, .web, .navigate, .emergencyWallet, .none: false
+        case .takeDose, .relayYes, .relayNo, .noticeLater, .web, .navigate, .emergencyWallet, .rateSleep, .none: false
         }
     }
 
@@ -81,12 +86,47 @@ enum TodayAskRoute: Equatable {
         }
     }
 
+    /// The night a `sleep_rating` ask asks about: the wake day its key names
+    /// (`sleep_rating:<today>`), else today in the profile zone. The server
+    /// takes the rating for that day, the web sends the same.
+    static func sleepRatingDay(of ask: DailyAsk, now: Date = .now, timeZone: TimeZone = ProfileDay.timeZone) -> String {
+        let prefix = DailyAsk.Kind.sleepRating.rawValue + ":"
+        if let day = suffix(of: ask.itemKey, after: prefix), SleepNightRepository.date(fromDayKey: day) != nil {
+            return day
+        }
+        return ProfileDay.key(for: now, timeZone: timeZone)
+    }
+
     /// What follows the prefix; `nil` without the prefix or with nothing
     /// after it. A dismiss key keeps its own colons.
     private static func suffix(of intent: String, after prefix: String) -> String? {
         guard intent.hasPrefix(prefix) else { return nil }
         let rest = String(intent.dropFirst(prefix.count))
         return rest.isEmpty ? nil : rest
+    }
+}
+
+/// **The save behind the `sleep_rating` ask's sheet** (server 1.51, dev
+/// #236), apart from the view so the whole way is tested: the level goes to
+/// `PUT /api/sleep/rating` for the night the ask names; once it landed,
+/// `settled` takes the row off the card and reads the digest again. A
+/// failed save leaves the row and says why.
+@MainActor
+enum SleepRatingAsk {
+    static func rate(
+        _ ask: DailyAsk,
+        _ level: SleepRatingLevel,
+        now: Date = .now,
+        save: (String, SleepRatingLevel) async throws -> SleepRatingSaveOutcome,
+        settled: () -> Void
+    ) async -> SleepRatingSaveFailure? {
+        do {
+            _ = try await save(TodayAskRoute.sleepRatingDay(of: ask, now: now), level)
+        } catch {
+            return SleepRatingSaveFailure(error)
+        }
+        settled()
+        return nil
     }
 }
 
@@ -112,23 +152,37 @@ enum TodayHomeD {
     /// order (`OPTIONAL_ASK_KINDS`). A dose past its time and the admin's
     /// questions always ask.
     static let optionalAskKinds: [HeroItemKind] = [
-        .doseWindow, .preventiveCare, .upcomingVisit, .coachCheckin, .syncIssue, .featureOffer
+        .doseWindow, .preventiveCare, .upcomingVisit, .coachCheckin, .syncIssue, .featureOffer, .sleepRating
     ]
 
     /// The switches this server takes: "Features" (`feature_offer`) only
-    /// where the server lists `daily.ask-emergency-wallet`.
+    /// where the server lists `daily.ask-emergency-wallet`, "Sleep rating"
+    /// (`sleep_rating`) only where it lists `sleep.night-rating`.
     static func offeredAskKinds(featureKeys: String?) -> [HeroItemKind] {
-        let offers = ServerFeatureKeys.isOpen(.dailyAskEmergencyWallet, in: featureKeys)
-        return optionalAskKinds.filter { $0 != .featureOffer || offers }
+        optionalAskKinds.filter { kind in
+            guard let key = gate(of: kind) else { return true }
+            return ServerFeatureKeys.isOpen(key, in: featureKeys)
+        }
     }
 
-    /// What a save of either picker may send. `feature_offer` goes to a
-    /// server that lists the key or already stores the token, never to an
+    /// What a save of either picker may send. An ask-only category goes to a
+    /// server that lists its key or already stores the token, never to an
     /// older one (a `422`). It can reach a save unasked: a layout without
     /// the field resolves to every kind.
     static func sendable(_ kinds: [HeroItemKind], featureKeys: String?, stored: [String]?) -> [HeroItemKind] {
-        let known = ServerFeatureKeys.isOpen(.dailyAskEmergencyWallet, in: featureKeys)
-            || (stored ?? []).contains(HeroItemKind.featureOffer.rawValue)
-        return known ? kinds : kinds.filter { $0 != .featureOffer }
+        kinds.filter { kind in
+            guard let key = gate(of: kind) else { return true }
+            return ServerFeatureKeys.isOpen(key, in: featureKeys) || (stored ?? []).contains(kind.rawValue)
+        }
+    }
+
+    /// The features key a category waits for, `nil` for one every server
+    /// with the ask card takes.
+    private static func gate(of kind: HeroItemKind) -> ServerFeatureKey? {
+        switch kind {
+        case .featureOffer: .dailyAskEmergencyWallet
+        case .sleepRating: .sleepNightRating
+        default: nil
+        }
     }
 }

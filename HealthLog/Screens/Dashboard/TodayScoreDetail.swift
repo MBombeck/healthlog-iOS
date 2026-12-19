@@ -14,7 +14,7 @@ enum TodayScoreDetail {
         for score: TodayScoreTile.Score,
         in store: DerivedInsightsStore
     ) async -> InsightsScoreCardDetail? {
-        guard let metric = score.derivedMetric else { return .healthScore }
+        guard let metric = score.derivedMetric else { return score == .health ? .healthScore : nil }
         if let known = store.metrics.first(where: { $0.metric == metric }) {
             return .derived(known)
         }
@@ -28,9 +28,20 @@ enum TodayScoreDetail {
         router: AppRouter,
         show: @escaping (InsightsScoreCardDetail) -> Void
     ) {
-        if score.derivedMetric == nil {
+        switch score {
+        case .health:
             show(.healthScore)
             return
+        // Server 1.51: the dose ring and the cycle ring lead to their own
+        // pages, as on the web.
+        case .medications:
+            router.apply(.medications, isAuthenticated: true)
+            return
+        case .cycle:
+            router.apply(.cycle, isAuthenticated: true)
+            return
+        case .sleep, .readiness, .recovery:
+            break
         }
         Task {
             if let detail = await detail(for: score, in: store) {

@@ -26,8 +26,8 @@ struct CompleteHealthSyncCompositionTests {
     func nonSampleImportersAreNamed() {
         let nonSample = HealthSyncCapability.allCases.filter { !$0.isSampleCollection }
         // MIRROR (1.5) — the server mirror is the eleventh, the Health
-        // Records labs (1.7) the twelfth.
-        #expect(nonSample.count == 12)
+        // Records labs (1.7) the twelfth, the meals (1.50) the thirteenth.
+        #expect(nonSample.count == 13)
         #expect(Set(nonSample.map(\.source)).count == nonSample.count)
         #expect(Set(HealthSyncCapability.allCases.map(\.rawValue)).count == HealthSyncCapability.allCases.count)
 
@@ -38,7 +38,8 @@ struct CompleteHealthSyncCompositionTests {
             "cycleImport",
             "ecgUpload",
             "moodStateOfMindImport",
-            "nutrientDailyTotals"
+            "nutrientDailyTotals",
+            "nutritionMeals"
         ])
     }
 

@@ -37,6 +37,27 @@ public extension Medication {
         active && canStartCourse == true
     }
 
+    /// **Server #1954 — "active" as every reader means it.** The switch is
+    /// on and the course has not ended: `active && courseStatus != ENDED`.
+    /// An upcoming course stays active, and so does a row from a server that
+    /// does not send `courseStatus` (or sends a word the app does not know).
+    /// ``active`` itself stays the switch: pausing, reactivating and the edit
+    /// sheet read and write it as such. Every surface that splits active from
+    /// inactive, counts active medications or plans anything for them reads
+    /// this instead.
+    var countsAsActive: Bool {
+        active && courseStatus != .ended
+    }
+
+    /// **#230 (server #1991) — the course has ended.** It reads Ended
+    /// whatever ``active`` and ``pausedAt`` say, and offers no pause or
+    /// resume: there is nothing left to pause, and switching it off would
+    /// only record a pause from today. Only while the course has not ended
+    /// does the switch off read Paused.
+    var courseHasEnded: Bool {
+        courseStatus == .ended
+    }
+
     /// Whether the latest course was ended at an instant. From `endedAt` on
     /// nothing is due or reminded, whatever a stale flag says.
     var hasEndedCourseNow: Bool {

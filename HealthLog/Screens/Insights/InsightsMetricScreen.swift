@@ -46,6 +46,10 @@ import SwiftUI
 /// this screen is additive so the operator can walk it first.
 struct InsightsMetricScreen: View {
     let kind: MetricKind
+    /// `false` leaves the assessment out. The SDNN page opened beside an RMSSD
+    /// page sets it: the server writes the one HRV assessment about the
+    /// account's HRV measure, RMSSD there, never about SDNN (#2013).
+    let readsAssessment: Bool
 
     /// Splitting note: the section blocks + target-band helpers live in
     /// `InsightsMetricScreen+Sections.swift` (file_length split, pure code
@@ -121,6 +125,10 @@ struct InsightsMetricScreen: View {
     /// now opened from a header gear button (next to the `✦`) instead of an
     /// in-card "Adjust target range" affordance.
     @State var presentTargetEditor = false
+    /// The device whose own sleep debt the sleep page shows, reported by
+    /// ``SleepInsightsBlock``; the (i) then leaves out the computed
+    /// balance's explanation (#210).
+    @State var sleepDebtDevice: String?
     /// Guards a single corrective targets reload per appearance
     /// when this targeted kind's band is missing from an already-warm response
     /// (so a partial/early warm can't leave Sleep — or any targeted page the
@@ -153,10 +161,12 @@ struct InsightsMetricScreen: View {
 
     init(
         kind: MetricKind,
+        readsAssessment: Bool = true,
         store: ChartDetailStore,
         matchedNamespace: Namespace.ID? = nil
     ) {
         self.kind = kind
+        self.readsAssessment = readsAssessment
         _store = State(initialValue: store)
         self.matchedNamespace = matchedNamespace
     }
@@ -299,7 +309,10 @@ struct InsightsMetricScreen: View {
         // `response == nil` guard meant a page the user swiped to (e.g. Sleep)
         // could inherit a warm-but-partial store and never get its Zielband.
         .hlFreshTask(id: kind) {
-            guard let type = MetricChartMath.targetType(for: kind) else { return true }
+            // BMI reads its value and 30-day mean from its targets row
+            // (HealthLog#1976), so its page warms the payload too.
+            let bmiRow = kind == .bmi ? InsightsMetricStatusDescriptor.bmiTargetType : nil
+            guard let type = MetricChartMath.targetType(for: kind) ?? bmiRow else { return true }
             if insightsTargetsStore.response == nil {
                 await insightsTargetsStore.load()
             } else if insightsTargetsStore.target(forType: type) == nil, !didRewarmTargets {

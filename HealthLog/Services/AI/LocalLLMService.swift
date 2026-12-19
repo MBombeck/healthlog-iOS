@@ -456,6 +456,11 @@ public enum LocalLLMError: Error, Sendable {
     /// failed. Please try again." The associated value keeps the typed cause so
     /// `serverErrorCopy` maps it to an actionable, localized message.
     case serverFailed(Error)
+    /// **WO-171** — Apple's on-device guardrail (or the model's own refusal)
+    /// stopped the turn. Before, this read "Response failed. Please try
+    /// again.", which invited a retry that fails the same way and gave no
+    /// route to a doctor or to emergency help.
+    case onDeviceGuardrail
 }
 
 /// **The third outcome, made representable.**

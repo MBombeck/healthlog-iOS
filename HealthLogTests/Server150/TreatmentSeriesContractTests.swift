@@ -44,7 +44,8 @@ struct TreatmentSeriesContractTests {
         #expect(first.nextSessionAt != nil)
         #expect(first.prescriber?.displayName == "Dr. Weber")
         #expect(first.performer?.id == "pr_2")
-        #expect(first.condition == SeriesLinkedCondition(id: "ep_1", label: "Knie links"))
+        #expect(first.condition == SeriesLinkedCondition(id: "ep_1", label: "Knie links", date: "2026-10-30"))
+        #expect(first.conditions.map(\.id) == ["ep_1"])
         #expect(first.isOpen)
         let second = list.series[1]
         #expect(second.title == nil)
@@ -285,6 +286,21 @@ struct TreatmentSeriesContractTests {
         let model = TreatmentSeriesListModel(fetch: { throw HLError.server(status: 404, code: nil, message: "") })
         await model.load()
         #expect(model.phase == .hidden)
+    }
+
+    // MARK: - Status presentation (#229)
+
+    @Test("an expired series reads and looks exactly like a completed one: neutral, 'Completed'")
+    func expiredShowsAsCompleted() {
+        // The wire is unchanged: EXPIRED still decodes as its own case.
+        #expect(TreatmentSeriesStatus(raw: "EXPIRED") == .expired)
+        let completed = TreatmentSeriesWording.status(.completed)
+        #expect(completed != nil)
+        #expect(TreatmentSeriesWording.status(.expired) == completed)
+        #expect(TreatmentSeriesWording.tone(.expired) == .neutral)
+        #expect(TreatmentSeriesWording.tone(.completed) == .neutral)
+        #expect(TreatmentSeriesWording.tone(.active) == .info)
+        #expect(TreatmentSeriesWording.status(.unknown("PAUSED")) == nil)
     }
 
     // MARK: - Push path

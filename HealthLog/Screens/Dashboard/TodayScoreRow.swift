@@ -7,14 +7,32 @@ struct TodayScoreTile: Identifiable, Equatable {
         case health
         case sleep
         case readiness
+        /// Server 1.51 (#232): the rings a person may add by hand.
+        case recovery
+        case medications
+        case cycle
 
         /// The derived metric whose detail a tap opens; `nil` for the health
-        /// score, which has a detail of its own.
+        /// score, which has a detail of its own, and for the medications and
+        /// the cycle, which open their own pages.
         var derivedMetric: String? {
             switch self {
-            case .health: nil
+            case .health, .medications, .cycle: nil
             case .sleep: "SLEEP_SCORE"
             case .readiness: "READINESS"
+            case .recovery: "RECOVERY_SCORE"
+            }
+        }
+
+        /// The ring id this tile answers to in `DailyMorning.heroRings`.
+        init(_ ring: HeroRingID) {
+            switch ring {
+            case .healthScore: self = .health
+            case .sleepScore: self = .sleep
+            case .readiness: self = .readiness
+            case .recovery: self = .recovery
+            case .medCompliance: self = .medications
+            case .cycle: self = .cycle
             }
         }
     }
@@ -71,8 +89,15 @@ enum TodayScoreRowPresentation {
         digest: DailyDigest?,
         morning: DailyMorning?,
         shortLabels: Bool = ServerFeatureKeys.isOpen(.dailyScoresShortLabels),
+        heroRings: Bool = ServerFeatureKeys.isOpen(.dashboardHeroRings),
         isModuleEnabled: (ModuleKey) -> Bool = { _ in true }
     ) -> [TodayScoreTile] {
+        // Server 1.51: the rings the person chose, in their order, exactly
+        // as the server resolved them. A morning cached before the field
+        // keeps the row it had.
+        if heroRings, let shown = morning?.heroRings?.shownRings {
+            return chosenTiles(shown, digest: digest, scores: morning?.scores, shortLabels: shortLabels)
+        }
         var tiles: [TodayScoreTile] = []
         if let score = digest?.score {
             tiles.append(health(score, shortLabels: shortLabels))
@@ -91,7 +116,57 @@ enum TodayScoreRowPresentation {
         case .health: TodayHeroCopy.scoreLabel
         case .sleep: InsightsDerivedCopy.title(for: "SLEEP_SCORE")
         case .readiness: InsightsDerivedCopy.title(for: "READINESS")
+        case .recovery: InsightsDerivedCopy.title(for: "RECOVERY_SCORE")
+        case .medications: String(localized: "Medications")
+        case .cycle: String(localized: "Cycle")
         }
+    }
+
+    /// The tiles of `shown`, in its order. A ring whose data the morning
+    /// does not carry has no tile; nothing is filled in or reordered.
+    private static func chosenTiles(
+        _ shown: [HeroRingID],
+        digest: DailyDigest?,
+        scores: DailyMorning.Scores?,
+        shortLabels: Bool
+    ) -> [TodayScoreTile] {
+        shown.compactMap { ring in
+            switch ring {
+            case .healthScore: digest?.score.map { health($0, shortLabels: shortLabels) }
+            case .sleepScore: scores?.sleep.map { morningTile(.sleep, $0, shortLabels: shortLabels) }
+            case .readiness: scores?.readiness.map { morningTile(.readiness, $0, shortLabels: shortLabels) }
+            case .recovery: scores?.recovery.map { morningTile(.recovery, $0, shortLabels: shortLabels) }
+            case .medCompliance:
+                scores?.medications.map { countTile(.medications, $0, centre: $0.line, shortLabels: shortLabels) }
+            case .cycle:
+                scores?.cycle.map { countTile(.cycle, $0, centre: $0.cycle.map { String($0.day) }, shortLabels: shortLabels) }
+            }
+        }
+    }
+
+    /// A ring whose centre shows something other than its score: today's
+    /// dose tally ("2/3"), the cycle day ("12"). The fill and the band are
+    /// the server's, a ring without a band stands in the neutral ink.
+    private static func countTile(
+        _ id: TodayScoreTile.Score,
+        _ score: DailyMorning.Score,
+        centre: String?,
+        shortLabels: Bool
+    ) -> TodayScoreTile {
+        let tile = morningTile(id, score, shortLabels: shortLabels)
+        guard let centre, !tile.isStale else { return tile }
+        return TodayScoreTile(
+            id: id,
+            name: tile.name,
+            shortName: tile.shortName,
+            value: centre,
+            fraction: tile.fraction,
+            tone: tile.tone,
+            isStale: false,
+            lastValueLine: nil,
+            href: tile.href,
+            spokenBase: "\(tile.name), \(score.line ?? centre)"
+        )
     }
 
     private static func health(_ score: DailyDigest.Score, shortLabels: Bool) -> TodayScoreTile {
@@ -150,6 +225,31 @@ enum TodayScoreRowLayout {
         return min(sharedRingDiameter, max(0, floor(share)))
     }
 
+    /// The narrowest place a ring may have once the row wraps: the ring and
+    /// room for its name under it.
+    static let wrapTileMinimum: CGFloat = 104
+
+    /// Rings per line. Up to three they stand side by side as they always
+    /// have. From four on (server 1.51, #232: a person may choose more)
+    /// as many as fit at ``wrapTileMinimum``; where they do not all fit the
+    /// row wraps into even lines, like the web: four as two by two on a
+    /// phone, five and six three to a line. Never fewer than two. Not yet
+    /// measured, three.
+    static func columns(count: Int, rowWidth: CGFloat) -> Int {
+        guard count > 3 else { return max(1, count) }
+        let fit = rowWidth > 0 ? Int((rowWidth + ringSpacing) / (wrapTileMinimum + ringSpacing)) : 3
+        let capacity = max(2, fit)
+        guard count > capacity else { return count }
+        let lines = (count + capacity - 1) / capacity
+        return (count + lines - 1) / lines
+    }
+
+    /// `items` cut into lines of `columns`, in order; the last may be short.
+    static func lines<T>(_ items: [T], columns: Int) -> [[T]] {
+        let size = max(1, columns)
+        return stride(from: 0, to: items.count, by: size).map { Array(items[$0 ..< min($0 + size, items.count)]) }
+    }
+
     /// The ring beside its name, at the accessibility sizes.
     static let besideRingDiameter: CGFloat = 72
     /// How far a name under a ring may shrink on its one line.
@@ -205,18 +305,25 @@ struct TodayScoreRow: View {
     private var content: some View {
         switch TodayScoreRowLayout.form(textSize: dynamicTypeSize) {
         case .row:
+            // One grid: every ring the same size, every line the same
+            // columns, a short last line holding its places unseen.
+            let rowWidth = width - HLLayout.cardInset * 2
+            let columns = TodayScoreRowLayout.columns(count: tiles.count, rowWidth: rowWidth)
+            let diameter = TodayScoreRowLayout.ringDiameter(rowWidth: rowWidth, count: columns)
             HLCard {
-                HStack(alignment: .top, spacing: TodayScoreRowLayout.ringSpacing) {
-                    ForEach(tiles) { tile in
-                        TodayScoreFace(
-                            tile: tile,
-                            form: .ringOverName,
-                            ringDiameter: TodayScoreRowLayout.ringDiameter(
-                                rowWidth: width - HLLayout.cardInset * 2,
-                                count: tiles.count
-                            )
-                        ) { onOpen(tile) }
-                            .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: HLLayout.cardGap) {
+                    ForEach(Array(TodayScoreRowLayout.lines(tiles, columns: columns).enumerated()), id: \.offset) { _, line in
+                        HStack(alignment: .top, spacing: TodayScoreRowLayout.ringSpacing) {
+                            ForEach(line) { tile in
+                                TodayScoreFace(tile: tile, form: .ringOverName, ringDiameter: diameter) { onOpen(tile) }
+                                    .frame(maxWidth: .infinity)
+                            }
+                            ForEach(0 ..< columns - line.count, id: \.self) { _ in
+                                Color.clear
+                                    .frame(maxWidth: .infinity, maxHeight: 0)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                     }
                 }
             }

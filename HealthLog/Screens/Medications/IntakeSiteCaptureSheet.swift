@@ -88,13 +88,14 @@ struct IntakeSiteCaptureSheet: View {
     /// user-level global deny-list (deny always wins). Mirrors the Erfassen
     /// confirm sheet so the picker offers an identical set on every surface.
     private var effectiveAllowedSites: [InjectionSite] {
-        injectionPrefs.effectiveAllowed(for: medication.allowedInjectionSites)
+        injectionPrefs.offeredSites(for: medication)
     }
 
-    /// Body-graphic site selector. Filters dot taps to the
-    /// effective allowed set so a disallowed site can never be staged (mirrors
-    /// the tile grid's allow-list). Selecting the same dot twice clears it, so
-    /// the dose can still be logged with no site.
+    /// Body-graphic site selector. Draws a dot only for the effective
+    /// allowed set (HealthLog#1784: it used to draw every site and ignore the
+    /// medication's choice and the global exclusions), and still filters taps
+    /// to that set. Selecting the same dot twice clears it, so the dose can
+    /// still be logged with no site.
     private var bodyMapCard: some View {
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.md) {
@@ -111,6 +112,7 @@ struct IntakeSiteCaptureSheet: View {
                     }
                 }
                 InjectionBodyMap(
+                    available: effectiveAllowedSites,
                     lastUsed: lastUsedSite,
                     suggested: suggestedSite,
                     selected: selectedSite

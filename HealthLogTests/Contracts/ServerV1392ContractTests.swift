@@ -124,8 +124,9 @@ struct ServerV1392ContractTests {
          "sync_issue","milestone","ecg_new_recording","tension_window","same_time_baseline","upcoming_visit"]}
         """#
         let stored = try JSONDecoder.hlDefault.decode(DashboardWidgetLayout.self, from: Data(json.utf8))
-        // Everything this build knows but `feature_offer`, which came later (1.50).
-        #expect(stored.resolvedEnabledHeroItemKinds == HeroItemKind.allCases.filter { $0 != .featureOffer })
+        // Everything this build knows but the ask-only categories, which came
+        // later (`feature_offer` 1.50, `sleep_rating` 1.51).
+        #expect(stored.resolvedEnabledHeroItemKinds == HeroItemKind.allCases.filter { !HeroItemKind.askOnlyKinds.contains($0) })
 
         let next = stored.settingEnabledHeroItemKinds(HeroItemKind.allCases.filter { $0 != .milestone })
         let body = try #require(

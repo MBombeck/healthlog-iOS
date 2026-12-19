@@ -187,8 +187,9 @@ struct MedicationEntityQuery: EntityStringQuery {
         guard IntentDependencies.isSignedIn(deps) else { return [] }
         // v1.39.1 — Siri offers no intake for a medication kept as a
         // record (intake tracking off); v1.39.4 — nor for one the server
-        // calls not actionable today (an ended or not yet started course).
-        let medications = try await deps.medicationsRepo.list().filter(\.offersIntakeActions)
+        // calls not actionable today (an ended or not yet started course);
+        // #1954 — and never for one that is not active by the one rule.
+        let medications = try await deps.medicationsRepo.list().filter { $0.countsAsActive && $0.offersIntakeActions }
         return medications.map { MedicationEntity(id: $0.id, name: $0.name) }
     }
 }

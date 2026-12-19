@@ -39,52 +39,11 @@
         /// `-uitest-mfa-verify-dead` (see `HermeticFixtures`).
         static let authJourneyArgument = "-uitest-auth-journey"
 
-        /// The one typed scenario vocabulary the Phase-8 UI
-        /// REDs steer their fixtures with. Passed as `-uitest-phase8 <rawValue>`
-        /// and read here, before ``AppContainer`` composes anything, so the
-        /// scenario can only ever change what the *fixtures* answer — there is
-        /// no release-path conditional anywhere in this vocabulary and the whole
-        /// file is `#if DEBUG`.
-        ///
-        /// Each case is owned by exactly one test, so a scenario can never drift
-        /// into meaning two things at once.
-        enum Phase8Scenario: String, CaseIterable, Sendable {
-            /// The authenticated shell on the default fixtures — the release
-            /// surfaces (medication, About, support, logout, audit).
-            case releaseSurface
-            /// A document list whose newest filter answers slowly, so a stale
-            /// result has a window in which it can still be on screen.
-            case documentsDelayedFilter
-            /// A bulk action the server half-refuses.
-            case documentsPartialBulk
-            /// Every `/api/documents/inbound*` route answers `403
-            /// module.disabled` while the module gate still reads enabled.
-            case documentsModuleDisabled
-            /// An unauthenticated boot whose `/api/auth/me` says the tour is
-            /// already complete — the returning user who should not be re-asked.
-            case returningLoginCompleted
-            /// The same boot for an account whose setup is genuinely
-            /// outstanding: `/api/auth/me` answers `onboardingTourCompleted:
-            /// false`, so the optional tail is reached truthfully rather than by
-            /// the flow ignoring the answer. Every case that asserts *about* the
-            /// permission / profile / progress steps needs this one; before
-            /// Wave 1 they could reach the tail under any scenario, because the
-            /// route never consulted anything.
-            case returningLoginIncomplete
-            /// The optional profile step, with its write refused server-side.
-            /// Its `/api/auth/me` also says the tour is outstanding — the step it
-            /// exercises lives inside the setup tail.
-            case onboardingProfileFailure
-            /// The authenticated shell with four renderable wellness
-            /// scores on the derived batch route, so the Insights score grid has
-            /// something to lay out. Without it `/api/insights/*` answers `{}`,
-            /// the block self-suppresses, and an accessibility-size layout case
-            /// would assert about an empty screen — the shape of hermetic
-            /// fixture 08-10 found guarding a route the app never calls.
-            case insightsAccessibility
-        }
+        /// The Phase-8 scenario vocabulary lives with the fixtures
+        /// (``FixtureSwitches/Phase8Scenario``).
+        typealias Phase8Scenario = FixtureSwitches.Phase8Scenario
 
-        static let phase8Argument = "-uitest-phase8"
+        static let phase8Argument = FixtureSwitches.phase8Argument
 
         /// **README screenshot refresh (12-12 second pass).** Marketing-only
         /// fixture overlay for `MarketingScreenshotsTest` — and nothing else.
@@ -100,11 +59,11 @@
         /// other route falls through to the shared table unchanged. No test
         /// besides `MarketingScreenshotsTest` passes it, so the shared
         /// fixture world every assertion depends on stays byte-identical.
-        static let marketingOverlayArgument = "-uitest-marketing"
+        static let marketingOverlayArgument = FixtureSwitches.marketingOverlayArgument
 
         /// `true` only during a `MarketingScreenshotsTest` capture run.
         static var isMarketingOverlayActive: Bool {
-            ProcessInfo.processInfo.arguments.contains(marketingOverlayArgument)
+            FixtureSwitches.isMarketingOverlayActive
         }
 
         /// **The web-handoff outcome, without a browser.**
@@ -146,12 +105,12 @@
         ///
         /// So the two routes are served only when this argument is present,
         /// and only `WebLoginJourneyUITest` passes it.
-        static let webLoginRoutesArgument = "-uitest-weblogin"
+        static let webLoginRoutesArgument = FixtureSwitches.webLoginRoutesArgument
 
         /// Whether the fixture backend should answer the web-handoff
         /// availability probe affirmatively.
         static var servesWebLoginRoutes: Bool {
-            ProcessInfo.processInfo.arguments.contains(webLoginRoutesArgument)
+            FixtureSwitches.servesWebLoginRoutes
         }
 
         /// The stubbed web-handoff outcome, or `nil` outside such a test.
@@ -169,16 +128,13 @@
 
         /// The active Phase-8 scenario, or `nil` outside a Phase-8 UI test.
         static var phase8Scenario: Phase8Scenario? {
-            let arguments = ProcessInfo.processInfo.arguments
-            guard let index = arguments.firstIndex(of: phase8Argument),
-                  arguments.index(after: index) < arguments.endIndex else { return nil }
-            return Phase8Scenario(rawValue: arguments[arguments.index(after: index)])
+            FixtureSwitches.phase8Scenario
         }
 
         /// Stable seed values — the fixtures reference the same `userID`.
         static let seededHost = "uitest.hermetic.local"
         static let seededBaseURL = "https://uitest.hermetic.local"
-        static let seededUserID = "hermetic-user"
+        static let seededUserID = FixtureSwitches.seededUserID
         static let seededDisplayName = "Hermetic Tester"
 
         /// The authenticated hermetic boot (`-uitest-hermetic`) — straight to the
@@ -380,79 +336,32 @@
             let perfMethod = request.httpMethod ?? "GET"
             // swiftlint:disable:next hllog_public_privacy_interpolation
             Self.perfTrace.notice("request \(perfMethod, privacy: .public) \(path, privacy: .public)")
-            // The document filter contract is about *which* answer is
-            // on screen, so the fixture router needs the query, not just the
-            // path. Everything without a Phase-8 scenario resolves exactly as
-            // before through the same path-keyed table.
-            let base = {
-                HermeticFixtures.response(
-                    forPath: path,
-                    method: self.request.httpMethod ?? "GET",
-                    query: self.request.url.flatMap {
-                        URLComponents(url: $0, resolvingAgainstBaseURL: false)?.queryItems
-                    } ?? []
-                )
-            }
-            // The v1.41 Coach overlay, only under `-uitest-coach-r`.
-            // The writable life circumstances read the request
-            // body, so they answer before the Coach overlay and the path-keyed table.
-            // Timeline module, lab marker, part of day, usual range (`-uitest-lab-lines`).
-            // The iOS 1.7 overlay (`-uitest-wo17`) answers first and builds on
-            // whatever the rest of the chain would have answered.
-            let rest = {
-                LifeFixtures.response(for: self.request) ?? CoachRFixtures.response(
-                    forPath: path,
-                    method: self.request.httpMethod ?? "GET",
-                    base: base
-                ) ?? LabLinesFixtures.response(for: self.request, base: base)
-                    ?? TimelineFixtures.response(for: self.request, base: base) ?? base()
-            }
-            // The six scores with their detail shapes (`-uitest-scores`).
-            // The workouts page on a 1.50 server (`-uitest-workouts150`).
-            // Imaging exams on a 1.50 server (`-uitest-imaging`).
-            let (status, body) = Workouts150Fixtures.response(for: request)
-                ?? ImagingFixtures.response(for: request)
-                ?? ScoresFixtures.response(for: request)
-                ?? WO17Fixtures.response(for: request, base: rest) ?? rest()
+            let answer = FixtureRouter.answer(for: request)
             let fallbackURL = URL(string: HermeticUITestSupport.seededBaseURL) ?? URL(fileURLWithPath: "/")
-            let url = request.url ?? fallbackURL
-            // 12-12 third pass — the marketing overlay's avatar route answers
-            // PNG bytes, so the header must say so. Consulted ONLY while
-            // `-uitest-marketing` is on the command line (only
-            // `MarketingScreenshotsTest` passes it); every other run keeps the
-            // JSON literal below, byte-identical to before.
-            let contentType: String = {
-                if HermeticUITestSupport.isMarketingOverlayActive,
-                   let override = MarketingFixtures.contentType(forPath: path)
-                {
-                    return override
-                }
-                return "application/json"
-            }()
             guard let response = HTTPURLResponse(
-                url: url,
-                statusCode: status,
+                url: request.url ?? fallbackURL,
+                statusCode: answer.status,
                 httpVersion: "HTTP/1.1",
-                headerFields: ["Content-Type": contentType]
+                headerFields: ["Content-Type": answer.contentType]
             ) else {
                 client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
                 return
             }
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             // A Coach stream that keeps running for a moment.
-            if let split = CoachRFixtures.split(forPath: path, method: request.httpMethod ?? "GET") {
-                client?.urlProtocol(self, didLoad: split.head)
-                pendingTail = split.tail
-                perform(#selector(deliverTail), with: nil, afterDelay: CoachRFixtures.tailDelay)
+            if let tail = answer.tail {
+                client?.urlProtocol(self, didLoad: answer.body)
+                pendingTail = tail
+                perform(#selector(deliverTail), with: nil, afterDelay: answer.tailDelay)
                 return
             }
             let latency = HermeticUITestSupport.fixtureLatency
             guard latency > 0 else {
-                client?.urlProtocol(self, didLoad: body)
+                client?.urlProtocol(self, didLoad: answer.body)
                 client?.urlProtocolDidFinishLoading(self)
                 return
             }
-            pendingTail = body
+            pendingTail = answer.body
             perform(#selector(deliverTail), with: nil, afterDelay: latency)
         }
 

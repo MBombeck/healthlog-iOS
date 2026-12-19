@@ -19,6 +19,9 @@ public struct OnDeviceBriefingOutcome: Sendable {
         case appleIntelligenceDisabled
         case modelNotReady
         case capabilityNotAllowed
+        /// WO-171: the on-device model writes no free-form health text
+        /// (`OnDeviceHealthText`).
+        case retiredForHealthText
         case safetyRefused
         case generationFailed
         case frameworkUnavailable
@@ -77,6 +80,10 @@ public actor OnDeviceBriefingService {
             HLLog.api.info("OnDeviceBriefingService: capability briefing does not allow on-device")
             return .fallback(.capabilityNotAllowed)
         }
+
+        // WO-171: the on-device model writes no free-form health text
+        // (`OnDeviceHealthText`); callers take their deterministic path.
+        guard OnDeviceHealthText.isEnabled else { return .fallback(.retiredForHealthText) }
 
         #if canImport(FoundationModels)
             return await generateUsingFoundationModels(
@@ -264,10 +271,17 @@ enum OnDeviceBriefingPrompt {
         let scoreLine = if let healthScore {
             "HealthScore: \(healthScore.score)/100" + (healthScore.delta.map { ", Δ \($0)" } ?? "")
         } else {
-            "HealthScore: " + language.pick(de: "keine Daten", en: "no data", nl: "geen gegevens", ko: "데이터 없음", es: "sin datos")
+            "HealthScore: " + language.pick(
+                de: "keine Daten",
+                en: "no data",
+                nl: "geen gegevens",
+                ko: "데이터 없음",
+                es: "sin datos",
+                ru: "нет данных"
+            )
         }
         switch language {
-        case .en:
+        case .en, .zhHans:
             return """
             Last 7 days of data:
             \(digest)
@@ -312,6 +326,16 @@ enum OnDeviceBriefingPrompt {
             Escribe un resumen diario tranquilo y descriptivo, en español y tuteando. Limítate a describir. \
             Nunca diagnostiques, hagas predicciones ni recetes. Si hay pocos datos, dilo con sinceridad.
             """
+        case .ru:
+            return """
+            Данные за последние 7 дней:
+            \(digest)
+            \(scoreLine)
+
+            Составь спокойную сводку дня по наблюдениям, по-русски, обращаясь на «вы». \
+            Только наблюдения: не ставь диагноз, не предсказывай и не назначай лечение. \
+            Если данных мало, скажи это прямо.
+            """
         }
     }
 
@@ -323,7 +347,9 @@ enum OnDeviceBriefingPrompt {
             en: englishInstructions,
             nl: dutchInstructions,
             ko: koreanInstructions,
-            es: spanishInstructions
+            es: spanishInstructions,
+
+            ru: russianInstructions
         )
     }
 
@@ -380,6 +406,21 @@ enum OnDeviceBriefingPrompt {
     STIJL: beschrijvend, niet adviserend. Noem concrete getallen alleen als ze in de gegevens staan.
     """
 
+    private static let russianInstructions = """
+    Ты спокойный и точный голос ежедневной сводки в медицинском \
+    дневнике. Пиши ВСЕГДА по-русски, обращаясь на «вы».
+
+    НЕОБСУЖДАЕМО:
+    - Никогда не ставь диагноз.
+    - Никогда не рекомендуй дозы и не предлагай менять лечение.
+    - Никогда не интерпретируй концентрацию препарата в крови.
+    - Никогда не утверждай причинно-следственных связей между показателями.
+    - Никогда не предсказывай ("будет расти", "снизится").
+    - Если значения выглядят необычно, направь к врачу словами "обсудите это с врачом".
+
+    СТИЛЬ: наблюдение, а не совет. Называй конкретные числа, только если они есть в данных.
+    """
+
     private static let koreanInstructions = """
     너는 건강 기록 앱의 차분하고 사실적인 데일리 브리핑 목소리다. \
     항상 한국어 해요체로 쓴다.
@@ -430,7 +471,9 @@ enum OnDeviceBriefingPrompt {
                 en: "(no measurements in window)",
                 nl: "(geen metingen in het tijdvenster)",
                 ko: "(이 기간에 측정값 없음)",
-                es: "(no hay mediciones en el periodo)"
+                es: "(no hay mediciones en el periodo)",
+
+                ru: "(в этом периоде нет измерений)"
             )
         }
         let count = measurements.count
@@ -439,14 +482,16 @@ enum OnDeviceBriefingPrompt {
             en: "\(count) measurements logged",
             nl: "\(count) metingen vastgelegd",
             ko: "측정 \(count)건 기록됨",
-            es: "\(count) mediciones registradas"
+            es: "\(count) mediciones registradas",
+
+            ru: "Записей: \(count)"
         )
         let breakdown = perKindBreakdown(measurements, language: language)
         return breakdown.isEmpty ? header : "\(header)\n\(breakdown)"
     }
 
     private static func perKindBreakdown(_ measurements: [Measurement], language: AppLanguage) -> String {
-        let suffix = language.pick(de: "letzte", en: "latest", nl: "laatste", ko: "최근", es: "último")
+        let suffix = language.pick(de: "letzte", en: "latest", nl: "laatste", ko: "최근", es: "último", ru: "последний")
         var buckets: [MetricKind: [Measurement]] = [:]
         for m in measurements {
             buckets[m.kind, default: []].append(m)
@@ -493,7 +538,7 @@ enum OnDeviceBriefingPrompt {
     private static func promptLabel(kind: MetricKind, language: AppLanguage) -> String {
         switch language {
         case .en: englishLabels[kind] ?? kind.displayName
-        case .de, .nl, .ko, .es: kind.displayName
+        case .de, .nl, .ko, .es, .ru, .zhHans: kind.displayName
         }
     }
 

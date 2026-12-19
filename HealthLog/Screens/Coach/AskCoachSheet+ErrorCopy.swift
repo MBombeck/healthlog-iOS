@@ -27,6 +27,13 @@ extension AskCoachSheet {
             byoErrorCopy(byoError)
         case let .serverFailed(serverError):
             serverErrorCopy(serverError)
+        case .onDeviceGuardrail:
+            // WO-171 — normally shown as ``CoachGuardrailNotice`` in the
+            // transcript; this is the same sentence for any other surface.
+            String(
+                format: String(localized: "coach.crisis.guardrail.body"),
+                CrisisGateNotice.make(kind: .emergency).emergencyNumber
+            )
         }
     }
 

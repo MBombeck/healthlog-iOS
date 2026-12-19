@@ -3,7 +3,8 @@ import Foundation
 import Testing
 
 /// #191 QoL — the symptoms offered by use, and a picked symptom starting on
-/// its last intensity, as the web's quick entry does.
+/// its last intensity, as the web's quick entry does. #45 — several picked
+/// at once, each with its own intensity.
 @Suite("Symptoms by use with the last intensity (#191 QoL)")
 struct SymptomUsageTests {
     private static func definition(_ id: String, count: Int?, last: String? = nil) -> SymptomDefinition {
@@ -57,26 +58,52 @@ struct SymptomUsageTests {
 
     @Test("a pick starts on the last intensity, a chosen intensity stays")
     func pickPresets() {
-        let last = ["cough": 6, "headache": 4]
-        // Empty field: the pick's last intensity, marked as preset.
-        let first = SymptomUsage.afterPick("cough", intensity: nil, presetFor: nil, last: last)
-        #expect(first.intensity == 6)
-        #expect(first.presetFor == "cough")
-        // Another pick while the preset stands: the new symptom's value.
-        let second = SymptomUsage.afterPick("headache", intensity: 6, presetFor: "cough", last: last)
-        #expect(second.intensity == 4)
-        #expect(second.presetFor == "headache")
-        // A pick without history while a preset stands empties the field.
-        let fresh = SymptomUsage.afterPick("nausea", intensity: 4, presetFor: "headache", last: last)
-        #expect(fresh.intensity == nil)
-        #expect(fresh.presetFor == nil)
-        // An intensity the person chose is never overwritten.
-        let chosen = SymptomUsage.afterPick("cough", intensity: 3, presetFor: nil, last: last)
-        #expect(chosen.intensity == 3)
-        #expect(chosen.presetFor == nil)
-        // Clearing the pick drops a preset, keeps a choice.
-        #expect(SymptomUsage.afterPick(nil, intensity: 6, presetFor: "cough", last: last).intensity == nil)
-        #expect(SymptomUsage.afterPick(nil, intensity: 3, presetFor: nil, last: last).intensity == 3)
+        var picks = SymptomPicks()
+        // First pick with nothing set: its last intensity, marked as preset.
+        picks.toggle("cough", last: 6)
+        #expect(picks.intensities["cough"] == 6)
+        #expect(picks.holdsPreset)
+        // A second pick starts on its own last intensity, the first keeps its.
+        picks.toggle("headache", last: 4)
+        #expect(picks.picked == ["cough", "headache"])
+        #expect(picks.intensities == ["cough": 6, "headache": 4])
+        // A pick without history stays unset, so the entry is not complete.
+        picks.toggle("nausea", last: nil)
+        #expect(picks.intensities["nausea"] == nil)
+        #expect(!picks.isComplete)
+        // An intensity the person chose is theirs, no longer the preset.
+        picks.setIntensity("cough", 3)
+        picks.setIntensity("headache", 5)
+        picks.setIntensity("nausea", 2)
+        #expect(!picks.holdsPreset)
+        #expect(picks.isComplete)
+        // Removing a pick keeps its value; picking it again brings it back.
+        picks.toggle("cough", last: 6)
+        #expect(picks.picked == ["headache", "nausea"])
+        picks.toggle("cough", last: 6)
+        #expect(picks.intensities["cough"] == 3)
+        #expect(picks.picked == ["headache", "nausea", "cough"])
+    }
+
+    @Test("the intensity set before the first pick goes to that pick, as on the web")
+    func draftMovesToFirstPick() {
+        var picks = SymptomPicks()
+        #expect(!picks.isComplete)
+        picks.draft = 7
+        picks.toggle("cough", last: 2)
+        #expect(picks.intensities["cough"] == 7)
+        #expect(!picks.holdsPreset)
+        // Later picks do not take the draft.
+        picks.toggle("headache", last: nil)
+        #expect(picks.intensities["headache"] == nil)
+    }
+
+    @Test("after a save that stopped part way only the unsaved picks stay")
+    func keepOnlyUnsaved() {
+        var picks = SymptomPicks(picked: ["a", "b", "c"], intensities: ["a": 1, "b": 2, "c": 3])
+        picks.keepOnly(["c", "b"])
+        #expect(picks.picked == ["b", "c"])
+        #expect(picks.isComplete)
     }
 
     @Test("the definition reads `recent` and tolerates an odd or missing one")

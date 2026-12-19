@@ -24,7 +24,8 @@ struct PluralVariationGuardTests {
     /// Mirrors CLDR_PLURALS in scripts/l10n/check-catalog-format.py for shipped languages.
     private static let pluralCategories: [String: Set<String>] = [
         "de": ["one", "other"], "en": ["one", "other"],
-        "nl": ["one", "other"], "ko": ["other"], "es": ["one", "many", "other"]
+        "nl": ["one", "other"], "ko": ["other"], "es": ["one", "many", "other"],
+        "ru": ["one", "few", "many", "other"], "zh-Hans": ["other"]
     ]
 
     /// Keys that MUST carry a one/other plural in DE + EN. Superset of the

@@ -43,7 +43,8 @@ public extension AppContainer {
                 store: EcgHealthSyncStore(
                     healthKit: healthKit,
                     sync: coordinator,
-                    resetAnchor: { await coordinator.resetAnchor() }
+                    resetAnchor: { await coordinator.resetAnchor() },
+                    keychain: keychain
                 )
             )
         #else

@@ -120,15 +120,6 @@ enum HLChartDateAxis {
         }
     }
 
-    /// Where an edge label sits against its tick on a category axis that
-    /// labels only its first and last column: the first starts at its tick,
-    /// the last ends at it, so neither runs out of the plot.
-    static func labelAnchor(index: Int, count: Int) -> UnitPoint {
-        guard count > 1 else { return .top }
-        if index == 0 { return .topLeading }
-        return index == count - 1 ? .topTrailing : .top
-    }
-
     /// Whether the tick at `index` carries its label at this
     /// text size. Four centred labels fit the plot up to XL; from XXL on the
     /// wider glyphs ran into each other (also under the main metric chart),

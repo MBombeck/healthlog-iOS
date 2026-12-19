@@ -13,7 +13,7 @@ import Foundation
 // - `PUT /api/settings/ntfy` body `{ enabled, serverUrl, topic, authToken? }`
 //   → `{ saved: true }` (NOT the config — the screen re-fetches GET after).
 // - `POST /api/settings/ntfy/test` → `{ sent: true }`.
-// - `GET /api/settings/telegram` → `{ enabled, hasBotToken, chatId }`
+// - `GET /api/settings/telegram` → `{ enabled, hasBotToken, chatId, webhook }`
 //   (`route.ts:30-32`). The bot token is **write-only** — the server never
 //   returns it, only `hasBotToken`.
 // - `PUT /api/settings/telegram` body `{ enabled, botToken?, chatId? }`
@@ -63,6 +63,14 @@ public struct NtfyConfig: Codable, Sendable, Equatable {
     )
 }
 
+/// Whether Telegram can reach this server (server 1.51, HealthLog#2091).
+/// `unreachable` means the channel runs send only: messages go out, but
+/// replies to the bot are not read and messages carry no buttons.
+public enum TelegramWebhookState: String, Codable, Sendable, Equatable {
+    case active
+    case unreachable
+}
+
 /// Mirror of `GET /api/settings/telegram`. The bot token is **write-only** —
 /// the server returns only `hasBotToken`, never the token (`route.ts:30-32`).
 public struct TelegramConfig: Codable, Sendable, Equatable {
@@ -71,11 +79,39 @@ public struct TelegramConfig: Codable, Sendable, Equatable {
     /// never read back. Treat like the WHOOP `clientSecret` pattern.
     public var hasBotToken: Bool
     public var chatId: String?
+    /// Server 1.51: `active` / `unreachable`, `null` while the channel is
+    /// off. Absent on an older server, and a value this build does not know
+    /// decodes as `nil`, so neither shows anything.
+    public var webhook: TelegramWebhookState?
 
-    public init(enabled: Bool, hasBotToken: Bool = false, chatId: String? = nil) {
+    public init(
+        enabled: Bool,
+        hasBotToken: Bool = false,
+        chatId: String? = nil,
+        webhook: TelegramWebhookState? = nil
+    ) {
         self.enabled = enabled
         self.hasBotToken = hasBotToken
         self.chatId = chatId
+        self.webhook = webhook
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case enabled, hasBotToken, chatId, webhook
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        enabled = try c.decode(Bool.self, forKey: .enabled)
+        hasBotToken = try c.decode(Bool.self, forKey: .hasBotToken)
+        chatId = try c.decodeIfPresent(String.self, forKey: .chatId)
+        webhook = try c.decodeIfPresent(String.self, forKey: .webhook).flatMap(TelegramWebhookState.init(rawValue:))
+    }
+
+    /// The card shows its one "send only" line exactly when Telegram cannot
+    /// reach the server.
+    public var isSendOnly: Bool {
+        webhook == .unreachable
     }
 
     public static let empty = TelegramConfig(enabled: false, hasBotToken: false, chatId: nil)

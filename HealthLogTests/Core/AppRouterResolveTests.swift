@@ -24,10 +24,10 @@ struct AppRouterResolveTests {
         return Set([.home, .meds, .insights, .more] + log + layout.visibleSections.map { .section($0) })
     }
 
-    @Test("There are 16 navigable places: four tabs and twelve sidebar destinations")
+    @Test("There are 18 navigable places: four tabs and fourteen sidebar destinations")
     func thirteenRoutes() {
-        #expect(Self.routes.count == 16)
-        #expect(Set(Self.routes).count == 16)
+        #expect(Self.routes.count == 18)
+        #expect(Set(Self.routes).count == 18)
     }
 
     @Test("Every route, size class and gate state resolves to a tab that is built", arguments: routes)
@@ -93,14 +93,16 @@ struct AppRouterResolveTests {
         #expect(SidebarSection.diary.destinations == [
             .timeline, .measurements, .illness, .seizures, .cycle, .mentalWellbeing, .workouts
         ])
-        #expect(SidebarSection.findings.destinations == [.labs, .imaging, .documents, .checkups, .medicalSources])
+        #expect(SidebarSection.findings.destinations == [
+            .labs, .imaging, .visits, .vaccinations, .documents, .checkups, .medicalSources
+        ])
     }
 
     @Test("Gates follow the More rows: modules, the cycle gate, three ungated rows")
     func gates() {
         let allOn = SidebarDestination.enabled(
             isModuleEnabled: { _ in true }, isCycleTrackingAvailable: true, isTimelineAvailable: true,
-            isSeizuresAvailable: true, isImagingAvailable: true
+            isSeizuresAvailable: true, isImagingAvailable: true, isVisitsAvailable: true, isVaccinationsAvailable: true
         )
         #expect(allOn == Set(SidebarDestination.allCases))
 
@@ -123,13 +125,13 @@ struct AppRouterResolveTests {
         }
         let noCycle = SidebarDestination.enabled(
             isModuleEnabled: { _ in true }, isCycleTrackingAvailable: false, isTimelineAvailable: true,
-            isSeizuresAvailable: true, isImagingAvailable: true
+            isSeizuresAvailable: true, isImagingAvailable: true, isVisitsAvailable: true, isVaccinationsAvailable: true
         )
         #expect(noCycle == Set(SidebarDestination.allCases).subtracting([.cycle]))
         // The timeline follows the server version, not a module: the page
         // itself offers to switch its opt-in module on.
         let oldServer = SidebarDestination.enabled(isModuleEnabled: { _ in true }, isCycleTrackingAvailable: true)
-        #expect(oldServer == Set(SidebarDestination.allCases).subtracting([.timeline, .seizures, .imaging]))
+        #expect(oldServer == Set(SidebarDestination.allCases).subtracting([.timeline, .seizures, .imaging, .visits, .vaccinations]))
     }
 
     @Test("A compact layout has no sidebar tabs, a regular one only the open ones")

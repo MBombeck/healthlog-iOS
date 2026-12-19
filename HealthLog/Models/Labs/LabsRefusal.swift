@@ -17,6 +17,14 @@ public enum LabsRefusal {
     public static let mergeUnitMismatch = "labs.biomarker.merge.unitMismatch"
     /// `422 labs.biomarker.merge.invalid`.
     public static let mergeInvalid = "labs.biomarker.merge.invalid"
+    /// `422 biomarkers.unit.locked`: a unit change on a marker whose numeric
+    /// readings lock its real unit. From server 1.50 a marker without a unit
+    /// (empty or `"1"`) is never locked.
+    public static let unitLocked = "biomarkers.unit.locked"
+    /// `422 labs.unit.unset` (`meta.reason` `marker_unit_unset`, server 1.50):
+    /// a reading for a marker without a unit that already holds numbers. The
+    /// person sets the marker's unit, then saves the reading again.
+    public static let unitUnset = "labs.unit.unset"
 
     /// The sentence for a lab refusal, or `nil` for anything else (the caller
     /// keeps its generic copy then).
@@ -33,6 +41,10 @@ public enum LabsRefusal {
             return String(localized: "labs.refusal.mergeUnitMismatch")
         case let .server(_, code?, _) where code == mergeInvalid:
             return String(localized: "labs.refusal.mergeInvalid")
+        case let .server(_, code?, _) where code == unitLocked:
+            return String(localized: "labs.refusal.unitLocked")
+        case let .server(_, code?, _) where code == unitUnset:
+            return String(localized: "labs.refusal.unitUnset")
         default:
             return nil
         }
@@ -47,6 +59,23 @@ public enum LabsRefusal {
         case "not_finite": String(localized: "labs.refusal.unit.notFinite")
         default: String(localized: "labs.refusal.unit.general")
         }
+    }
+
+    /// `true` for `labs.unit.unset`: the fix is the marker's unit.
+    public static func isMarkerUnitUnset(_ error: Error) -> Bool {
+        if case let HLError.server(_, code?, _) = error { return code == unitUnset }
+        return false
+    }
+
+    /// The marker whose unit a `labs.unit.unset` asks for: the linked one,
+    /// else the one the free-text analyte resolves to by name or spelling
+    /// (the server resolves it the same way). `nil` when none is known.
+    static func markerNeedingUnit(linkedId: String?, analyte: String, in markers: [BiomarkerDTO]) -> BiomarkerDTO? {
+        if let linkedId { return markers.first { $0.id == linkedId } }
+        let wanted = analyte.trimmingCharacters(in: .whitespaces)
+        guard !wanted.isEmpty else { return nil }
+        let matches: (String) -> Bool = { $0.compare(wanted, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+        return markers.first { matches($0.name) || $0.aliases.contains(where: matches) }
     }
 
     /// The marker a merged one went into, from a `404` with `meta.mergedInto`.

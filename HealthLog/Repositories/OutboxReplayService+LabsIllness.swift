@@ -47,7 +47,8 @@ extension OutboxReplayService {
     }
 
     /// Replay the illness episode + day-log writes (soft-delete + restore +
-    /// day-log UPSERT are idempotent).
+    /// day-log UPSERT are idempotent) and the symptom occurrences, which ride
+    /// the illness module.
     func dispatchIllness(_ op: OutboxQueue.Operation) async throws {
         guard let illnessRepo else {
             throw HLError.unknown("Op-Kind \(op.kind.rawValue): illnessRepo unwired")
@@ -72,6 +73,9 @@ extension OutboxReplayService {
         case .upsertIllnessDayLog:
             let p = try decoder.decode(OutboxQueue.Payloads.UpsertIllnessDayLog.self, from: op.payload)
             try await illnessRepo.replayUpsertDayLog(episodeId: p.episodeId, p.body, idempotencyKey: key)
+        case .createSymptomEvent:
+            let p = try decoder.decode(OutboxQueue.Payloads.CreateSymptomEvent.self, from: op.payload)
+            try await illnessRepo.replayCreateSymptomEvent(p.body, idempotencyKey: key)
         default:
             break
         }

@@ -228,10 +228,10 @@ struct LabsEntryFlowBuild3Tests {
 
     // MARK: - Seed catalog
 
-    @Test("the seed catalog mirrors the web catalog's 30 entries across 10 panels")
+    @Test("the seed catalog mirrors the web catalog's 48 entries across 12 panels")
     func seedCatalogShape() {
-        #expect(BiomarkerSeedCatalog.all.count == 30)
-        #expect(BiomarkerSeedPanel.allCases.count == 10)
+        #expect(BiomarkerSeedCatalog.all.count == 48)
+        #expect(BiomarkerSeedPanel.allCases.count == 12)
         for panel in BiomarkerSeedPanel.allCases {
             #expect(!BiomarkerSeedCatalog.seeds(in: panel).isEmpty, "every panel group must carry at least one seed")
         }
@@ -258,12 +258,13 @@ struct LabsEntryFlowBuild3Tests {
         #expect(hdl.upperBound == nil)
     }
 
-    @Test("every seed slug resolves an explainer, so a seeded marker is never unexplained")
+    @Test("every described seed slug resolves an explainer, so a seeded marker is never unexplained")
     func seedSlugsHaveExplainers() {
         // The seed slugs deliberately share the `BiomarkerExplainer` slug space
         // — that was the missing half: iOS had explainers that never seeded.
+        // The eye and hearing test seeds carry none, as on the web.
         let explained = Set(BiomarkerExplainer.knownSlugs)
-        for seed in BiomarkerSeedCatalog.all {
+        for seed in BiomarkerSeedCatalog.all where seed.hasExplainer {
             #expect(explained.contains(seed.slug), "seeded marker has no explainer entry: \(seed.slug)")
         }
     }

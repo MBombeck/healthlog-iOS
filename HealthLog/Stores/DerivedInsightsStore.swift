@@ -38,6 +38,15 @@ public final class DerivedInsightsStore {
 
     public private(set) var metrics: [DerivedMetricDTO] = []
 
+    /// `true` once ``load(force:)`` ran this session. ``restoreFromCache()``
+    /// fills ``metrics`` without it.
+    public private(set) var hasLoaded: Bool = false
+
+    /// The read ``restoreFromCache()`` starts when the restored grid still
+    /// waits for today's scores (wo-173). Held so logout cancels it and tests
+    /// can await it.
+    @ObservationIgnored private(set) var launchRevalidation: Task<Void, Never>?
+
     // MARK: - Same-Time-Baseline
 
     /// The latest `SAME_TIME_BASELINE` envelope, kept OUT of ``metrics``.
@@ -101,14 +110,52 @@ public final class DerivedInsightsStore {
             .sorted { (order[$0.metric] ?? .max) < (order[$1.metric] ?? .max) }
     }
 
-    public func load() async {
+    /// Paints the score head from today's cached grid before anyone opens
+    /// Insights: a disk read. No request, unless the stored grid still waits
+    /// for today's scores (read before the night was uploaded, possibly by
+    /// an older build): then one read follows in the background, and the
+    /// painted tiles stand until its answer replaces them.
+    ///
+    /// Without it the store was empty until the overview's first `load()`
+    /// came back, so the rings stood a moment after the page. A no-op once a
+    /// grid is held or a load has run (the load's answer wins), and when no
+    /// row of today is stored (the key carries the Berlin day: yesterday's
+    /// scores never paint as today's).
+    public func restoreFromCache() async {
+        guard metrics.isEmpty, !hasLoaded else { return }
+        let cached = await repo.cachedBatch(Self.surfacedMetrics)
+        guard let cached, !cached.isEmpty, metrics.isEmpty, !hasLoaded else { return }
+        metrics = cached
+        if cached.contains(where: \.awaitsTodaysScore) {
+            launchRevalidation?.cancel()
+            launchRevalidation = Task { [weak self] in
+                await self?.load()
+            }
+        }
+    }
+
+    /// Reads the grid. Cache-first: a row of today younger than ten minutes
+    /// answers without a request, unless it still waits for today's scores
+    /// (wo-173). `force` (pull to refresh) always asks the server.
+    ///
+    /// Calm by design: the tiles held (or today's row, painted first when
+    /// nothing is held) stay until the answer replaces them, and a failed
+    /// read keeps them. There is no empty in-between.
+    public func load(force: Bool = false) async {
+        hasLoaded = true
         isLoading = true
         defer { isLoading = false }
+        if metrics.isEmpty, let cached = await repo.cachedBatch(Self.surfacedMetrics), !cached.isEmpty, metrics.isEmpty {
+            metrics = cached
+        }
         // v0.12 next — ONE batched request for the whole grid instead of a
         // per-metric fan-out (the server-flagged Prisma-pool starvation). Falls
         // back to the per-id path internally on a 404/422.
-        let fresh = await repo.fetchBatch(Self.surfacedMetrics)
-        metrics = fresh
+        guard let fresh = await repo.fetchBatchIfAnswered(Self.surfacedMetrics, forceRevalidate: force) else {
+            // The read failed and nothing of today is stored: keep what is held.
+            return
+        }
+        if fresh != metrics { metrics = fresh }
 
         // Warm-in-flight re-poll. On a cold first-login session the
         // daily derived compute may not have landed yet: the server returns the
@@ -137,8 +184,9 @@ public final class DerivedInsightsStore {
         }
     }
 
+    /// Pull to refresh: asks the server whatever the stored row's age.
     public func refresh() async {
-        await load()
+        await load(force: true)
     }
 
     // MARK: - Same-Time-Baseline
@@ -195,9 +243,12 @@ public final class DerivedInsightsStore {
     public func clearOnLogout() {
         revalidateTask?.cancel()
         revalidateTask = nil
+        launchRevalidation?.cancel()
+        launchRevalidation = nil
         revalidatePolls = 0
         warming = false
         metrics = []
+        hasLoaded = false
         sameTimeBaseline = nil
         sameTimeBaselineType = .default
         sameTimeBaselineSettled = false

@@ -66,7 +66,7 @@ struct QuestionnaireWordingFile: Decodable, Sendable {
 /// The bundled questionnaire text, read once per launch.
 public enum QuestionnaireWordingCatalog {
     /// The server tag the bundled files were copied from.
-    static let serverRef = "v1.46.6"
+    static let serverRef = "v1.50.0"
 
     static func resourceName(for language: AppLanguage) -> String {
         "questionnaire-wording.\(language.rawValue)"

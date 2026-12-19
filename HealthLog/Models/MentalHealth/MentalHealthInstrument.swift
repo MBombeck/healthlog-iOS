@@ -205,7 +205,7 @@ public enum MentalHealthInstrument: String, Codable, Sendable, CaseIterable, Ide
 
     /// The interface languages whose bundled text is a published validated
     /// translation, read from the server's own `validated` flag in the wording
-    /// files rather than kept by hand. Server v1.46.6: every instrument in
+    /// files rather than kept by hand. Server v1.50.0: every instrument in
     /// German, English and Dutch except the SCI, which is validated only in the
     /// English original.
     public var validatedItemLocales: Set<String> {

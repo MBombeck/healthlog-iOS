@@ -108,6 +108,8 @@ public final class NightscoutIntegrationStore {
     /// ``lastTestResult``; a rejected token / unreachable instance surfaces on
     /// ``error``.
     public func testConnection() async {
+        // Needs a real server or provider: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
         isWorking = true
         error = nil
         lastTestResult = nil

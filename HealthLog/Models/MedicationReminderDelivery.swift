@@ -75,9 +75,14 @@ enum MedicationReminderDeliveryPolicy {
     ///
     /// A course ended at an instant (`endedAt`) arms nothing,
     /// so tonight's dose of a course ended this afternoon is not reminded.
+    ///
+    /// **Server #1954** — "active" is ``Medication/countsAsActive``: a course
+    /// the server resolves as `ENDED` arms nothing even with the switch on, and
+    /// leaving it out of the planned set is what withdraws reminders armed
+    /// before (`MedicationsSchedulerModule.purgeOrphanedTasks`).
     static func plansLocalReminder(for medication: Medication) -> Bool {
         medication.remindersActive != false && !medication.hasEndedCourseNow
-            && medication.active && medication.notificationsEnabled && medication.tracksIntake
+            && medication.countsAsActive && medication.notificationsEnabled && medication.tracksIntake
     }
 
     /// Whether this device delivers medication reminders itself: the user

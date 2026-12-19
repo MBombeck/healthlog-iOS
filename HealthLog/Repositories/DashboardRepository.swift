@@ -15,15 +15,20 @@ public actor DashboardRepository {
     /// Whether the last `/api/version` answer listed
     /// `dashboard.hero-item-kinds-declared`; read on every layout save.
     private let heroItemKindsDeclared: @Sendable () -> Bool
+    /// The keys of the last `/api/version` answer: whether the header names
+    /// `sleep_rating` (``HeroItemKind/declaredHeaderValue(featureKeys:)``).
+    private let featureKeys: @Sendable () -> String?
 
     public init(
         api: APIClientProtocol,
         heroItemKindsDeclared: @escaping @Sendable () -> Bool = {
             ServerFeatureKeys.isOpen(.dashboardHeroItemKindsDeclared)
-        }
+        },
+        featureKeys: @escaping @Sendable () -> String? = { ServerFeatureKeys.storedValue() }
     ) {
         self.api = api
         self.heroItemKindsDeclared = heroItemKindsDeclared
+        self.featureKeys = featureKeys
     }
 
     public func summary() async throws -> DashboardSummary {
@@ -88,7 +93,7 @@ public actor DashboardRepository {
             // kind the app knows, so the server lets it own `feature_offer`;
             // without the header a Bearer write keeps that switch as stored.
             let headers = heroItemKindsDeclared()
-                ? [HeroItemKind.declaredHeader: HeroItemKind.declaredHeaderValue]
+                ? [HeroItemKind.declaredHeader: HeroItemKind.declaredHeaderValue(featureKeys: featureKeys())]
                 : [:]
             let req = APIRequest<DashboardWidgetLayout>(
                 method: .put,

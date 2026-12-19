@@ -110,9 +110,11 @@ public enum HLDateFormat: String, CaseIterable, Sendable {
     /// whatever the pick ("2026년 6월 17일"), and every pinned locale would
     /// spell its month, weekday and AM/PM in another language. Under a Korean
     /// interface the pick therefore governs the numeric style only, and the
-    /// spelled-out styles read Korean.
+    /// spelled-out styles read Korean. Chinese does the same ("2026年6月17日"),
+    /// and its ``AppLanguage/dayMonthYearLocale`` is `en_GB` for the numeric
+    /// style alone, which is why the same rule applies.
     func locale(for style: Style) -> Locale {
-        guard self != .auto, style != .numeric, AppLanguage.current == .ko else {
+        guard self != .auto, style != .numeric, AppLanguage.current.spellsDateYearFirst else {
             return formattingLocale
         }
         return AppLanguage.current.formattingLocale

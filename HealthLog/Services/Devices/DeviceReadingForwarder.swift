@@ -149,7 +149,8 @@
                 guard !prepared.samples.isEmpty else { continue }
 
                 do {
-                    try await saver.save(prepared.samples)
+                    // The demonstration never writes to Apple Health.
+                    if !DemoMode.isActive { try await saver.save(prepared.samples) }
                 } catch {
                     HLLog.healthKit
                         .error("DeviceReadingForwarder HK save failed: \(error.localizedDescription, privacy: .public)")
@@ -552,7 +553,8 @@
 
         public func save(_ samples: [HKQuantitySample]) async throws {
             guard !samples.isEmpty else { return }
-            try await store.save(samples)
+            // The demonstration never writes to Apple Health.
+            if !DemoMode.isActive { try await store.save(samples) }
         }
     }
 #endif

@@ -161,11 +161,11 @@ struct SettingsServerManagedPickTests {
 
     /// And a genuine on-device chooser must still route on-device — the C3 fix must
     /// not regress users who deliberately picked on-device.
-    @Test("genuine on-device pick is not pushed to the server arm")
+    @Test("an on-device pick is not pushed to the server arm (and lands on .none, WO-171)")
     func onDevicePickStaysOnDevice() throws {
         let store = try makeStore()
         store.setMode(.onDevice, activeProvider: .unconfigured, requestOnlineConsent: false)
-        #expect(store.aiMode == .onDevice)
+        #expect(store.aiMode == .none)
         #expect(store.isOnlineIntentPending == false)
         #expect(prefersServerArm(store)() == false)
     }

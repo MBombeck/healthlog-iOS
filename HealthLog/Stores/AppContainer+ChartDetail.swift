@@ -58,8 +58,23 @@ public extension AppContainer {
             // User height (cm) from the server profile, for the
             // derived `.bmi` series (BMI = weight_kg / height_m²). Read live so a
             // later settings hydration is honoured; only consulted for `.bmi`.
-            heightCmProvider: { [weak self] in self?.settingsStore.profile?.heightCm }
+            heightCmProvider: { [weak self] in self?.settingsStore.profile?.heightCm },
+            // HealthLog#1976 — the BMI page's latest reading is the server's,
+            // the same one the Home card shows. Only consulted for `.bmi`.
+            serverBMIProvider: kind == .bmi ? makeServerBMIProvider() : nil
         )
+    }
+
+    /// The server's latest BMI from the targets row and the summary card,
+    /// read live from the two stores (HealthLog#1976).
+    private func makeServerBMIProvider() -> @MainActor () -> ChartDetailStore.ServerLatestReading? {
+        { [weak self] in
+            guard let self else { return nil }
+            return ChartDetailStore.serverBMILatest(
+                targets: serverStatsStores.insightsTargets.response,
+                summary: dashboardStore.summary
+            )
+        }
     }
 
     /// Point the medications store's due-derive at the server-

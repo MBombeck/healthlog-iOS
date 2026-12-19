@@ -46,6 +46,14 @@ extension AppContainer {
         apiClient: APIClient,
         gate: ModuleGate
     ) {
+        // #240: every change of the map reaches the request gate in the
+        // same main-actor tick, so a module switched on is asked for by the
+        // very next request and one switched off by none.
+        // Until the first `/api/auth/me` answers, the gate starts from the map
+        // of the last session, so a cold start is gated from its first request.
+        let routes = apiClient.moduleRoutes
+        routes.update(modules: gate.modules ?? launchModuleMap())
+        gate.observeModules { _, new in routes.update(modules: new) }
         Task.detached {
             await apiClient.setModuleDisabledHandler { @Sendable module in
                 await MainActor.run {
@@ -53,6 +61,16 @@ extension AppContainer {
                 }
             }
         }
+    }
+
+    /// The module map the request gate starts from
+    /// (``ModuleStateMirror/launchModules(environment:mirror:)``). `nil` (all
+    /// on) in a hermetic UI test, whose fixtures answer `/api/auth/me`.
+    static func launchModuleMap() -> [String: Bool]? {
+        #if DEBUG
+            if HermeticUITestSupport.isActive { return nil }
+        #endif
+        return ModuleStateMirror.launchModules()
     }
 
     /// Constructs the on-device assistant service singletons, each reading the

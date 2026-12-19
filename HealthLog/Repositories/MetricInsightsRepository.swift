@@ -404,18 +404,35 @@ public actor MetricInsightsRepository {
     /// 3. Otherwise `nil` — no request fires (cheaper than a guaranteed 404).
     nonisolated static func statusRequest(
         for metric: MetricKind,
-        locale: String
+        locale: String,
+        defaults: UserDefaults = .standard
     ) -> APIRequest<MetricStatusDTO>? {
         if let dedicated = dedicatedStatusPathTable[metric] {
             return .get(dedicated, query: [("locale", locale)])
         }
-        if let id = metricStatusIDTable[metric] {
+        if let id = metricStatusIDTable[metric] ?? hrvRMSSDStatusID(for: metric, defaults: defaults) {
             return .get(
                 "/api/insights/metric-status",
                 query: [("metric", id), ("locale", locale)]
             )
         }
         return nil
+    }
+
+    /// The first server whose HRV assessment reads the account's HRV measure
+    /// (HealthLog#2013): RMSSD whenever there is any, SDNN only without, the
+    /// rule the app's HRV page follows (``HRVMeasureRule``).
+    nonisolated static let hrvRMSSDAssessmentMinimumServerVersion = "1.50.1"
+
+    /// The RMSSD page reads the one HRV assessment (`HEART_RATE_VARIABILITY`),
+    /// which from 1.50.1 is written about RMSSD whenever the account has any,
+    /// exactly when the app shows the RMSSD page. An older server writes it
+    /// about SDNN, so the RMSSD page shows none there rather than one about the
+    /// other measure.
+    private nonisolated static func hrvRMSSDStatusID(for metric: MetricKind, defaults: UserDefaults) -> String? {
+        guard metric == .hrvRMSSD,
+              KnownServerVersion.isAtLeast(hrvRMSSDAssessmentMinimumServerVersion, defaults: defaults) else { return nil }
+        return metricStatusIDTable[.hrv]
     }
 
     /// The four kinds with a dedicated server-side assessment generator.
@@ -582,7 +599,8 @@ public struct MetricStatusDTO: Codable, Sendable, Equatable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         hasProvider = (try? c.decodeIfPresent(Bool.self, forKey: .hasProvider)) ?? true
-        text = try? c.decodeIfPresent(String.self, forKey: .text)
+        // HealthLog#1761 — the assessment is Insights model prose.
+        text = AIEvidenceBlock.stripped(try? c.decodeIfPresent(String.self, forKey: .text))
         cached = (try? c.decodeIfPresent(Bool.self, forKey: .cached)) ?? false
         updatedAt = try? c.decodeIfPresent(Date.self, forKey: .updatedAt)
         // The three SWR signals are optional on the wire (the server omits a

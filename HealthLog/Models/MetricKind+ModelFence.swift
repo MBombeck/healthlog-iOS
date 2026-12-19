@@ -20,6 +20,9 @@ extension MetricKind {
              .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
              .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
              .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState: true
+        // Server 1.51: the Garmin intensity minutes are not on the coach
+        // snapshot; the Body Scan water split and nerve score are.
+        case .moderateActivityMinutes, .vigorousActivityMinutes: true
         default: false
         }
     }
@@ -65,6 +68,12 @@ extension MetricKind {
         case .lowCardioFitnessEvent: "low cardio fitness notification"
         case .bleedingAfterMenopause: "bleeding after menopause"
         case .menopausalState: "menopausal state"
+        case .extracellularWater: "extracellular water"
+        case .intracellularWater: "intracellular water"
+        case .nerveResponseScore: "nerve response score"
+        case .moderateActivityMinutes: "moderate activity minutes"
+        case .vigorousActivityMinutes: "vigorous activity minutes"
+        case .sleepQualitySelf: "own sleep quality rating"
         default: rawValue
         }
     }

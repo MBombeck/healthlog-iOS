@@ -514,6 +514,8 @@ public final class AuthStore {
     // (`loginWithPasskey`) is untouched.
 
     public func logout() async {
+        // Inside the demonstration the sign-out ends it (`AuthStore+Demo`).
+        if await endDemoInstead() { return }
         // Hold the 06-10 account boundary for the whole sign-out so a
         // replacement admission (or same-owner re-login) queues until the
         // remote revoke, credential wipe, HK-anchor cleanup, and the shared
@@ -575,6 +577,8 @@ public final class AuthStore {
     ///
     /// - Returns: `true` when the account was actually deleted.
     public func deleteAccount() async -> Bool {
+        // App Review walks "Delete account" (5.1.1(v)); in the demo it ends it.
+        if await endDemoInstead() { return true }
         guard await beginDeletedAccountTransition() else { return false }
         defer { finishDeletedAccountTransition() }
         var ok = false

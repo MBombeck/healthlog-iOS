@@ -83,7 +83,8 @@ import Foundation
             // A sample with this id is already there (the mirror finished first).
             if await existsInHealth(externalUUIDs: ids, sampleType: first.sampleType) { return }
             do {
-                try await store.save(Self.healthObjects(for: measurement, samples: samples, metadata: metadata))
+                // The demonstration never writes to Apple Health.
+                if !DemoMode.isActive { try await store.save(Self.healthObjects(for: measurement, samples: samples, metadata: metadata)) }
             } catch {
                 serverMirrorClaims.subtract(ids)
                 throw error
@@ -412,7 +413,8 @@ import Foundation
             serverMirrorClaims.formUnion(plan.linkageIDs)
             let store = store
             let outcome = await HealthKitServerMirrorPlanner.commit(plan, isExpired: isExpired) { objects in
-                try await store.save(objects)
+                // The demonstration never writes to Apple Health.
+                if !DemoMode.isActive { try await store.save(objects) }
             }
             // Nothing saved (window closed, or HealthKit refused): release the
             // claims so the next pass may write these rows.
@@ -559,7 +561,8 @@ import Foundation
                 store.execute(query)
             }
             guard !samples.isEmpty else { return }
-            try await store.delete(samples)
+            // The demonstration never writes to Apple Health.
+            if !DemoMode.isActive { try await store.delete(samples) }
         }
     }
 

@@ -21,12 +21,22 @@ import SwiftUI
 ///
 /// The server has preserved `heroRingOrder` when a payload omits it since
 /// v1.27.27 (`api/dashboard/widgets/route.ts:286-310`).
+///
+/// **Server 1.51 (#232): the rings of Home's score row.** With
+/// ``ServerFeatureKey/dashboardHeroRings`` the same sheet edits which rings
+/// the row on Home shows and in what order (``HeroRingsEdit``): the chosen
+/// rings first, in their order, each a switch and a handle to drag; the other
+/// rings the server offers below, switched off. Three by default, any number
+/// by hand, at least one. Without the key the sheet is exactly as before.
 struct ScoreRingSelectionSheet: View {
     /// The current selection to pre-check the rows (selection-ordered).
     let initialSelection: [ScoreRingID]
     /// The current hero ring order (anchor + selection), reconciled by the
     /// caller. Empty → derived from `initialSelection` on the fly.
     var initialOrder: [HeroRingID] = []
+    /// Server 1.51: the score row's rings to edit instead; `nil` without
+    /// ``ServerFeatureKey/dashboardHeroRings``.
+    var heroRings: HeroRingsEdit?
     /// Called with the new selection + hero order when the user saves.
     let onSave: ([ScoreRingID], [HeroRingID]) -> Void
 
@@ -40,10 +50,12 @@ struct ScoreRingSelectionSheet: View {
     init(
         initialSelection: [ScoreRingID],
         initialOrder: [HeroRingID] = [],
+        heroRings: HeroRingsEdit? = nil,
         onSave: @escaping ([ScoreRingID], [HeroRingID]) -> Void
     ) {
         self.initialSelection = initialSelection
         self.initialOrder = initialOrder
+        self.heroRings = heroRings
         self.onSave = onSave
         _selection = State(initialValue: initialSelection)
         _order = State(initialValue: HeroRingID.resolved(
@@ -57,6 +69,15 @@ struct ScoreRingSelectionSheet: View {
     }
 
     var body: some View {
+        if let heroRings {
+            HeroRingsEditor(edit: heroRings)
+        } else {
+            capped
+        }
+    }
+
+    /// The picker before server 1.51: up to three score rings for Insights.
+    private var capped: some View {
         HLSheetScaffold(
             "Score rings",
             size: .standard,
@@ -130,6 +151,130 @@ struct ScoreRingSelectionSheet: View {
             String(localized: "Last night's sleep quality.", comment: "SLEEP_SCORE ring picker description")
         case .medCompliance:
             String(localized: "Today's medication doses taken.", comment: "MED_COMPLIANCE ring picker description")
+        }
+    }
+}
+
+// MARK: - Server 1.51: the rings of Home's score row
+
+/// What the sheet edits with ``ServerFeatureKey/dashboardHeroRings``: the
+/// chosen rings, the rings on offer, and how a choice is saved.
+struct HeroRingsEdit {
+    let chosen: [HeroRingID]
+    let offered: [HeroRingID]
+    let onSave: ([HeroRingID]) -> Void
+
+    /// The edit for the current account, or `nil` without the key (the sheet
+    /// is then the capped picker). The pre-fill is the server's resolved
+    /// choice and offer from the morning read where it has them; a save
+    /// writes the layout and reads the morning again, so the row on Home
+    /// draws what the server resolved.
+    @MainActor
+    static func current(
+        layoutStore: DashboardLayoutStore,
+        digestStore: DailyDigestStore?,
+        featureKeys: String? = ServerFeatureKeys.storedValue()
+    ) -> HeroRingsEdit? {
+        guard HeroRingChoice.isOpen(featureKeys: featureKeys) else { return nil }
+        let resolved = digestStore?.morning?.heroRings
+        let chosen = HeroRingChoice.chosen(resolved: resolved?.chosenRings, storedOrder: layoutStore.storedHeroRingOrder)
+        return HeroRingsEdit(
+            chosen: chosen,
+            offered: HeroRingChoice.offered(choices: resolved?.choiceRings, chosen: chosen)
+        ) { next in
+            Task {
+                await layoutStore.setHeroRings(next)
+                await digestStore?.refresh()
+            }
+        }
+    }
+}
+
+/// The chosen rings in their order with a handle to drag, then the rings
+/// left out. The same rows as the Insights arrangement (a switch per row,
+/// the list in edit mode from the start), so both read alike.
+private struct HeroRingsEditor: View {
+    let edit: HeroRingsEdit
+    @State private var chosen: [HeroRingID]
+
+    init(edit: HeroRingsEdit) {
+        self.edit = edit
+        _chosen = State(initialValue: edit.chosen)
+    }
+
+    private var maximum: Int {
+        HeroRingChoice.maximum(heroRingsOpen: true, offered: edit.offered)
+    }
+
+    private var leftOut: [HeroRingID] {
+        edit.offered.filter { !chosen.contains($0) }
+    }
+
+    var body: some View {
+        HLSheetScaffold(
+            "Score rings",
+            size: .standard,
+            action: .save {
+                edit.onSave(chosen)
+                return true
+            },
+            isDirty: chosen != edit.chosen
+        ) {
+            List {
+                Section {
+                    ForEach(chosen, id: \.self) { ring in
+                        row(ring)
+                    }
+                    .onMove { chosen.move(fromOffsets: $0, toOffset: $1) }
+                } header: {
+                    HLSectionHeader("settings.dashboard.heroRings.onHome")
+                }
+                .hlFormRowSurface()
+                if !leftOut.isEmpty {
+                    Section {
+                        ForEach(leftOut, id: \.self) { ring in
+                            row(ring)
+                                .moveDisabled(true)
+                        }
+                    } header: {
+                        HLSectionHeader("Hidden")
+                    }
+                    .hlFormRowSurface()
+                }
+            }
+            .listStyle(.insetGrouped)
+            .hlPageMargins()
+            .hlScrollEdgeSoft()
+            // The sheet exists to choose and order: the handles show at once.
+            .environment(\.editMode, .constant(.active))
+            .accessibilityIdentifier("settings.dashboard.heroRings.list")
+        }
+    }
+
+    private func row(_ ring: HeroRingID) -> some View {
+        HLSettingsToggleRow(
+            title: Self.title(ring),
+            description: nil,
+            isOn: Binding(
+                get: { chosen.contains(ring) },
+                set: { _ in chosen = HeroRingChoice.toggling(ring, in: chosen, maximum: maximum) }
+            ),
+            // The last ring stays: the row always shows at least one.
+            isEnabled: !(chosen.contains(ring) && chosen.count == 1),
+            accessibilityID: "settings.dashboard.heroRings.\(ring.rawValue)"
+        )
+    }
+
+    /// The catalog key of each ring's name, the same names as
+    /// ``HeroRingID/label``.
+    private static func title(_ ring: HeroRingID) -> LocalizedStringKey {
+        switch ring {
+        case .healthScore: "Health score"
+        case .sleepScore: "Sleep score"
+        case .readiness: "Readiness"
+        case .recovery: "Recovery"
+        case .medCompliance: "Medication"
+        case .cycle: "Cycle"
         }
     }
 }

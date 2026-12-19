@@ -79,7 +79,7 @@ def sign(root: str, catalogs: list[str], langs: common.Languages, medical, langu
             leaves = list(common.leaves(block))
             if not any(unit.get("state") == REVIEW for _, unit in leaves):
                 continue
-            if language != langs.source and common.is_placeholder(block, localizations.get(langs.source)):
+            if language != langs.source and common.is_placeholder(block, localizations.get(langs.source), language):
                 result.skipped.append((relative, key))
                 continue
             for leaf_path, unit in leaves:

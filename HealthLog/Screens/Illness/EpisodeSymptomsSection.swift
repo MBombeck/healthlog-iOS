@@ -126,7 +126,7 @@ struct EpisodeSymptomsSection: View {
             mode: mode,
             episode: episode,
             episodes: store.episodes,
-            repository: container.map { SymptomEventsRepository(api: $0.api) }
+            repository: container.map { SymptomEventsRepository(api: $0.api, outbox: $0.outbox) }
         ) {
             await model.reload()
         }

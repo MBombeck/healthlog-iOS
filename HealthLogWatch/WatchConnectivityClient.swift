@@ -110,6 +110,7 @@ final class WatchConnectivityClient: NSObject {
         let kind: WatchMeasurementKind
         let value: Double
         let secondary: Double?
+        var pulse: Double?
     }
 
     private var lastMeasurement: PendingMeasurement?
@@ -232,15 +233,16 @@ final class WatchConnectivityClient: NSObject {
 
     /// Quick-capture a manual measurement from the wrist. Mints a durable
     /// action with its own id, tracked pending→ack so the capture view shows an
-    /// honest state. `secondary` is the BP diastolic (nil for scalar kinds).
-    func logMeasurement(kind: WatchMeasurementKind, value: Double, secondary: Double? = nil) {
+    /// honest state. `secondary` is the BP diastolic (nil for scalar kinds);
+    /// `pulse` the optional pulse after a BP reading (#51).
+    func logMeasurement(kind: WatchMeasurementKind, value: Double, secondary: Double? = nil, pulse: Double? = nil) {
         let action = WatchAction(
-            kind: .logMeasurement(kind: kind, value: value, secondary: secondary, at: Date()),
+            kind: .logMeasurement(kind: kind, value: value, secondary: secondary, at: Date(), pulse: pulse),
             ownerHash: snapshot.ownerHash
         )
         measurementActions[action.id] = .pending
         lastMeasurementActionID = action.id
-        lastMeasurement = PendingMeasurement(kind: kind, value: value, secondary: secondary)
+        lastMeasurement = PendingMeasurement(kind: kind, value: value, secondary: secondary, pulse: pulse)
         pendingMeasurementForAck.insert(action.id)
         send(action)
     }
@@ -252,7 +254,7 @@ final class WatchConnectivityClient: NSObject {
               measurementActions[id] == .failed,
               let last = lastMeasurement else { return }
         measurementActions[id] = nil
-        logMeasurement(kind: last.kind, value: last.value, secondary: last.secondary)
+        logMeasurement(kind: last.kind, value: last.value, secondary: last.secondary, pulse: last.pulse)
     }
 
     // MARK: - Send

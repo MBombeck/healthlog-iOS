@@ -11,6 +11,10 @@ import Foundation
 /// figure that is not a finite number reads as absent, and a block that is not
 /// an object reads as empty, so the workout always survives.
 public struct WorkoutPerformanceDTO: Decodable, Sendable, Equatable {
+    /// Server 1.50 (#210) — WHOOP's strain for the session, 0 to 21. Set
+    /// for a WHOOP workout and for a session another source won when a WHOOP
+    /// band recorded the same one.
+    public let strain: Double?
     /// Aerobic training effect, 0 to 5.
     public let aerobicTrainingEffect: Double?
     /// Anaerobic training effect, 0 to 5.
@@ -31,6 +35,7 @@ public struct WorkoutPerformanceDTO: Decodable, Sendable, Equatable {
     public let avgGroundContactBalancePct: Double?
 
     public init(
+        strain: Double? = nil,
         aerobicTrainingEffect: Double? = nil,
         anaerobicTrainingEffect: Double? = nil,
         trainingLoad: Double? = nil,
@@ -41,6 +46,7 @@ public struct WorkoutPerformanceDTO: Decodable, Sendable, Equatable {
         avgGroundContactTimeMs: Double? = nil,
         avgGroundContactBalancePct: Double? = nil
     ) {
+        self.strain = strain
         self.aerobicTrainingEffect = aerobicTrainingEffect
         self.anaerobicTrainingEffect = anaerobicTrainingEffect
         self.trainingLoad = trainingLoad
@@ -53,7 +59,7 @@ public struct WorkoutPerformanceDTO: Decodable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case aerobicTrainingEffect, anaerobicTrainingEffect, trainingLoad, recoveryTimeMin
+        case strain, aerobicTrainingEffect, anaerobicTrainingEffect, trainingLoad, recoveryTimeMin
         case sweatLossMl, avgPowerW, avgVerticalOscillationMm, avgGroundContactTimeMs
         case avgGroundContactBalancePct
     }
@@ -64,6 +70,7 @@ public struct WorkoutPerformanceDTO: Decodable, Sendable, Equatable {
             guard let value = try? c?.decodeIfPresent(Double.self, forKey: key), value.isFinite else { return nil }
             return value
         }
+        strain = figure(.strain)
         aerobicTrainingEffect = figure(.aerobicTrainingEffect)
         anaerobicTrainingEffect = figure(.anaerobicTrainingEffect)
         trainingLoad = figure(.trainingLoad)
@@ -78,7 +85,7 @@ public struct WorkoutPerformanceDTO: Decodable, Sendable, Equatable {
     /// Whether any figure is there to show.
     public var hasFigures: Bool {
         [
-            aerobicTrainingEffect, anaerobicTrainingEffect, trainingLoad, recoveryTimeMin, sweatLossMl,
+            strain, aerobicTrainingEffect, anaerobicTrainingEffect, trainingLoad, recoveryTimeMin, sweatLossMl,
             avgPowerW, avgVerticalOscillationMm, avgGroundContactTimeMs, avgGroundContactBalancePct
         ].contains { $0 != nil }
     }

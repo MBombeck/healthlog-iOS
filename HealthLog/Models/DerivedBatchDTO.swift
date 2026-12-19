@@ -44,3 +44,43 @@ private struct LossyDerivedMetric: Decodable {
         value = try? DerivedMetricDTO(from: decoder)
     }
 }
+
+// MARK: - Waiting for today's scores (wo-173)
+
+public extension DerivedMetricDTO {
+    /// The composite scores the overview tiles ring (Readiness, Sleep,
+    /// Recovery, Stress, Strain).
+    static let compositeScoreIDs: Set<String> = [
+        "READINESS", "SLEEP_SCORE", "RECOVERY_SCORE", "STRESS_SCORE", "STRAIN_SCORE"
+    ]
+
+    /// `true` when this envelope is not yet today's answer: the server is
+    /// still computing it, or it is a composite score that rests on an
+    /// earlier day (`fresh == false`) or carries no number.
+    ///
+    /// Read in the morning before the night is uploaded, the grid says exactly
+    /// that. Kept for the whole day, it froze the tiles on "not from today"
+    /// while the sheet and the home screen already showed today's numbers.
+    var awaitsTodaysScore: Bool {
+        if revalidating == true { return true }
+        guard Self.compositeScoreIDs.contains(metric) else { return false }
+        return value?.fresh == false || value?.score == nil
+    }
+}
+
+/// A grid still waiting for today's scores is stale at once
+/// (`CacheKey.staleAfterWhenEmpty`): it paints from the cache, and the next
+/// read asks the server again.
+extension DerivedBatchResponse: EmptyCacheAnswer {
+    public var isEmptyAnswer: Bool {
+        metrics.values.contains(where: \.awaitsTodaysScore)
+    }
+}
+
+/// The single route's row follows the grid's rule (the score sheet re-reads
+/// the assessment through it).
+extension DerivedMetricDTO: EmptyCacheAnswer {
+    public var isEmptyAnswer: Bool {
+        awaitsTodaysScore
+    }
+}

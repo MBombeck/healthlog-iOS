@@ -235,6 +235,7 @@ public final class LabsStore {
         if anyHalfSucceeded { isDisabled = false }
         lastError = labsFailure.map { LogSanitizer.redact(String(describing: $0)) }
         lastErrorWasDuplicateName = labsFailure.map { LabsRepository.isDuplicateName($0) } ?? false
+        lastErrorWasMarkerUnitUnset = false
         biomarkerCatalogError = catalogFailure.map { LogSanitizer.redact(String(describing: $0)) }
     }
 
@@ -514,6 +515,10 @@ public final class LabsStore {
     /// reads this to show an inline `HLFormErrorText`.
     public private(set) var lastErrorWasDuplicateName = false
 
+    /// True when the last error was `labs.unit.unset`: the add sheet then
+    /// offers the marker's editor to set the unit first.
+    public private(set) var lastErrorWasMarkerUnitUnset = false
+
     /// Dry run or real merge into `target`; redirects recorded only behind the lease.
     func runBiomarkerMerge(into target: String, sources: [String], dryRun: Bool) async -> BiomarkerMergeResult? {
         let picked = Array(sources.filter { $0 != target }.prefix(BiomarkerMergeRequest.maxSources))
@@ -555,6 +560,7 @@ public final class LabsStore {
         isDisabled = false
         lastError = nil
         lastErrorWasDuplicateName = false
+        lastErrorWasMarkerUnitUnset = false
         // The catalog's own failure slot is PHI-adjacent state like the
         // rest of this list and leaves with it.
         biomarkerCatalogError = nil
@@ -584,12 +590,14 @@ public final class LabsStore {
             markerOverview = nil
             lastError = nil
             lastErrorWasDuplicateName = false
+            lastErrorWasMarkerUnitUnset = false
             // A switched-off module is not a catalogue failure; the
             // caption goes with the data it was standing beside.
             clearBiomarkerCatalogStatement()
             return
         }
         lastErrorWasDuplicateName = LabsRepository.isDuplicateName(error)
+        lastErrorWasMarkerUnitUnset = LabsRefusal.isMarkerUnitUnset(error)
         HLLog.ui.error("Labs write failed: \(LogSanitizer.redact(String(describing: error)))")
         lastError = LabsRefusal.sentence(for: error) ?? HLError.userFacingText(for: error)
     }

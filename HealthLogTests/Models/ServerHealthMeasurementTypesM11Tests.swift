@@ -31,7 +31,7 @@ struct ServerHealthMeasurementTypesM11Tests {
         "BREATHING_DISTURBANCE_EVENT",
         "HYPERTENSION_EVENT", "RECOVERY_SCORE", "STRESS_SCORE", "STRAIN_SCORE", "HRV_RMSSD",
         "DAY_STRAIN", "WORKOUT_STRAIN", "SLEEP_PERFORMANCE", "SLEEP_EFFICIENCY", "SLEEP_CONSISTENCY",
-        "SLEEP_NEED", "ENERGY_EXPENDITURE_KJ", "AVERAGE_HEART_RATE", "MAX_HEART_RATE", "SLEEP_DISTURBANCE_COUNT",
+        "SLEEP_NEED", "SLEEP_DEBT", "ENERGY_EXPENDITURE_KJ", "AVERAGE_HEART_RATE", "MAX_HEART_RATE", "SLEEP_DISTURBANCE_COUNT",
         "ANS_CHARGE", "CARDIO_LOAD", "SLEEP_SCORE", "BODY_TEMPERATURE_DEVIATION", "RESILIENCE",
         "PHQ9_SCORE", "GAD7_SCORE", "GRIP_STRENGTH", "PAIN_NRS", "WAIST_CIRCUMFERENCE",
         "WAIST_TO_HEIGHT", "WHO5_SCORE", "SCI_SCORE", "EXERCISE_MINUTES", "STAND_MINUTES",
@@ -41,7 +41,12 @@ struct ServerHealthMeasurementTypesM11Tests {
         "BLEEDING_AFTER_MENOPAUSE", "INSULIN_DELIVERY", "INHALER_USAGE", "FEV1", "FVC",
         "PEAK_EXPIRATORY_FLOW", "WORKOUT_EFFORT_SCORE", "ESTIMATED_WORKOUT_EFFORT_SCORE", "PHYSICAL_EFFORT", "CYCLING_DISTANCE",
         "ROWING_DISTANCE", "ROWING_SPEED", "RUNNING_SPEED", "RUNNING_POWER", "RUNNING_GROUND_CONTACT_TIME",
-        "RUNNING_VERTICAL_OSCILLATION", "RUNNING_STRIDE_LENGTH"
+        "RUNNING_VERTICAL_OSCILLATION", "RUNNING_STRIDE_LENGTH",
+        // Server 1.51 (#225), the five the app names.
+        "EXTRACELLULAR_WATER", "INTRACELLULAR_WATER", "NERVE_RESPONSE_SCORE",
+        "MODERATE_ACTIVITY_MINUTES", "VIGOROUS_ACTIVITY_MINUTES",
+        // Server 1.51 (#236), the own night rating.
+        "SLEEP_QUALITY_SELF"
     ]
 
     static let page = """
@@ -97,7 +102,9 @@ struct ServerHealthMeasurementTypesM11Tests {
 
     @Test("every Prisma type decodes onto a named kind")
     func everyServerTypeIsNamed() {
-        #expect(Self.prisma.count == 112)
+        // Server 1.50 (#210) added SLEEP_DEBT, 1.51 (#225) the Body
+        // Scan water split, the nerve score and the intensity minutes.
+        #expect(Self.prisma.count == 119)
         for raw in Self.prisma {
             let type = ServerMeasurementType(rawValue: raw)
             #expect(type != nil && type != .unknown, "\(raw) is unknown to the app")

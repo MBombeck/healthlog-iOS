@@ -251,6 +251,8 @@ struct AuthenticatedShell: View {
         // pinned above the bottom safe area until the first handshake/summary
         // lands. Lifecycle + suppression doc on `FirstLoginSyncBanner`.
         .safeAreaInset(edge: .bottom, spacing: 0) { FirstLoginSyncBanner() }
+        // The server's own web pages are no destination in the demo.
+        .environment(\.openURL, DemoNotice.openURLAction)
         // An invite link tapped while already signed in
         // can't be applied to the current account (an invite creates a NEW
         // account). The router bumps a counter rather than silently dropping the
@@ -390,6 +392,15 @@ struct AuthenticatedShell: View {
                 isImagingAvailable: ImagingModule.isAvailable(
                     modules: container?.moduleGate.modules,
                     featureKeys: ServerFeatureKeys.observed.value
+                ),
+                isVisitsAvailable: VisitsAvailability.isAvailable(
+                    serverVersion: serverVersion,
+                    routeMissing: container?.visitsStore.isRouteMissing == true
+                ),
+                isVaccinationsAvailable: VaccinationsAvailability.isAvailable(
+                    moduleEnabled: container?.moduleGate.isEnabled(.vaccinations) != false,
+                    serverVersion: serverVersion,
+                    routeMissing: container?.vaccinationsStore.isRouteMissing == true
                 )
             ),
             medicationsTab: container?.moduleGate.isEnabled(.medications) != false
@@ -422,6 +433,7 @@ struct AuthenticatedShell: View {
             // a real `app.debugDescription` dump.
             Tab("Home", systemImage: "house", value: TabIdentifier.home) {
                 DashboardScreen()
+                    .hlDemoBanner()
             }
 
             // Not built while the medications module is off; the router
@@ -429,6 +441,7 @@ struct AuthenticatedShell: View {
             if layout.medicationsTab {
                 Tab("Meds", systemImage: "pills", value: TabIdentifier.meds) {
                     MedicationsScreen()
+                        .hlDemoBanner()
                 }
             }
 
@@ -441,10 +454,12 @@ struct AuthenticatedShell: View {
                 // renders the existing `InsightsScreen` body verbatim; metric
                 // pills open `ChartDetailScreen` (interim destination, W2 swaps).
                 InsightsContainerScreen()
+                    .hlDemoBanner()
             }
 
             Tab("More", systemImage: "ellipsis", value: TabIdentifier.more) {
                 MoreScreen()
+                    .hlDemoBanner()
             }
         }
         // The style the bar always had; compact, it stays a bottom bar.

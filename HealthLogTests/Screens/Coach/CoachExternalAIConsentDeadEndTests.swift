@@ -38,8 +38,8 @@ struct CoachExternalAIConsentDeadEndTests {
         } else {
             Issue.record("External AI should be disabledWithReason when no provider")
         }
-        // On-device stays the working, selectable default.
-        #expect(onDevice?.isAvailable == true)
+        // WO-171: no On-device card any more; External AI is the only offer.
+        #expect(onDevice == nil)
     }
 
     @Test("coachChoice marks External AI available once a provider exists")
@@ -83,7 +83,7 @@ struct CoachExternalAIConsentDeadEndTests {
 
     // MARK: - 3. On-device commit resolves into the coach
 
-    @Test("on-device commit resolves aiMode to .onDevice (routes to transcript)")
+    @Test("an on-device commit resolves to .none (WO-171: no on-device Coach)")
     func onDeviceCommitResolvesOnDevice() throws {
         let keychain = InMemoryKeychain()
         let defaults = try #require(UserDefaults(suiteName: "test.coach.deadend.\(UUID().uuidString)"))
@@ -91,7 +91,7 @@ struct CoachExternalAIConsentDeadEndTests {
 
         // This is what the chooser's "Start the coach" (on-device pick) does.
         store.setMode(.onDevice, activeProvider: .unconfigured, requestOnlineConsent: false)
-        #expect(store.aiMode == .onDevice)
+        #expect(store.aiMode == .none)
         // No off-device gate opened by the private on-device pick.
         #expect(store.isAnyProviderGranted() == false)
     }

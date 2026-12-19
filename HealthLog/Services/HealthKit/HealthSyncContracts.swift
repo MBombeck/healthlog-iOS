@@ -49,6 +49,10 @@ enum HealthSyncCapability: String, CaseIterable, Sendable {
     /// 1.7 (#180) — lab results from Health Records into Labs, behind the
     /// separate Health Records permission the Labs screen offers.
     case clinicalLabRecords
+    /// 1.50 (#208) — meals from Apple Health, a detail layer under the
+    /// nutrient day totals, behind the `nutrients` module and the server's
+    /// `nutrition.meals` key.
+    case nutritionMeals
 
     var source: HealthSyncSource {
         switch self {
@@ -65,6 +69,7 @@ enum HealthSyncCapability: String, CaseIterable, Sendable {
         case .outboxDrain: .outbox
         case .serverMirror: .serverMirror
         case .clinicalLabRecords: .clinicalLabRecords
+        case .nutritionMeals: .nutritionMeals
         }
     }
 
@@ -80,7 +85,7 @@ enum HealthSyncCapability: String, CaseIterable, Sendable {
     var requiresExplicitOptIn: Bool {
         switch self {
         case .ecgUpload, .moodStateOfMindImport, .appleMedicationImport, .cycleImport, .nutrientDailyTotals,
-             .clinicalLabRecords:
+             .clinicalLabRecords, .nutritionMeals:
             true
         default:
             false

@@ -38,26 +38,59 @@ enum SymptomUsage {
         }
         return latest
     }
+}
 
-    /// What a pick does to the intensity: a new pick starts on the symptom's
-    /// last intensity while the field is empty or still holds the previous
-    /// pick's preset; an intensity the person chose stays. `presetFor` names
-    /// the symptom whose last intensity the field holds, `nil` once the
-    /// person chose one.
-    static func afterPick(
-        _ definitionId: String?,
-        intensity: Int?,
-        presetFor: String?,
-        last: [String: Int]
-    ) -> (intensity: Int?, presetFor: String?) {
-        let holdsPreset = presetFor != nil
-        guard let definitionId else {
-            return holdsPreset ? (nil, nil) : (intensity, nil)
+/// The symptoms picked in one entry, as the web's quick entry holds them
+/// (`useSymptomPicks`): several that came together are logged at once, each
+/// with its own intensity, the time, note and episode shared.
+///
+/// The picks keep the order they were tapped in. Before the first pick one
+/// intensity row stands alone (`draft`); the first pick takes its value. A
+/// later pick starts on the symptom's last intensity (``presets`` names those
+/// still holding it). Removing a pick keeps its value, so tapping it again
+/// brings it back as it was.
+struct SymptomPicks: Equatable, Sendable {
+    var picked: [String] = []
+    var intensities: [String: Int] = [:]
+    var presets: Set<String> = []
+    var draft: Int?
+
+    /// Picks `id`, or removes it when it is picked. `last` is the symptom's
+    /// last logged intensity.
+    mutating func toggle(_ id: String, last: Int?) {
+        if picked.contains(id) {
+            picked.removeAll { $0 == id }
+            return
         }
-        guard intensity == nil || holdsPreset else { return (intensity, nil) }
-        if let previous = last[definitionId] {
-            return (previous, definitionId)
+        if picked.isEmpty, let draft {
+            intensities[id] = draft
+            presets.remove(id)
+        } else if let last, intensities[id] == nil {
+            intensities[id] = last
+            presets.insert(id)
         }
-        return holdsPreset ? (nil, nil) : (intensity, nil)
+        picked.append(id)
+    }
+
+    /// A value the person set is theirs, no longer the preset.
+    mutating func setIntensity(_ id: String, _ value: Int?) {
+        presets.remove(id)
+        intensities[id] = value
+    }
+
+    /// Every pick has an intensity, and there is at least one.
+    var isComplete: Bool {
+        !picked.isEmpty && picked.allSatisfy { intensities[$0] != nil }
+    }
+
+    /// A pick still on its last intensity, so the page says so.
+    var holdsPreset: Bool {
+        picked.contains { presets.contains($0) }
+    }
+
+    /// After a save that stopped part way, only the picks that did not land
+    /// stay, so saving again writes the rest once.
+    mutating func keepOnly(_ ids: [String]) {
+        picked = picked.filter { ids.contains($0) }
     }
 }

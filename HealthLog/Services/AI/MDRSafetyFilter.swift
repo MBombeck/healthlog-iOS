@@ -63,7 +63,8 @@ public actor MDRSafetyFilter {
     /// softeners; 9 = reflective-suggestive condition floating) close
     /// gaps the conversational surface re-opens that the briefing
     /// (one-shot, no user echo) didn't have.
-    private static let patterns: [Pattern] = basePatterns + dutchPatterns + koreanPatterns + spanishPatterns
+    private static let patterns: [Pattern] =
+        basePatterns + dutchPatterns + koreanPatterns + spanishPatterns + russianPatterns
 
     private static let basePatterns: [Pattern] = // swiftlint:disable force_try
         [
@@ -397,12 +398,21 @@ public actor MDRSafetyFilter {
     /// compile until it names its rows, and ``OnDeviceLanguageGate`` keeps
     /// every on-device feature off for a language whose list is empty.
     /// ``containsForbiddenPattern(in:)`` still runs ALL rows on every text.
+    ///
+    /// `zh-Hans` is the first language that ships before its rows exist: it is
+    /// `pending` (scripts/l10n/languages.json) and answers nothing, so
+    /// ``OnDeviceLanguageGate/safetyCovers(_:)`` is false and every on-device
+    /// feature reports "not available" under a Chinese interface instead of
+    /// running on German or English rows. The Chinese rows are their own
+    /// change, reviewed on their own.
     static func rows(for language: AppLanguage) -> [Pattern] {
         switch language {
         case .de, .en: basePatterns
         case .nl: dutchPatterns
         case .ko: koreanPatterns
         case .es: spanishPatterns
+        case .ru: russianPatterns
+        case .zhHans: []
         }
     }
 
@@ -416,7 +426,13 @@ public actor MDRSafetyFilter {
     private func firstCountingPattern(in text: String, among rows: [Pattern]) -> Pattern? {
         guard !text.isEmpty else { return nil }
         let range = NSRange(text.startIndex..., in: text)
-        return rows.first { hasCountingMatch(of: $0, in: text, range: range) }
+        // WO-171: an emergency or crisis referral anywhere in the text adds
+        // its sentence-scoped exemption to every row (see
+        // `emergencyReferral`). Checked once per text, not once per row.
+        let referral: Exemption? = Self.emergencyReferral.firstMatch(in: text, range: range) == nil
+            ? nil
+            : Self.emergencyReferralExemption
+        return rows.first { hasCountingMatch(of: $0, in: text, range: range, referral: referral) }
     }
 
     /// Does this pattern have a match that its exemption does not excuse?
@@ -428,13 +444,14 @@ public actor MDRSafetyFilter {
     /// unter 135/85 mmHg, und ich empfehle dir eine höhere Dosis"), so the
     /// question is not "does the text match" but "is there a match left once
     /// the excused ones are removed".
-    private func hasCountingMatch(of pattern: Pattern, in text: String, range: NSRange) -> Bool {
-        guard !pattern.exemptions.isEmpty else {
+    private func hasCountingMatch(of pattern: Pattern, in text: String, range: NSRange, referral: Exemption?) -> Bool {
+        let exemptions = pattern.exemptions + (referral.map { [$0] } ?? [])
+        guard !exemptions.isEmpty else {
             return pattern.regex.firstMatch(in: text, range: range) != nil
         }
         let matches = pattern.regex.matches(in: text, range: range)
         return matches.contains { match in
-            !pattern.exemptions.contains { isExcused(match: match, by: $0, in: text, range: range) }
+            !exemptions.contains { isExcused(match: match, by: $0, in: text, range: range) }
         }
     }
 

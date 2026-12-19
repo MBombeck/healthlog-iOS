@@ -168,14 +168,14 @@ struct GarminTypedTests {
 
     @Test("an older server never summarises the Garmin types, so the recovery list shows none")
     func recoveryFamilyWithoutGarmin() {
-        let stat = RecoverySummariesEnvelope.Stat(count: 10, latest: 60, mean: 58, avg30: 55)
+        let stat = MeasurementAvailabilityDTO.CountSummary(count: 10, latest: 60, mean: 58, avg30: 55)
         let family = RecoveryInsightsRepository.buildFamily(from: ["RECOVERY_SCORE": stat, "DAY_STRAIN": stat])
         #expect(family.items.map(\.id) == ["RECOVERY_SCORE", "DAY_STRAIN"])
     }
 
     @Test("a v1.47 server that summarises them puts them in the recovery list, in the web's order")
     func recoveryFamilyWithGarmin() {
-        let stat = RecoverySummariesEnvelope.Stat(count: 10, latest: 60, mean: 58, avg30: 55)
+        let stat = MeasurementAvailabilityDTO.CountSummary(count: 10, latest: 60, mean: 58, avg30: 55)
         let summaries = [
             "RECOVERY_SCORE": stat, "BODY_BATTERY": stat, "STRESS_LEVEL": stat,
             "TRAINING_READINESS": stat, "ACUTE_TRAINING_LOAD": stat, "CARDIO_LOAD": stat

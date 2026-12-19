@@ -123,8 +123,10 @@ struct MoreScreenLayoutTests {
         // 1.7 — the seizure diary stands next to the illness journal; it is
         // rendered only while the server's module map says it is on.
         // 1.7 — imaging exams beside the lab results, as on the web (server 1.50).
+        // HealthLog#2043 — the visit list after imaging, read-only.
         #expect(ids == [
-            "about_me", "vorsorge", "medical_sources", "labs", "imaging", "illness", "seizures", "documents",
+            "about_me", "vorsorge", "medical_sources", "labs", "imaging", "visits", "illness", "seizures", "vaccinations",
+            "documents",
             "mental_wellbeing", "cycle"
         ])
     }
@@ -307,13 +309,15 @@ struct MoreScreenLayoutTests {
         #expect(MoreScreen.Layout.clinicalRows.contains { $0.id == "illness" })
         #expect(!MoreScreen.Layout.recordsRows.contains { $0.id == "illness" })
         // Sits after Labs and the imaging exams beside them (web-parity
-        // clinical ordering, server 1.50 put imaging next to the lab results).
+        // clinical ordering, server 1.50 put imaging next to the lab results),
+        // and the visits after imaging (HealthLog#2043).
         let ids = MoreScreen.Layout.clinicalRows.map(\.id)
         let labsIndex = ids.firstIndex(of: "labs")
         #expect(labsIndex != nil)
-        if let labsIndex, labsIndex + 2 < ids.count {
+        if let labsIndex, labsIndex + 3 < ids.count {
             #expect(ids[labsIndex + 1] == "imaging")
-            #expect(ids[labsIndex + 2] == "illness")
+            #expect(ids[labsIndex + 2] == "visits")
+            #expect(ids[labsIndex + 3] == "illness")
         }
     }
 

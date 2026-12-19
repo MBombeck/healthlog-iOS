@@ -173,7 +173,8 @@
                 heartHealthEvents: make(.heartHealthEvents),
                 outboxDrain: make(.outboxDrain),
                 serverMirror: make(.serverMirror),
-                clinicalLabRecords: make(.clinicalLabRecords)
+                clinicalLabRecords: make(.clinicalLabRecords),
+                nutritionMeals: make(.nutritionMeals)
             )
             let orchestrator = HealthSyncOrchestrator(registry: registry)
             let pass = Task {

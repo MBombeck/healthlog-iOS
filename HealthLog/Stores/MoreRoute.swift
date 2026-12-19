@@ -15,6 +15,10 @@ enum MoreRoute: Hashable {
     case labs
     /// Imaging exams (server 1.50.0), offered while ``ImagingModule`` says so.
     case imaging
+    /// The visit list (HealthLog#2043), offered while ``VisitsAvailability`` says so.
+    case visits
+    /// The vaccinations (HealthLog#2057), offered while ``VaccinationsAvailability`` says so.
+    case vaccinations
     case illness
     /// The seizure diary (server v1.48.0), offered only while the server
     /// says the `seizures` module is on.

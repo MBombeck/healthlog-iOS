@@ -72,7 +72,7 @@ enum CriticalMedAlarmRouting {
         authorized: Bool
     ) -> Bool {
         guard authorized else { return false }
-        guard medication.active, medication.notificationsEnabled else { return false }
+        guard medication.countsAsActive, medication.notificationsEnabled else { return false }
         // v1.42.2 — the server's reminder decision (`remindersActive`) wins: an
         // auto-recorded supplement or an ended course never alarms either.
         guard medication.remindersActive != false else { return false }

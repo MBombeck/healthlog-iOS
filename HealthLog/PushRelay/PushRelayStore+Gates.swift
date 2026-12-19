@@ -114,6 +114,11 @@ extension PushRelayStore {
 // MARK: - The direct revoke (D1 (3))
 
 extension PushRelayStore {
+    /// "Stop pushes from this server" in the diagnostics: the same off.
+    func stopPushesFromThisServer() async {
+        await turnOff(reason: .person)
+    }
+
     /// **D1 (3).** The revoke signs with the token the binding names, not
     /// the newest one. Only a 2xx confirms it; anything else (including
     /// `404`, which the relay also answers for a wrong key or instance) is
@@ -307,7 +312,11 @@ extension PushRelayStore {
     /// names a medication, the same medication.
     func allowsTap(requestIdentifier: String, isRemote: Bool, userInfo: [AnyHashable: Any] = [:]) -> Bool {
         guard isRemote, RelayEnvelopeMode.isOn(defaults: appGroupDefaults) else { return true }
-        if let entry = ledger.verified(requestId: requestIdentifier), Self.tap(userInfo, matches: entry) { return true }
+        if let entry = ledger.verified(requestId: requestIdentifier), Self.tap(userInfo, matches: entry) {
+            // #231: the server learns soon that this one was opened.
+            reportReceipts?()
+            return true
+        }
         unverifiedTapNotice = true
         openHome?()
         return false

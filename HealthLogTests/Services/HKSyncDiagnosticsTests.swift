@@ -451,7 +451,7 @@ struct HKSyncDiagnosticsTests {
             .phq9Score, .gad7Score, .who5Score, .sciScore,
             .recoveryScore, .stressScore, .strainScore, .hrvRMSSD,
             .dayStrain, .workoutStrain, .sleepPerformance, .sleepEfficiency,
-            .sleepConsistency, .sleepNeed, .energyExpenditureKJ, .resilience,
+            .sleepConsistency, .sleepNeed, .sleepDebt, .energyExpenditureKJ, .resilience,
             .irregularRhythmNotification, .highHeartRateEvent, .lowHeartRateEvent,
             .walkingSteadinessEvent, .breathingDisturbanceEvent,
             .mood, // Build 7.3 — dashboard mood tile (server-sourced), not an HK sync type
@@ -471,7 +471,11 @@ struct HKSyncDiagnosticsTests {
             .insulinDelivery, .peakExpiratoryFlow, .fev1, .fvc, .inhalerUsage, .runningPower, .runningSpeed,
             .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
             .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
-            .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState
+            .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
+            // Server 1.51: Withings Body Scan and Garmin values from the server pull.
+            .extracellularWater, .intracellularWater, .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,
+            // Server 1.51: the own night rating has no HealthKit type.
+            .sleepQualitySelf
         ]
         let expectedKinds = Set(MetricKind.allCases).subtracting(kindsWithoutHKType)
         // `mappedKinds` must be a SUPERSET of the expected kinds.

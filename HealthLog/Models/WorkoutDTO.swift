@@ -340,7 +340,12 @@ public struct WorkoutHrSeriesDTO: Decodable, Sendable, Equatable {
 /// Tolerant: `zones` defaults to `[]` and skips malformed bands.
 public struct WorkoutZonesDTO: Decodable, Sendable, Equatable {
     public let model: String
-    /// HRmax used for the band edges; nil on the WHOOP-only path.
+    /// HRmax used for the band edges; nil on the WHOOP-only path. Server 1.50
+    /// (#210) draws it from the maximum heart rate WHOOP holds for the
+    /// person, the age estimate only without one. It reaches the zones only:
+    /// strain and training load still use the age estimate. The app computes
+    /// no zone bounds itself; `lowBpm`/`highBpm` and this value are the
+    /// server's, taken as they come.
     public let hrMax: Double?
     public let zones: [Band]
 

@@ -194,7 +194,7 @@ struct ServerManagedAIConsentTests {
         store.grantServerManaged()
         store.setMode(.onDevice, activeProvider: .unconfigured)
         #expect(store.hasServerManagedConsent() == false)
-        #expect(store.aiMode == .onDevice)
+        #expect(store.aiMode == .none) // WO-171: the on-device pick lands on .none
     }
 
     @Test("the server-managed grant bumps revision so SwiftUI gates re-render")
