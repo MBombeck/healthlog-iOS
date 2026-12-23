@@ -24,6 +24,11 @@
 ---
 
 <p align="center">
+  <a href="docs/media/healthlog-ios-intro.mp4"><img src="docs/media/healthlog-ios-intro-poster.png" width="320" alt="Intro video: HealthLog on iPhone in 69 seconds" /></a><br />
+  <a href="docs/media/healthlog-ios-intro.mp4">Watch the intro (69 s, MP4)</a>
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/iphone-home-dark.png" />
     <img src="docs/screenshots/iphone-home-light.png" width="160" alt="Home on iPhone: the health, sleep and readiness rings, then tiles for steps, sleep, weight, blood pressure and pulse with their course. Synthetic demo data." />
