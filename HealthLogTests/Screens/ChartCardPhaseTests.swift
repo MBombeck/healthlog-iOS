@@ -2,8 +2,6 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-// swiftlint:disable force_unwrapping
-
 /// **The detail chart says „Noch keine Daten" only when it is true.**
 ///
 /// R2 1.4 item 8: `ChartCard` fell back to „Noch keine Daten" three seconds into
@@ -75,23 +73,24 @@ struct ChartCardPhaseTests {
     }
 }
 
-@Suite("1.4 B1 · ChartDetailStore — langsames Netz und Fehler", .serialized, .mockURLSession)
+/// The store runs against ``ChartServerStub``, not against `APIClient` over a
+/// mocked `URLSession`: the client's session gives up on a request after 60
+/// seconds of wall-clock time and waits between retries, so on a stalled CI
+/// machine an empty server turned into a timeout and the test went red. These
+/// tests are about what the store makes of an answer, and the stub answers at
+/// once, so no clock is involved.
+@Suite("1.4 B1 · ChartDetailStore — langsames Netz und Fehler")
 @MainActor
 struct ChartCardLoadingHonestyTests {
-    private func makeStore(kind: MetricKind, preLoadHook: (@Sendable () async -> Void)? = nil) throws -> ChartDetailStore {
-        let env = AppEnvironment(
-            baseURL: URL(string: "https://test.healthlog.local")!,
-            bundleID: "dev.healthlog.app",
-            appVersion: "0.5.0",
-            buildNumber: "1"
-        )
-        let keychain = InMemoryKeychain()
-        try? keychain.setString("token", forKey: KeychainKey.authToken)
-        let api = APIClient(environment: env, keychain: keychain, sessionConfiguration: .mock())
-        return try ChartDetailStore(
+    private func makeStore(
+        kind: MetricKind,
+        server: ChartServerStub,
+        preLoadHook: (@Sendable () async -> Void)? = nil
+    ) throws -> ChartDetailStore {
+        try ChartDetailStore(
             kind: kind,
-            measurementsRepo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-            insightsRepo: MetricInsightsRepository(api: api),
+            measurementsRepo: MeasurementsRepository(api: server, outbox: OutboxQueue(inMemory: true)),
+            insightsRepo: MetricInsightsRepository(api: server),
             resolveLocale: { "de" },
             preLoadHook: preLoadHook
         )
@@ -106,39 +105,10 @@ struct ChartCardLoadingHonestyTests {
         )
     }
 
-    private nonisolated static func respond(_ request: URLRequest, status: Int, body: String) -> (HTTPURLResponse, Data?) {
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: status,
-            httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        return (response, Data(body.utf8))
-    }
-
-    /// Every account read answers „no rows"; the insights reads 404.
-    private func installEmptyServer() {
-        MockURLProtocol.install { request in
-            let path = request.url?.path ?? ""
-            if path.contains("/api/insights/") {
-                return Self.respond(request, status: 404, body: "{}")
-            }
-            if path.contains("/api/measurements/series") {
-                return Self.respond(
-                    request,
-                    status: 200,
-                    body: #"{"data":{"kind":"weight","points":[],"stats":{"mean":0,"min":0,"max":0,"stdDev":0,"count":0}}}"#
-                )
-            }
-            return Self.respond(request, status: 200, body: #"{"data":{"measurements":[]}}"#)
-        }
-    }
-
     @Test("Ein abgelöster Ladevorgang beendet den Spinner seines Nachfolgers nicht")
     func supersededLoadKeepsTheSpinner() async throws {
         let gate = HookGate()
-        let store = try makeStore(kind: .weight, preLoadHook: { await gate.enter() })
-        installEmptyServer()
+        let store = try makeStore(kind: .weight, server: .empty, preLoadHook: { await gate.enter() })
 
         // Load 1 finishes its fan-out (empty) and parks in the pre-load hook.
         let first = Task { await store.load() }
@@ -169,10 +139,7 @@ struct ChartCardLoadingHonestyTests {
     @Test("Eine Seite ohne Serie, die nicht lädt, ist ein Fehler und keine leere Historie")
     func failedPageWithoutSeriesIsAFailure() async throws {
         // `.bodyTemperature` has no `/series`, so the page is the only evidence.
-        let store = try makeStore(kind: .bodyTemperature)
-        MockURLProtocol.install { request in
-            Self.respond(request, status: 500, body: "{}")
-        }
+        let store = try makeStore(kind: .bodyTemperature, server: .failing)
         await store.load()
 
         #expect(!store.isLoading)
@@ -182,10 +149,7 @@ struct ChartCardLoadingHonestyTests {
 
     @Test("Scheitern Serie und Seite, zeigt die Karte den Fehler")
     func failedSeriesIsAFailure() async throws {
-        let store = try makeStore(kind: .weight)
-        MockURLProtocol.install { request in
-            Self.respond(request, status: 500, body: "{}")
-        }
+        let store = try makeStore(kind: .weight, server: .failing)
         await store.load()
 
         #expect(store.error != nil)
@@ -194,8 +158,7 @@ struct ChartCardLoadingHonestyTests {
 
     @Test("Ein leerer Server bleibt „Noch keine Daten“")
     func emptyServerIsEmpty() async throws {
-        let store = try makeStore(kind: .weight)
-        installEmptyServer()
+        let store = try makeStore(kind: .weight, server: .empty)
         await store.load()
 
         #expect(store.error == nil)
@@ -228,5 +191,49 @@ struct ChartCardLoadingHonestyTests {
             released.insert(call)
             releaseWaiters.removeValue(forKey: call)?.resume()
         }
+    }
+}
+
+/// Answers every request at once, without a session, a timeout or a retry.
+/// Bodies go through the app's own envelope and decoder.
+private struct ChartServerStub: APIClientProtocol {
+    /// Status and body for a request path.
+    let answer: @Sendable (_ path: String) -> (status: Int, body: String)
+
+    /// Every account read answers „no rows"; the insights reads 404.
+    static let empty = ChartServerStub { path in
+        if path.contains("/api/insights/") {
+            return (404, "{}")
+        }
+        if path.contains("/api/measurements/series") {
+            return (
+                200,
+                #"{"data":{"kind":"weight","points":[],"stats":{"mean":0,"min":0,"max":0,"stdDev":0,"count":0}}}"#
+            )
+        }
+        return (200, #"{"data":{"measurements":[]}}"#)
+    }
+
+    /// Every read answers 500.
+    static let failing = ChartServerStub { _ in (500, "{}") }
+
+    func send<T: Decodable & Sendable>(_ request: APIRequest<T>) async throws -> T {
+        let (status, body) = answer(request.path)
+        guard status == 200 else {
+            throw HLError.server(status: status, code: nil, message: "HTTP \(status)")
+        }
+        let envelope = try JSONDecoder.hlDefault.decode(APIEnvelope<T>.self, from: Data(body.utf8))
+        guard let payload = envelope.data else {
+            throw HLError.decoding("no data for \(request.path)")
+        }
+        return payload
+    }
+
+    func sendVoid(_: APIRequest<EmptyPayload>) async throws {
+        throw HLError.unknown("not stubbed")
+    }
+
+    func download(_: APIRequest<Data>) async throws -> (Data, HTTPURLResponse) {
+        throw HLError.unknown("not stubbed")
     }
 }
