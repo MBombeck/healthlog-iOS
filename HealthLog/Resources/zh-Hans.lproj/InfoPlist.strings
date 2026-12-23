@@ -1,10 +1,10 @@
-"NSHealthShareUsageDescription" = "HealthLog 会从 Apple Health 读取你允许的健康数据（包括生命体征、活动、营养、睡眠、心情、周期数据、心电图、体能训练与心率数据以及药物），用于显示、同步并计算趋势。";
+"NSHealthShareUsageDescription" = "HealthLog 会从 Apple Health 读取你允许的健康数据（包括生命体征、活动、营养、睡眠、心情、周期数据、心电图、训练与心率数据以及用药），用于显示、同步并计算趋势。";
 "NSHealthUpdateUsageDescription" = "当你允许 HealthLog 写入时，HealthLog 会把你创建的测量值、心情与周期记录，以及来自你连接的设备或导入的测量值保存到 Apple Health。";
 "NSHealthClinicalHealthRecordsShareUsageDescription" = "在“化验结果”中开启后，HealthLog 会从 Apple Health 的健康记录中读取化验结果，并保存到你的 HealthLog 服务器，方便你与其他化验结果一起查看。";
 "NSFaceIDUsageDescription" = "HealthLog 使用面容 ID 保护你的数据。";
 "NSUserNotificationsUsageDescription" = "HealthLog 会提醒你用药和测量。";
-"NSAlarmKitUsageDescription" = "对于你明确开启的、对时间要求严格的药物，HealthLog 会发出响亮的闹铃。它们可以穿透静音模式和专注模式，避免你错过重要的一次用药。";
-"NSSpeechRecognitionUsageDescription" = "HealthLog 使用语音识别把你口述的教练问题转为文字，尽可能在设备上完成。发送前你会先查看文字。";
+"NSAlarmKitUsageDescription" = "对时间要求严格的药品，若你明确开启，HealthLog 会发出响亮闹铃。它们可以穿透静音模式和专注模式，避免你错过重要的一次用药。";
+"NSSpeechRecognitionUsageDescription" = "HealthLog 使用语音识别把你口述的教练问题转为文字，在设备上尽可能完成。发送前你会先查看文字。";
 "NSMicrophoneUsageDescription" = "HealthLog 使用麦克风让你口述向教练提的问题。录音在设备上转为文字，不会被保存。";
 "NSCameraUsageDescription" = "HealthLog 使用相机在设备上读取药品包装和化验报告，或把你选择的扫描件上传到你配置的 HealthLog 服务器上的文档库。如果你愿意，化验报告或标签的照片也会发送到你的 HealthLog 服务器进行识别。";
 "NSBluetoothAlwaysUsageDescription" = "HealthLog 通过蓝牙连接血压计（目前是 Omron 袖带式血压计），让你的读数自动传入。";

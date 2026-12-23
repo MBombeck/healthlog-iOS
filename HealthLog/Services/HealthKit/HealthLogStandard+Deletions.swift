@@ -59,8 +59,23 @@
                     HealthKitMirrorTombstones(ownerID: lease.ownerID).record(tombstones)
                 }
             }
-            return await HealthSampleDeletionForwarder(server: deletionReconciler, queue: retryQueue)
+            let held = await HealthSampleDeletionForwarder(server: deletionReconciler, queue: retryQueue)
                 .forward(externalIDs, ofType: typeIdentifier, requiring: lease)
+            // #5 (bughunt 12/2026) — a deleted summed or pulse sample has no
+            // server row of its own; the day it went into is summed again.
+            if lease.isCurrent {
+                switch HealthSampleDeletionForwarder.markSweepDays(
+                    forDeletionsOf: typeIdentifier,
+                    count: externalIDs.count,
+                    ownerID: lease.ownerID,
+                    now: Date()
+                ) {
+                case .dayTotals: await dailyStatsKick?(SyncTriggerContext.shared.current)
+                case .pulseBuckets: hrBucketKick?()
+                case nil: break
+                }
+            }
+            return held
         }
     }
 #endif

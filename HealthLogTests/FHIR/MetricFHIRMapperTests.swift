@@ -62,6 +62,7 @@ struct MetricFHIRMapperTests {
         // Bughunt 3 M11: shown from the server, not exported.
         .insulinDelivery, .peakExpiratoryFlow, .fev1, .fvc, .inhalerUsage, .runningPower, .runningSpeed,
         .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
+        .wheelchairPushes, .wheelchairDistance,
         .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
         .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
         // Server 1.51: Body Scan water split and nerve score, Garmin intensity

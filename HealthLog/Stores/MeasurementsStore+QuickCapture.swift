@@ -71,6 +71,7 @@ public extension MeasurementsStore {
             try lease.requireCurrent()
             let saved = try await repo.create(local)
             try lease.requireCurrent()
+            noteWriteSettled()
             // Survive a concurrent `load()` that replaced `recent`
             // during the `await repo.create`. If the optimistic temp row is
             // gone, the server-saved row would otherwise vanish from the cache

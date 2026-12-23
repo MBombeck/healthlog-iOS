@@ -127,6 +127,7 @@ struct LabsScreen: View {
                 switch sheet {
                 case .editor: BiomarkerEditorSheet(store: store, existing: marker)
                 case .aliases: BiomarkerAliasesSheet(store: store, marker: marker)
+                case .units: BiomarkerUnitsSheet(store: store, marker: marker)
                 case .merge: BiomarkerMergeSheet(store: store, target: marker)
                 }
             }

@@ -314,7 +314,7 @@ struct SameTimeBaselineBlock: View {
 
             Text("insights.sameTimeBaseline.legend")
                 .font(.hlCaption2)
-                .foregroundStyle(HLText.tertiary)
+                .foregroundStyle(HLText.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

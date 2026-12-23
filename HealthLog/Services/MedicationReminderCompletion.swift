@@ -42,6 +42,12 @@ enum MedicationReminderCompletion {
             .map { ResolvedSlot(medicationId: $0.medicationId, scheduledAt: $0.doseState?.slotInstant ?? $0.scheduledAt) }
     }
 
+    /// The slot a banner action (Taken / Skipped) settled: the dose it
+    /// named, and no other dose of the medication (bughunt #13).
+    static func bannerSlots(medicationId: String, scheduledFor: Date) -> [ResolvedSlot] {
+        [ResolvedSlot(medicationId: medicationId, scheduledAt: scheduledFor)]
+    }
+
     /// The events to complete: per slot at most one event of the same
     /// medication. Reminders fire in the device zone while slots live in the
     /// account zone, so after travel the same dose reads "08:00" in both but

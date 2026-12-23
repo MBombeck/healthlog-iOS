@@ -93,10 +93,26 @@ struct HRBucketSyncLedger: Codable, Equatable, Sendable {
     /// Days kept in the sets; older entries are pruned on every write.
     static let retainedDays = 120
 
+    /// How long a sweep's claim on a day holds at most: well past the
+    /// longest a sweep may run before the next request abandons it.
+    static let reservationLifetime: TimeInterval = 600
+
+    /// Whether a sweep is uploading `day` right now.
+    func isReserved(_ day: Int, now: Date) -> Bool {
+        guard let claimed = reservedDays[day] else { return false }
+        return now.timeIntervalSince(claimed) < Self.reservationLifetime
+    }
+
     var bucketDays: Set<Int> = []
     var rawDays: Set<Int> = []
     var settledDays: Set<Int> = []
     var dirtyDays: Set<Int> = []
+    /// #20 (bughunt 12/2026) — days a sweep is uploading right now, with the
+    /// moment it claimed each (``HRBucketSyncLedgerStore/reserve(day:userId:defaults:now:)``).
+    /// While a claim stands the per-sample path treats the day as the
+    /// buckets' own. A claim older than ``reservationLifetime`` (a sweep the
+    /// process did not live to finish) counts for nothing.
+    var reservedDays: [Int: Date] = [:]
     /// Open day → bucket start (whole seconds since the reference date) →
     /// fingerprint of the accepted values.
     var accepted: [Int: [Int: String]] = [:]
@@ -160,6 +176,7 @@ struct HRBucketSyncLedger: Codable, Equatable, Sendable {
         rawDays = rawDays.filter { $0 >= floor }
         settledDays = settledDays.filter { $0 >= floor }
         dirtyDays = dirtyDays.filter { $0 >= floor }
+        reservedDays = reservedDays.filter { $0.key >= floor }
         accepted = accepted.filter { $0.key >= floor }
     }
 
@@ -195,6 +212,7 @@ extension HRBucketSyncLedger {
         rawDays = try container.decodeIfPresent(Set<Int>.self, forKey: .rawDays) ?? []
         settledDays = try container.decodeIfPresent(Set<Int>.self, forKey: .settledDays) ?? []
         dirtyDays = try container.decodeIfPresent(Set<Int>.self, forKey: .dirtyDays) ?? []
+        reservedDays = try container.decodeIfPresent([Int: Date].self, forKey: .reservedDays) ?? [:]
         accepted = try container.decodeIfPresent([Int: [Int: String]].self, forKey: .accepted) ?? [:]
         lastAcceptedBucket = try container.decodeIfPresent(Date.self, forKey: .lastAcceptedBucket)
         lastSuccessAt = try container.decodeIfPresent(Date.self, forKey: .lastSuccessAt)
@@ -244,6 +262,27 @@ enum HRBucketSyncLedgerStore {
         }
     }
 
+    /// #20 (bughunt 12/2026) — claims `day` for a bucket upload, unless the
+    /// per-sample path has already made it a raw day. While the claim stands
+    /// ``HRBucketRawGate`` counts the day as the buckets' own and never falls
+    /// back to raw on it: checking again after the upload would be too late,
+    /// the buckets would already be on the server. Every `true` is paired
+    /// with one ``release(day:userId:defaults:now:)``.
+    static func reserve(day: Int, userId: String?, defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
+        update(userId: userId, defaults: defaults, now: now) { ledger -> Bool in
+            guard !ledger.rawDays.contains(day) else { return false }
+            ledger.reservedDays[day] = now
+            return true
+        }
+    }
+
+    /// Ends the claim of ``reserve(day:userId:defaults:now:)``.
+    static func release(day: Int, userId: String?, defaults: UserDefaults = .standard, now: Date = Date()) {
+        update(userId: userId, defaults: defaults, now: now) { ledger in
+            ledger.reservedDays[day] = nil
+        }
+    }
+
     private static func read(userId: String?, defaults: UserDefaults) -> HRBucketSyncLedger {
         guard let data = defaults.data(forKey: key(for: userId)),
               let ledger = try? JSONDecoder().decode(HRBucketSyncLedger.self, from: data) else
@@ -278,7 +317,9 @@ enum HRBucketRawGate {
         var fallback: HRBucketGate?
         let drop = HRBucketSyncLedgerStore.update(userId: userId, defaults: defaults, now: now) { ledger -> Bool in
             if ledger.rawDays.contains(day) { return false }
+            // #20 — a day a sweep is uploading belongs to the buckets already.
             let ownedByBuckets = ledger.bucketDays.contains(day) || ledger.settledDays.contains(day)
+                || ledger.isReserved(day, now: now)
             if !ownedByBuckets, let gate = ledger.unhealthyReason(now: now) {
                 // Recorded and logged once per day, not once per sample.
                 ledger.rawDays.insert(day)

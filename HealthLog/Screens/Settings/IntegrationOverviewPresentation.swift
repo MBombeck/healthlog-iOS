@@ -20,6 +20,9 @@ enum IntegrationOverviewPresentation {
     /// Names that are the same in every language.
     private static let brandNames: [String: String] = [
         "apple-health": "Apple Health",
+        // The Android sync (server 1.50, `health-connect-app`): the web's
+        // `settings.healthConnectApp.name`, the same in every language.
+        "health-connect-app": "HealthLog Sync",
         "withings": "Withings",
         "whoop": "WHOOP",
         "google-health": "Google Health",
@@ -52,6 +55,8 @@ enum IntegrationOverviewPresentation {
 
     private static let symbols: [String: String] = [
         "apple-health": "heart.fill",
+        // The Health Connect chip's symbol (`SourcesChipStrip`).
+        "health-connect-app": "link.circle.fill",
         "withings": "scalemass.fill",
         "whoop": "bolt.heart.fill",
         "google-health": "heart.text.square.fill",
@@ -179,6 +184,12 @@ enum IntegrationOverviewPresentation {
         sources.contains { isAppleHealthWithoutDevice($0, deviceConnectsAppleHealth: deviceConnectsAppleHealth) }
     }
 
+    /// The Android sync. It is paired on the web (the pairing code needs a
+    /// browser session) and runs in the Android app, so its add row says
+    /// what it brings, which names the Android app, instead of only "on the
+    /// web", and has no way in here.
+    static let healthConnectAppKey = "health-connect-app"
+
     /// The page of a set-up row, or `nil` for a row the app only shows.
     static func route(_ item: IntegrationOverviewItem, deviceConnectsAppleHealth: Bool = true) -> SettingsRoute? {
         switch item.key {
@@ -218,6 +229,7 @@ enum IntegrationOverviewPresentation {
         if isAppleHealthWithoutDevice(item, deviceConnectsAppleHealth: deviceConnectsAppleHealth) {
             return String(localized: "integration.overview.appleHealth.deviceCannotConnect")
         }
+        if item.key == healthConnectAppKey { return localized("integration.overview.brings.", item.key) }
         if addRoute(item) == nil { return String(localized: "integration.dawarich.webOnly") }
         if item.setupNote == "own_credentials" { return String(localized: "integration.overview.ownCredentials") }
         guard isKnown(item.key) else { return "" }

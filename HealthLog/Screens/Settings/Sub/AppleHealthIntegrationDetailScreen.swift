@@ -91,7 +91,7 @@ struct AppleHealthIntegrationDetailScreen: View {
         .onChange(of: hkReadiness.state) {
             Task { await refreshSheetAnswered() }
         }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await hkReadiness.refresh()
             await refreshSheetAnswered()
             refreshTick &+= 1

@@ -26,7 +26,7 @@ struct WithingsIntegrationScreen: View {
         // Integrations detail canon is `.inline` (uniform with AppleHealthIntegrationDetailScreen).
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.loadStatus() }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await store.loadStatus()
             refreshTick &+= 1
         }

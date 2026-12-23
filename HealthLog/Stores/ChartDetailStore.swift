@@ -143,6 +143,11 @@ public final class ChartDetailStore {
     /// "Letzte Messung" value+time now read this range-independent raw reading.
     public internal(set) var latestRawMeasurement: Measurement?
 
+    /// Whether ``latestRawMeasurement`` was rebuilt from the series points
+    /// (the measurements page failed), so a glucose value is already in the
+    /// series' unit. A row from the measurements page is canonical mg/dL.
+    var latestRawIsInSeriesUnit = false
+
     /// Per-source provenance for the current range — computed iOS-side from
     /// `MeasurementsRepository.recent(kind:)` since `/api/measurements/series`
     /// does NOT emit per-point `source` today.
@@ -475,8 +480,30 @@ public final class ChartDetailStore {
         if kind == .bmi, let server = Self.bmiLatestPoint(server: serverBMIProvider?(), derived: latestRawMeasurement) {
             return server
         }
-        if kind != .steps, let m = latestRawMeasurement { return m.asLatestSeriesPoint }
+        if kind != .steps, let m = latestRawMeasurement {
+            let point = m.asLatestSeriesPoint
+            return latestRawIsInSeriesUnit ? point : Self.inSeriesUnit(point, kind: kind, seriesUnit: series?.unit)
+        }
         return displaySeries?.points.last
+    }
+
+    /// A canonical reading in the unit the page's series arrived in. Glucose
+    /// is the one family the server converts on the series (mmol/L accounts
+    /// get mmol/L points), and the hero, the status card and the chart read
+    /// the latest point in that unit; a raw row is canonical mg/dL, so 99
+    /// mg/dL read "99 mmol/L" before. Every other family passes through.
+    nonisolated static func inSeriesUnit(_ point: SeriesPoint, kind: MetricKind, seriesUnit: String?) -> SeriesPoint {
+        guard kind.unitFamily == .glucose, let unit = GlucoseUnit(serverToken: seriesUnit), unit != .mgdL else {
+            return point
+        }
+        var units = UnitPreferences.standard
+        units.glucose = unit
+        return SeriesPoint(
+            id: point.id,
+            at: point.at,
+            value: units.displayValue(point.value, kind: kind),
+            secondary: point.secondary
+        )
     }
 
     /// Delta of the latest point against the average of the prior window.

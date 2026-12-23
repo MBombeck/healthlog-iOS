@@ -30,8 +30,18 @@ public final class LiveHealthKitTodayStore {
     /// Latest HK-direct step total for today. `nil` until the first
     /// successful read after launch / a permission grant; never reverts
     /// to `nil` on a transient HK error (we keep the last known value
-    /// rather than silently blanking the tile).
+    /// rather than silently blanking the tile). Dropped once its day has
+    /// passed: the reader answers `nil` for a new day without a step yet,
+    /// and yesterday's total must not stand as today's (bughunt #19).
     public private(set) var todayStepCount: Double?
+
+    /// Start of the day `todayStepCount` was read for.
+    private var countDay: Date?
+
+    /// The day boundary the reader counts in (`Calendar.current`, as
+    /// `liveTodayStepCount` anchors its bucket) and the wall clock.
+    private let calendar: Calendar
+    private let clock: @Sendable () -> Date
 
     /// Wall-clock of the most recent successful HK read. Drives the TTL
     /// gate so back-to-back `refresh()` calls collapse to a single
@@ -54,9 +64,13 @@ public final class LiveHealthKitTodayStore {
 
     public init(
         cacheTTL: TimeInterval = 30,
+        calendar: Calendar = .current,
+        clock: @escaping @Sendable () -> Date = { .now },
         reader: @escaping @Sendable () async -> Double? = { nil }
     ) {
         self.cacheTTL = cacheTTL
+        self.calendar = calendar
+        self.clock = clock
         self.reader = reader
     }
 
@@ -70,8 +84,11 @@ public final class LiveHealthKitTodayStore {
     /// TTL-aware refresh — no-op when the last successful read is still
     /// fresh. Called from view `.task` modifiers so revisiting the
     /// dashboard mid-session doesn't trigger redundant HK queries.
-    public func refreshIfStale(now: Date = .now) async {
-        if let lastRefreshedAt, now.timeIntervalSince(lastRefreshedAt) < cacheTTL {
+    public func refreshIfStale(now: Date? = nil) async {
+        let now = now ?? clock()
+        if let lastRefreshedAt, now.timeIntervalSince(lastRefreshedAt) < cacheTTL,
+           countDay.map({ calendar.isDate($0, inSameDayAs: now) }) ?? true
+        {
             return
         }
         await performRefresh(force: false)
@@ -80,6 +97,7 @@ public final class LiveHealthKitTodayStore {
     private func performRefresh(force _: Bool) async {
         inFlightTicket &+= 1
         let ticket = inFlightTicket
+        let day = calendar.startOfDay(for: clock())
         let value = await reader()
         // Outdated answer — a newer refresh started while we were
         // awaiting. Drop on the floor to avoid clobbering the fresher
@@ -87,10 +105,17 @@ public final class LiveHealthKitTodayStore {
         guard ticket == inFlightTicket else { return }
         if let value {
             todayStepCount = value
-            lastRefreshedAt = .now
+            countDay = day
+            lastRefreshedAt = clock()
+        } else if let countDay, countDay != day {
+            // value == nil on a new day: yesterday's total is not today's.
+            // The tile falls back to the server snapshot.
+            todayStepCount = nil
+            self.countDay = nil
+            lastRefreshedAt = nil
         }
-        // value == nil → keep the previously cached number visible
-        // instead of blanking the tile on a transient HK glitch.
+        // value == nil on the same day → keep the previously cached number
+        // visible instead of blanking the tile on a transient HK glitch.
     }
 
     /// Blank the cached today-total on
@@ -100,6 +125,7 @@ public final class LiveHealthKitTodayStore {
     public func clearOnLogout() {
         inFlightTicket &+= 1
         todayStepCount = nil
+        countDay = nil
         lastRefreshedAt = nil
     }
 }

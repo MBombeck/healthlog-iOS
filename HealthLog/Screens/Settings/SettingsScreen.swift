@@ -65,7 +65,7 @@ struct SettingsScreen: View {
             if aiProviderStore.config == nil { await aiProviderStore.load() }
             await refreshNotificationStatus()
         }
-        .refreshable {
+        .hlRefresh(in: .list) {
             await refresh()
         }
         // Success-haptic confirms the pull-to-refresh round-trip

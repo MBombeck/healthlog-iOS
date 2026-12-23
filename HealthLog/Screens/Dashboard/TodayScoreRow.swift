@@ -225,29 +225,53 @@ enum TodayScoreRowLayout {
         return min(sharedRingDiameter, max(0, floor(share)))
     }
 
-    /// The narrowest place a ring may have once the row wraps: the ring and
-    /// room for its name under it.
-    static let wrapTileMinimum: CGFloat = 104
+    /// The narrowest place a ring may have when more than three stand in
+    /// one line: the ring and room for its name under it.
+    static let lineTileMinimum: CGFloat = 104
 
-    /// Rings per line. Up to three they stand side by side as they always
-    /// have. From four on (server 1.51, #232: a person may choose more)
-    /// as many as fit at ``wrapTileMinimum``; where they do not all fit the
-    /// row wraps into even lines, like the web: four as two by two on a
-    /// phone, five and six three to a line. Never fewer than two. Not yet
-    /// measured, three.
-    static func columns(count: Int, rowWidth: CGFloat) -> Int {
-        guard count > 3 else { return max(1, count) }
-        let fit = rowWidth > 0 ? Int((rowWidth + ringSpacing) / (wrapTileMinimum + ringSpacing)) : 3
-        let capacity = max(2, fit)
-        guard count > capacity else { return count }
-        let lines = (count + capacity - 1) / capacity
-        return (count + lines - 1) / lines
+    /// How much of the first ring past the third shows at the card's edge
+    /// while the row scrolls: enough to say there is more, no dots, no
+    /// arrow.
+    static let scrollPeek: CGFloat = 22
+
+    enum Arrangement: Equatable {
+        /// Every ring in one line, the row standing still.
+        case fits
+        /// One line wider than the card: `inView` rings in sight at the size
+        /// they have when there are three, the rest a swipe away. Each ring
+        /// stands in a place `tileWidth` wide.
+        case scrolls(inView: Int, tileWidth: CGFloat)
     }
 
-    /// `items` cut into lines of `columns`, in order; the last may be short.
-    static func lines<T>(_ items: [T], columns: Int) -> [[T]] {
-        let size = max(1, columns)
-        return stride(from: 0, to: items.count, by: size).map { Array(items[$0 ..< min($0 + size, items.count)]) }
+    /// Whether the row holds every ring or scrolls. Up to three it always
+    /// holds them, as it always has. From four on (server 1.51, #232: a
+    /// person may choose more) it holds them where each gets
+    /// ``lineTileMinimum`` (iPad, mostly), and scrolls sideways where it does
+    /// not: three in view on a phone, as many as fit on a wider row. Never a
+    /// second line. Not yet measured, it scrolls with three in view.
+    static func arrangement(count: Int, rowWidth: CGFloat) -> Arrangement {
+        guard count > 3 else { return .fits }
+        let fit = rowWidth > 0 ? Int((rowWidth + ringSpacing) / (lineTileMinimum + ringSpacing)) : 0
+        guard count > fit else { return .fits }
+        let inView = max(3, fit)
+        return .scrolls(inView: inView, tileWidth: scrollTileWidth(rowWidth: rowWidth, inView: inView))
+    }
+
+    /// The ring's diameter in a scrolling row: the same as with three.
+    static func scrollRingDiameter(rowWidth: CGFloat) -> CGFloat {
+        ringDiameter(rowWidth: rowWidth, count: 3)
+    }
+
+    /// A scrolling row's place per ring: `inView` places and their gaps,
+    /// then ``scrollPeek`` of the next ring up to the card's edge (the scroll
+    /// runs out to it through the card inset). Never narrower than the ring.
+    static func scrollTileWidth(rowWidth: CGFloat, inView: Int) -> CGFloat {
+        let diameter = scrollRingDiameter(rowWidth: rowWidth)
+        let places = CGFloat(inView)
+        // The next ring starts at inset + n (tile + gap) + (tile - ring) / 2
+        // and is seen up to rowWidth + 2 inset.
+        let tile = (rowWidth + HLLayout.cardInset - ringSpacing * places - scrollPeek + diameter / 2) / (places + 0.5)
+        return max(diameter, floor(tile))
     }
 
     /// The ring beside its name, at the accessibility sizes.
@@ -279,9 +303,10 @@ enum TodayScoreRowLayout {
 /// score that is not from today shows the bare track with a dash and "not
 /// from today" under its name, at every size.
 ///
-/// One card at every width, the rings side by side; at the accessibility
-/// text sizes one under the other with the name beside the ring. Every ring
-/// is ``HLScoreRingLockup``.
+/// One card at every width, the rings side by side in one line; from four
+/// rings, where they do not all fit, the line scrolls with three in view. At
+/// the accessibility text sizes one under the other with the name beside the
+/// ring. Every ring is ``HLScoreRingLockup``.
 struct TodayScoreRow: View {
     let tiles: [TodayScoreTile]
     let onOpen: (TodayScoreTile) -> Void
@@ -305,27 +330,20 @@ struct TodayScoreRow: View {
     private var content: some View {
         switch TodayScoreRowLayout.form(textSize: dynamicTypeSize) {
         case .row:
-            // One grid: every ring the same size, every line the same
-            // columns, a short last line holding its places unseen.
             let rowWidth = width - HLLayout.cardInset * 2
-            let columns = TodayScoreRowLayout.columns(count: tiles.count, rowWidth: rowWidth)
-            let diameter = TodayScoreRowLayout.ringDiameter(rowWidth: rowWidth, count: columns)
-            HLCard {
-                VStack(alignment: .leading, spacing: HLLayout.cardGap) {
-                    ForEach(Array(TodayScoreRowLayout.lines(tiles, columns: columns).enumerated()), id: \.offset) { _, line in
-                        HStack(alignment: .top, spacing: TodayScoreRowLayout.ringSpacing) {
-                            ForEach(line) { tile in
-                                TodayScoreFace(tile: tile, form: .ringOverName, ringDiameter: diameter) { onOpen(tile) }
-                                    .frame(maxWidth: .infinity)
-                            }
-                            ForEach(0 ..< columns - line.count, id: \.self) { _ in
-                                Color.clear
-                                    .frame(maxWidth: .infinity, maxHeight: 0)
-                                    .accessibilityHidden(true)
-                            }
+            switch TodayScoreRowLayout.arrangement(count: tiles.count, rowWidth: rowWidth) {
+            case .fits:
+                let diameter = TodayScoreRowLayout.ringDiameter(rowWidth: rowWidth, count: tiles.count)
+                HLCard {
+                    HStack(alignment: .top, spacing: TodayScoreRowLayout.ringSpacing) {
+                        ForEach(tiles) { tile in
+                            TodayScoreFace(tile: tile, form: .ringOverName, ringDiameter: diameter) { onOpen(tile) }
+                                .frame(maxWidth: .infinity)
                         }
                     }
                 }
+            case let .scrolls(_, tileWidth):
+                scrollingRow(tileWidth: tileWidth, diameter: TodayScoreRowLayout.scrollRingDiameter(rowWidth: rowWidth))
             }
         case .lines:
             HLCard {
@@ -336,6 +354,28 @@ struct TodayScoreRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
+
+    /// One line wider than the card: it runs out to the card's edges, so the
+    /// first ring starts at the card inset and the next one past those in
+    /// view shows at the edge. Swiping settles on a ring, never
+    /// between two. VoiceOver reaches every ring and scrolls to it.
+    private func scrollingRow(tileWidth: CGFloat, diameter: CGFloat) -> some View {
+        HLCard {
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: TodayScoreRowLayout.ringSpacing) {
+                    ForEach(tiles) { tile in
+                        TodayScoreFace(tile: tile, form: .ringOverName, ringDiameter: diameter) { onOpen(tile) }
+                            .frame(width: tileWidth)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .contentMargins(.horizontal, HLLayout.cardInset, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            .scrollIndicators(.hidden)
+            .padding(.horizontal, -HLLayout.cardInset)
         }
     }
 }

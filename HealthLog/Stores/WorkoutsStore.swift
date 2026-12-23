@@ -96,6 +96,8 @@ public final class WorkoutsStore {
     @ObservationIgnored private var detailGeneration = 0
     public private(set) var detailLoading: Bool = false
     public private(set) var detailError: HLError?
+    /// Why the last delete failed, worded for the page; nil after a success.
+    public private(set) var deleteError: String?
 
     private let repo: WorkoutsRepository
     private let hkDetail: HealthKitWorkoutDetailServicing?
@@ -430,7 +432,31 @@ public final class WorkoutsStore {
         return mapped.isEmpty ? nil : mapped
     }
 
+    // MARK: - Delete (server 1.51, #217)
+
+    /// Deletes one workout after the question on its page. The row leaves
+    /// the list and the page's detail goes; on a failure the message lands
+    /// in ``deleteError`` and nothing is removed.
+    @discardableResult
+    public func delete(id: String) async -> Bool {
+        deleteError = nil
+        do {
+            try await repo.deleteWorkout(id: id)
+        } catch {
+            guard !Self.isCancellation(error) else { return false }
+            deleteError = WorkoutsRepository.isSyncedSourceRefusal(error)
+                ? String(localized: "workouts.delete.unsupported")
+                : HLError.userFacingText(for: error)
+            return false
+        }
+        workouts.removeAll { $0.id == id }
+        if detail?.id == id { detail = nil }
+        if detailHRCurve?.workoutID == id { detailHRCurve = nil }
+        return true
+    }
+
     public func clearOnLogout() {
+        deleteError = nil
         workouts = []
         meta = nil
         error = nil

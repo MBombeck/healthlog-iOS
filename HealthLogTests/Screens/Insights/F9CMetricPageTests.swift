@@ -2,7 +2,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// The metric page's head, table, bands and durations as pure rules.
+/// The metric page's head, bands and durations as pure rules.
 @Suite("F9C metric page")
 @MainActor
 struct F9CMetricPageTests {
@@ -41,31 +41,6 @@ struct F9CMetricPageTests {
         let text = MetricPeriodSummary.Model.period(start ... end, calendar: calendar, now: end)
         #expect(text.contains("2025"))
         #expect(text.contains("2026"))
-    }
-
-    // MARK: - Statistics table
-
-    @Test("the table takes its column titles and unit from the cells")
-    func tableHeader() {
-        let rows = [
-            MetricStatsTable.Row(title: "Sys", cells: [
-                HLStatCell(label: "Min", value: "110", unit: "mmHg"),
-                HLStatCell(label: "Ø", value: "122", unit: "mmHg")
-            ]),
-            MetricStatsTable.Row(title: "Dia", cells: [
-                HLStatCell(label: "Min", value: "70", unit: "mmHg"),
-                HLStatCell(label: "Ø", value: "78", unit: "mmHg")
-            ])
-        ]
-        #expect(MetricStatsTable.columnTitles(rows) == ["Min", "Ø"])
-        #expect(MetricStatsTable.unit(rows) == "mmHg")
-        #expect(MetricStatsTable.spoken(rows[0]) == "Sys, Min 110 mmHg, Ø 122 mmHg")
-    }
-
-    @Test("a table without rows has no header")
-    func emptyTable() {
-        #expect(MetricStatsTable.columnTitles([]).isEmpty)
-        #expect(MetricStatsTable.unit([]).isEmpty)
     }
 
     // MARK: - Chart height

@@ -183,7 +183,7 @@ struct InsightsMetricStatusCard: View {
         if descriptor.chipLabel != nil, let caption = descriptor.chipCaption {
             Text(caption)
                 .font(.hlCaption2)
-                .foregroundStyle(HLText.tertiary)
+                .foregroundStyle(HLText.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

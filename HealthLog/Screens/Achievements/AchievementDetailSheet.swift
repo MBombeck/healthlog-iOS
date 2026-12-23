@@ -171,7 +171,7 @@ struct AchievementDetailSheet: View {
                 if let absoluteProgressLabel {
                     Text(absoluteProgressLabel)
                         .font(.hlCaption)
-                        .foregroundStyle(HLText.tertiary)
+                        .foregroundStyle(HLText.secondary)
                         .monospacedDigit()
                 }
             }

@@ -88,6 +88,9 @@ extension SettingsStore {
         // (2b) #115 1.5 — the resolved account zone. Adopted before anything
         // else awaits again so every day key cut after this read uses it.
         adoptAccountTimeZone(prefs.timezone)
+        // (2b') Server 1.51 (#216) — the first day of the week. An older
+        // server sends neither field, which leaves both mirrors empty.
+        HLWeekStart.record(weekStart: prefs.weekStart, weekStartDay: prefs.weekStartDay, defaults: defaults)
 
         // (2c) #108 — glucoseUnit: migrate a local-only pick once, then adopt
         // the account's unit. An old server without the key keeps the mirror.
@@ -221,14 +224,17 @@ extension SettingsStore {
         onProfileTimeZoneChange?(resolvedProfileTimeZone)
     }
 
-    /// Logout: the glucose unit, its mirror + migration flag, and the `/me`
-    /// zone belong to the account that is leaving.
+    /// Logout: the glucose unit, its mirror + migration flag, the `/me`
+    /// zone and the zones it said "No" to belong to the account that is
+    /// leaving.
     func clearAccountUnitAndZone() {
         glucoseUnit = .mgdL
         defaults.removeObject(forKey: Self.glucoseUnitDefaultsKey)
         defaults.removeObject(forKey: Self.glucoseUnitMigratedKey)
         accountTimeZoneIdentifier = nil
         onProfileTimeZoneChange?(resolvedProfileTimeZone)
+        AccountTimeZonePrompt.forget(in: defaults)
+        HLWeekStart.forget(defaults: defaults)
     }
 
     // MARK: - format mirrors (moved from the main file, #115 B5 length budget)
@@ -509,5 +515,68 @@ extension SettingsStore {
         guard patch.touchesInsuranceNumber, insuranceCountryOffered() else { return nil }
         guard (try? sessionLease.requireCurrent()) != nil else { return nil }
         return try? await repo.profile()
+    }
+}
+
+// MARK: - first day of the week (server 1.51.0, #216)
+
+public extension SettingsStore {
+    /// Optimistic mirror, `PATCH /api/user/profile { weekStart }`, adopt the
+    /// echo; a failure puts the previous choice back.
+    @discardableResult
+    func setWeekStart(_ value: HLWeekStart) async -> Bool {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
+        let previousChoice = defaults.string(forKey: HLWeekStart.defaultsKey)
+        let previousDay = defaults.object(forKey: HLWeekStart.dayDefaultsKey) as? Int
+        guard previousChoice != value.rawValue else { return true }
+        HLWeekStart.record(value, defaults: defaults)
+        error = nil
+        do {
+            try sessionLease.requireCurrent()
+            let echoed = try await repo.setWeekStart(value.rawValue)
+            try sessionLease.requireCurrent()
+            HLWeekStart.record(HLWeekStart(rawValue: echoed) ?? value, defaults: defaults)
+            return true
+        } catch {
+            guard authenticatedEffectIsCurrent(sessionLease) else { return false }
+            HLWeekStart.record(weekStart: previousChoice, weekStartDay: previousDay, defaults: defaults)
+            self.error = (error as? HLError) ?? .unknown(String(describing: error))
+            return false
+        }
+    }
+
+    /// #282: the account zone. Kept beside the other fenced account
+    /// PUTs (locale, units) so the effect inventory owns it with them.
+    /// **The account zone, picked on the phone.** Optimistic like the other
+    /// account prefs: the zone is adopted at once (every day key cut after
+    /// this uses it), `PUT /api/auth/me/timezone` follows, the stored answer
+    /// is adopted, and a refusal or a lost connection restores the zone
+    /// before.
+    @discardableResult
+    func setAccountTimeZone(_ identifier: String) async -> Bool {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
+        guard TimeZone(identifier: identifier) != nil else { return false }
+        let previous = accountTimeZoneIdentifier
+        guard knownAccountTimeZone?.identifier != identifier else { return true }
+        setAccountTimeZoneMirror(identifier)
+        error = nil
+        do {
+            try sessionLease.requireCurrent()
+            let stored = try await repo.setAccountTimeZone(identifier)
+            try sessionLease.requireCurrent()
+            setAccountTimeZoneMirror(TimeZone(identifier: stored) != nil ? stored : identifier)
+            return true
+        } catch {
+            guard authenticatedEffectIsCurrent(sessionLease) else { return false }
+            setAccountTimeZoneMirror(previous)
+            self.error = (error as? HLError) ?? .unknown(String(describing: error))
+            return false
+        }
+    }
+
+    private func setAccountTimeZoneMirror(_ identifier: String?) {
+        guard accountTimeZoneIdentifier != identifier else { return }
+        accountTimeZoneIdentifier = identifier
+        onProfileTimeZoneChange?(resolvedProfileTimeZone)
     }
 }

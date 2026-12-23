@@ -148,6 +148,55 @@ struct HealthLogIntentsTests {
         #expect(await outbox.snapshot.isEmpty)
     }
 
+    @Test("LogBloodPressure with a pulse writes the pair and the pulse in one run (#318)")
+    func bloodPressureWithPulse() async throws {
+        let (api, outbox) = try installOverride(signedIn: true, apiBehaviour: .succeed)
+        defer { clearOverride() }
+
+        let intent = LogBloodPressureIntent()
+        intent.systolic = 128
+        intent.diastolic = 82
+        intent.pulse = 64
+        _ = try await intent.perform()
+
+        #expect(await api.sentPaths == ["/api/measurements", "/api/measurements", "/api/measurements"])
+        #expect(await outbox.snapshot.isEmpty)
+    }
+
+    @Test("LogBloodPressure offline with a pulse queues the pulse under the pressure's derived key (#318)")
+    func bloodPressureWithPulseQueues() async throws {
+        let (_, outbox) = try installOverride(signedIn: true, apiBehaviour: .offline)
+        defer { clearOverride() }
+
+        let intent = LogBloodPressureIntent()
+        intent.systolic = 135
+        intent.diastolic = 88
+        intent.pulse = 71
+        _ = try await intent.perform()
+
+        let queued = await outbox.snapshot
+        #expect(queued.count == 2)
+        #expect(queued.allSatisfy { $0.kind == .createMeasurement })
+        let keys = Set(queued.map(\.idempotencyKey))
+        #expect(keys.contains { keys.contains($0 + ":p2") }, "the pulse key derives from the pressure's: \(keys)")
+    }
+
+    @Test("The pulse key is part 2 of the pressure's key, stable and apart from both halves (#318)")
+    func pulseKeyDerivation() {
+        let key = IdempotencyKey(raw: "bp-key-0001")
+        let pulse = BloodPressureIntentPulse.idempotencyKey(for: key)
+        #expect(pulse.raw == "bp-key-0001:p2")
+        #expect(pulse == BloodPressureIntentPulse.idempotencyKey(for: IdempotencyKey(raw: "bp-key-0001")))
+        #expect(pulse != key.part(0) && pulse != key.part(1))
+
+        let at = Date(timeIntervalSince1970: 1_800_000_000)
+        let row = BloodPressureIntentPulse.measurement(bpm: 64, recordedAt: at, id: "p-1")
+        #expect(row.kind == .pulse)
+        #expect(row.recordedAt == at)
+        #expect(row.value == .scalar(64))
+        #expect(row.source == .manual)
+    }
+
     // MARK: - Log a measurement (v0.15 W-SIRI generic intent)
 
     @Test("LogMeasurement happy path routes a scalar to /api/measurements")

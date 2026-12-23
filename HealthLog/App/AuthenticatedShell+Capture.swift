@@ -107,22 +107,29 @@ extension AuthenticatedShell {
     /// zoom chart cover, a context menu) is preempted by SwiftUI; presenting
     /// without animation then makes that preemption non-animated, which keeps
     /// UIKit's zoom morph — the 286 crash site — out of the path.
-    func show(_ sheet: ShellSheetGate.Sheet, attempt: Int = 0) {
+    func show(_ sheet: ShellSheetGate.Sheet) {
+        onStage { flipSheetFlag(sheet) }
+    }
+
+    /// Runs `present` (a flag flip that raises a shell presentation) by the
+    /// stage's plan: animated on a clear stage, without animation over a
+    /// settled foreign presentation, after a wait while one is moving.
+    func onStage(attempt: Int = 0, _ present: @escaping @MainActor () -> Void) {
         let plan = ShellPresentationStage.current().plan
         if plan == .wait, attempt < Self.stageWaitAttempts {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(50))
-                show(sheet, attempt: attempt + 1)
+                onStage(attempt: attempt + 1, present)
             }
             return
         }
         guard plan == .presentAnimated else {
             var transaction = Transaction()
             transaction.disablesAnimations = true
-            withTransaction(transaction) { flipSheetFlag(sheet) }
+            withTransaction(transaction) { present() }
             return
         }
-        flipSheetFlag(sheet)
+        present()
     }
 
     /// ~1 s of 50 ms polls for a foreign transition to settle before we present

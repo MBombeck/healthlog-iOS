@@ -75,6 +75,8 @@
       "Walking asymmetry",
       "Walking steadiness",
       "Weight",
+      "Wheelchair distance",
+      "Wheelchair pushes",
       "Workout strain",
       "Workouts",
       "cycle.home.title",
@@ -274,6 +276,7 @@
       "environment.home.section",
       "environment.movement.section",
       "environment.travel.section",
+      "environment.weather.section",
       "familyHistory.add.section.about",
       "familyHistory.add.section.note",
       "familyHistory.add.section.onset",
@@ -405,6 +408,7 @@
       "cycle.capture.title",
       "cycle.settings.title",
       "dashboard.intakesSheet.title",
+      "devices.vendorApp.title",
       "disclaimer.ack.nav.title",
       "documents.chat.title",
       "documents.detail.conditionsSheetTitle",
@@ -466,6 +470,7 @@
       "settings.security.twoFactor.stepUp.prompt",
       "settings.security.twoFactor.title",
       "settings.support.title",
+      "settings.timeZone.title",
       "sharing.unified.title",
       "sleep.hypnogram.title",
       "sleep.rating.lastNight",
@@ -1141,6 +1146,24 @@
         "nl"
       ],
       "reason": "server glossary short form, binding (HealthLog#1562), keeps the notification word; no shorter form"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Wheelchair distance",
+      "languages": [
+        "en",
+        "es"
+      ],
+      "reason": "Web parity title (measurements.typeWheelchairDistance); the web glossary has no short form for it"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Wheelchair pushes",
+      "languages": [
+        "nl",
+        "es"
+      ],
+      "reason": "Web parity title (measurements.typeWheelchairPushes); the web glossary has no short form for it"
     }
   ]
 }

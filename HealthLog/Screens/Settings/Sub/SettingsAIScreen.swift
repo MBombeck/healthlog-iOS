@@ -110,7 +110,7 @@ struct SettingsAIScreen: View {
         // Pull-to-Refresh gehört an den Scrollbereich, und den besitzt
         // jetzt diese Seite. Vorher hing es am eingebetteten Provider-Screen
         // und aktualisierte nur dessen Ausschnitt.
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             guard let store = appContainer?.aiProviderStore else { return }
             await store.load()
             refreshTick &+= 1

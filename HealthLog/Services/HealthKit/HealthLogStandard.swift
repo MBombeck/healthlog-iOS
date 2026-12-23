@@ -79,14 +79,16 @@
         /// foreground pass is cancelled at its 250 ms deadline before it gets
         /// there. nil until ``attachUploader`` runs (and in tests that do not
         /// exercise the hand-off).
-        private var hrBucketKick: (@Sendable () -> Void)?
+        /// `internal` so the `+Deletions` file can kick it too (bughunt #5).
+        var hrBucketKick: (@Sendable () -> Void)?
 
         /// V1 (1.2, #66 / HealthLog#1173) — asks the daily-statistics
         /// coordinator for a sweep of today and yesterday, labelled with the
         /// page's trigger. Called after every page that handed cumulative rows
         /// to the statistics path: a step delivery used to be dropped here and
         /// replaced by nothing until the next full pass.
-        private var dailyStatsKick: (@Sendable (SyncTrigger) async -> Void)?
+        /// `internal` so the `+Deletions` file can kick it too (bughunt #5).
+        var dailyStatsKick: (@Sendable (SyncTrigger) async -> Void)?
 
         /// Composition-root-injected durable-retry queue. nil
         /// until ``attachUploader`` runs and in unit tests that do not exercise

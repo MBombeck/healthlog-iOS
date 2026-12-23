@@ -345,6 +345,8 @@ public struct CategoryAssignmentMap: Codable, Sendable, Equatable {
             "RUNNING_GROUND_CONTACT_TIME": "activity",
             "CYCLING_DISTANCE": "activity",
             "ROWING_DISTANCE": "activity",
+            "WHEELCHAIR_PUSHES": "activity",
+            "WHEELCHAIR_DISTANCE": "activity",
             "ROWING_SPEED": "activity",
             "PHYSICAL_EFFORT": "activity",
             "WORKOUT_EFFORT_SCORE": "scores",

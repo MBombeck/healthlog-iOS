@@ -26,6 +26,13 @@ public extension MedicationsStore {
         /// The row's `syncVersion` from the write answer, when the server
         /// sent one; the undo sends it next to the key (#191, final).
         public var syncVersion: Int?
+        /// A real row's mark (bughunt #1): the key it went out under. The
+        /// server keeps no key on a row it updated in place, so this is no
+        /// precondition; it finds the queued write and the ledger entry.
+        public var ownWriteKey: String?
+        /// A real row's mark: the row the server answered with. A take the
+        /// server moved to another slot answers with a new row.
+        public var serverRowID: String?
     }
 
     // swiftformat:enable redundantSendable

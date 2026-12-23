@@ -51,10 +51,13 @@
         }
 
         nonisolated static let screens: [Screen] = [
-            Screen(name: "home", openBudget: 25, renewedOnReturn: []) { AnyView(DashboardScreen()) },
+            // #303: both load the medications store, which reads the
+            // reminder thresholds once (one request more to open, none on a
+            // return or foreground).
+            Screen(name: "home", openBudget: 26, renewedOnReturn: []) { AnyView(DashboardScreen()) },
             Screen(
                 name: "medications",
-                openBudget: 8,
+                openBudget: 9,
                 // Today's doses are confirmed against the server on every
                 // appearance and foreground, on purpose (dose truth, 1.7).
                 renewedOnReturn: ["GET /api/medications"]

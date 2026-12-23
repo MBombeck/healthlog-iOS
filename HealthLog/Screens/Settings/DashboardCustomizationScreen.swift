@@ -44,7 +44,7 @@ struct DashboardCustomizationScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         // The server holds the layout; pulling reads it again, as on every
         // other list, instead of a refresh symbol in the bar.
-        .refreshable { await layoutStore.refresh() }
+        .hlRefresh(in: .list) { await layoutStore.refresh() }
         .task {
             // Cheap on hot launch (SWR returns cache); the explicit task ensures
             // the picker shows current state on a deep-link entry.

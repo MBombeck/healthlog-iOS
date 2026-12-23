@@ -626,3 +626,26 @@ extension LabsStore {
         markerOverview = overview
     }
 }
+
+// MARK: - Further units, read afresh (server 1.51, #221)
+
+extension LabsStore {
+    /// The units editor's save: the edit (`edited` against what the sheet
+    /// opened with) is applied to the set read afresh with `GET
+    /// /api/biomarkers/{id}`, so a unit another device or a scan review added
+    /// meanwhile is not dropped. Without a fresh read the edited set goes out.
+    @discardableResult
+    func setUnits(
+        _ edited: [BiomarkerUnitFactor],
+        editedFrom original: [BiomarkerUnitFactor],
+        for markerId: String
+    ) async -> Bool {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
+        var units = edited
+        if let fresh = try? await repository.biomarker(id: markerId).units {
+            units = BiomarkerUnitFactor.applying(edited, from: original, onto: fresh)
+        }
+        guard sessionLease.isCurrent else { return false }
+        return await setUnits(units, for: markerId)
+    }
+}

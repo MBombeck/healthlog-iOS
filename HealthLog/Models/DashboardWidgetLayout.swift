@@ -468,6 +468,7 @@ public enum DashboardWidgetId {
              .bloodKetones, .basalEnergy, .indoorCO2, .indoorTemperature, .indoorHumidity,
              .insulinDelivery, .peakExpiratoryFlow, .fev1, .fvc, .inhalerUsage, .runningPower, .runningSpeed,
              .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
+             .wheelchairPushes, .wheelchairDistance,
              .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
              .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
              .extracellularWater, .intracellularWater, .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,

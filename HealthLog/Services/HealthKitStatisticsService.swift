@@ -116,7 +116,10 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
         // Cycling and rowing distance (server 1.49.0), summed per day so the
         // Watch and the iPhone do not count one ride twice.
         "HKQuantityTypeIdentifierDistanceCycling",
-        "HKQuantityTypeIdentifierDistanceRowing"
+        "HKQuantityTypeIdentifierDistanceRowing",
+        // Wheelchair pushes and distance (server 1.51.0), day totals like steps.
+        HealthKitWheelchairTypes.pushCount,
+        HealthKitWheelchairTypes.distanceWheelchair
     ]
 
     /// Default-Konfig fuer alle 5 locked cumulative types. Wire-Units
@@ -132,7 +135,9 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
         HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierAppleStandTime", wireUnit: "minutes"),
         HealthKitCumulativeTypeConfig(identifier: HealthKitBasalEnergy.identifier, wireUnit: HealthKitBasalEnergy.wireUnit),
         HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierDistanceCycling", wireUnit: "m"),
-        HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierDistanceRowing", wireUnit: "m")
+        HealthKitCumulativeTypeConfig(identifier: "HKQuantityTypeIdentifierDistanceRowing", wireUnit: "m"),
+        HealthKitCumulativeTypeConfig(identifier: HealthKitWheelchairTypes.pushCount, wireUnit: "count"),
+        HealthKitCumulativeTypeConfig(identifier: HealthKitWheelchairTypes.distanceWheelchair, wireUnit: "m")
     ]
 
     /// The configs the configured server stores yet. A server
@@ -490,14 +495,16 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
         nonisolated func hkUnit(for identifier: String) -> HKUnit {
             switch identifier {
             case "HKQuantityTypeIdentifierStepCount",
-                 "HKQuantityTypeIdentifierFlightsClimbed":
+                 "HKQuantityTypeIdentifierFlightsClimbed",
+                 "HKQuantityTypeIdentifierPushCount":
                 .count()
             case "HKQuantityTypeIdentifierActiveEnergyBurned",
                  "HKQuantityTypeIdentifierBasalEnergyBurned":
                 .kilocalorie()
             case "HKQuantityTypeIdentifierDistanceWalkingRunning",
                  "HKQuantityTypeIdentifierDistanceCycling",
-                 "HKQuantityTypeIdentifierDistanceRowing":
+                 "HKQuantityTypeIdentifierDistanceRowing",
+                 "HKQuantityTypeIdentifierDistanceWheelchair":
                 .meter()
             case "HKQuantityTypeIdentifierTimeInDaylight",
                  "HKQuantityTypeIdentifierAppleExerciseTime",

@@ -207,6 +207,8 @@ struct EditProfileScreen: View {
             // Appearance). Both bind to the same `SettingsStore` paths as before.
             unitsSection
             formatsSection
+            // #282: the zone the server keeps for the account.
+            AccountTimeZoneSection()
 
             // #97 partial save; the insurance rows and the date of birth name
             // their own refusals.

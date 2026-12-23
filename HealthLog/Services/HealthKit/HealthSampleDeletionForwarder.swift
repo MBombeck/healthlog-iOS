@@ -22,15 +22,22 @@
     /// Health (never uploaded, see `HealthKitSampleOwnership.isOwnEcho`); since
     /// A6 a copy that carries its sync identifier does not even get here.
     struct HealthSampleDeletionForwarder: Sendable {
-        /// The types whose deletions are forwarded: readings people keep by hand
-        /// (or a scale keeps for them) and the server keeps raw, one row per
-        /// sample, at any age. Waist circumference joined in A6, now that B5
-        /// reads it (`WAIST_CIRCUMFERENCE`, raw, under the sample's UUID).
+        /// The types whose deletions are forwarded: every type the app collects
+        /// that the server keeps raw, one row per sample under its UUID.
+        ///
+        /// #3 (bughunt 12/2026) — up to 1.7 this was a list of thirteen types,
+        /// so a deleted insulin dose, inhaler puff or spirometry reading (and
+        /// every type added since) stayed on the server, and a pump app that
+        /// replaces a dose left both on it. It is now derived: the registry
+        /// minus what the server never holds by the sample's UUID. A type the
+        /// server does not map, or a sample it never had, is skipped there
+        /// (the route touches only the caller's `APPLE_HEALTH` rows by id).
         ///
         /// Left out on purpose, after the server's own lists (v1.43.10):
         /// * Summed types (steps, active energy, flights, distance, daylight) go
         ///   up as `stats:` day and hour totals; their raw UUIDs are not on the
-        ///   server (`CUMULATIVE_HK_TYPES`).
+        ///   server (`CUMULATIVE_HK_TYPES`). Their deletions mark the days
+        ///   for the day-total sweep instead (``markSweepDays``, bughunt #5).
         /// * Pulse, HRV (SDNN) and SpO2 are folded into hourly `stats:` rows
         ///   after 90 days (`DENSE_INTRADAY_RETENTION_TYPES`); recent pulse goes
         ///   up as 10-minute buckets.
@@ -40,24 +47,29 @@
         ///
         /// A folded raw sample is gone from the server; its deletion could not
         /// take the reading out of the hour or day it went into.
-        static let forwardedTypes: Set<String> = [
-            HKQuantityTypeIdentifier.bodyMass.rawValue,
-            HKQuantityTypeIdentifier.bodyFatPercentage.rawValue,
-            HKQuantityTypeIdentifier.leanBodyMass.rawValue,
-            HKQuantityTypeIdentifier.bodyMassIndex.rawValue,
-            HKQuantityTypeIdentifier.bodyTemperature.rawValue,
-            HKQuantityTypeIdentifier.bloodPressureSystolic.rawValue,
-            HKQuantityTypeIdentifier.bloodPressureDiastolic.rawValue,
-            HKQuantityTypeIdentifier.bloodGlucose.rawValue,
-            HKQuantityTypeIdentifier.waistCircumference.rawValue,
-            // N1 (1.7): kept raw on the server too, one row per sample under
-            // its UUID, and folded into no hour or day (server release/v1.50.0,
-            // `apple-health-mapping.ts`, `dense-intraday-sources.ts`). The
-            // route takes every `APPLE_HEALTH` row by its externalId.
-            HKQuantityTypeIdentifier.restingHeartRate.rawValue,
-            HKQuantityTypeIdentifier.vo2Max.rawValue,
-            HKQuantityTypeIdentifier.appleSleepingWristTemperature.rawValue,
-            HKCategoryTypeIdentifier.sleepAnalysis.rawValue
+        static let forwardedTypes: Set<String> = HealthLogSampleTypeRegistry.knownIdentifiers
+            .subtracting(HealthKitCumulativeTypeConfig.cumulativeIdentifiers)
+            .subtracting(foldedOnServer)
+
+        /// The dense and mean types of the list above, which the server folds
+        /// into `stats:` hours or days.
+        static let foldedOnServer: Set<String> = [
+            // Dense: hourly after 90 days.
+            HKQuantityTypeIdentifier.heartRate.rawValue,
+            HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue,
+            HKQuantityTypeIdentifier.oxygenSaturation.rawValue,
+            // Means: daily after 36 hours.
+            HKQuantityTypeIdentifier.respiratoryRate.rawValue,
+            HKQuantityTypeIdentifier.environmentalAudioExposure.rawValue,
+            HKQuantityTypeIdentifier.headphoneAudioExposure.rawValue,
+            HKQuantityTypeIdentifier.walkingSpeed.rawValue,
+            HKQuantityTypeIdentifier.walkingStepLength.rawValue,
+            HKQuantityTypeIdentifier.walkingAsymmetryPercentage.rawValue,
+            HKQuantityTypeIdentifier.walkingDoubleSupportPercentage.rawValue,
+            HKQuantityTypeIdentifier.appleWalkingSteadiness.rawValue,
+            HKQuantityTypeIdentifier.walkingHeartRateAverage.rawValue,
+            HKQuantityTypeIdentifier.stairAscentSpeed.rawValue,
+            HKQuantityTypeIdentifier.stairDescentSpeed.rawValue
         ]
 
         /// The register refused rows wait in (``HealthKitSkippedRowRegister``).
@@ -174,6 +186,55 @@
             // A fixed phrase and a count: no id, no type, no value, no owner.
             // swiftlint:disable:next hllog_public_privacy_interpolation
             HLLog.healthKit.info("health deletions \(what, privacy: .public): \(count, privacy: .public)")
+        }
+    }
+
+    extension HealthSampleDeletionForwarder {
+        /// The sweep a deletion has to wake.
+        enum SweepKick: Equatable {
+            case dayTotals
+            case pulseBuckets
+        }
+
+        /// #5 (bughunt 12/2026) — the deletion of a summed or pulse sample.
+        ///
+        /// Neither has a server row under the sample's UUID: steps and the
+        /// other summed types go up as day totals, recent pulse as 10-minute
+        /// buckets. An `HKDeletedObject` carries no date, so the day the
+        /// sample went into is unknown, and the day-total sweep reads only
+        /// its last 7 days; a wrong 30 000 steps deleted two weeks later
+        /// stayed on the server for good. The deletion now marks the whole
+        /// catch-up span (``HealthKitStatisticsSyncCoordinator/maxCatchUpDays``)
+        /// for the next sweep, which sums each day again from HealthKit and
+        /// sends a day that is now empty as 0. Pulse marks its settled days
+        /// of that span dirty, so the bucket sweep reads them once more.
+        ///
+        /// Older days than the span keep their total; only a local register
+        /// of sample UUID to start date could name them.
+        @discardableResult
+        static func markSweepDays(
+            forDeletionsOf typeIdentifier: String,
+            count: Int,
+            ownerID: String,
+            now: Date,
+            defaults: UserDefaults = .standard,
+            calendar: Calendar = .current
+        ) -> SweepKick? {
+            guard count > 0 else { return nil }
+            let span = HealthKitStatisticsSyncCoordinator.maxCatchUpDays
+            if HealthKitCumulativeTypeConfig.cumulativeIdentifiers.contains(typeIdentifier) {
+                let from = calendar.date(byAdding: .day, value: -span, to: now) ?? now
+                HealthKitStatsDirtyDays.mark(from, ownerID: ownerID, defaults: defaults)
+                return .dayTotals
+            }
+            if typeIdentifier == HKQuantityTypeIdentifier.heartRate.rawValue {
+                let today = HRBucketSyncLedger.day(of: now)
+                HRBucketSyncLedgerStore.update(userId: ownerID, defaults: defaults, now: now) { ledger in
+                    ledger.dirtyDays.formUnion(ledger.settledDays.filter { $0 >= today - span })
+                }
+                return .pulseBuckets
+            }
+            return nil
         }
     }
 #endif

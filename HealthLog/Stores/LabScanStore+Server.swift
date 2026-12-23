@@ -179,6 +179,7 @@ extension LabScanRow {
         referenceHigh = proposed.referenceHigh.map { Self.editableNumber($0) } ?? ""
         referenceText = proposed.referenceText
         markerUnit = proposed.markerUnit
+        markerUnits = proposed.markerUnits
         requiresUnit = true
         self.biomarkerId = biomarkerId
         isLowConfidence = readUnity || unitDiffers || (proposed.confidence?.isWeak ?? false)

@@ -12,12 +12,38 @@ import SwiftUI
 public enum DataChangeEpoch {
     private static let counter = OSAllocatedUnfairLock(initialState: 0)
 
+    /// The bumps of the load running on this task (``LoadFreshness/run``),
+    /// so it can tell its own invalidations from those of others.
+    @TaskLocal static var ownBumps: OwnBumps?
+
     public static var current: Int {
         counter.withLock { $0 }
     }
 
     public static func bump() {
         counter.withLock { $0 &+= 1 }
+        ownBumps?.add()
+    }
+
+    /// How often a load moved the count itself: the pre-load of a cumulative
+    /// chart invalidates the series it is about to read again. Counted up the
+    /// chain, so an outer load hears the bumps of a load it awaits.
+    final class OwnBumps: Sendable {
+        private let count = OSAllocatedUnfairLock(initialState: 0)
+        private let parent: OwnBumps?
+
+        init(parent: OwnBumps?) {
+            self.parent = parent
+        }
+
+        var value: Int {
+            count.withLock { $0 }
+        }
+
+        func add() {
+            count.withLock { $0 &+= 1 }
+            parent?.add()
+        }
     }
 }
 
@@ -103,10 +129,18 @@ public final class LoadFreshness {
     /// offline stands only until the network returns, and so does one taken
     /// with `untilNetworkReturns` (the brake after a failed read).
     public func stamp(_ key: String, untilNetworkReturns: Bool = false) {
+        stamp(key, epoch: DataChangeEpoch.current, untilNetworkReturns: untilNetworkReturns)
+    }
+
+    /// `epoch` is the count the load's data stands for. A load stamps the
+    /// count from its start plus its own bumps, never the count at its end:
+    /// a change of someone else that landed while it read was not in what
+    /// it read, so the next appearance loads again.
+    private func stamp(_ key: String, epoch: Int, untilNetworkReturns: Bool = false) {
         let provisional = untilNetworkReturns || !network.isOnline
         stamps[key] = Stamp(
             finishedAt: now(),
-            epoch: DataChangeEpoch.current,
+            epoch: epoch,
             networkEpoch: provisional ? network.count : nil
         )
         open.remove(key)
@@ -144,10 +178,12 @@ public final class LoadFreshness {
         var networkEpoch: Int
         repeat {
             networkEpoch = network.count
-            let arrived = await load()
+            let startEpoch = DataChangeEpoch.current
+            let own = DataChangeEpoch.OwnBumps(parent: DataChangeEpoch.ownBumps)
+            let arrived = await DataChangeEpoch.$ownBumps.withValue(own) { await load() }
             guard !Task.isCancelled else { return }
             if arrived {
-                stamp(key)
+                stamp(key, epoch: startEpoch &+ own.value)
                 return
             }
             open.insert(key)

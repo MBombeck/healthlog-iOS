@@ -44,6 +44,8 @@ struct InsightsEcgPage: View {
 
     /// In the Insights pager the head is pinned above the strip.
     @Environment(\.insightsInPager) private var inPager
+    /// Whether the archive route's three steps are open.
+    @State private var showsImportSteps = false
 
     /// The page's head: pinned above the strip in the pager, at the top
     /// of the content elsewhere.
@@ -214,21 +216,20 @@ struct InsightsEcgPage: View {
 
     /// The archive route spelled out: three steps behind its title.
     private var importSteps: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: HLSpace.md) {
-                pathStep(number: 1, text: "insights.ecg.empty.pathStep1")
-                pathStep(number: 2, text: "insights.ecg.empty.pathStep2")
-                pathStep(number: 3, text: "insights.ecg.empty.pathStep3")
+        VStack(spacing: HLSpace.sm) {
+            HLLinkButton("insights.ecg.empty.pathTitle", isExpanded: showsImportSteps) {
+                withHLAnimation(.default) { showsImportSteps.toggle() }
             }
-            .padding(.top, HLSpace.sm)
-        } label: {
-            Text("insights.ecg.empty.pathTitle")
-                .font(.hlSubhead.weight(.semibold))
-                .foregroundStyle(HLText.secondary)
+            .accessibilityIdentifier("insights.ecg.empty.path")
+            if showsImportSteps {
+                VStack(alignment: .leading, spacing: HLSpace.md) {
+                    pathStep(number: 1, text: "insights.ecg.empty.pathStep1")
+                    pathStep(number: 2, text: "insights.ecg.empty.pathStep2")
+                    pathStep(number: 3, text: "insights.ecg.empty.pathStep3")
+                }
+            }
         }
-        .tint(HLText.secondary)
         .padding(.top, HLSpace.xs)
-        .accessibilityIdentifier("insights.ecg.empty.path")
     }
 
     private func pathStep(number: Int, text: LocalizedStringKey) -> some View {

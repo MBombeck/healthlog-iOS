@@ -205,6 +205,11 @@ public struct ImagingExam: Sendable, Equatable, Hashable, Identifiable, Decodabl
     /// The row title, as the web builds it: the kind, then body part and side
     /// ("MRI, knee left").
     public var title: String {
+        Self.title(modality: modality, bodyPart: bodyPart, side: side)
+    }
+
+    /// The title from its parts, shared with a document's link to an exam.
+    public static func title(modality: ImagingModality, bodyPart: String?, side: ImagingSide?) -> String {
         let place = [bodyPart, side?.label].compactMap { $0 }.joined(separator: " ")
         return place.isEmpty ? modality.label : "\(modality.label), \(place)"
     }

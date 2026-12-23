@@ -203,6 +203,22 @@ struct E2CMetricPagesTests {
         #expect(loss.symbol == "arrow.down")
     }
 
+    @Test("a lower value on a MIN record is a best: down arrow, green (bughunt #17)")
+    func recordDeltaStyleFollowsDirection() {
+        let lower = PersonalRecord.Delta(absolute: -3, percent: -3.0 / 55)
+        let minBest = RecordCard.deltaStyle(delta: lower, direction: .min)
+        #expect(minBest.symbol == "arrow.down")
+        #expect(minBest.tone == .success)
+        let maxLoss = RecordCard.deltaStyle(delta: lower, direction: .max)
+        #expect(maxLoss.tone == .warning)
+        let higher = PersonalRecord.Delta(absolute: 3, percent: 3.0 / 52)
+        #expect(RecordCard.deltaStyle(delta: higher, direction: .min).tone == .warning)
+        #expect(RecordCard.deltaStyle(delta: higher, direction: .max).tone == .success)
+        let unknown = RecordCard.deltaStyle(delta: higher, direction: .unknown)
+        #expect(unknown.symbol == "arrow.up")
+        #expect(unknown.tone == .neutral)
+    }
+
     @Test("records stand in rows of the column count, the last one shorter")
     func recordRows() {
         let dto = Self.record(externalId: nil)

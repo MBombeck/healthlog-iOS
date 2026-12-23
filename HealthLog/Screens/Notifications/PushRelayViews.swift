@@ -224,7 +224,7 @@ struct PushRelayNoticeLine: View {
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
                 if let onClose {
-                    HLIconButton(systemImage: "xmark", label: HLControlWord.close.key, action: onClose)
+                    HLDismissButton(action: onClose)
                 }
             }
         }

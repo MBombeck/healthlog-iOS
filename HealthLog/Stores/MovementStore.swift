@@ -43,28 +43,44 @@ final class MovementStore {
     private(set) var dayPhase: DayPhase = .loading
     private(set) var selectedDay: String?
     private(set) var status: DawarichStatus?
+    /// The selected day's stored weather (server 1.51, #246); `nil` when
+    /// the day carries none, the section then shows no weather.
+    private(set) var weather: DayWeather?
 
-    @ObservationIgnored private var memo: [String: DayMovement?] = [:]
+    @ObservationIgnored private var memo: [String: DayRead] = [:]
     /// Set once a day came back with a `movement` block, so a later day
     /// without one reads "no values" rather than "server without movement".
     @ObservationIgnored private let fetchStatus: @Sendable () async throws -> DawarichStatus
-    @ObservationIgnored private let fetchDay: @Sendable (String) async throws -> DayMovement?
+    @ObservationIgnored private let fetchDay: @Sendable (String) async throws -> DayRead
     @ObservationIgnored private let today: () -> String
 
     init(
         fetchStatus: @escaping @Sendable () async throws -> DawarichStatus,
-        fetchDay: @escaping @Sendable (String) async throws -> DayMovement?,
+        fetchDayRead: @escaping @Sendable (String) async throws -> DayRead,
         today: @escaping () -> String = { MovementDay.today() }
     ) {
         self.fetchStatus = fetchStatus
-        self.fetchDay = fetchDay
+        fetchDay = fetchDayRead
         self.today = today
+    }
+
+    /// Movement only, no weather (tests and older call sites).
+    convenience init(
+        fetchStatus: @escaping @Sendable () async throws -> DawarichStatus,
+        fetchDay: @escaping @Sendable (String) async throws -> DayMovement?,
+        today: @escaping () -> String = { MovementDay.today() }
+    ) {
+        self.init(
+            fetchStatus: fetchStatus,
+            fetchDayRead: { day in try await DayRead(movement: fetchDay(day)) },
+            today: today
+        )
     }
 
     convenience init(repository: MovementRepository) {
         self.init(
             fetchStatus: { try await repository.status() },
-            fetchDay: { day in try await repository.movement(on: day) }
+            fetchDayRead: { day in try await repository.day(on: day) }
         )
     }
 
@@ -137,19 +153,22 @@ final class MovementStore {
 
     private func loadDay(_ day: String) async {
         if let cached = memo[day] {
-            dayPhase = .loaded(cached)
+            dayPhase = .loaded(cached.movement)
+            weather = cached.weather
         } else {
             dayPhase = .loading
+            weather = nil
         }
         do {
             // N17: `nil` is a connected day without movement; a server without
             // the block throws ``MovementBlockAbsent`` and closes the section
             // ("Fehlt der Block, fehlt der Abschnitt"). A first day without
             // movement used to close it too.
-            let movement = try await fetchDay(day)
-            memo[day] = .some(movement)
+            let read = try await fetchDay(day)
+            memo[day] = read
             guard selectedDay == day else { return }
-            dayPhase = .loaded(movement)
+            dayPhase = .loaded(read.movement)
+            weather = read.weather
             phase = .ready
         } catch {
             if Self.isCancellation(error) || Task.isCancelled { return }

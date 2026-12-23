@@ -18,10 +18,14 @@ enum UITestLanguage: String, CaseIterable {
     case ko
     case es
     case ru
+    /// Simplified Chinese: the bundle's `zh-Hans`, which the app sends to the
+    /// server as `zh-CN` (`AppLanguage`).
+    case zhHans = "zh-Hans"
     case pseudoDouble
 
     /// Reads a rig's environment value (`HL_SWEEP_LANG`, `HL_MARKETING_LANG`):
-    /// `de`, `en`, `nl`, `ko`, `es`, `ru`, or `pseudo`. Anything else, or nothing, is English.
+    /// `de`, `en`, `nl`, `ko`, `es`, `ru`, `zh-Hans` (or `zh`), or `pseudo`.
+    /// Anything else, or nothing, is English.
     init(environmentValue: String?) {
         switch environmentValue?.lowercased() {
         case "de": self = .de
@@ -29,6 +33,7 @@ enum UITestLanguage: String, CaseIterable {
         case "ko": self = .ko
         case "es": self = .es
         case "ru": self = .ru
+        case "zh-hans", "zh": self = .zhHans
         case "pseudo", "pseudodouble": self = .pseudoDouble
         default: self = .en
         }
@@ -43,6 +48,7 @@ enum UITestLanguage: String, CaseIterable {
         case .ko: "ko"
         case .es: "es"
         case .ru: "ru"
+        case .zhHans: "zh-Hans"
         }
     }
 
@@ -55,10 +61,12 @@ enum UITestLanguage: String, CaseIterable {
         case .ko: "ko_KR"
         case .es: "es_ES"
         case .ru: "ru_RU"
+        case .zhHans: "zh_CN"
         }
     }
 
-    /// Short tag for file and folder names (`de`, `en`, `nl`, `ko`, `es`, `ru`, `pseudo`).
+    /// Short tag for file and folder names (`de`, `en`, `nl`, `ko`, `es`, `ru`,
+    /// `zh-Hans`, `pseudo`).
     var tag: String {
         switch self {
         case .pseudoDouble: "pseudo"

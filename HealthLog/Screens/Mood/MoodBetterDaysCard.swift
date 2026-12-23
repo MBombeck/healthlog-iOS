@@ -106,15 +106,15 @@ struct MoodBetterDayRowView: View {
 
     var body: some View {
         HStack(spacing: HLSpace.sm) {
-            Image(systemName: resolvedSymbol)
-                .hlText(.factLabel)
-                .frame(width: 22, alignment: .center)
+            // #270 — the shared glyph column grows with the text size.
+            HLRowGlyph(symbol: resolvedSymbol)
 
             // The arrow says the direction; the caption that spelled
             // it out under every row is VoiceOver's alone now.
             Text(resolvedLabel)
                 .hlText(.prose)
-                .lineLimit(1)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
 
             Spacer(minLength: HLSpace.sm)
 

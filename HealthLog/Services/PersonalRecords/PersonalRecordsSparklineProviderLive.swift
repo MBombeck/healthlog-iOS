@@ -35,6 +35,8 @@ public actor PersonalRecordsSparklineProviderLive: PersonalRecordsSparklineProvi
         for kind: MetricKind,
         endingAt recordDay: Date
     ) async -> PersonalRecordsSparklineSnapshot {
+        // Kinds the series endpoint rejects (422) have no sparkline source.
+        guard ChartDetailStore.kindSupportsSeries(kind) else { return .empty }
         let series: MeasurementSeries
         do {
             // Pull a slightly wider window than the slice we'll keep so

@@ -58,3 +58,16 @@ extension TreatmentSeriesCapability {
     /// (``ObservedDefaultsString``).
     @MainActor static let observed = ObservedDefaultsString(key: defaultsKey)
 }
+
+extension HLWeekStart {
+    /// The account's week start choice (`weekStart`), for views
+    /// (``ObservedDefaultsString``). `nil` from a server before 1.51.
+    @MainActor static let observed = ObservedDefaultsString(key: defaultsKey)
+
+    /// The first weekday a calendar or weekday row starts on now: the pinned
+    /// day, the device's under `AUTO`, `fallback` (what the view always did)
+    /// while the server has said nothing.
+    @MainActor static func observedDisplayFirstWeekday(fallback: Int) -> Int {
+        displayFirstWeekday(stored: stored(in: observed.value)) ?? fallback
+    }
+}

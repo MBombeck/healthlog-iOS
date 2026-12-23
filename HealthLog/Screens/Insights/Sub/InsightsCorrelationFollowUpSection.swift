@@ -57,7 +57,7 @@ struct InsightsCorrelationFollowUpSection<Relevance: View>: View {
             Text(InsightsCorrelationsDiscoveryBlock.statLine(for: pair))
                 .font(.hlCaption.weight(.medium))
                 .monospacedDigit()
-                .foregroundStyle(HLText.tertiary)
+                .foregroundStyle(HLText.secondary)
                 .accessibilityIdentifier("insights.correlations.detail.stats")
             if onSelectMetric != nil {
                 ForEach(drillIns, id: \.self) { kind in

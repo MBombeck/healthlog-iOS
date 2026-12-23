@@ -13,6 +13,11 @@ extension MeasurementsStore {
         mutationGeneration &+= 1
     }
 
+    /// A write settled where the cache can see it (``settledWrites``).
+    func noteWriteSettled() {
+        settledWrites &+= 1
+    }
+
     /// Read the current generation (observe-start capture +
     /// tests).
     var currentMutationGeneration: UInt64 {

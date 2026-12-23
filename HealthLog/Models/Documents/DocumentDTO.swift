@@ -554,6 +554,10 @@ public struct InboundDocumentDetail: Decodable, Sendable, Equatable, Identifiabl
     public internal(set) var extractionIncomplete: Bool
     /// #141 (v1.43) — related records; `nil` from an older server.
     public internal(set) var related: RelatedLinks?
+    /// #227 (server 1.51) — the imaging exams this document is filed
+    /// against, oldest first; `nil` from an older server or under a grant
+    /// that does not cover the labs section.
+    public internal(set) var imagingLinks: [DocumentImagingLink]?
 
     public var id: String {
         document.id
@@ -596,9 +600,10 @@ public struct InboundDocumentDetail: Decodable, Sendable, Equatable, Identifiabl
         facts = try c.decodeIfPresent([ExtractedFact].self, forKey: .facts) ?? []
         extractionIncomplete = (try? c.decodeIfPresent(Bool.self, forKey: .extractionIncomplete)) ?? false
         related = try? c.decodeIfPresent(RelatedLinks.self, forKey: .related)
+        imagingLinks = DocumentImagingLink.decodeList(c, forKey: .imagingLinks)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case facts, extractionIncomplete, related
+        case facts, extractionIncomplete, related, imagingLinks
     }
 }

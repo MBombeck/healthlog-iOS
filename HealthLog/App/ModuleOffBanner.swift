@@ -38,12 +38,7 @@ struct ModuleOffBanner: View {
                 }
             }
             Spacer(minLength: 0)
-            Button("Close", systemImage: "xmark", action: onDismiss)
-                .labelStyle(.iconOnly)
-                .font(.hlSubhead.weight(.semibold))
-                .foregroundStyle(HLText.secondary)
-                .buttonStyle(.borderless)
-                .frame(minWidth: HLLayout.iconButton, minHeight: HLLayout.iconButton)
+            HLDismissButton(action: onDismiss)
         }
         .padding(.leading, HLSpace.md)
         .padding(.vertical, HLSpace.sm)

@@ -115,10 +115,13 @@ import Testing
                 // 1.7 (server 1.49.0): cycling and rowing distance, summed per
                 // day so the Watch and the iPhone do not count a ride twice.
                 "HKQuantityTypeIdentifierDistanceCycling",
-                "HKQuantityTypeIdentifierDistanceRowing"
+                "HKQuantityTypeIdentifierDistanceRowing",
+                // Server 1.51.0 (#219): wheelchair pushes and distance.
+                "HKQuantityTypeIdentifierPushCount",
+                "HKQuantityTypeIdentifierDistanceWheelchair"
             ]
             #expect(Set(identifiers) == expected)
-            #expect(identifiers.count == 10)
+            #expect(identifiers.count == 12)
         }
 
         @Test("Default wire-units match server unitMap (steps/kcal/flights/m/minutes)")

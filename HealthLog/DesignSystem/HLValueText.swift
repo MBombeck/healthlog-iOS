@@ -142,6 +142,8 @@ public struct HLValueText: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: parts.joined))
         } else {
+            // Decorative, not content: the no-value dash; VoiceOver says "No data".
+            // swiftlint:disable:next hl_tertiary_dynamic_text
             Text(verbatim: HLValueFormat.placeholder)
                 .font(size.numberFont)
                 .foregroundStyle(HLText.tertiary)

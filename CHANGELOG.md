@@ -2,9 +2,35 @@
 
 > This changelog resumes at v0.6.2; earlier detailed release notes are not included in this repository.
 
-## 1.7.2 (TestFlight)
+## 1.7.3 (359) - 2026-12-23
 
-This source release corresponds to build 356, which is in TestFlight. It carries everything since 1.7.0 (341). App Review asked for changes to 1.7.0, so the App Store submission continues as 1.7.1; those changes are part of this entry. The App Store still has 1.5.0 until that review is done. Parts of this need HealthLog server 1.51 and are marked so; on an older server the app keeps what it had.
+HealthLog Companion App 1.7.3 is available on the [App Store](https://apps.apple.com/app/id6769501341). This source release corresponds to the published build 359. It is mostly about fixes. The source here jumps from build 356 to 359, so the entry also lists what 1.7.2 already had in the App Store as build 358: the crash fix below, more Chinese, and the parts for server 1.51. Those parts are marked; on an older server the app keeps what it had.
+
+Fixed:
+
+- Undo after Taken or Skipped takes the dose back on the server too. Before, the app showed it as open again while the server kept it as taken.
+- Blood glucose in mmol/L shows the right value on the "Last measurement" card. The card printed the mg/dL number with the mmol/L unit.
+- Anything you delete in Apple Health reaches the server: insulin, inhaler puffs, spirometry and every other type the app sends one by one. After a deleted step or pulse sample the totals of the last 30 days are added up again.
+- Daily totals no longer count several sources twice. Active energy, distance and floors on Home show the largest single source instead of the sum.
+- A crash when the app came back after a long time while an info sheet was open.
+- Medications. A late dose is recorded at the time you tap it (server 1.49 or later), a tap on a reminder completes only the reminder of its own dose, and the Live Activity finds the second dose of a schedule entry.
+- Lab values keep their digits in statistics, on the changes card and on the timeline, and personal records compare within their own series.
+- The Apple Health history catch-up gets through on a slow server behind a reverse proxy. The app waits for a batch that is still running and sends smaller ones after a gateway timeout.
+
+New:
+
+- The account's time zone can be set from the phone, and the app asks when the phone is in another zone. Overdue and missed doses follow the thresholds set on the server.
+- The Shortcuts action "Log blood pressure" takes an optional pulse, and a short page explains how readings from any monitor with its own app get in through Apple Health.
+- More contrast with Increase Contrast, VoiceOver on Apple Watch reads doses with their state and adjusts values, compliance widgets hide their values on a locked phone, and Cmd-R refreshes with a keyboard.
+- Score rings on Home stay in one row; more than three scroll sideways.
+- With server 1.51: a day curve for blood oxygen and HRV, your own first day of the week, deleting a workout of any source, further units per lab marker, wheelchair pushes and distance from Apple Health, the day's weather under Environment, the steps and exercise parts of the activity score, and the imaging exams a document belongs to.
+- More of the app speaks Simplified Chinese. Thank you, @Remedy233 (#47).
+
+Repository: a pull request that only touches documentation no longer builds the app. The `build-test` check runs the new `scripts/check-docs.py` for it instead. The README opens with an intro video.
+
+## 1.7.2 (356)
+
+This source release corresponds to build 356. The App Store got 1.7.2 on 2026-12-20 as build 358; what those two builds added is listed under 1.7.3. It carries everything since 1.7.0 (341), including the changes App Review asked for. Parts of this need HealthLog server 1.51 and are marked so; on an older server the app keeps what it had.
 
 - Try it without a server. The server address step has "Try without a server": the app opens an invented account that lives on the device, sends nothing off the phone and is erased with "End demo" under More. It is a look around, not the old mode without a server that 1.6 removed.
 - Coach: a crisis and emergency check before every model. A message that describes an acute emergency or thoughts of suicide or self-harm reaches no model. The Coach shows a fixed card with the emergency number of your region and, for a crisis, the crisis lines. The check reads German, English, Dutch, Korean, Spanish, French, Italian, Polish, Portuguese, Russian and Chinese, and France, Italy, Poland and mainland China have their crisis lines now.
@@ -19,9 +45,9 @@ This source release corresponds to build 356, which is in TestFlight. It carries
 - Fixed. The Insights score tiles no longer stay on the morning's answer after the night synced, and pull to refresh reloads them. HRV uses one measure everywhere, RMSSD before SDNN. Seizures older than 90 days are listed and open, and imaging exams are grouped by year. The Live Activity consent and the push relay repair themselves after a reconnect, and modules that are off send no requests.
 - Faster start. A cold launch reads every route once, and the first Insights open no longer re-reads what the launch just loaded. Reading the Apple Health permission state moved off the main thread.
 
-## 1.7.0 (unreleased)
+## 1.7.0 (341, not in the App Store)
 
-This source release corresponds to build 341; it goes to the App Store as 1.7.1 (see above). It is the first public source since 1.5.0, so it also carries 1.5.1 and 1.6.0, which only went to TestFlight (their own entries follow below). From 1.6 on the app needs iOS 26 or later; iPhones on iOS 18 to 25 keep 1.5. Several parts need HealthLog server 1.50 and are marked so; on an older server the app keeps its earlier pages. Built with Xcode 27.2 against the iOS 27 SDK.
+This source release corresponds to build 341. App Review asked for changes, so its content reached the App Store with 1.7.2 (see above). It is the first public source since 1.5.0, so it also carries 1.5.1 and 1.6.0, which only went to TestFlight (their own entries follow below). From 1.6 on the app needs iOS 26 or later; iPhones on iOS 18 to 25 keep 1.5. Several parts need HealthLog server 1.50 and are marked so; on an older server the app keeps its earlier pages. Built with Xcode 27.2 against the iOS 27 SDK.
 
 - iPad. HealthLog is a universal app now, at no extra cost. In a wide window a sidebar holds every section, grouped into Journal and Findings, and the plus for logging sits at the top right. Home, Insights, metric pages, labs and documents use the width, narrow windows look like the iPhone, and the pointer and a hardware keyboard work. The iPad is a server client: Apple Health stays on the iPhone, and local reminders are planned on the iPad only when no iPhone on the account has been seen for seven days, unless you turn them on there.
 - Home, rebuilt like the web's start page. The score rings and a sentence from the daily briefing at the top, "To do today" with the next dose by name and swipe actions to do or put off a row, then the tiles you picked in one row and the charts under it. The server can ask for what it needs in one line at the top. Tile row, charts and asks need server 1.50.

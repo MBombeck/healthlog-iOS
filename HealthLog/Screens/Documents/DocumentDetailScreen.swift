@@ -31,6 +31,8 @@ struct DocumentDetailScreen: View {
     @State var readNotice: DocumentReadNotice?
     /// Related records from the detail read (`nil` from an older server).
     @State var related: [RelatedLink] = []
+    /// Server 1.51: the imaging exams the document is filed against.
+    @State var imagingLinks: [DocumentImagingLink] = []
     /// Server 1.50.0: the read of lab values without AI is running.
     @State var isReadingLabValues = false
     /// What that read left to say: nothing found, or it failed.
@@ -97,6 +99,7 @@ struct DocumentDetailScreen: View {
             HLSectionHeader("documents.detail.section.details", rank: .area)
             metadataCard
             conditionsCard
+            DocumentImagingExamsCard(links: imagingLinks)
             RelatedRecordsSection(links: RelatedLinks.excludingEpisodes(
                 related,
                 linkedOn: Set(document.conditionLinks.map(\.episodeId))
@@ -259,6 +262,7 @@ struct DocumentDetailScreen: View {
             facts = detail.facts
             extractionIncomplete = detail.extractionIncomplete
             related = detail.related?.items ?? []
+            imagingLinks = detail.imagingLinks ?? []
             syncEditState(from: detail.document)
         } catch {
             if DocumentsRepository.isModuleDisabled(error) {

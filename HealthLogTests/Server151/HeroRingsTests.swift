@@ -211,34 +211,67 @@
 
         @Test("up to three rings stand in one line at every width, as before")
         func threeStayInOneLine() {
-            for width: CGFloat in [256, 329, 408, 434, 508, 637, 712, 802, 1000, 1101, 1344] {
+            for width: CGFloat in [0, 256, 329, 408, 434, 508, 637, 712, 802, 1000, 1101, 1344] {
                 for count in 1 ... 3 {
-                    #expect(TodayScoreRowLayout.columns(count: count, rowWidth: width) == count)
+                    #expect(TodayScoreRowLayout.arrangement(count: count, rowWidth: width) == .fits)
                 }
             }
         }
 
-        @Test("from four rings the row wraps into even lines on a phone and stands in one line where it fits")
-        func wrapsFromFour() {
+        @Test("from four rings a phone scrolls with three in view, never a second line")
+        func phoneScrollsFromFour() {
             // Phone widths (the card's inner width at 320 to 440 pt windows).
             for width: CGFloat in [256, 329, 376] {
-                #expect(TodayScoreRowLayout.columns(count: 4, rowWidth: width) == 2)
-                #expect(TodayScoreRowLayout.columns(count: 6, rowWidth: width) == (width < 328 ? 2 : 3))
+                for count in 4 ... 6 {
+                    guard case let .scrolls(inView, tile) = TodayScoreRowLayout.arrangement(count: count, rowWidth: width) else {
+                        Issue.record("\(count) rings at \(width) do not scroll")
+                        continue
+                    }
+                    #expect(inView == 3)
+                    // The rings keep the size they have with three, and each
+                    // has at least its own width.
+                    let diameter = TodayScoreRowLayout.scrollRingDiameter(rowWidth: width)
+                    #expect(diameter == TodayScoreRowLayout.ringDiameter(rowWidth: width, count: 3))
+                    #expect(tile >= diameter)
+                }
             }
-            #expect(TodayScoreRowLayout.columns(count: 5, rowWidth: 329) == 3)
-            // Duo inside: two even lines of three. iPad: every ring in one line.
-            #expect(TodayScoreRowLayout.columns(count: 6, rowWidth: 605) == 3)
-            #expect(TodayScoreRowLayout.columns(count: 5, rowWidth: 605) == 5)
+            #expect(TodayScoreRowLayout.scrollRingDiameter(rowWidth: 376) == TodayScoreRowLayout.sharedRingDiameter)
+            // Not yet measured: it scrolls with three in view.
+            if case let .scrolls(inView, _) = TodayScoreRowLayout.arrangement(count: 5, rowWidth: 0) {
+                #expect(inView == 3)
+            } else {
+                Issue.record("an unmeasured row of five does not scroll")
+            }
+        }
+
+        @Test("the next ring past the third shows at the card's edge")
+        func nextRingPeeks() {
+            for width: CGFloat in [329, 376] {
+                let tile = TodayScoreRowLayout.scrollTileWidth(rowWidth: width, inView: 3)
+                let diameter = TodayScoreRowLayout.scrollRingDiameter(rowWidth: width)
+                let inset = HLLayout.cardInset
+                let fourthRing = inset + 3 * (tile + TodayScoreRowLayout.ringSpacing) + (tile - diameter) / 2
+                let seen = width + 2 * inset - fourthRing
+                // A sliver of it, never most of it, and three whole rings before it.
+                #expect(seen > 0)
+                #expect(seen < diameter / 2)
+                #expect(inset + 2 * (tile + TodayScoreRowLayout.ringSpacing) + (tile + diameter) / 2 <= width + inset)
+            }
+        }
+
+        @Test("iPad and Duo keep one still line where every ring fits and scroll where it does not")
+        func widerRows() {
             for width: CGFloat in [712, 802, 1000, 1344] {
-                #expect(TodayScoreRowLayout.columns(count: 6, rowWidth: width) == 6)
+                #expect(TodayScoreRowLayout.arrangement(count: 6, rowWidth: width) == .fits)
             }
-            // Not yet measured: three to a line.
-            #expect(TodayScoreRowLayout.columns(count: 5, rowWidth: 0) == 3)
-            // Lines keep the order; the last may be short.
-            #expect(TodayScoreRowLayout.lines([1, 2, 3, 4, 5], columns: 3) == [[1, 2, 3], [4, 5]])
-            // Every ring of a wrapped row has the same size.
-            let columns = TodayScoreRowLayout.columns(count: 5, rowWidth: 329)
-            #expect(TodayScoreRowLayout.ringDiameter(rowWidth: 329, count: columns) == TodayScoreRowLayout.sharedRingDiameter)
+            // Duo inside: five fit, six scroll with five in view.
+            #expect(TodayScoreRowLayout.arrangement(count: 5, rowWidth: 605) == .fits)
+            guard case let .scrolls(inView, tile) = TodayScoreRowLayout.arrangement(count: 6, rowWidth: 605) else {
+                Issue.record("six rings at 605 do not scroll")
+                return
+            }
+            #expect(inView == 5)
+            #expect(tile >= TodayScoreRowLayout.sharedRingDiameter)
         }
     }
 

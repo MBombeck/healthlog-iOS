@@ -69,7 +69,7 @@ struct CustomMetricsListScreen: View {
                 showEditor = true
             }
         ])
-        .refreshable { await store.load() }
+        .hlRefresh(in: .list) { await store.load() }
         .task { await store.load() }
         .sheet(isPresented: $showEditor) {
             CustomMetricEditorSheet(store: store, existing: nil)

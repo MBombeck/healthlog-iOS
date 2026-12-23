@@ -98,7 +98,7 @@ struct YearOverYearRow: View {
     var body: some View {
         HStack(spacing: HLSpace.xs) {
             Text(String(localized: "1 year ago"))
-                .foregroundStyle(HLText.tertiary)
+                .foregroundStyle(HLText.secondary)
             Text(baselineText)
                 .fontWeight(.semibold)
                 .foregroundStyle(HLText.secondary)

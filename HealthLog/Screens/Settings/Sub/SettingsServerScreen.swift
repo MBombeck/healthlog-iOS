@@ -60,7 +60,7 @@ struct SettingsServerScreen: View {
         .task(id: currentBaseURL) {
             await loadVersion()
         }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await loadVersion()
             refreshTick &+= 1
         }

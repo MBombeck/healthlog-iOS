@@ -5,7 +5,14 @@ public extension MeasurementsRepository {
     /// Optimistic create. BP wird zu zwei Wire-Records aufgeteilt — beide teilen
     /// `externalId` (Domain-Measurement-ID), damit Server sie als Paar erkennen kann.
     func create(_ measurement: Measurement) async throws -> Measurement {
-        let idempotencyKey = IdempotencyKey()
+        try await create(measurement, idempotencyKey: IdempotencyKey())
+    }
+
+    /// ``create(_:)`` under a key the caller chose, for a write that belongs
+    /// to another one: the pulse a Siri blood pressure log carries takes a
+    /// key derived from the pressure's (#318), stable across Outbox
+    /// replays, so the server never books it twice.
+    func create(_ measurement: Measurement, idempotencyKey: IdempotencyKey) async throws -> Measurement {
         let payload = try encoder.encode(measurement)
         // A `local-` row is the key a delete or edit before the sync finds
         // this create by (`+Provisional`).
@@ -280,9 +287,8 @@ public extension MeasurementsRepository {
     /// `internal` so the series-window test drives it without a full write.
     internal func invalidateAfterWrite(kind: MetricKind) async {
         guard let swr else { return }
-        var keys: [CacheKey] = [
-            .measurementsRecent(limit: 50),
-            .measurementsRecent(limit: 400),
+        // Every cached all-kinds page (`MeasurementRecentLimits`).
+        var keys: [CacheKey] = MeasurementRecentLimits.recentPageKeys + [
             // The per-kind has-data availability slice (5min
             // TTL) was absent from every invalidation set, so the FIRST-EVER
             // reading of a kind didn't surface its tab-strip pill for up to 5 min
@@ -307,18 +313,12 @@ public extension MeasurementsRepository {
     }
 
     /// The `.measurementsRecentKind` keys a write of `kind`
-    /// must drop: the chart-detail limits (`recent(kind:)` uses 7 / 400 / 2000)
-    /// in both the plain and `groupBy=day` cache-type shapes. The management-only
-    /// `:src:` variants stay TTL-bounded (out of the chart-detail hot path).
+    /// must drop: every cached limit in every cache-type shape, the paired
+    /// blood-pressure page included (`MeasurementRecentLimits`, bughunt #10).
+    /// The management-only `:src:` variants stay TTL-bounded (out of the
+    /// chart-detail hot path).
     private static func kindScopedRecentKeys(for kind: MetricKind) -> [CacheKey] {
-        guard let typeKey = kind.availabilitySummaryKey else { return [] }
-        let limits = [7, 400, 2000]
-        var keys: [CacheKey] = []
-        for limit in limits {
-            keys.append(.measurementsRecentKind(type: typeKey, limit: limit))
-            keys.append(.measurementsRecentKind(type: "\(typeKey):day", limit: limit))
-        }
-        return keys
+        MeasurementRecentLimits.kindScopedKeys(for: kind)
     }
 
     /// Fan-out invalidation for paths that don't carry kind context (the
@@ -328,9 +328,7 @@ public extension MeasurementsRepository {
     /// across every kind plus the recent page + dashboard summary.
     internal func invalidateAfterWriteAllKinds() async {
         guard let swr else { return }
-        var keys: [CacheKey] = [
-            .measurementsRecent(limit: 50),
-            .measurementsRecent(limit: 400),
+        var keys: [CacheKey] = MeasurementRecentLimits.recentPageKeys + [
             // Profile-TZ day-anchored (see invalidateAfterWrite).
             .dashboardSummary(day: MedicationDayKey.string(timeZone: profileTimeZone)),
             // Availability slice (see invalidateAfterWrite).

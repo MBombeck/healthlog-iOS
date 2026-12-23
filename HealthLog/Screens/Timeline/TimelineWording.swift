@@ -117,8 +117,10 @@ struct TimelineWording: Sendable {
     func value(_ value: Double, key: String) -> String {
         if key.hasPrefix("lab:") {
             let unit = read?.labSeries.first { $0.key == key }?.unit ?? ""
-            let number = HLNumberFormat.decimal(value, maximumFractionDigits: 2)
-            return unit.isEmpty ? number : "\(number) \(unit)"
+            // A reading or a mean of readings: up to two decimals, more when
+            // a small value needs them for three significant digits.
+            let number = RecordedNumber.statisticText(value, fractionDigits: 2)
+            return LabUnit.appending(unit, to: number)
         }
         if key.hasPrefix("symptom:") {
             let number = HLNumberFormat.decimal(value, maximumFractionDigits: 1)

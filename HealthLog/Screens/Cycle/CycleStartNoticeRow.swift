@@ -19,7 +19,7 @@ struct CycleStartNoticeRow: View {
                 .hlText(.prose)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            HLIconButton(systemImage: "xmark", label: "cycle.startNotice.dismiss", action: onDismiss)
+            HLDismissButton(label: "cycle.startNotice.dismiss", action: onDismiss)
                 .accessibilityIdentifier("cycle.startNotice.dismiss")
         }
         .accessibilityElement(children: .contain)

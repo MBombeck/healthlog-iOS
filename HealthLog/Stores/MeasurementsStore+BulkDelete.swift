@@ -50,6 +50,7 @@ public extension MeasurementsStore {
             try lease.requireCurrent()
             _ = try await repo.bulkDelete(ids: ids)
             try lease.requireCurrent()
+            noteWriteSettled()
             removeOwnHealthKitCopies(of: measurementsToDelete)
             return true
         } catch let err as HLError {
@@ -113,6 +114,7 @@ public extension MeasurementsStore {
             }
             outcome.settle(.landed)
             try lease.requireCurrent()
+            noteWriteSettled()
             removeOwnHealthKitCopies(of: [plan.row] + plan.pulseRows)
             return true
         } catch let err as HLError {
@@ -172,6 +174,8 @@ public extension MeasurementsStore {
                 for row in [plan.row] + plan.pulseRows {
                     reinsert(row)
                 }
+                // The cache was never told of the delete either.
+                noteWriteSettled()
             case .withdrawn(mayHaveLanded: true), .goingOut, .absent:
                 // It may have reached the server: restore there. A restore of
                 // a row that is not deleted changes nothing.
@@ -196,6 +200,7 @@ public extension MeasurementsStore {
             let restored = try await repo.restore(ids: plan.wireIDs)
             try lease.requireCurrent()
             if restored > 0 {
+                noteWriteSettled()
                 restoreOwnHealthKitCopies(of: rows)
             } else if deleteLanded {
                 // Nothing to restore (the row is gone for good): create the

@@ -3,6 +3,7 @@ import Foundation
     import HealthKit
 #endif
 @testable import HealthLog
+import Synchronization
 import Testing
 
 // swiftlint:disable force_unwrapping
@@ -157,6 +158,43 @@ import Testing
             #expect(!page.durableRetryFailed)
             #expect(await retry.externalIds() == [["evt-2"]])
             #expect(Self.decide(page) == .commit)
+        }
+
+        @Test("#16: an unmappable row in the second chunk holds at its page index")
+        func unmappableIndexInSecondChunkHolds() async throws {
+            // 501 rows go out as 500 + 1; the second answer names its row as
+            // index 0 of its own chunk, which is index 500 of the page.
+            let size = MeasurementBatchUploader.maxEntriesPerBatch
+            let first = (0 ..< size).map { #"{"index":\#($0),"status":"inserted"}"# }.joined(separator: ",")
+            let calls = Mutex(0)
+            MockURLProtocol.install { req in
+                let call = calls.withLock { value -> Int in
+                    value += 1
+                    return value
+                }
+                let json = call == 1
+                    ? #"{"processed":\#(size),"inserted":\#(size),"duplicates":0,"skipped":[],"entries":[\#(first)]}"#
+                    : #"{"processed":1,"inserted":0,"duplicates":0,"skipped":[{"index":0,"reason":"unmappable_identifier"}],"#
+                    + #""entries":[{"index":0,"status":"skipped","reason":"unmappable_identifier"}]}"#
+                let response = HTTPURLResponse(
+                    url: req.url!,
+                    statusCode: 200,
+                    httpVersion: "HTTP/1.1",
+                    headerFields: ["Content-Type": "application/json"]
+                )!
+                return (response, Data(json.utf8))
+            }
+            let admitted = try admit()
+            let retry = RecordingStatsRetryQueue()
+            let importer = makeImporter(uploader: makeUploader(), lease: admitted.lease, retry: retry)
+            let identities = (0 ... size).map { "evt-\($0)" }
+
+            let page = await importer.transmit(Self.entries(identities), requiring: admitted.lease)
+
+            #expect(calls.withLock { $0 } == 2)
+            let held = page.entries.filter { $0.classification == .nonterminal }.map(\.stableIdentity)
+            #expect(held == ["evt-\(size)"], "the row the server could not map, not the first row of the page")
+            #expect(await retry.externalIds() == [["evt-\(size)"]])
         }
 
         @Test("a raised transport says nothing about any row — all of them hold")

@@ -60,8 +60,11 @@ struct UIStandardBaselineTests {
             id: "hl_no_handmade_chevron",
             includePrefixes: ["HealthLog/"],
             excludeSubstrings: ["/DesignSystem/"],
-            pattern: #"\bHLDisclosureChevron\("#,
-            rationale: "R8/R10 — Chevron-Zeilen sind HLSettingsActionRow(presents: .push); das Glyph gehört dem Primitive."
+            pattern: #"\bHLDisclosureChevron\((?!expanded:)"#,
+            rationale: """
+            R8/R10 — Chevron-Zeilen sind HLSettingsActionRow(presents: .push); das Glyph gehört dem Primitive. \
+            Erlaubt bleibt der Aufklapp-Chevron HLDisclosureChevron(expanded:) (#248).
+            """
         ),
         Rule(
             id: "hl_no_system_buttonstyle",

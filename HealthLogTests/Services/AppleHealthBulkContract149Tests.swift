@@ -25,12 +25,16 @@
         func spelling() {
             #expect(MeasurementBatchAcceptance.Reason.deletedInHealthLog == "deleted_in_healthlog")
             #expect(MeasurementBatchAcceptance.Reason.stale == "stale")
-            #expect(MeasurementBatchAcceptance.droppedSkipReasons == ["deleted_in_healthlog", "stale"])
+            // Server 1.51.0 (#218) adds `excluded`.
+            #expect(MeasurementBatchAcceptance.droppedSkipReasons == ["deleted_in_healthlog", "stale", "excluded"])
             #expect(CycleRepository.deletedInHealthLogReason == "deleted_in_healthlog")
             #expect(AppleHealthMedicationImporter.deletedInHealthLogReason == "deleted_in_healthlog")
         }
 
-        @Test("a page with a deleted row and an older day total is completely accepted", arguments: ["deleted_in_healthlog", "stale"])
+        @Test(
+            "a page with a deleted row and an older day total is completely accepted",
+            arguments: ["deleted_in_healthlog", "stale", "excluded"]
+        )
         func terminal(reason: String) throws {
             let response = HealthKitBatchResponseDTO(
                 processed: 2,
@@ -77,7 +81,7 @@
 
         @Test(
             "the page commits, the outbox stays empty, the register stays empty, the uploader counts no failure",
-            arguments: ["deleted_in_healthlog", "stale"]
+            arguments: ["deleted_in_healthlog", "stale", "excluded"]
         )
         func droppedRowDoesNotHoldThePage(reason: String) async throws {
             let registry = AuthenticatedSessionLeaseRegistry()

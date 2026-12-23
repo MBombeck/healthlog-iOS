@@ -64,31 +64,43 @@ private struct ChangeRow: View {
     }
 
     private var valueLabel: String {
-        let value = Self.format(change.latest)
-        return LabUnit.appending(change.unit, to: value)
+        LabsChangesCard.valueLabel(change)
     }
 
-    /// Signed delta with an explicit +/− and, when it moved, the direction
-    /// glyph. An unchanged value carries no arrow (no "→" in
-    /// visible text).
     private var deltaLine: String {
-        let glyph = switch change.direction {
-        case "up": "↑ "
-        case "down": "↓ "
-        default: ""
-        }
-        let signed = (change.delta > 0 ? "+" : "") + Self.format(change.delta)
-        let previous = Self.format(change.previous)
-        return "\(glyph)\(signed), \(String(localized: "clinicalSignals.labs.previous")) \(previous)"
+        LabsChangesCard.deltaLine(change)
     }
 
     private var accessibilityText: String {
         let status = LabRangeStatus(rawValue: change.status)?.localizedLabel ?? ""
         return "\(change.analyte). \(valueLabel). \(deltaLine). \(status)"
     }
+}
 
+extension LabsChangesCard {
+    /// The latest value with its unit, every digit the server sent (TSH
+    /// 0.004 is not "0.01").
+    static func valueLabel(_ change: InsightsLabsChangesDTO.Change) -> String {
+        LabUnit.appending(change.unit, to: format(change.latest))
+    }
+
+    /// Signed delta with an explicit +/− and, when it moved, the direction
+    /// glyph. An unchanged value carries no arrow (no "→" in
+    /// visible text).
+    static func deltaLine(_ change: InsightsLabsChangesDTO.Change) -> String {
+        let glyph = switch change.direction {
+        case "up": "↑ "
+        case "down": "↓ "
+        default: ""
+        }
+        let signed = (change.delta > 0 ? "+" : "") + format(change.delta)
+        let previous = format(change.previous)
+        return "\(glyph)\(signed), \(String(localized: "clinicalSignals.labs.previous")) \(previous)"
+    }
+
+    /// The server already rounded these, so the app prints what it holds.
     static func format(_ value: Double) -> String {
-        HLValueFormat.number(value, fractionDigits: 0 ... 2)
+        RecordedNumber.text(value)
     }
 }
 

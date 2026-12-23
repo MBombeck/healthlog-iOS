@@ -224,14 +224,21 @@ public struct MetricDisplay: Equatable, Sendable {
         return String(localized: "Last measurement \(days) days ago")
     }
 
-    /// **V0.5.4-BF-3 helper.** Sums every sample whose `recordedAt` falls
-    /// inside today's calendar day in the caller's TZ (default
-    /// `Calendar.current` — picks up the user's locale TZ from the OS).
-    /// Returns `nil` when no sample is from today so the caller can fall
+    /// **V0.5.4-BF-3 helper.** Today's total from the samples whose
+    /// `recordedAt` falls inside today's calendar day in the caller's TZ
+    /// (default `Calendar.current` — picks up the user's locale TZ from the
+    /// OS). Returns `nil` when no sample is from today so the caller can fall
     /// back to a different display (e.g. the latest sample's primary value)
     /// rather than misleadingly rendering "0" when today's HK upload
     /// hasn't landed yet. Pure + nonisolated — pinnable from Swift
     /// Testing without spinning up the dashboard store.
+    ///
+    /// **One source, never the sum of several** (bughunt #4). The wide page
+    /// carries raw rows without the source ladder: Apple Health and a
+    /// Garmin, Oura, Polar or Withings account each write the same day's
+    /// total, and adding them doubled the tile. The samples are summed per
+    /// source and the largest single-source total stands (ties by the
+    /// source name, so the pick is stable).
     nonisolated static func cumulativeTodaySum(
         samples: [Measurement],
         now: Date = .now,
@@ -241,6 +248,10 @@ public struct MetricDisplay: Equatable, Sendable {
         guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
         let todaySamples = samples.filter { $0.recordedAt >= dayStart && $0.recordedAt < dayEnd }
         guard !todaySamples.isEmpty else { return nil }
-        return todaySamples.reduce(0.0) { $0 + $1.primaryValue }
+        let bySource = Dictionary(grouping: todaySamples, by: \.source.rawValue)
+            .mapValues { rows in rows.reduce(0.0) { $0 + $1.primaryValue } }
+        return bySource.max { lhs, rhs in
+            lhs.value == rhs.value ? lhs.key > rhs.key : lhs.value < rhs.value
+        }?.value
     }
 }

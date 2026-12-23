@@ -90,6 +90,9 @@ enum HealthKitServerTypeGate {
             map[identifier] = HealthKitServer144Types.minimumServerVersion
         }
         map[HealthKitBasalEnergy.identifier] = HealthKitBasalEnergy.minimumServerVersion
+        for identifier in HealthKitWheelchairTypes.identifiers {
+            map[identifier] = HealthKitWheelchairTypes.minimumServerVersion
+        }
         map.merge(AppleHealthIngestTypes.minimumServerVersionByIdentifier) { current, _ in current }
         return map
     }()
