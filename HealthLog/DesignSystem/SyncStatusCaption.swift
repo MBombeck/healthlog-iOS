@@ -231,6 +231,8 @@ struct SyncStatusCaption: View {
     /// `HLText.tertiary`); the only addition is the numeric digit-roll
     /// content transition, suppressed entirely under Reduce Motion.
     private func countingText(_ text: String, count: Int, identifier: String) -> some View {
+        // Decorative, not content: the quiet sync meta, same tint as its other arms.
+        // swiftlint:disable:next hl_tertiary_dynamic_text
         Text(text)
             .font(.hlCaption)
             .monospacedDigit()

@@ -168,6 +168,8 @@
             /// person stopping "Sync everything now").
             func held(_ reason: HealthSyncHoldReason) -> HistoryResult {
                 if reason == .cancelled { return result(.expired, reason) }
+                // #21 — another split took over; the next pass walks it.
+                if reason == .superseded { return result(.deferred, reason) }
                 return result(retryPersisted ? .retryPersisted : .failed, reason)
             }
         }
@@ -250,6 +252,7 @@
                     page: outcome,
                     reachedBack: step.nextEnd,
                     inclusive: step.nextInclusive,
+                    readFrom: state,
                     for: key,
                     requiring: lease
                 )

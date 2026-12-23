@@ -143,14 +143,11 @@ struct AuthenticatedShell: View {
     @State var capturePickerForm: UserInterfaceSizeClass?
     /// Which tab root's "+" is on screen and which one the open picker hangs on.
     @State var captureAnchor = ShellCaptureAnchor()
-    /// v0.5.0+ F5/PA9 RC2 — the AI consent sheet was added in v0.4.2
-    /// but never presented. This `@State` drives its presentation: nil
-    /// means no sheet, a wrapped provider means "consent gate is closed
-    /// for this provider and the sheet must be shown". Apple Guideline
-    /// 5.1.2(i) requires explicit informed consent BEFORE the first
-    /// off-device LLM call, so we evaluate the gate on view appearance
-    /// and on provider switches.
-    /// Internal so the `+AIConsent` extension can drive the gate.
+    /// Drives the AI consent sheet: nil means no sheet, a wrapped provider
+    /// means the consent gate is closed for it and the sheet must show. Apple
+    /// Guideline 5.1.2(i) requires informed consent BEFORE the first
+    /// off-device LLM call, so the gate runs on appearance and provider
+    /// switches. Internal so the `+AIConsent` extension can drive it.
     @State var pendingConsentProvider: AIConsentRequest?
     /// Drives the type-prefilled `MeasureSheetView` opened
     /// by the Home Vorsorge tile's "jetzt messen" action. A non-nil kind both
@@ -176,6 +173,8 @@ struct AuthenticatedShell: View {
     @State var relayQuestionDeferred = false
     /// The sheet that is up asks for Live Activity starts over the relay.
     @State var relayQuestionIsLiveActivity = false
+    /// An automatic question waits for a clear stage (`waitForClearStage()`).
+    @State var stageWait: Task<Void, Never>?
 
     var body: some View {
         // SwiftUI braucht einen Bindable-View des @Observable Routers, damit

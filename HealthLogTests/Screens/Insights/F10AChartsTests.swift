@@ -4,49 +4,12 @@ import Foundation
 import SwiftUI
 import Testing
 
-/// The statistics table under a metric chart: a name column only for named
-/// rows (a pressure), the unit after each value otherwise, names never cut.
+/// One way to write a length of time on the sleep page: the cell uses the
+/// head's words, stacked hours over minutes.
 @MainActor
-@Suite("F10A statistics table")
-struct F10AStatsTableTests {
-    private static func cells(_ unit: String?) -> [HLStatCell] {
-        [
-            HLStatCell(label: "Min", value: "61", unit: unit),
-            HLStatCell(label: "Ø", value: "64", unit: unit)
-        ]
-    }
-
-    @Test("a pressure keeps its name column, the unit heads the names")
-    func namedRows() {
-        let rows = [
-            MetricStatsTable.Row(title: "Systolisch", cells: Self.cells("mmHg")),
-            MetricStatsTable.Row(title: "Diastolisch", cells: Self.cells("mmHg"))
-        ]
-        #expect(MetricStatsTable.showsNameColumn(rows))
-        #expect(MetricStatsTable.valueUnit(rows) == nil)
-        #expect(MetricStatsTable.unit(rows) == "mmHg")
-    }
-
-    @Test("the one series of a page has no name column, the unit stands after each value")
-    func singleSeries() {
-        let rows = [MetricStatsTable.Row(title: "", cells: Self.cells("bpm"))]
-        #expect(!MetricStatsTable.showsNameColumn(rows))
-        #expect(MetricStatsTable.valueUnit(rows) == "bpm")
-    }
-
-    @Test("a series without a unit shows bare values")
-    func noUnit() {
-        let rows = [MetricStatsTable.Row(title: "", cells: Self.cells(""))]
-        #expect(!MetricStatsTable.showsNameColumn(rows))
-        #expect(MetricStatsTable.valueUnit(rows) == nil)
-    }
-
-    @Test("a stacked value is read on one line")
-    func spokenDuration() {
-        let row = MetricStatsTable.Row(title: "", cells: [HLStatCell(label: "Min", value: "6 Std.\n47 Min.", unit: "")])
-        #expect(MetricStatsTable.spoken(row) == "Min 6 Std. 47 Min.")
-        #expect(MetricStatsTable.oneLine("7 h\n13 min") == "7 h 13 min")
-    }
+@Suite("F10A duration format")
+struct F10ADurationFormatTests {
+    private static let german = Locale(identifier: "de_DE")
 
     @Test("a scale names itself at the main value only")
     func scaleUnit() {
@@ -57,14 +20,6 @@ struct F10AStatsTableTests {
         #expect(MetricDurationFormat.cellUnit("bpm", kind: .pulse) == "bpm")
         #expect(MetricDurationFormat.axisUnit("bpm", kind: .pulse) == "bpm")
     }
-}
-
-/// One way to write a length of time on the sleep page: the cell uses the
-/// head's words, stacked hours over minutes.
-@MainActor
-@Suite("F10A duration format")
-struct F10ADurationFormatTests {
-    private static let german = Locale(identifier: "de_DE")
 
     @Test("a cell is the head's text, one part per line")
     func cellMatchesHead() {

@@ -24,6 +24,8 @@ struct WorkoutDetailView: View {
     let workout: WorkoutListEntryDTO
 
     @Environment(WorkoutsStore.self) private var store
+    @Environment(AuthStore.self) private var authStore: AuthStore?
+    @Environment(\.dismiss) private var dismiss
 
     /// Aufgelöste Detail-Quelle: bevorzugt das frisch geladene
     /// `store.detail`, fällt auf die übergebene Liste-Row zurück solange
@@ -52,9 +54,14 @@ struct WorkoutDetailView: View {
             sportContextSection
             routeMapSection
             sourceCard
+            if let deleteError = store.deleteError {
+                HLFormErrorText(deleteError)
+            }
         }
         .navigationTitle(WorkoutFormatter.sportTitle(resolved.sportType))
         .navigationBarTitleDisplayMode(.inline)
+        .hlPageActions(deleteActions)
+        .hlDeleteConfirmation()
         .task(id: workout.id) {
             await store.loadDetail(id: workout.id)
         }
@@ -238,6 +245,35 @@ struct WorkoutDetailView: View {
 
     static func routeAccessibilityLabel(count: Int) -> String {
         String(localized: "workouts.detail.route.a11y \(count)")
+    }
+
+    // MARK: - Delete (server 1.51, #217)
+
+    private var accountAccess: AccountAccess? {
+        guard let authStore, case let .authenticated(user) = authStore.phase else { return nil }
+        return user.accountAccess
+    }
+
+    /// Delete in the page's menu, for every source, on the person's own
+    /// record and on a server that deletes synced workouts
+    /// (``WorkoutDeletePolicy``). The question says the web's words and, for
+    /// a workout from Apple Health, that it stays there.
+    private var deleteActions: HLTabHeaderActions {
+        guard WorkoutDeletePolicy.isOffered(
+            access: accountAccess,
+            serverVersion: KnownServerVersion.observed.value
+        ) else { return .none }
+        let id = workout.id
+        return [
+            .more(identifier: "workouts.detail.menu") {
+                HLDeleteMenuItem(.confirmed(
+                    title: "workouts.delete.title",
+                    message: WorkoutDeletePolicy.messageKey(source: resolved.source)
+                ) {
+                    if await store.delete(id: id) { dismiss() }
+                })
+            }
+        ]
     }
 
     // MARK: - Source card
@@ -465,5 +501,31 @@ struct RouteMap: View {
             center: center,
             span: MKCoordinateSpan(latitudeDelta: latDelta, longitudeDelta: lonDelta)
         )
+    }
+}
+
+// MARK: - Delete policy
+
+/// Who may delete a workout and what the question says (server 1.51.0,
+/// #217). Pure, for the tests.
+enum WorkoutDeletePolicy {
+    /// The first server that deletes a workout of any source and keeps a later
+    /// sync from bringing it back. There is no feature key; an older server
+    /// refuses a synced workout, so the menu stays away from it entirely.
+    static let minimumServerVersion = "1.51.0"
+
+    /// The owner on their own record, never a delegate's view of someone
+    /// else's, like the web; and a server from 1.51 on.
+    nonisolated static func isOffered(access: AccountAccess?, serverVersion: String?) -> Bool {
+        guard let serverVersion,
+              ServerVersionInfo(version: serverVersion).isAtLeast(minimumServerVersion) else { return false }
+        let access = access ?? .ownerOnly
+        return access.active == nil && access.recordKind == .self
+    }
+
+    /// Deleting in HealthLog leaves the sample in Apple Health; the question
+    /// says so for a workout that came from there.
+    nonisolated static func messageKey(source: String) -> LocalizedStringKey {
+        source == "APPLE_HEALTH" ? "workouts.delete.message.appleHealth" : "workouts.delete.message"
     }
 }

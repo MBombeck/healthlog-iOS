@@ -517,7 +517,7 @@ public final class MedicationsStore {
             ),
             sessionLease: sessionLease
         )
-        async let layoutFetch: () = fetchListLayout(sessionLease: sessionLease)
+        async let layoutFetch: () = fetchListLayoutAndThresholds(sessionLease: sessionLease)
         _ = await (medsStream, intakesStream, complianceStream, layoutFetch)
         guard authenticatedEffectIsCurrent(sessionLease) else {
             // The same silence as the lease-nil above, one emission later.

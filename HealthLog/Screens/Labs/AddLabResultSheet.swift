@@ -174,6 +174,7 @@ struct AddLabResultSheet: View {
                 if !LabUnit.isUnity(marker.unit) {
                     TextField("labs.add.printedUnit", text: $printedUnit)
                         .accessibilityIdentifier("labs.add.printedUnit")
+                    LabMarkerUnitChoice(marker: marker, printedUnit: $printedUnit)
                 }
                 if let lower = marker.lowerBound {
                     LabeledContent {
@@ -274,7 +275,7 @@ struct AddLabResultSheet: View {
     private var valueUnitSuffix: String? {
         if isLinked {
             if let marker = linkedMarker, LabUnit.isUnity(marker.unit) { return nil }
-            return LabPrintedUnit.sent(printedUnit, markerUnit: linkedMarker?.unit)
+            return LabUnit.suffix(LabPrintedUnit.sent(printedUnit, markerUnit: linkedMarker?.unit))
                 ?? LabUnit.suffix(linkedMarker?.unit)
         }
         return LabUnit.suffix(LabUnit.wire(typed: unit, noUnit: noUnit))

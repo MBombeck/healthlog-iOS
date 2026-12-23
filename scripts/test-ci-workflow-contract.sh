@@ -22,7 +22,40 @@ check_workflow() {
     ruby -ryaml -e '
       workflow_path = ARGV.fetch(0)
       workflow = YAML.safe_load(File.read(workflow_path), aliases: false)
-      job = workflow.fetch("jobs").fetch("build-test")
+      job = workflow.fetch("jobs").fetch("app")
+
+      # A documentation change skips the app job, so three things have to
+      # hold: only a clear "true" skips it, the skip is decided from the paths
+      # by the tested script, and `build-test`, the check a pull request shows,
+      # always runs, checks the documentation itself and accepts nothing but a
+      # successful app job or a rightful skip.
+      sq = 39.chr
+      changes = workflow.fetch("jobs").fetch("changes")
+      changes_run = changes.fetch("steps").map { |step| step["run"] }.compact.join("\n")
+      abort("changes must publish docs_only from its paths step") unless changes.fetch("outputs") == { "docs_only" => "${{ steps.paths.outputs.docs_only }}" }
+      ["bash scripts/ci-docs-only.sh --self-test",
+       "pull_request) docs_only=\"$(bash scripts/ci-docs-only.sh \"$PR_BASE\" \"$PR_HEAD\")\" ;;",
+       "*) docs_only=false ;;"].each do |needle|
+        abort("changes lacks #{needle.inspect}") unless changes_run.include?(needle)
+      end
+      abort("app must need changes and nothing else") unless job["needs"] == "changes"
+      abort("app may only be skipped for documentation, found #{job["if"].inspect}") unless job["if"] == "needs.changes.outputs.docs_only != #{sq}true#{sq}"
+      verdict = workflow.fetch("jobs").fetch("build-test")
+      abort("build-test must wait for changes and app") unless verdict["needs"] == ["changes", "app"]
+      abort("build-test must always run, a skipped check counts as passed") unless verdict["if"] == "always()"
+      abort("build-test must not depend on a step that may fail quietly") if verdict.fetch("steps").any? { |step| step.key?("continue-on-error") }
+      verdict_lines = verdict.fetch("steps").reject { |step| step.key?("if") }.map { |step| step["run"] }.compact.join("\n").lines.map(&:strip)
+      ["python3 scripts/check-docs.py --self-test", "python3 scripts/check-docs.py", "bash scripts/scan-tracked-secrets.sh"].each do |command|
+        abort("build-test must run #{command.inspect} on every change") unless verdict_lines.count(command) == 1
+      end
+      verdict_step = verdict.fetch("steps").last
+      abort("the last step of build-test must be the verdict") unless verdict_step["name"] == "Verdict" && verdict_step["if"] == "always()"
+      abort("the verdict must read both jobs") unless verdict_step["env"] == {
+        "CHANGES" => "${{ needs.changes.result }}", "DOCS_ONLY" => "${{ needs.changes.outputs.docs_only }}", "APP" => "${{ needs.app.result }}"
+      }
+      accepted = verdict_step.fetch("run").lines.map(&:strip).map { |line| line[/\A([^\s"]+)\) /, 1] }.compact
+      abort("the verdict accepts #{accepted.inspect}") unless accepted == ["success/false/success", "success/true/skipped", "*"]
+      abort("the verdict must fail on everything else") unless verdict_step.fetch("run").match?(/^\s*\*\) .*exit 1 ;;$/)
 
       # 1.5 CI-FORK — two runner paths. Fork pull requests and every run of
       # the public mirror run on GitHub-hosted xcode-27 (a public repo never
@@ -76,7 +109,7 @@ check_workflow() {
         abort("#{name} must run on every runner") if step.nil? || step.key?("if")
       end
 
-      steps = workflow.fetch("jobs").fetch("build-test").fetch("steps")
+      steps = job.fetch("steps")
 
       # 2026-09-08 — CI runs on the self-hosted Mac mini; the Xcode pin is a
       # verification step against the selected Xcode of the machine, not a
@@ -209,7 +242,9 @@ check_workflow() {
       abort("#{symbol_name} must run on every runner") if symbol_step.key?("if")
       symbol_lines = symbol_step.fetch("run").lines.map(&:strip).reject { |line| line.empty? || line.start_with?("#") }
       symbol_self_test = "bash scripts/verify-no-strong-ios26-symbols.sh --self-test"
-      release_build = "scripts/run-serialized-xcode-gate.sh \"ci-${{ github.run_id }}\" -- build -configuration Release -skipMacroValidation CODE_SIGN_IDENTITY=-"
+      # The hosted runner gets two build jobs at a time, the Mac mini all.
+      build_jobs = "${{ env.HEALTHLOG_RUNNER == #{sq}hosted#{sq} && #{sq}-jobs 2#{sq} || #{sq}#{sq} }}"
+      release_build = "scripts/run-serialized-xcode-gate.sh \"ci-${{ github.run_id }}\" -- build -configuration Release -skipMacroValidation CODE_SIGN_IDENTITY=- #{build_jobs}"
       symbol_gate = "bash scripts/verify-no-strong-ios26-symbols.sh \"/tmp/dd-hl-ci-${{ github.run_id }}/Build/Products/Release-iphonesimulator/HealthLog.app/HealthLog\""
       [symbol_self_test, release_build, symbol_gate].each do |command|
         count = run_lines.count(command)
@@ -228,7 +263,7 @@ check_workflow() {
       debug = "-configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=-"
       locale = "-testLanguage de -testRegion DE"
       q = 39.chr
-      build_for_testing = "#{gate} -- build-for-testing #{debug} -enableCodeCoverage ${{ env.HEALTHLOG_RUNNER == #{q}hosted#{q} && #{q}NO#{q} || #{q}YES#{q} }}"
+      build_for_testing = "#{gate} -- build-for-testing #{debug} -enableCodeCoverage ${{ env.HEALTHLOG_RUNNER == #{q}hosted#{q} && #{q}NO#{q} || #{q}YES#{q} }} #{build_jobs}"
       unit_gate = "#{gate} --result-label unit -- test-without-building #{debug} #{locale} -enableCodeCoverage YES -only-testing:HealthLogTests"
       ui_classes = ["AuthJourneyUITest", "LoginBounceUITests", "WebLoginJourneyUITest", "DemoModeReviewerPathUITest"].map { |name| "-only-testing:HealthLogUITests/#{name}" }.join(" ")
       ui_gate = "#{gate} --result-label ui -- test-without-building #{debug} #{locale} -retry-tests-on-failure -test-iterations 2 #{ui_classes}"
@@ -541,6 +576,26 @@ awk '
 if check_workflow "$fixture_dir/single-unit-on-hosted.yml" >/dev/null 2>&1; then
     fail "contract accepted the single unit gate on the hosted runner"
 fi
+
+# The documentation shortcut: an app job that is skipped for more than
+# documentation, a verdict that can be skipped, that accepts a failed or a
+# skipped app job, or that no longer checks the documentation, and a hosted
+# build with all cores must be rejected.
+reject_mutation() {
+    local label="$1" script="$2"
+    awk "$script" "$WORKFLOW_PATH" >"$fixture_dir/mutation.yml"
+    ! cmp -s "$WORKFLOW_PATH" "$fixture_dir/mutation.yml" || fail "mutation changed nothing: $label"
+    if check_workflow "$fixture_dir/mutation.yml" >/dev/null 2>&1; then
+        fail "contract accepted $label"
+    fi
+}
+reject_mutation "an app job that never runs" '{ sub(/if: needs\.changes\.outputs\.docs_only != .true.$/, "if: false"); print }'
+reject_mutation "a verdict that can be skipped" '/^  build-test:/ { inside = 1 } inside && /^    if: always\(\)$/ { inside = 0; next } { print }'
+reject_mutation "a verdict that accepts any app result" '{ sub(/success\/false\/success\)/, "success/false/*)"); print }'
+reject_mutation "a verdict that only warns" '/::error::changes: / { sub(/; exit 1 ;;$/, " ;;") } { print }'
+reject_mutation "a verdict without the documentation checks" '!/python3 scripts\/check-docs\.py$/ { print }'
+reject_mutation "a path decision that is always documentation" '{ sub(/\*\) docs_only=false ;;/, "*) docs_only=true ;;"); print }'
+reject_mutation "a hosted build with all cores" '{ sub(/-jobs 2/, ""); print }'
 
 # The producer's static gates stay in CI, each behind its self-test.
 awk '{ if ($0 !~ /^ *scripts\/check-missing-strings\.sh$/) print }' \

@@ -312,6 +312,18 @@ extension InsightsMetricScreen {
         }
     }
 
+    // MARK: - SpO2 / HRV day curve (server 1.51, #215)
+
+    /// The SpO2 and HRV day curve, under the range chart like the pulse one.
+    /// Only on a server that lists `insights.vital-intraday`; the observed
+    /// keys bring it in as soon as the foreground probe lands.
+    @ViewBuilder
+    var intradayVitalBlock: some View {
+        if let vital = IntradayVitalBlock.kind(for: kind, featureKeys: ServerFeatureKeys.observed.value) {
+            IntradayVitalBlock(kind: vital)
+        }
+    }
+
     // MARK: - Same-time baseline (CU-30 — cumulative metrics only)
 
     /// "Wie sonst um diese Zeit" — today's running total against the operator's

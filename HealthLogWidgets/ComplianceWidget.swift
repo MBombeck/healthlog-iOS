@@ -150,11 +150,15 @@ private struct ComplianceWidgetView: View {
                 caption: String(localized: "widget.compliance.today"),
                 surface: .compliance
             )
+            // The dose count is health data: redact it on a locked device,
+            // like the sibling widgets (NextDose, HealthScore, Mood).
+            .privacySensitive()
 
             Text(dosesLabel)
                 .font(.caption)
                 .foregroundStyle(LAColor.textSecondary)
                 .lineLimit(1)
+                .privacySensitive()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -169,6 +173,9 @@ private struct ComplianceWidgetView: View {
             Text(ringValue)
                 .minimumScaleFactor(0.5)
                 .widgetLayer(.primaryValue, in: .compliance)
+                // Lock-screen accessory: the "4/6" count is PHI, redacted
+                // while the device is locked.
+                .privacySensitive()
         }
         .gaugeStyle(.accessoryCircular)
         .widgetAccessibilityLabel(

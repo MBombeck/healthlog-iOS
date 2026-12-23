@@ -67,7 +67,7 @@ import SwiftUI
             // The one (i) carries what two card footers explained.
             .hlPageActions([.info(NotificationDiagnosticsInfo.content, identifier: "notifications.diagnostics.info")])
             .task { await refresh() }
-            .refreshable {
+            .hlRefresh(in: .scrollView) {
                 await refresh()
                 refreshTick &+= 1
             }

@@ -524,8 +524,11 @@ struct DashboardScreen: View {
         // Best-effort + detached so the tab switch is never gated on the warm.
         guard let container else { return }
         let repo = container.measurementsRepo
+        // Only kinds the series endpoint accepts; the rest would draw a 422.
+        let warmSeries = ChartDetailStore.kindSupportsSeries(kind)
         Task.detached(priority: .userInitiated) {
             async let series: () = {
+                guard warmSeries else { return }
                 _ = try? await repo.series(kind: kind, days: 30)
             }()
             async let recent: () = {

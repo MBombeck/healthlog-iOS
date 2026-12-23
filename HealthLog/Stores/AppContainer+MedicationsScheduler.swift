@@ -84,68 +84,31 @@
             }
         }
 
-        /// v0.6.0.7 Spezi Phase E — mark every Spezi `Event` for the
-        /// supplied medication as completed inside a ±1h window around
-        /// `scheduledFor`. Called from `NotificationService.dispatch-
+        /// v0.6.0.7 Spezi Phase E — mark the Spezi `Event` of the dose the
+        /// banner named as completed. Called from `NotificationService.dispatch-
         /// Action` after a successful server-mark-intake POST, so the
         /// SpeziScheduler `Outcome` mirror reflects the user's action
         /// and the next scheduling pass does not re-queue a banner for
         /// the same dose.
         ///
-        /// Errors are logged + swallowed because the local Spezi mirror
-        /// is non-authoritative — the server-mark-intake already
-        /// succeeded; if Spezi fails to update its local outcome the
-        /// worst case is a duplicate banner for the same dose on the
-        /// next BGAppRefresh, not data loss.
+        /// bughunt #13: this completed every event of the medication within
+        /// ±1 h, so a second dose 30 min later lost its reminder while the
+        /// dose stayed open. It now goes through the same slot match as the
+        /// server-resolved slots (``MedicationReminderCompletion``): one
+        /// event per slot, by wall clock or within its drift tolerance.
+        ///
+        /// Non-authoritative: the server-mark-intake already succeeded; if
+        /// Spezi fails to update its local outcome the worst case is a
+        /// duplicate banner for the same dose, not data loss.
         static func completeSpeziEventForMedication(
             medicationId: String,
             scheduledFor: Date
         ) {
             _Concurrency.Task { @MainActor in
-                guard let spezi = SpeziAppDelegate.spezi,
-                      let scheduler = spezi.module(Scheduler.self) else
-                {
-                    return
-                }
-                // Window the query to ±1h around the scheduled instant
-                // — covers the typical operator workflow (banner fires
-                // at 09:00, user taps "Genommen" at 09:25). Spezi
-                // matches events whose `occurrence.start` lies inside
-                // the range; we walk the matches and complete every
-                // task whose id is a medication task for this id.
-                let window: TimeInterval = 60 * 60
-                let lowerBound = scheduledFor.addingTimeInterval(-window)
-                let upperBound = scheduledFor.addingTimeInterval(window)
-                do {
-                    let events = try scheduler.queryEvents(for: lowerBound ..< upperBound)
-                    var completed = 0
-                    for event in events {
-                        guard let taskMedID = MedicationsSchedulerModule
-                            .medicationId(fromTaskID: event.task.id),
-                            taskMedID == medicationId,
-                            !event.isCompleted else
-                        {
-                            continue
-                        }
-                        do {
-                            try event.complete()
-                            completed += 1
-                        } catch {
-                            HLLog.notifications.error(
-                                "completeSpeziEventForMedication: event.complete failed err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
-                            )
-                        }
-                    }
-                    if completed > 0 {
-                        HLLog.notifications.info(
-                            "completeSpeziEventForMedication: completed \(completed) event(s) medicationId=\(medicationId, privacy: .public)"
-                        )
-                    }
-                } catch {
-                    HLLog.notifications.error(
-                        "completeSpeziEventForMedication: queryEvents failed err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
-                    )
-                }
+                MedicationReminderCompletion.completeReminders(
+                    for: MedicationReminderCompletion.bannerSlots(medicationId: medicationId, scheduledFor: scheduledFor),
+                    accountTimeZone: ProfileTimeZoneBox.shared.current
+                )
             }
         }
     }

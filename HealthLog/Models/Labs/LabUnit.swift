@@ -28,9 +28,24 @@ enum LabUnit {
 
     /// The unit to print after a number, or `nil` when nothing follows it
     /// (no unit at all, or the unity).
+    /// Shown as a reader sees it (``display(_:)``): "10^3/µL" reads "10³/µL".
     static func suffix(_ unit: String?) -> String? {
-        guard let trimmed = unit?.trimmingCharacters(in: .whitespaces), !trimmed.isEmpty else { return nil }
-        return trimmed == unity ? nil : trimmed
+        let shown = display(unit)
+        return shown.isEmpty ? nil : shown
+    }
+
+    /// The superscript digits `0` to `9`, by value.
+    private static let superscriptDigits = Array("⁰¹²³⁴⁵⁶⁷⁸⁹")
+
+    /// A unit as a reader sees it, the web's `labUnitDisplay` (server 1.51):
+    /// trimmed, the unity shown as nothing, and a power of ten typed with a
+    /// caret raised ("10^6/µL" reads "10⁶/µL", "x10^-3" reads "x10⁻³").
+    /// Display only: requests, storage and every comparison keep the caret.
+    static func display(_ unit: String?) -> String {
+        guard let trimmed = unit?.trimmingCharacters(in: .whitespaces), trimmed != unity else { return "" }
+        return trimmed.replacing(/\^(-?[0-9]+)/) { match in
+            String(match.output.1.map { $0 == "-" ? "⁻" : superscriptDigits[$0.wholeNumberValue ?? 0] })
+        }
     }
 
     /// `text` followed by its unit, or `text` alone when no unit prints.

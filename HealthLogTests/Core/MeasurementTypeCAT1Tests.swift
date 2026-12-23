@@ -155,17 +155,19 @@ struct MeasurementTypeCAT1Tests {
         // + 5 server 1.51 types (#225) = 118, see `server151Types`.
         // + SLEEP_QUALITY_SELF (own night rating, #236) = 119.
         #expect(all.contains("SLEEP_QUALITY_SELF"))
-        #expect(Set(ServerMeasurementType.serverCases.map(\.rawValue)).count == 119)
-        #expect(all.count == 120)
+        // + WHEELCHAIR_PUSHES, WHEELCHAIR_DISTANCE (#219) = 121, the server enum of 1.51.
+        #expect(Set(ServerMeasurementType.serverCases.map(\.rawValue)).count == 121)
+        #expect(all.count == 122)
         #expect(all.contains("__UNKNOWN__"))
     }
 
-    @Test("Server 1.51 (#225): the five new types are wire cases")
+    @Test("Server 1.51 (#225, #219): the seven new types are wire cases")
     func server151Types() {
         let all = Set(ServerMeasurementType.serverCases.map(\.rawValue))
         for wire in [
             "EXTRACELLULAR_WATER", "INTRACELLULAR_WATER", "NERVE_RESPONSE_SCORE",
-            "MODERATE_ACTIVITY_MINUTES", "VIGOROUS_ACTIVITY_MINUTES"
+            "MODERATE_ACTIVITY_MINUTES", "VIGOROUS_ACTIVITY_MINUTES",
+            "WHEELCHAIR_PUSHES", "WHEELCHAIR_DISTANCE"
         ] {
             #expect(all.contains(wire))
         }

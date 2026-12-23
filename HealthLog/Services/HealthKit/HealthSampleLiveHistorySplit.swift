@@ -454,10 +454,20 @@ extension DurableHealthCursorStore {
 
     /// Commits one history page: the commit rule decides, exactly as for an
     /// anchored page, and only a commit moves the date cursor.
+    ///
+    /// #21 (bughunt 12/2026) — like the live commit
+    /// (``commit(page:anchor:for:requiring:replacing:)``), it replaces only
+    /// the split it read: `predecessor` is the state the page's window came
+    /// from. A split established anew meanwhile ("Daten zurücksetzen" drops
+    /// it, the next pass lays a new one) has another `liveStart` and
+    /// `historyEnd`; writing the old walk's end into it would mark the span
+    /// between that end and the new `liveStart` as sent although nothing of
+    /// it reached the emptied server. The page then holds as superseded.
     func commitHistory(
         page outcome: HealthSyncPageOutcome,
         reachedBack end: Date,
         inclusive: Bool,
+        readFrom predecessor: HealthSampleSplitState,
         for key: HealthSyncCursorKey,
         requiring lease: HealthSyncAuthenticatedLease
     ) -> HealthSyncCommitDecision {
@@ -469,6 +479,13 @@ extension DurableHealthCursorStore {
         }
         let decision = HealthSyncCursorPolicy.required.decide(outcome)
         guard decision == .commit else { return decision }
+        guard let current = splitState(for: key),
+              current.liveStart == predecessor.liveStart,
+              current.historyEnd == predecessor.historyEnd,
+              current.historyEndInclusive == predecessor.historyEndInclusive else
+        {
+            return .hold(reason: .superseded)
+        }
         let written = updateSplit(for: key, requiring: lease) { state in
             state.historyEnd = end
             state.historyEndInclusive = inclusive

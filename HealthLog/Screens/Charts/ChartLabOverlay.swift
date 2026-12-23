@@ -185,11 +185,11 @@ extension ChartLabOverlay {
         return HLDateFormat.date(date, style: .long)
     }
 
-    /// The reading as printed: the figure the report printed sets how many
-    /// decimals the value keeps, else up to two.
+    /// The reading as the lab page prints it: every digit a stored value
+    /// holds, and a value converted from the report's unit keeps as many
+    /// significant digits as the printed figure (200 mg/dL reads 5.17 mmol/L).
     nonisolated static func valueText(_ point: TimelineLabPoint, unit: String) -> String {
-        let digits = point.sourceValue.map(decimals(of:)) ?? 2
-        let number = HLValueFormat.number(point.value, fractionDigits: 0 ... max(digits, 0))
+        let number = RecordedNumber.text(point.value, printed: point.sourceValue)
         return LabUnit.appending(unit, to: number)
     }
 
@@ -206,14 +206,6 @@ extension ChartLabOverlay {
 
     nonisolated static func emptyLine(name: String) -> String {
         String(localized: "insights.labOverlay.empty \(name)")
-    }
-
-    private nonisolated static func decimals(of value: Double) -> Int {
-        guard value.isFinite else { return 2 }
-        let text = String(value)
-        guard let dot = text.firstIndex(of: "."), !text.contains("e") else { return 0 }
-        let fraction = text[text.index(after: dot)...].trimmingCharacters(in: CharacterSet(charactersIn: "0"))
-        return min(fraction.count, 4)
     }
 }
 

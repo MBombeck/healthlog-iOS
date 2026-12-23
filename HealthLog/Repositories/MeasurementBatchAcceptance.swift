@@ -83,6 +83,11 @@ public enum MeasurementBatchAcceptance {
         /// HealthLog (web, the app's own delete, MCP). The re-post is refused
         /// for as long as the tombstone lives; nothing is written.
         public static let deletedInHealthLog = "deleted_in_healthlog"
+        /// Server 1.51.0 (#218) — the person keeps this metric, or this
+        /// date range of it, out of the source's sync. Final like
+        /// `deleted_in_healthlog`: nothing is written, every repeat is
+        /// answered the same.
+        public static let excluded = "excluded"
         /// Server 1.49.0 — a `stats:` row whose `computedAt` is older than the
         /// stored one (another device summed the day later). The newer value
         /// stays.
@@ -100,7 +105,7 @@ public enum MeasurementBatchAcceptance {
     /// the cursor and it is never written to the skip register, because the
     /// register offers its rows again with every build and the answer would be
     /// the same each time.
-    public static let droppedSkipReasons: Set<String> = [Reason.deletedInHealthLog, Reason.stale]
+    public static let droppedSkipReasons: Set<String> = [Reason.deletedInHealthLog, Reason.stale, Reason.excluded]
 
     /// `true` for a skip the caller drops instead of registering.
     public static func isDropped(skipReason reason: String?) -> Bool {
@@ -154,6 +159,8 @@ public enum MeasurementBatchAcceptance {
             Reason.hourBucketTooOld,
             Reason.deletedInHealthLog,
             Reason.stale,
+            // Server 1.51.0 (#218): kept out of the sync by the person.
+            Reason.excluded,
             // M1 (1.7): refusals of the one row, the rest of the page is
             // stored. Held, one future-dated sample kept its page of 500 in the
             // outbox for good; terminal, it goes to the skip register with its

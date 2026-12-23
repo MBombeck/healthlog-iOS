@@ -66,7 +66,12 @@
             // assessments) to the same announced set; none is accepted here.
             let ingestV2 = Set(AppleHealthIngestTypes.allIdentifiers
                 .compactMap(AppleHealthIngestHKTypes.sampleType(for:)) as [HKObjectType])
-            #expect(Set(announced.compactMap(\.type)) == Self.five.union([HKQuantityType(.basalEnergyBurned)]).union(ingestV2))
+            // 1.51.0 adds the two wheelchair day totals (#219).
+            let wheelchair: Set<HKObjectType> = [HKQuantityType(.pushCount), HKQuantityType(.distanceWheelchair)]
+            #expect(
+                Set(announced.compactMap(\.type))
+                    == Self.five.union([HKQuantityType(.basalEnergyBurned)]).union(ingestV2).union(wheelchair)
+            )
             // Server 1.47.0 maps the five, not yet resting energy.
             #expect(Set(announced.filter(\.serverAccepts).compactMap(\.type)) == Self.five)
             #expect(h.store.lateReadTypes().filter { !$0.announced }.count == 2) // RMSSD, waist

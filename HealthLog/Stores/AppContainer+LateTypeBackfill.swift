@@ -12,6 +12,7 @@ extension AppContainer {
     /// The summed types that joined after the shared one-shot existed.
     nonisolated static let lateDailyStatsTypes: [String] = [HealthKitBasalEnergy.identifier]
         + AppleHealthIngestQuantityTypes.dayTotalIdentifiers
+        + HealthKitWheelchairTypes.identifiers
 
     nonisolated static let lateDailyStatsBackfillFlagPrefix = "hl.healthkit.dailyStatsTypeBackfillCompleted."
 

@@ -62,6 +62,9 @@ extension MetricKind {
         // Cycling and rowing distance accrue per workout (`CUMULATIVE_HK_TYPES`).
         case .cyclingDistance, .rowingDistance:
             true
+        // Wheelchair pushes and distance are day totals like steps (#219).
+        case .wheelchairPushes, .wheelchairDistance:
+            true
         default:
             false
         }
@@ -280,6 +283,8 @@ extension MetricKind {
         .runningGroundContactTime: "RUNNING_GROUND_CONTACT_TIME",
         .cyclingDistance: "CYCLING_DISTANCE",
         .rowingDistance: "ROWING_DISTANCE",
+        .wheelchairPushes: "WHEELCHAIR_PUSHES",
+        .wheelchairDistance: "WHEELCHAIR_DISTANCE",
         .rowingSpeed: "ROWING_SPEED",
         .physicalEffort: "PHYSICAL_EFFORT",
         .workoutEffortScore: "WORKOUT_EFFORT_SCORE",

@@ -177,8 +177,14 @@ public extension AppContainer {
         // inside the throttle window is suppressed; a forced run (pull-to-
         // refresh) always runs and re-arms the window.
         guard dailyStatsForegroundThrottle.shouldRun(force: force) else { return }
+        // The pass runs detached; the invalidations of a pass a load asked for
+        // (the pre-load of a cumulative chart) still count as that load's own
+        // (`DataChangeEpoch.ownBumps`, bughunt #23).
+        let owner = DataChangeEpoch.ownBumps
         await Self.requestForegroundPass(runner: .shared, force: force) { [weak self] trigger, isExpired in
-            await self?.runForegroundHealthSync(trigger, isExpired: isExpired)
+            await DataChangeEpoch.$ownBumps.withValue(owner) {
+                await self?.runForegroundHealthSync(trigger, isExpired: isExpired)
+            }
         }
     }
 
@@ -249,6 +255,8 @@ public extension AppContainer {
         // The 1.49.0 medication capabilities (#191) were the previous
         // host's; the next `/api/auth/me` load records this one's.
         MedicationCapabilities.forget()
+        // #303: the late / missed thresholds were the previous host's.
+        MedicationReminderThresholds.forget()
         ResolvedSlotsRoute.forget()
         ServerFeatureKeys.forget()
         TreatmentSeriesCapability.forget()

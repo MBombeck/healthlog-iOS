@@ -214,7 +214,8 @@ private struct AssessmentBody: View {
             }
         }
         .hlText(.footnote)
-        .lineLimit(1)
+        .lineLimit(2)
+        .minimumScaleFactor(0.85)
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("insights.metric.assessment.generated")
     }

@@ -470,6 +470,7 @@ struct HKSyncDiagnosticsTests {
             // by identifier, not the observer registry, so no reverse-map entry.
             .insulinDelivery, .peakExpiratoryFlow, .fev1, .fvc, .inhalerUsage, .runningPower, .runningSpeed,
             .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
+            .wheelchairPushes, .wheelchairDistance,
             .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
             .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
             // Server 1.51: Withings Body Scan and Garmin values from the server pull.

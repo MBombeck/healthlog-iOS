@@ -454,6 +454,7 @@ enum ValueFormatter {
              .exerciseMinutes, .standMinutes, .standHours, .mindfulMinutes,
              .basalEnergy, .indoorCO2, .indoorHumidity,
              .peakExpiratoryFlow, .inhalerUsage, .runningPower, .runningGroundContactTime, .cyclingDistance, .rowingDistance,
+             .wheelchairPushes, .wheelchairDistance,
              .hypertensionEvent,
              .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState,
              .nerveResponseScore, .moderateActivityMinutes, .vigorousActivityMinutes,

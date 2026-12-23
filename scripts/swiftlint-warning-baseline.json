@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "swiftlint_version": "0.65.1",
-  "config_sha256": "8a750a132de4f0f620674d041738de142c4ac0080f84d6d9899839d87949726c",
+  "config_sha256": "d96540f5a7ac4c35bc3d2b2e33b870e4d4f421300becb704dadda17008293e4a",
   "warnings": [
     {
       "file": "HealthLog/DesignSystem/AXChartHelpers.swift",
@@ -48,7 +48,7 @@
       "line": 30,
       "character": 8,
       "rule_id": "type_body_length",
-      "reason": "Enum body should span 350 lines or less excluding comments and whitespace: currently spans 403 lines",
+      "reason": "Enum body should span 350 lines or less excluding comments and whitespace: currently spans 405 lines",
       "severity": "warning"
     },
     {
@@ -176,7 +176,7 @@
       "line": 74,
       "character": 12,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 85 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 86 lines",
       "severity": "warning"
     },
     {
@@ -341,7 +341,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/CoachReasoningViews.swift",
-      "line": 206,
+      "line": 204,
       "character": 49,
       "rule_id": "hl_raw_spacing",
       "reason": "Abstände kommen aus HLSpace oder HLLayout, nie als Zahl.",
@@ -557,7 +557,7 @@
     },
     {
       "file": "HealthLog/Screens/Labs/LabScanReviewList.swift",
-      "line": 81,
+      "line": 94,
       "character": 13,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -581,7 +581,7 @@
     },
     {
       "file": "HealthLog/Screens/Measurements/MeasurementListScreen.swift",
-      "line": 485,
+      "line": 507,
       "character": 13,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -909,7 +909,7 @@
     },
     {
       "file": "HealthLog/Services/APIClient.swift",
-      "line": 824,
+      "line": 841,
       "character": 5,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 86 lines",
@@ -1000,7 +1000,7 @@
       "line": 142,
       "character": 23,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 74 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 76 lines",
       "severity": "warning"
     },
     {
@@ -1117,7 +1117,7 @@
     },
     {
       "file": "HealthLog/Stores/ChartDetailStore+Loading.swift",
-      "line": 319,
+      "line": 320,
       "character": 13,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -1125,7 +1125,7 @@
     },
     {
       "file": "HealthLog/Stores/ChartDetailStore+Loading.swift",
-      "line": 453,
+      "line": 455,
       "character": 13,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -1157,7 +1157,7 @@
     },
     {
       "file": "HealthLog/Stores/MeasurementsStore.swift",
-      "line": 252,
+      "line": 260,
       "character": 12,
       "rule_id": "cyclomatic_complexity",
       "reason": "Function should have complexity 12 or less; currently complexity is 16",
@@ -1165,10 +1165,10 @@
     },
     {
       "file": "HealthLog/Stores/MeasurementsStore.swift",
-      "line": 401,
+      "line": 409,
       "character": 12,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 76 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 77 lines",
       "severity": "warning"
     },
     {
@@ -1185,22 +1185,6 @@
       "character": 14,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 89 lines",
-      "severity": "warning"
-    },
-    {
-      "file": "HealthLog/Stores/MedicationsStore+IntakeMutations.swift",
-      "line": 457,
-      "character": 5,
-      "rule_id": "cyclomatic_complexity",
-      "reason": "Function should have complexity 12 or less; currently complexity is 13",
-      "severity": "warning"
-    },
-    {
-      "file": "HealthLog/Stores/MedicationsStore+IntakeMutations.swift",
-      "line": 457,
-      "character": 5,
-      "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 83 lines",
       "severity": "warning"
     },
     {

@@ -19,7 +19,8 @@ enum HealthKitBasalEnergy {
     static let wireUnit = "kcal"
 
     /// Every read type a returning installation is asked for after the
-    /// "what is new" card, in the order the card names them.
+    /// "what is new" card, in the order the card names them: the v1.44
+    /// types, resting energy and the wheelchair day totals (1.51.0).
     static let announcedLateReadIdentifiers: [String] =
-        HealthKitServer144Types.lateReadIdentifiers + [identifier]
+        HealthKitServer144Types.lateReadIdentifiers + [identifier] + HealthKitWheelchairTypes.identifiers
 }

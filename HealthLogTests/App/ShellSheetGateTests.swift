@@ -1,4 +1,5 @@
 @testable import HealthLog
+import SwiftUI
 import Testing
 
 /// The ordering rules behind the 286 "+"-crash fix.
@@ -137,4 +138,64 @@ struct ShellSheetGateTests {
         let stage = ShellPresentationStage.classify(hasPresented: hasPresented, isTransitioning: isTransitioning)
         #expect(stage.plan == expected)
     }
+
+    // MARK: The shell's own questions (355)
+
+    @Test(
+        "A question the shell raises on its own asks only on a clear stage and otherwise waits",
+        arguments: [
+            (true, ShellPresentationStage.clear, ShellQuestionStage.Decision.ask),
+            (true, .occupied, .wait),
+            (true, .transitioning, .wait),
+            (false, .clear, .none),
+            (false, .occupied, .none)
+        ]
+    )
+    func questionStage(due: Bool, stage: ShellPresentationStage, expected: ShellQuestionStage.Decision) {
+        #expect(ShellQuestionStage.decide(due: due, stage: stage) == expected)
+    }
 }
+
+#if canImport(UIKit)
+    /// The 355 crash path on a real presentation chain: a zoom sheet sits on the
+    /// window's root controller, a shell question falls due. Raising it would
+    /// let SwiftUI preempt the zoom sheet with an animated dismiss, the abort
+    /// in `_morphPreviewFromCurrentState`. The stage reads the zoom sheet as
+    /// occupied, so the question waits, and asks once the sheet is gone.
+    @MainActor
+    @Suite("Shell questions wait for a zoom presentation", .serialized)
+    struct ShellQuestionZoomStageTests {
+        @Test("a zoom sheet on the root holds the question back until it is dismissed")
+        func zoomSheetHoldsQuestion() async throws {
+            let scene = try #require(
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+                "the test host has no window scene"
+            )
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 320, height: 480)
+            let root = UIViewController()
+            let source = UIView(frame: CGRect(x: 20, y: 20, width: 44, height: 44))
+            root.view.addSubview(source)
+            window.rootViewController = root
+            window.isHidden = false
+            defer { window.isHidden = true }
+
+            #expect(ShellPresentationStage.current(root: root) == .clear)
+            #expect(ShellQuestionStage.decide(due: true, stage: .current(root: root)) == .ask)
+
+            let sheet = UIHostingController(rootView: Text(verbatim: "(i)"))
+            sheet.preferredTransition = .zoom { _ in source }
+            root.present(sheet, animated: false)
+            try await Task.sleep(for: .milliseconds(100))
+
+            #expect(ShellPresentationStage.current(root: root) == .occupied)
+            #expect(ShellQuestionStage.decide(due: true, stage: .current(root: root)) == .wait)
+
+            root.dismiss(animated: false)
+            try await Task.sleep(for: .milliseconds(100))
+
+            #expect(ShellPresentationStage.current(root: root) == .clear)
+            #expect(ShellQuestionStage.decide(due: true, stage: .current(root: root)) == .ask)
+        }
+    }
+#endif

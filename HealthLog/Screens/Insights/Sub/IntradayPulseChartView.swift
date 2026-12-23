@@ -24,12 +24,28 @@ import SwiftUI
 /// to suppress.
 struct IntradayPulseChartView: View {
     let day: IntradayPulseDTO
+    /// The metric the curve shows: the pulse, or (server 1.51, #215) the
+    /// SpO2 and HRV day curves that reuse this chart.
+    var metric: MetricKind = .pulse
+    /// The spoken series name; `nil` is "Pulse".
+    var seriesName: String?
 
     @State private var selectedDate: Date?
     @Environment(\.unitPreferences) private var units
 
     /// Y padding around the data, mirroring the web `dataMin - 10 … dataMax + 10`.
-    private static let yPadding: Double = 10
+    /// SpO2 sits in a few percent, so its padding is narrower.
+    private var yPadding: Double {
+        metric == .spo2 ? 2 : 10
+    }
+
+    private var unitLabel: String {
+        units.unitLabel(for: metric)
+    }
+
+    private var spokenSeriesName: String {
+        seriesName ?? String(localized: "Pulse")
+    }
 
     private var runs: [[IntradayPulseDTO.Bucket]] {
         IntradayPulseMath.runs(day.series, bucketMinutes: day.bucketMinutes)
@@ -47,8 +63,9 @@ struct IntradayPulseChartView: View {
             low = Swift.min(low, baseline)
             high = Swift.max(high, baseline)
         }
-        let lower = low - Self.yPadding
-        let upper = high + Self.yPadding
+        let lower = low - yPadding
+        // A saturation never reads above 100 %, so the padding stops there.
+        let upper = metric == .spo2 ? Swift.min(high + yPadding, Swift.max(high, 100)) : high + yPadding
         return lower ... Swift.max(upper, lower + 1)
     }
 
@@ -87,7 +104,7 @@ struct IntradayPulseChartView: View {
                 HLScrubCallout(
                     title: IntradayPulseMath.minuteLabel(bucket.startMinute),
                     value: HLValueFormat.number(bucket.mean, fractionDigits: 0 ... 0),
-                    unit: units.unitLabel(for: .pulse)
+                    unit: unitLabel
                 )
             }
         }
@@ -107,7 +124,7 @@ struct IntradayPulseChartView: View {
         // Values on the leading edge with the unit across them, like the
         // range chart above.
         .hlChartValueAxis()
-        .hlChartUnit(units.unitLabel(for: .pulse))
+        .hlChartUnit(unitLabel)
         .hlChartScrub($selectedDate) { date in
             scrubAnnouncement(at: date)
         }
@@ -140,7 +157,7 @@ struct IntradayPulseChartView: View {
         return HLScrubCallout.spokenText(
             title: IntradayPulseMath.minuteLabel(bucket.startMinute),
             value: HLValueFormat.number(bucket.mean, fractionDigits: 0 ... 0),
-            unit: units.unitLabel(for: .pulse),
+            unit: unitLabel,
             marksRecord: false
         )
     }
@@ -180,7 +197,7 @@ struct IntradayPulseChartView: View {
                 .annotation(position: .top, alignment: .leading, spacing: HLSpace.xxs) {
                     Text("insights.intraday.baseline")
                         .font(.hlCaption2)
-                        .foregroundStyle(HLText.tertiary)
+                        .foregroundStyle(HLText.secondary)
                 }
         }
     }
@@ -223,10 +240,12 @@ struct IntradayPulseChartView: View {
             title: String(localized: "insights.intraday.title"),
             summary: accessibilitySummary,
             xAxisTitle: String(localized: "Time"),
-            yAxisTitle: String(localized: "Pulse"),
-            seriesName: String(localized: "Pulse"),
+            yAxisTitle: spokenSeriesName,
+            seriesName: spokenSeriesName,
             points: triples,
-            yValueLabel: { value in "\(Int(value.rounded())) bpm" }
+            yValueLabel: { [metric, unitLabel] value in
+                metric == .pulse ? "\(Int(value.rounded())) bpm" : "\(Int(value.rounded())) \(unitLabel)"
+            }
         )
     }
 

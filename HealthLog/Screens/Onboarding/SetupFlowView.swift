@@ -23,6 +23,8 @@ struct SetupFlowView: View {
                 }
                 Spacer(minLength: 0)
                 if let onClose {
+                    // Closes the setup sheet, not a card.
+                    // swiftlint:disable:next hl_no_raw_dismiss
                     HLIconButton(systemImage: "xmark", label: "setup.flow.later", action: onClose)
                         .accessibilityIdentifier("setup.flow.close")
                 }

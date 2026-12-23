@@ -92,7 +92,7 @@ struct CustomMetricValuesScreen: View {
         .hlScrollEdgeSoft()
         .navigationTitle(Text("customMetric.values.title"))
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await store.loadEntries(metricID: metricID) }
+        .hlRefresh(in: .list) { await store.loadEntries(metricID: metricID) }
         .task { await store.loadEntries(metricID: metricID) }
         .sheet(item: $editingEntry) { entry in
             if let metric {

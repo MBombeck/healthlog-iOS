@@ -26,7 +26,9 @@
     struct AppLaunchRequestBudgetTests {
         /// The most a cold launch on Home may ask for. Measured 30 (#204,
         /// 06.12.): 31 before, the medication list layout was read twice.
-        static let launchBudget = 30
+        /// 31 since #303: the medications store reads the reminder
+        /// thresholds once, at most every six hours.
+        static let launchBudget = 31
         /// The most the first Insights open after a launch may ask for.
         /// Measured 17: 20 before, the launch's targets, device events and
         /// list layout were read a second time.

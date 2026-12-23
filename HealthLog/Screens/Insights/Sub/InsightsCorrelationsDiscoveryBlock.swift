@@ -73,7 +73,22 @@ struct InsightsCorrelationsDiscoveryBlock: View {
                 .accessibilityIdentifier("insights.correlations.discovery.loadFailed")
         } else if !pairs.isEmpty || !dismissedPairs.isEmpty {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
-                DisclosureGroup(isExpanded: $isExpanded) {
+                // The app's unfolding row: its chevron turns in the tone of
+                // every other row's indicator.
+                HLRowButton {
+                    withHLAnimation(.default) { isExpanded.toggle() }
+                } label: {
+                    HStack(spacing: HLSpace.sm) {
+                        Text(String(localized: "Relationships in your data"))
+                            .hlText(.objectName)
+                        Spacer(minLength: 0)
+                        HLDisclosureChevron(expanded: isExpanded)
+                    }
+                    .frame(minHeight: HLHitTarget.minimum)
+                }
+                .accessibilityValue(Self.disclosureAccessibilityValue(isExpanded: isExpanded))
+                .accessibilityIdentifier("insights.correlations.discovery.disclosure")
+                if isExpanded {
                     VStack(alignment: .leading, spacing: HLSpace.sm) {
                         // The reading instruction once, at the top,
                         // instead of a footer plus a second "Quellen" under the
@@ -97,14 +112,7 @@ struct InsightsCorrelationsDiscoveryBlock: View {
                         }
                         dismissedSection
                     }
-                    .padding(.top, HLSpace.sm)
-                } label: {
-                    Text(String(localized: "Relationships in your data"))
-                        .hlText(.objectName)
                 }
-                .tint(HLText.secondary)
-                .accessibilityValue(Self.disclosureAccessibilityValue(isExpanded: isExpanded))
-                .accessibilityIdentifier("insights.correlations.discovery.disclosure")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .transition(reduceMotion ? .identity : .opacity)

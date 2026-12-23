@@ -18,6 +18,7 @@ extension MetricKind {
         // Bughunt 3 M11: none of them is on the server's coach snapshot.
         case .insulinDelivery, .peakExpiratoryFlow, .fev1, .fvc, .inhalerUsage, .runningPower, .runningSpeed,
              .runningStrideLength, .runningVerticalOscillation, .runningGroundContactTime, .cyclingDistance,
+             .wheelchairPushes, .wheelchairDistance,
              .rowingDistance, .rowingSpeed, .physicalEffort, .workoutEffortScore, .estimatedWorkoutEffortScore,
              .hypertensionEvent, .lowCardioFitnessEvent, .bleedingAfterMenopause, .menopausalState: true
         // Server 1.51: the Garmin intensity minutes are not on the coach
@@ -60,6 +61,8 @@ extension MetricKind {
         case .runningGroundContactTime: "ground contact time"
         case .cyclingDistance: "cycling distance"
         case .rowingDistance: "rowing distance"
+        case .wheelchairPushes: "wheelchair pushes"
+        case .wheelchairDistance: "wheelchair distance"
         case .rowingSpeed: "rowing speed"
         case .physicalEffort: "physical effort"
         case .workoutEffortScore: "workout effort"

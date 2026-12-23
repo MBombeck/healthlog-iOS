@@ -61,7 +61,7 @@ This repository holds the full source of the app. Each [release](https://github.
 
 The easiest way is the [App Store](https://apps.apple.com/app/id6769501341). HealthLog costs a small one-time price there, with no subscription and no in-app purchases. The price helps cover Apple's yearly developer fee. If the price is a problem for you, write to [marc@healthlog.dev](mailto:marc@healthlog.dev) and you'll get a free code, no questions asked. The [App Store announcement](https://github.com/MBombeck/healthlog-iOS/discussions/8) has the background.
 
-There are two free alternatives. The [TestFlight beta](https://testflight.apple.com/join/bucuTBpa) gets new builds before the App Store does; right now that is 1.7.2. You can also build the app yourself from this repository; the steps are further down.
+There are two free alternatives. The [TestFlight beta](https://testflight.apple.com/join/bucuTBpa) gets new builds before the App Store does. You can also build the app yourself from this repository; the steps are further down.
 
 ## On the iPad
 
@@ -82,7 +82,7 @@ The iPad talks to your server like the web app does. Apple Health stays on the i
 
 ## Try it with the demo
 
-The quickest look needs no server at all. On the first screen, tap "Try without a server". The app opens an invented account that stays on the device, and "End demo" under More erases it again. This demo is in 1.7.2 on TestFlight.
+The quickest look needs no server at all. On the first screen, tap "Try without a server". The app opens an invented account that stays on the device, and "End demo" under More erases it again.
 
 To try it against a real server:
 
@@ -109,7 +109,7 @@ The demo holds about a year of synthetic data. You can browse all of it, but cha
 - **Modules.** A module you switch off, on the server or under Settings, is gone everywhere in the app: tab, sidebar, links, widgets, Shortcuts and reminders. A link that still points at it lands on Home and says why.
 - **App icons.** Besides the default icon there are Light, Holiday, Cyber and Gold, under Settings > Appearance.
 
-The app is available in English, German, Dutch, Korean and Spanish. Russian and Simplified Chinese are in TestFlight and still being completed. Translations are made in Tolgee at [translate.healthlog.dev](https://translate.healthlog.dev). How the app picks its language and how a new one gets in: [docs/localization.md](docs/localization.md).
+The app is available in English, German, Dutch, Korean and Spanish. Russian and Simplified Chinese are in the app too and still being completed. Translations are made in Tolgee at [translate.healthlog.dev](https://translate.healthlog.dev). How the app picks its language and how a new one gets in: [docs/localization.md](docs/localization.md).
 
 ## What syncs with Apple Health
 
@@ -131,7 +131,7 @@ You decide per data type in the iOS permission sheet what the app may read and w
 
 - An iPhone with iOS 26 or later, or an iPad with iPadOS 26 or later. iPhones on iOS 18 to 25 keep version 1.5. The Watch app needs watchOS 11.
 - A [HealthLog server](https://github.com/MBombeck/HealthLog) the phone can reach over HTTPS, or the demo server for a first look. Keep the server up to date: the app checks the server version and only offers features your server supports. Signing in through your instance's own login page needs server v1.32.11 or later.
-- Some parts of 1.7 need HealthLog server 1.50: the asks and the single tile row on Home, the score pages, imaging, the emergency card in Apple Wallet and the guided setup for new accounts. On an older server the app shows what that server supports and keeps the earlier pages. The push relay needs server 1.49 or later.
+- Some parts of 1.7 need HealthLog server 1.50: the asks and the single tile row on Home, the score pages, imaging, the emergency card in Apple Wallet and the guided setup for new accounts. On an older server the app shows what that server supports and keeps the earlier pages. The push relay needs server 1.49 or later. Choosing the score rings on Home, rating a night, the day curves for blood oxygen and HRV and a few more need server 1.51; the [CHANGELOG](CHANGELOG.md) marks them.
 - For the on-device coach: an iPhone that supports Apple Intelligence, on iOS 26.
 
 ## Signing in

@@ -145,14 +145,14 @@ public final class PersonalRecordsStore {
     }
 
     /// Streak-class records surfaced by `StreakComputer` (derived rows
-    /// with `metricSlot` containing "Serie" / "streak" / "reeks" / "연속" / "racha" / "серия"). The
+    /// with `metricSlot` containing "Serie" / "streak" / "reeks" / "연속" / "racha" / "серия" / "连续"). The
     /// Streak rail hoists them out of the main grid so the visual rhythm reads as
     /// "Records · Streaks · Milestones" rather than mixing all three.
     public var streakRecords: [PersonalRecord] {
         enrichedRecords.filter { record in
             let slot = (record.base.metricSlot ?? "").lowercased()
             return slot.contains("serie") || slot.contains("streak") || slot.contains("연속") || slot.contains("reeks")
-                || slot.contains("racha") || slot.contains("серия")
+                || slot.contains("racha") || slot.contains("серия") || slot.contains("连续")
         }
     }
 
@@ -170,16 +170,16 @@ public final class PersonalRecordsStore {
             enrichedRecords = []
             return
         }
-        // Pre-classify previous values per metric-type bucket so each
-        // enriched row's `previousValue` lines up against the runner-up.
-        let runnersUpByType: [String: Double] = Self.previousValuesByType(records: rawRecords)
+        // Each record's `previousValue` is the next older record of the same
+        // metric, slot and unit, never a sibling of another slot.
+        let previousByRecord: [String: Double] = Self.previousValuesByRecord(records: rawRecords)
         let provider = sparklineProvider
 
         let enriched: [PersonalRecord] = await withTaskGroup(
             of: PersonalRecord.self
         ) { group in
             for record in rawRecords {
-                let runnerUp = runnersUpByType[record.metricType]
+                let runnerUp = previousByRecord[record.id]
                 let providerSnapshot = provider
                 let nowSnapshot = now
                 group.addTask {
@@ -235,20 +235,33 @@ public final class PersonalRecordsStore {
 
     // MARK: - Pure helpers
 
-    /// Pure helper — for each metric-type bucket, the runner-up `value`
-    /// becomes the `previousValue` of the bucket's top record. When a
-    /// bucket has a single record, the runner-up entry is omitted from
-    /// the dictionary so `enrich(...)` flips the chip to "Neuer Rekord!".
-    nonisolated static func previousValuesByType(
+    /// Pure helper — per record id, the value of the next older record of
+    /// the same series: metric type, slot and unit. The six workout slots
+    /// all sit under `WALKING_RUNNING_DISTANCE` (seconds and metres mixed),
+    /// and with the whole history every weight row shared one runner-up, so
+    /// "fastest 5 km" compared seconds with metres and older cards showed
+    /// the wrong sign (bughunt #11). A record without an older one of its
+    /// series is left out, so `enrich(...)` flips the chip to "New record!".
+    nonisolated static func previousValuesByRecord(
         records: [PersonalRecordDTO]
     ) -> [String: Double] {
-        let grouped = Dictionary(grouping: records, by: \.metricType)
+        struct Series: Hashable {
+            let metricType: String
+            let metricSlot: String
+            let unit: String
+        }
+        let grouped = Dictionary(grouping: records) { record in
+            Series(
+                metricType: record.metricType,
+                metricSlot: record.metricSlot ?? "",
+                unit: record.unit.trimmingCharacters(in: .whitespaces).lowercased()
+            )
+        }
         var out: [String: Double] = [:]
-        for (type, list) in grouped {
+        for list in grouped.values {
             let sorted = list.sorted { $0.achievedAt > $1.achievedAt }
-            // The "previous" record is the second-most-recent entry.
-            if sorted.count >= 2 {
-                out[type] = sorted[1].value
+            for (newer, older) in zip(sorted, sorted.dropFirst()) {
+                out[newer.id] = older.value
             }
         }
         return out

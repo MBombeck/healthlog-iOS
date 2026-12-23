@@ -236,18 +236,22 @@
             #expect(collected.contains(HKQuantityTypeIdentifier.stepCount.rawValue))
             let configs = HealthKitCumulativeTypeConfig.serverCollectable { HealthKitServerTypeGate.serverAccepts($0, defaults: old) }
             #expect(Set(configs.map(\.identifier)).isDisjoint(with: HealthKitServer144Types.cumulativeIdentifiers))
-            // The two ring minutes, resting energy (v1.47.1) and the two 1.7
-            // distances (by capability only) wait.
-            #expect(configs.count == HealthKitCumulativeTypeConfig.defaults.count - 5)
+            // The two ring minutes, resting energy (v1.47.1), the two 1.7
+            // distances (by capability only) and the two wheelchair totals
+            // (1.51.0) wait.
+            #expect(configs.count == HealthKitCumulativeTypeConfig.defaults.count - 7)
 
             let new = try Self.defaults(version: "1.44.0")
             let rings = HealthKitCumulativeTypeConfig.serverCollectable { HealthKitServerTypeGate.serverAccepts($0, defaults: new) }
-            #expect(rings.count == HealthKitCumulativeTypeConfig.defaults.count - 3)
+            #expect(rings.count == HealthKitCumulativeTypeConfig.defaults.count - 5)
             #expect(!rings.map(\.identifier).contains(HealthKitBasalEnergy.identifier))
 
             let newest = try Self.defaults(version: HealthKitBasalEnergy.minimumServerVersion)
             let all = HealthKitCumulativeTypeConfig.serverCollectable { HealthKitServerTypeGate.serverAccepts($0, defaults: newest) }
-            #expect(all.count == HealthKitCumulativeTypeConfig.defaults.count - 2, "the distances wait for their capability")
+            #expect(
+                all.count == HealthKitCumulativeTypeConfig.defaults.count - 4,
+                "the distances wait for their capability, the wheelchair totals for 1.51.0"
+            )
         }
 
         // MARK: - (d) acceptedTypes present and absent

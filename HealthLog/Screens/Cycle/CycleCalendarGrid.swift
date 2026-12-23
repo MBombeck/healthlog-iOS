@@ -27,6 +27,12 @@ struct CycleCalendarGrid: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    /// The column the week starts in: Monday as always, or from server 1.51
+    /// the account's first day of the week (``HLWeekStart``).
+    private var firstWeekday: Int {
+        HLWeekStart.observedDisplayFirstWeekday(fallback: 2)
+    }
+
     private static let columns = Array(repeating: GridItem(.flexible(), spacing: HLSpace.xs), count: 7)
 
     var body: some View {
@@ -43,7 +49,9 @@ struct CycleCalendarGrid: View {
     private var weekdayHeader: some View {
         HStack(spacing: HLSpace.xs) {
             // By position: in German two days share "D" and two "S".
-            ForEach(Array(Self.weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
+            ForEach(Array(headerSymbols.enumerated()), id: \.offset) { _, symbol in
+                // Decorative, not content: weekday letters over the grid.
+                // swiftlint:disable:next hl_tertiary_dynamic_text
                 Text(symbol)
                     .font(.hlCaption)
                     .foregroundStyle(HLText.tertiary)
@@ -96,7 +104,7 @@ struct CycleCalendarGrid: View {
 
     private var gridCells: [GridCell] {
         var cal = Calendar(identifier: .gregorian)
-        cal.firstWeekday = 2 // Monday — matches the weekday header below.
+        cal.firstWeekday = firstWeekday // Matches the weekday header above.
         let comps = cal.dateComponents([.year, .month], from: month)
         guard let first = cal.date(from: comps),
               let range = cal.range(of: .day, in: .month, for: first) else { return [] }
@@ -179,17 +187,15 @@ struct CycleCalendarGrid: View {
 
     /// In the reader's language. A bare Gregorian calendar has no
     /// locale and answered "M T W T F S S" on a German phone.
-    static var weekdaySymbols: [String] {
-        weekdaySymbols(locale: .autoupdatingCurrent)
+    private var headerSymbols: [String] {
+        Self.weekdaySymbols(locale: .autoupdatingCurrent, firstWeekday: firstWeekday)
     }
 
-    static func weekdaySymbols(locale: Locale) -> [String] {
+    static func weekdaySymbols(locale: Locale, firstWeekday: Int = 2) -> [String] {
         var cal = Calendar(identifier: .gregorian)
         cal.locale = locale
-        cal.firstWeekday = 2
-        let symbols = cal.veryShortStandaloneWeekdaySymbols
-        // Rotate so Monday leads.
-        return Array(symbols[1...] + symbols[...0])
+        // Rotate so the first day of the week leads (Monday by default).
+        return HLWeekStart.rotated(cal.veryShortStandaloneWeekdaySymbols, first: firstWeekday)
     }
 }
 
@@ -215,6 +221,11 @@ private struct CycleDayCell: View {
                     .font(.hlSubhead.monospacedDigit())
                     .foregroundStyle(isToday ? HLText.primary : HLText.secondary)
                     .fontWeight(isToday ? .bold : .regular)
+                    // #270 — the digit stays inside its 30 pt circle at
+                    // the accessibility sizes; VoiceOver reads the full date.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
             }
             .frame(width: 30, height: 30)
             markers

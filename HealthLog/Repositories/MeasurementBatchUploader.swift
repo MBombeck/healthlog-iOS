@@ -207,24 +207,18 @@ public actor MeasurementBatchUploader {
         try checkBackoff()
 
         var outcomes: [BatchUploadOutcome] = []
+        var remaining = entries[...]
 
-        for chunk in entries.chunks(of: Self.maxEntriesPerBatch) {
+        while !remaining.isEmpty {
+            // HealthLog#2174 — after a gateway timeout the chunk size stays
+            // reduced for a while, so the next page does not time out first.
+            let chunk = Array(remaining.prefix(currentChunkSize()))
+            remaining = remaining.dropFirst(chunk.count)
             try await throttle.acquire()
             try authLease?.validate()
             do {
-                let response: HealthKitBatchResponseDTO
-                do {
-                    response = try await post(chunk, requiring: authLease, asBackfill: asBackfill)
-                } catch let invalid as MeasurementBatchInvalid {
-                    // v1.39.1 named the entries it refused: they go into
-                    // the skip register, the rest goes out once more on its own.
-                    response = try await invalid.split(chunk, ownerID: authLease?.ownerUserID) { rest in
-                        try await throttle.acquire()
-                        try authLease?.validate()
-                        return try await post(rest, requiring: authLease, asBackfill: asBackfill)
-                    }
-                }
-                outcomes.append(BatchUploadOutcome(chunk: chunk, response: response))
+                let delivered = try await deliver(chunk, requiring: authLease, asBackfill: asBackfill)
+                outcomes.append(contentsOf: delivered)
                 // First success → Backoff komplett resetten.
                 resetBackoffOnSuccess()
                 // 2xx ist hier garantiert — `api.send` würde sonst geworfen haben.
@@ -244,6 +238,10 @@ public actor MeasurementBatchUploader {
                     // server is busy, nothing failed: wait as long as it
                     // says, without a step on the failure ladder.
                     noteServerBusy(retryAfter: retryAfter)
+                } else if case .idempotencyReplayInFlight? = error as? HLError {
+                    // HealthLog#2174 — the first request under this key is
+                    // still running on a slow server. Busy, not failed.
+                    noteServerBusy(retryAfter: Self.inFlightRetryWait)
                 } else {
                     noteFailure()
                 }
@@ -254,10 +252,11 @@ public actor MeasurementBatchUploader {
         return outcomes
     }
 
-    /// One `POST /api/measurements/batch` for `chunk` under a fresh idempotency
-    /// key, validated by the acceptance gate.
+    /// One `POST /api/measurements/batch` for `chunk` under `key`, validated
+    /// by the acceptance gate.
     private func post(
         _ chunk: [HealthKitBatchEntryDTO],
+        key: IdempotencyKey,
         requiring authLease: MeasurementUploadAuthenticationLease?,
         asBackfill: Bool
     ) async throws -> HealthKitBatchResponseDTO {
@@ -273,7 +272,7 @@ public actor MeasurementBatchUploader {
             "/api/measurements/batch",
             body: payload,
             encoder: encoder,
-            idempotencyKey: IdempotencyKey()
+            idempotencyKey: key
         )
         let req = APIRequest<HealthKitBatchResponseDTO>(
             method: base.method,
@@ -298,6 +297,116 @@ public actor MeasurementBatchUploader {
             policy: .deployedMeasurementRoute
         )
         return response
+    }
+
+    // MARK: - Slow server (HealthLog#2174)
+
+    /// The pause before a chunk goes out again under the same key while the
+    /// server still processes the first request (a `409` names no wait).
+    static let inFlightRetryWait: TimeInterval = 5
+    /// Sends of one key while it is in flight, the first one included.
+    static let inFlightMaxAttempts = 3
+    /// A gateway timeout halves the chunk, never below this size.
+    static let minEntriesPerBatch = 50
+    /// How long a reduced chunk size holds before a full chunk is tried again.
+    static let reducedChunkSizeLifetime: TimeInterval = 10 * 60
+
+    /// Set by a gateway timeout, cleared once a full chunk goes through.
+    private var reducedChunkSize: (size: Int, since: Date)?
+
+    func currentChunkSize() -> Int {
+        guard let reduced = reducedChunkSize else { return Self.maxEntriesPerBatch }
+        let expired = clock().timeIntervalSince(reduced.since) >= Self.reducedChunkSizeLifetime
+        return expired ? Self.maxEntriesPerBatch : reduced.size
+    }
+
+    /// One chunk until the server accepts it. A `502`/`504` that survives one
+    /// resend under the same key halves the chunk; each half goes out on its
+    /// own, under its own key, and passes the acceptance gate on its own.
+    private func deliver(
+        _ chunk: [HealthKitBatchEntryDTO],
+        requiring authLease: MeasurementUploadAuthenticationLease?,
+        asBackfill: Bool
+    ) async throws -> [BatchUploadOutcome] {
+        do {
+            let response = try await postChunk(chunk, requiring: authLease, asBackfill: asBackfill)
+            if chunk.count >= Self.maxEntriesPerBatch {
+                reducedChunkSize = nil
+            }
+            return [BatchUploadOutcome(chunk: chunk, response: response)]
+        } catch where Self.isGatewayFailure(error) && chunk.count / 2 >= Self.minEntriesPerBatch {
+            let half = (chunk.count + 1) / 2
+            reducedChunkSize = (half, clock())
+            HLLog.api.warning("MeasurementBatchUploader: gateway timeout, chunk halved")
+            var outcomes: [BatchUploadOutcome] = []
+            for part in [Array(chunk.prefix(half)), Array(chunk.dropFirst(half))] {
+                try await throttle.acquire()
+                try authLease?.validate()
+                try await outcomes.append(contentsOf: deliver(part, requiring: authLease, asBackfill: asBackfill))
+            }
+            return outcomes
+        }
+    }
+
+    /// One chunk under one fresh key, with the v1.39.1 schema split.
+    private func postChunk(
+        _ chunk: [HealthKitBatchEntryDTO],
+        requiring authLease: MeasurementUploadAuthenticationLease?,
+        asBackfill: Bool
+    ) async throws -> HealthKitBatchResponseDTO {
+        do {
+            return try await postSameKey(chunk, key: IdempotencyKey(), requiring: authLease, asBackfill: asBackfill)
+        } catch let invalid as MeasurementBatchInvalid {
+            // v1.39.1 named the entries it refused: they go into
+            // the skip register, the rest goes out once more on its own.
+            return try await invalid.split(chunk, ownerID: authLease?.ownerUserID) { rest in
+                try await throttle.acquire()
+                try authLease?.validate()
+                return try await postSameKey(rest, key: IdempotencyKey(), requiring: authLease, asBackfill: asBackfill)
+            }
+        }
+    }
+
+    /// `post` under one key: a gateway timeout is resent once, an in-flight
+    /// conflict up to ``inFlightMaxAttempts`` sends in all. Both keep the key,
+    /// so the server answers with the first request's result once it is done.
+    private func postSameKey(
+        _ chunk: [HealthKitBatchEntryDTO],
+        key: IdempotencyKey,
+        requiring authLease: MeasurementUploadAuthenticationLease?,
+        asBackfill: Bool
+    ) async throws -> HealthKitBatchResponseDTO {
+        do {
+            return try await postWaitingInFlight(chunk, key: key, requiring: authLease, asBackfill: asBackfill)
+        } catch where Self.isGatewayFailure(error) {
+            try await throttle.acquire()
+            try authLease?.validate()
+            return try await postWaitingInFlight(chunk, key: key, requiring: authLease, asBackfill: asBackfill)
+        }
+    }
+
+    private func postWaitingInFlight(
+        _ chunk: [HealthKitBatchEntryDTO],
+        key: IdempotencyKey,
+        requiring authLease: MeasurementUploadAuthenticationLease?,
+        asBackfill: Bool
+    ) async throws -> HealthKitBatchResponseDTO {
+        var attempt = 1
+        while true {
+            do {
+                return try await post(chunk, key: key, requiring: authLease, asBackfill: asBackfill)
+            } catch HLError.idempotencyReplayInFlight where attempt < Self.inFlightMaxAttempts {
+                attempt += 1
+                try await throttle.pause(Self.inFlightRetryWait)
+                try authLease?.validate()
+                try await throttle.acquire()
+            }
+        }
+    }
+
+    nonisolated static func isGatewayFailure(_ error: Error) -> Bool {
+        guard case let .server(status, _, _)? = error as? HLError else { return false }
+        return status == 502 || status == 504
     }
 
     private nonisolated static func canonical(_ value: String?) -> String {

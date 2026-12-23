@@ -56,6 +56,8 @@ struct DocumentBulkBar: View {
         .accessibilityLabel(Text("documents.bulk.delete"))
         .accessibilityIdentifier("documents.bulk.delete")
 
+        // Clears the selection, does not put a card away.
+        // swiftlint:disable:next hl_no_raw_dismiss
         HLIconButton(systemImage: "xmark", label: "documents.selection.clear") {
             store.clearSelection()
         }

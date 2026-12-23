@@ -51,7 +51,7 @@ extension SettingsHKSyncDiagnosticsScreen {
                                 if !nothingSent {
                                     Text(Self.statsSentLabel(statsUploadLog?.uploads[identifier]))
                                         .font(.hlCaption.monospacedDigit())
-                                        .foregroundStyle(HLText.tertiary)
+                                        .foregroundStyle(HLText.secondary)
                                         .multilineTextAlignment(.trailing)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -63,7 +63,7 @@ extension SettingsHKSyncDiagnosticsScreen {
                             if let serverLine {
                                 Text(verbatim: serverLine)
                                     .font(.hlCaption2)
-                                    .foregroundStyle(HLText.tertiary)
+                                    .foregroundStyle(HLText.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                         }

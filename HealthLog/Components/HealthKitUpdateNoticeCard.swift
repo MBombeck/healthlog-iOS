@@ -188,15 +188,9 @@ struct HealthKitUpdateNoticeCard: View {
     /// The ✕: per install, permanent, and deliberately its own accessibility
     /// element.
     private var dismissButton: some View {
-        Button {
+        HLDismissButton(label: "Hide") {
             HealthKitUpdateNotice.markDismissed()
-        } label: {
-            Image(systemName: "xmark")
-                .font(.hlIcon(HLIconSize.sm, weight: .semibold))
-                .foregroundStyle(HLText.tertiary)
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("Hide"))
         .accessibilityIdentifier(Self.dismissButtonIdentifier)
     }
 

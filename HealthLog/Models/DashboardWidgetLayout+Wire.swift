@@ -46,10 +46,18 @@ public extension DashboardWidgetLayout {
     /// Every other preference is left out, so the server keeps what it has
     /// (a choice made on the web in the meantime included). Never the
     /// app's own state: only the request reads it.
-    func wireBody(sending preferences: Set<Preference> = []) -> DashboardWidgetLayout {
+    ///
+    /// `sendsRowPins == false` (server 1.51, `dashboard.saved-tile-order`)
+    /// leaves `widgets[].pinned` out: that server drops it unread.
+    func wireBody(
+        sending preferences: Set<Preference> = [],
+        sendsRowPins: Bool = !ServerFeatureKeys.isOpen(.dashboardSavedTileOrder)
+    ) -> DashboardWidgetLayout {
         DashboardWidgetLayout(
             version: version,
-            widgets: widgets,
+            widgets: sendsRowPins ? widgets : widgets.map { row in
+                DashboardWidgetConfig(id: row.id, visible: row.visible, tileVisible: row.tileVisible, order: row.order)
+            },
             selectedScoreRings: preferences.contains(.selectedScoreRings) ? selectedScoreRings : nil,
             heroRingOrder: preferences.contains(.heroRingOrder) ? heroRingOrder : nil,
             enabledHeroItemKinds: preferences.contains(.enabledHeroItemKinds) ? enabledHeroItemKinds : nil,

@@ -449,8 +449,8 @@ public extension MedicationsStore {
             return SynthesizedMarkReceipt(outcome: .success, serverEventID: nil, queuedOperationID: nil)
         }
         defer { endMark(intakeId) }
-        // Clamp TAKEN to `min(scheduledAt, now)` (canonical), as above.
-        let resolvedTakenAt = status == .taken ? min(parsed.scheduledAt, now) : nil
+        // bughunt #14: the tap's moment, or on an older server the slot.
+        let resolvedTakenAt = status == .taken ? takeInstant(slot: parsed.scheduledAt, now: now) : nil
         let optimistic = MedicationIntake(
             id: intakeId,
             medicationId: parsed.medicationId,

@@ -40,6 +40,7 @@ struct SettingsDevicesScreen: View {
     @State private var showingPairingSheet = false
 
     @Environment(\.appContainer) private var appContainer
+    @Environment(\.deviceProfile) private var deviceProfile
 
     #if canImport(SpeziDevices) && canImport(SpeziDevicesUI)
         @Environment(PairedDevices.self) private var pairedDevices
@@ -49,6 +50,11 @@ struct SettingsDevicesScreen: View {
     var body: some View {
         HLPage {
             pairedCard
+            if VendorMonitorPath.isOffered(
+                readsAppleHealth: HealthKitAvailabilityPolicy(idiom: deviceProfile.idiom).offersAuthorization
+            ) {
+                vendorAppCard
+            }
         }
         .navigationTitle("Devices")
         .navigationBarTitleDisplayMode(.inline)
@@ -114,6 +120,23 @@ struct SettingsDevicesScreen: View {
             addDeviceRow
         }
         .accessibilityIdentifier("settings.devices.card")
+    }
+
+    /// #317 — every cuff whose own app writes to Apple Health already
+    /// works. One calm row; the three steps and the Apple Health link are on
+    /// the page it opens.
+    private var vendorAppCard: some View {
+        HLCard {
+            HLSettingsActionRow(
+                icon: "heart.text.square",
+                title: "devices.vendorApp.row.title",
+                subtitle: "devices.vendorApp.row.subtitle",
+                presents: .push
+            ) {
+                SettingsVendorMonitorScreen()
+            }
+            .accessibilityIdentifier("settings.devices.vendorApp")
+        }
     }
 
     private var emptyState: some View {

@@ -112,18 +112,29 @@ enum BiomarkerSeries {
     }
 
     /// The statistic cells of the detail page: Min, Ø, Max and, when there is
-    /// one, the median, in the order of the reference metric page.
-    static func statCells(stats: SeriesStats, median: Double?, unit: String) -> [HLStatCell] {
-        func format(_ value: Double) -> String {
-            HLValueFormat.number(value, fractionDigits: 0 ... 1)
+    /// one, the median, in the order of the reference metric page. Min and Max
+    /// are readings and keep every digit; mean and median keep at least three
+    /// significant digits, so suppressed TSH never reads "0". `rows` lend a
+    /// reading the figure its report printed, as on the head of the page.
+    static func statCells(
+        stats: SeriesStats,
+        median: Double?,
+        unit: String,
+        rows: [LabResultDTO] = []
+    ) -> [HLStatCell] {
+        func reading(_ value: Double) -> String {
+            RecordedNumber.text(value, printed: rows.first { $0.value == value }?.sourceValue)
+        }
+        func statistic(_ value: Double) -> String {
+            RecordedNumber.statisticText(value, fractionDigits: 1)
         }
         var cells = [
-            HLStatCell(label: String(localized: "Min"), value: format(stats.min), unit: unit),
-            HLStatCell(label: String(localized: "chart.stat.mean"), value: format(stats.mean), unit: unit),
-            HLStatCell(label: String(localized: "Max"), value: format(stats.max), unit: unit)
+            HLStatCell(label: String(localized: "Min"), value: reading(stats.min), unit: unit),
+            HLStatCell(label: String(localized: "chart.stat.mean"), value: statistic(stats.mean), unit: unit),
+            HLStatCell(label: String(localized: "Max"), value: reading(stats.max), unit: unit)
         ]
         if let median {
-            cells.append(HLStatCell(label: String(localized: "chart.stat.median"), value: format(median), unit: unit))
+            cells.append(HLStatCell(label: String(localized: "chart.stat.median"), value: statistic(median), unit: unit))
         }
         return cells
     }

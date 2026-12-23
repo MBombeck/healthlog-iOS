@@ -210,6 +210,22 @@ extension HLError {
         return code == Self.deletedInHealthLogReason || code.hasSuffix("." + Self.deletedInHealthLogReason)
     }
 
+    /// Server 1.51.0 (#218): `410` `measurement.excluded`, `reason:
+    /// "excluded"`. The person keeps this metric (or this date range of it)
+    /// out of the source's sync; final in the same way.
+    static let excludedFromSyncReason = "excluded"
+
+    var isExcludedFromSync: Bool {
+        guard case let .server(status, code?, _) = self, status == 410 else { return false }
+        return code == Self.excludedFromSyncReason || code.hasSuffix("." + Self.excludedFromSyncReason)
+    }
+
+    /// A `410` that settles the entry for good: deleted in HealthLog or kept
+    /// out of the sync.
+    var isFinalSyncRefusal: Bool {
+        isDeletedInHealthLog || isExcludedFromSync
+    }
+
     /// The code a refusal is thrown with. Unchanged, except for a `410` whose
     /// `meta.reason` says the entry was deleted in HealthLog while its
     /// `errorCode` does not end in that reason (or is missing): then the reason
@@ -217,9 +233,10 @@ extension HLError {
     /// asks, and not the spelling of one route's code.
     static func refusalCode(_ status: Int, _ meta: APIEnvelopeMeta?, fallback: String?) -> String? {
         let code = meta?.errorCode ?? fallback
-        guard status == 410, meta?.reason == deletedInHealthLogReason else { return code }
-        if let code, code.hasSuffix("." + deletedInHealthLogReason) { return code }
-        return deletedInHealthLogReason
+        guard status == 410, let reason = meta?.reason,
+              reason == deletedInHealthLogReason || reason == excludedFromSyncReason else { return code }
+        if let code, code == reason || code.hasSuffix("." + reason) { return code }
+        return reason
     }
 }
 
@@ -1528,6 +1545,15 @@ public actor APIClient: APIClientProtocol {
             throw HLError.idempotencyReplayInFlight
         }
         let envelope = try? decoder.decode(APIEnvelope<EmptyPayload>.self, from: data)
+        // HealthLog#2174 — on the measurement batch route the same in-flight
+        // conflict also arrives as a bare `409 http.conflict`, without the
+        // header. Only a `409` the server marks as a replay (`true`) keeps its
+        // plain server-error shape.
+        if response.statusCode == 409,
+           Self.isBatchConflictInFlight(response, code: envelope?.meta?.errorCode ?? envelope?.errorCode)
+        {
+            throw HLError.idempotencyReplayInFlight
+        }
         // Server 1.50 — the first `403 auth.mfa.enrollment_required` of a
         // session holds every further request (`APIClient+MfaEnrollmentHold`).
         noteMfaEnrollmentRefusal(status: response.statusCode, errorCode: envelope?.meta?.errorCode, url: response.url)
@@ -1636,6 +1662,16 @@ public actor APIClient: APIClientProtocol {
     nonisolated static func reportsIdempotentReplayInFlight(_ response: HTTPURLResponse) -> Bool {
         guard let raw = response.value(forHTTPHeaderField: idempotentReplayHeader) else { return false }
         return raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "false"
+    }
+
+    /// A `409` on `POST /api/measurements/batch` with no code or
+    /// `http.conflict`, not marked `X-Idempotent-Replay: true`: the first
+    /// request under this key is still running (HealthLog#2174).
+    nonisolated static func isBatchConflictInFlight(_ response: HTTPURLResponse, code: String?) -> Bool {
+        guard response.url?.path.hasSuffix(MeasurementBatchInvalid.routeSuffix) == true,
+              code == nil || code == "http.conflict" else { return false }
+        let replay = response.value(forHTTPHeaderField: idempotentReplayHeader)
+        return replay?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() != "true"
     }
 
     private func backoffDelay(attempt: Int) -> UInt64 {

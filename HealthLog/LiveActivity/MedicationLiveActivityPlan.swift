@@ -86,26 +86,13 @@ enum MedicationLiveActivityPlan {
             && medication.offersIntakeActions
             && isLiveActivityEnabled(medication.id)
         {
-            guard let occurrence = nextOrCurrentOccurrence(
+            guard let occurrence = openOccurrence(
                 medication: medication,
+                intakes: intakes,
                 now: now,
                 calendar: calendar
             ) else { continue }
             let fire = occurrence.at
-
-            // Inside the surface window? The overdue cutoff is per-occurrence:
-            // a dose stays surfaced until its own `graceUntil` (driven by the
-            // schedule's `reminderGraceMinutes`), not a hardcoded global grace.
-            if fire > now.addingTimeInterval(leadWindow) { continue }
-            if now > occurrence.graceUntil { continue }
-            // #191 (final): a dose already past when the medication was
-            // created is not owed; no countdown for it.
-            if !Self.isOwed(fire: fire, medication: medication) { continue }
-
-            // Already acted on for this scheduled instant?
-            if isResolved(medicationId: medication.id, scheduledFor: fire, intakes: intakes, calendar: calendar) {
-                continue
-            }
 
             let activity = DoseActivity(
                 medicationId: medication.id,
@@ -166,6 +153,54 @@ enum MedicationLiveActivityPlan {
                 }
             } else {
                 best = occurrence
+            }
+        }
+        return best
+    }
+
+    /// **bughunt #12 — the dose to surface, across every slot of an entry.**
+    /// An entry with 08:00 and 09:00 answered only its 08:00 dose: once
+    /// that was taken, skipped or past its grace, the 09:00 dose never got
+    /// an Activity. Each entry now walks its occurrences from the lookback
+    /// to the lead window and offers the earliest one that is inside its
+    /// own `graceUntil` (driven by the schedule's `reminderGraceMinutes`),
+    /// owed, and not yet taken or skipped; across entries the one nearest
+    /// to `now` wins, as in ``nextOrCurrentOccurrence(medication:now:calendar:)``.
+    static func openOccurrence(
+        medication: Medication,
+        intakes: [MedicationIntake],
+        now: Date,
+        calendar: Calendar = .current
+    ) -> MedicationRecurrenceEngine.Occurrence? {
+        let context = MedicationRecurrenceEngine.Context(
+            medication: medication,
+            timeZone: calendar.timeZone,
+            now: now
+        )
+        let horizon = now.addingTimeInterval(leadWindow)
+        var best: MedicationRecurrenceEngine.Occurrence?
+        for entry in medication.schedule.entries {
+            var after = now.addingTimeInterval(-overdueGrace - leadWindow)
+            while let occurrence = MedicationRecurrenceEngine.nextOccurrence(after: after, entry: entry, context: context),
+                  occurrence.at <= horizon
+            {
+                after = occurrence.at
+                // #191 (final): a dose already past when the medication was
+                // created is not owed; no countdown for it.
+                let resolved = isResolved(
+                    medicationId: medication.id, scheduledFor: occurrence.at, intakes: intakes, calendar: calendar
+                )
+                guard now <= occurrence.graceUntil, isOwed(fire: occurrence.at, medication: medication), !resolved else {
+                    continue
+                }
+                if let current = best {
+                    if closer(to: now, between: current.at, and: occurrence.at) == occurrence.at {
+                        best = occurrence
+                    }
+                } else {
+                    best = occurrence
+                }
+                break
             }
         }
         return best

@@ -233,6 +233,8 @@ struct InsightsMetricScreen: View {
             // P7 (v0141 parity) — pulse-only: the intraday day curve sits
             // DIRECTLY under the range chart, where the web pulse page puts it.
             intradayPulseBlock
+            // Server 1.51: the SpO2 and HRV day curve in the same place.
+            intradayVitalBlock
             // Cumulative-metric pages only: today's running total against the
             // usual day at the same hour.
             sameTimeBaselineBlock

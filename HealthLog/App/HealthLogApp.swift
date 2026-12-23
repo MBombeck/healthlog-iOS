@@ -302,6 +302,8 @@ struct HealthLogApp: App {
             .environment(container.liveHealthKitTodayStore)
             .environment(container.appRouter)
             .environment(\.appContainer, container)
+            // Server 1.51: date pickers start the week on the account's day.
+            .modifier(WeekStartCalendarModifier())
             // Der medizinische Pauschaltext lebt nur am Ack-Sheet und in
             // Einstellungen → Über diese App; keine Fläche muss ihn situativ
             // unterdrücken, daher keine Environment-Injektion.

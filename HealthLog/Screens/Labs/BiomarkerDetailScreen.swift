@@ -130,6 +130,7 @@ struct BiomarkerDetailScreen: View {
                     switch sheet {
                     case .editor: BiomarkerEditorSheet(store: store, existing: marker)
                     case .aliases: BiomarkerAliasesSheet(store: store, marker: marker)
+                    case .units: BiomarkerUnitsSheet(store: store, marker: marker)
                     case .merge: BiomarkerMergeSheet(store: store, target: marker)
                     }
                 }
@@ -281,7 +282,8 @@ struct BiomarkerDetailScreen: View {
             HLStatGrid(cells: BiomarkerSeries.statCells(
                 stats: stats,
                 median: BiomarkerSeries.median(for: windowedRows),
-                unit: LabUnit.suffix(unit) ?? ""
+                unit: LabUnit.suffix(unit) ?? "",
+                rows: windowedRows
             ))
         }
     }
@@ -369,6 +371,7 @@ struct BiomarkerHistoryScreen: View {
 enum BiomarkerSheet: String, Identifiable {
     case editor
     case aliases
+    case units
     case merge
 
     var id: String {
@@ -395,11 +398,19 @@ extension BiomarkerDetailScreen {
         var items: [HLTabHeaderAction] = [.info(info(marker: marker, analyte: analyte), identifier: "biomarker.detail.info")]
         guard let marker else { return items }
         let merges = ServerFeatureMirror.shared.current?.biomarkerMerge == true
-        if merges || onDelete != nil {
+        // Server 1.51 (#221): only where the server sends `units`.
+        let editsUnits = BiomarkerUnitFactor.editable(on: marker)
+        if merges || editsUnits || onDelete != nil {
             items.append(.more(identifier: "biomarker.detail.gear") {
                 Button("biomarker.detail.editRange") { sheet.wrappedValue = .editor }
                 if merges {
                     Button("labs.aliases.edit") { sheet.wrappedValue = .aliases }
+                }
+                if editsUnits {
+                    Button("labs.units.edit") { sheet.wrappedValue = .units }
+                        .accessibilityIdentifier("labs.units.edit")
+                }
+                if merges {
                     Button("labs.merge.open") { sheet.wrappedValue = .merge }
                 }
                 if let onDelete {
@@ -441,6 +452,12 @@ extension BiomarkerDetailScreen {
             sections.append(HLInfoContent.Section(
                 title: String(localized: "biomarker.detail.info.aliases"),
                 paragraphs: [String(localized: "labs.biomarker.aliases \(aliases.formatted(.list(type: .and)))")]
+            ))
+        }
+        if let marker, !BiomarkerUnitFactor.offered(for: marker).isEmpty {
+            sections.append(HLInfoContent.Section(
+                title: String(localized: "labs.units.title"),
+                paragraphs: BiomarkerUnitFactor.offered(for: marker).map { $0.line(markerUnit: marker.unit) }
             ))
         }
         let name = marker?.name ?? analyte

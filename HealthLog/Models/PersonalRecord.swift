@@ -126,7 +126,7 @@ public enum TimeBucket: String, CaseIterable, Identifiable, Sendable {
     public static func classify(
         achievedAt: Date,
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = HLWeekStart.bucketCalendar()
     ) -> TimeBucket {
         if calendar.isDate(achievedAt, equalTo: now, toGranularity: .weekOfYear) {
             return .week
