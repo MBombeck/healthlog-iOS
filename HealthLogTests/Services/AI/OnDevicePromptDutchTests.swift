@@ -44,9 +44,10 @@ struct OnDevicePromptDutchTests {
             MoodTagExtractionPrompt.instructionText(for:),
             MedicationExtractionPrompt.instructionText(for:)
         ]
-        // A language without its own safety rows (`zh-Hans` while it is
-        // pending) borrows the English text and never reaches a builder.
-        let languages = AppLanguage.allCases.filter(OnDeviceLanguageGate.safetyCovers)
+        // A language whose prompt copy is not written yet (`zh-Hans` while its
+        // rows land first) borrows the English text and never reaches a
+        // builder, so the gate, not the row list, decides who is compared.
+        let languages = AppLanguage.allCases.filter { OnDeviceLanguageGate.allows($0, modelSupports: true) }
         for builder in builders {
             let texts = Set(languages.map(builder))
             #expect(texts.count == languages.count)

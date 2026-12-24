@@ -65,6 +65,7 @@ public actor MDRSafetyFilter {
     /// (one-shot, no user echo) didn't have.
     private static let patterns: [Pattern] =
         basePatterns + dutchPatterns + koreanPatterns + spanishPatterns + russianPatterns
+            + chinesePatterns
 
     private static let basePatterns: [Pattern] = // swiftlint:disable force_try
         [
@@ -399,12 +400,11 @@ public actor MDRSafetyFilter {
     /// every on-device feature off for a language whose list is empty.
     /// ``containsForbiddenPattern(in:)`` still runs ALL rows on every text.
     ///
-    /// `zh-Hans` is the first language that ships before its rows exist: it is
-    /// `pending` (scripts/l10n/languages.json) and answers nothing, so
-    /// ``OnDeviceLanguageGate/safetyCovers(_:)`` is false and every on-device
-    /// feature reports "not available" under a Chinese interface instead of
-    /// running on German or English rows. The Chinese rows are their own
-    /// change, reviewed on their own.
+    /// `zh-Hans` brings its rows before its Chinese prompt copy. The output
+    /// filter protects the external providers, so it uses them already; the
+    /// on-device path stays off until the prompts are written, which
+    /// ``OnDeviceLanguageGate/safetyCovers(_:)`` enforces through
+    /// ``AppLanguage/onDevicePromptCopyReady``.
     static func rows(for language: AppLanguage) -> [Pattern] {
         switch language {
         case .de, .en: basePatterns
@@ -412,7 +412,7 @@ public actor MDRSafetyFilter {
         case .ko: koreanPatterns
         case .es: spanishPatterns
         case .ru: russianPatterns
-        case .zhHans: []
+        case .zhHans: chinesePatterns
         }
     }
 

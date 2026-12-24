@@ -18,8 +18,8 @@ extension AppLanguage {
     /// nothing, so ``OnDeviceLanguageGate`` keeps every on-device path closed
     /// for it and no builder here is ever called with Chinese. Passing `zh`
     /// is therefore optional for now and falls back to the English copy; the
-    /// Chinese prompts land with the safety rows, and that change removes the
-    /// default so the compiler names every one of the 53 call sites.
+    /// Chinese prompts land in their own change, which removes the default so
+    /// the compiler names every one of the 53 call sites.
     func pick<Value>(de: Value, en: Value, nl: Value, ko: Value, es: Value, ru: Value, zh: Value? = nil) -> Value {
         switch self {
         case .de: de
