@@ -47,6 +47,11 @@ public extension ReportLocale {
     /// so the app asks for English instead.
     static let russianExportMinimumServerVersion = "1.47.0"
 
+    /// The first server that takes `zh-CN` there: Chinese joined `locales` in
+    /// server 1.50.0 (#47). The tag is `zh-CN`, not the bundle's `zh-Hans`,
+    /// because the export schema is a strict enum.
+    static let chineseExportMinimumServerVersion = "1.50.0"
+
     /// The `locale` for the server-rendered report. German and English always;
     /// Dutch only from ``dutchExportMinimumServerVersion``, Korean only from
     /// ``koreanExportMinimumServerVersion`` and Spanish only from
@@ -54,11 +59,10 @@ public extension ReportLocale {
     /// unknown reader gets everywhere else.
     ///
     /// Chinese is `zh-CN` on the server, never the bundle tag `zh-Hans`: the
-    /// export schema is a strict enum and answers 422 to the tag. No server
-    /// version is known to take `zh-CN` yet, so the caller leaves
-    /// `serverAcceptsChinese` false and the server report stays English while
-    /// the on-device report already prints Chinese; the flag flips once the
-    /// server ships the locale.
+    /// export schema is a strict enum and answers 422 to the tag. An older
+    /// server keeps the English server report while the on-device report
+    /// already prints Chinese; the picker offers the language only once its
+    /// table is in the bundle (``offered``).
     func exportServerCode(
         serverAcceptsDutch: Bool,
         serverAcceptsKorean: Bool = false,
@@ -81,7 +85,8 @@ public extension ReportLocale {
             serverAcceptsDutch: KnownServerVersion.isAtLeast(Self.dutchExportMinimumServerVersion, defaults: defaults),
             serverAcceptsKorean: KnownServerVersion.isAtLeast(Self.koreanExportMinimumServerVersion, defaults: defaults),
             serverAcceptsSpanish: KnownServerVersion.isAtLeast(Self.spanishExportMinimumServerVersion, defaults: defaults),
-            serverAcceptsRussian: KnownServerVersion.isAtLeast(Self.russianExportMinimumServerVersion, defaults: defaults)
+            serverAcceptsRussian: KnownServerVersion.isAtLeast(Self.russianExportMinimumServerVersion, defaults: defaults),
+            serverAcceptsChinese: KnownServerVersion.isAtLeast(Self.chineseExportMinimumServerVersion, defaults: defaults)
         )
     }
 
