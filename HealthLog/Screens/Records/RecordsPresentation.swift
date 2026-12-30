@@ -99,91 +99,35 @@ enum RecordsRowContent {
 
 /// Shared date helpers for the records editor onset pickers.
 enum RecordsDateFormat {
-    /// The valid onset range the server accepts: 1900-01-01 … today. Clamping
-    /// the `DatePicker` to this range avoids a round-trip `422 allergy.invalid`
-    /// (the server rejects future / pre-1900 days — INV-B caveat). Computed on
-    /// every read: a range fixed at launch shut out the new day after midnight.
-    static var onsetRange: ClosedRange<Date> {
-        var comps = DateComponents()
-        comps.year = 1900
-        comps.month = 1
-        comps.day = 1
-        comps.timeZone = TimeZone(identifier: "UTC")
-        let lower = Calendar(identifier: .gregorian).date(from: comps) ?? Date(timeIntervalSince1970: 0)
-        return lower ... Date.now
-    }
-
     /// The onset as it goes on the wire. With `records.date-only-input`
     /// (server 1.50.0) the picked day's `YYYY-MM-DD`, unclamped: the server
-    /// allows today in the profile's zone. Without it ``onsetInstant(forDay:calendar:now:)``.
+    /// allows today in the profile's zone. Without it ``onsetInstant(for:now:)``.
     static func onsetWireValue(
-        forDay day: Date,
+        for day: CalendarDay,
         dateOnly: Bool = DateOnlyInput.isOpen(),
-        calendar: Calendar = .current,
         now: Date = .now
     ) -> String {
-        dateOnly
-            ? CalendarDate.key(forPicked: day, calendar: calendar)
-            : onsetInstant(forDay: day, calendar: calendar, now: now)
+        dateOnly ? day.key : onsetInstant(for: day, now: now)
     }
 
-    /// Encode a user-picked onset DAY as a stable, day-anchored ISO-8601
-    /// instant: **noon UTC** of the picked calendar day (read in the user's local
-    /// calendar). The onset is a DATE, not a moment; encoding local-midnight via a
-    /// UTC formatter (the old path) rolled the stored day BACK one calendar day for
-    /// users west of UTC (and forward for users far east), silently smearing a
-    /// clinical onset date. Anchoring at noon UTC keeps the date identical in every
-    /// timezone.
+    /// The onset day as **noon UTC** of that day, the instant whose date is the
+    /// same in every zone; local midnight was the day before west of UTC.
     ///
     /// The server does not clamp: it refuses an instant more than five
     /// minutes ahead (`validateEntryInstant`), so noon UTC of today failed
     /// every morning before 13:05 in Berlin winter time. The instant is
     /// therefore never later than `now`.
-    static func onsetInstant(forDay day: Date, calendar: Calendar = .current, now: Date = .now) -> String {
-        let comps = calendar.dateComponents([.year, .month, .day], from: day)
-        var utc = DateComponents()
-        utc.year = comps.year
-        utc.month = comps.month
-        utc.day = comps.day
-        utc.hour = 12
-        var gregorianUTC = Calendar(identifier: .gregorian)
-        gregorianUTC.timeZone = TimeZone(identifier: "UTC") ?? .gmt
-        let anchored = min(gregorianUTC.date(from: utc) ?? day, now)
+    static func onsetInstant(for day: CalendarDay, now: Date = .now) -> String {
         let formatter = ISO8601DateFormatter()
-        formatter.timeZone = TimeZone(identifier: "UTC") ?? .gmt
-        return formatter.string(from: anchored)
-    }
-
-    /// The day the onset picker shows for a stored onset: the calendar date
-    /// the stored instant stands for (``CalendarDate``), as noon in the
-    /// picker's zone. Handing the picker the raw instant showed the next day
-    /// from UTC+12 on (noon UTC is 01:00 there), and an untouched save wrote
-    /// that day back.
-    static func pickerDay(forStoredOnset raw: String, calendar: Calendar = .current) -> Date? {
-        CalendarDate.localDay(raw, calendar: calendar)
-    }
-
-    /// Whether a stored onset ISO instant and a locally-picked day represent the
-    /// SAME calendar day — so the editor can skip re-emitting an untouched onset.
-    /// The stored instant is read in UTC (matching how ``onsetInstant`` anchors it),
-    /// the picked day in the local calendar.
-    /// A bare `YYYY-MM-DD` (what a 1.50 server may echo) reads as written.
-    static func isSameOnsetDay(storedInstant raw: String, asPickedDay day: Date, calendar: Calendar = .current) -> Bool {
-        guard let storedDay = CalendarDate.components(raw) else { return false }
-        let pickedDay = calendar.dateComponents([.year, .month, .day], from: day)
-        return storedDay.year == pickedDay.year
-            && storedDay.month == pickedDay.month
-            && storedDay.day == pickedDay.day
+        formatter.timeZone = .gmt
+        return formatter.string(from: min(day.anchor.addingTimeInterval(12 * 3600), now))
     }
 
     /// Medium date (e.g. "Jun 10, 2026") from an ISO-8601 instant. Falls back to
     /// the raw string if unparseable. Routes through ``HLDateFormat`` so the field
     /// order honours the user's date-format preference.
     static func mediumDate(_ raw: String) -> String {
-        if let date = ISO8601DateFormatter.fractional.date(from: raw) {
-            return HLDateFormat.date(date, style: .abbreviated)
-        }
-        if let date = ISO8601DateFormatter.plain.date(from: raw) {
+        if let date = WireDate.instant(raw) {
             return HLDateFormat.date(date, style: .abbreviated)
         }
         return raw

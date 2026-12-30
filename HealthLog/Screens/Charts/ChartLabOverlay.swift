@@ -119,8 +119,8 @@ struct ChartLabOverlay: View {
         .accessibilityIdentifier("insights.labOverlay.chart")
     }
 
-    /// Every chart with axes has the regular height.
-    static let chartHeight: CGFloat = HLChartStyle.heightRegular
+    /// A chart beside the main chart: the side chart role.
+    static let chartHeight: CGFloat = HLChartStyle.height(.side)
 
     /// One point as drawn: the reading and where on the day axis it sits.
     struct Plotted: Identifiable, Equatable {
@@ -139,7 +139,7 @@ extension ChartLabOverlay {
     /// The readings on the day axis, oldest first. Readings that share a day
     /// stay apart: three hours between neighbours, centred on midday. A point
     /// whose day the build cannot read is left out rather than guessed.
-    nonisolated static func plotted(_ points: [TimelineLabPoint], calendar: Calendar = .current) -> [Plotted] {
+    nonisolated static func plotted(_ points: [TimelineLabPoint], calendar: Calendar = .person) -> [Plotted] {
         var byDay: [String: [TimelineLabPoint]] = [:]
         var order: [String] = []
         for point in points {

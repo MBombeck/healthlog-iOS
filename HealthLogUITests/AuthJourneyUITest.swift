@@ -314,7 +314,7 @@ final class AuthJourneyUITest: XCTestCase {
     /// `AuthenticatedShell.tabDescriptors`, which is itself the declared
     /// "snapshot contract" for the bar.
     @MainActor
-    private func tabBarButton(_ app: XCUIApplication, symbol: String) -> XCUIElement {
+    func tabBarButton(_ app: XCUIApplication, symbol: String) -> XCUIElement {
         ShellNavigator.barButton(symbol: symbol, in: app)
     }
 
@@ -483,48 +483,6 @@ final class AuthJourneyUITest: XCTestCase {
         XCTAssertTrue(app.buttons["deleteAccount.continueButton"].exists)
     }
 
-    @MainActor
-    func testLogoutReturnsToOnboarding() {
-        let app = XCUIApplication()
-        app.launchArguments += [
-            "-uitest-hermetic",
-            "-uitest-ack-disclaimer",
-            "-uitest-disable-biometric-lock"
-        ]
-        app.launch()
-
-        let dashboardAppeared = app.staticTexts["dashboard.greeting"].waitForExistence(timeout: 30)
-        if !dashboardAppeared { attachFailureDiagnostics(app: app, label: "logout-dashboard-missing") }
-        XCTAssertTrue(dashboardAppeared, "Hermetic boot did not reach the Dashboard")
-
-        // More tab → gear → Account → Sign out.
-        let moreTab = tabBarButton(app, symbol: "ellipsis")
-        let moreTabAppeared = moreTab.waitForExistence(timeout: 15)
-        if !moreTabAppeared { attachFailureDiagnostics(app: app, label: "logout-more-tab-missing") }
-        XCTAssertTrue(moreTabAppeared, "More tab missing")
-        AdaptiveShell.open(.more, in: app, button: moreTab, until: app.buttons["more.toolbar.gear"])
-
-        let gear = app.buttons["more.toolbar.gear"]
-        XCTAssertTrue(gear.waitForExistence(timeout: 15), "Settings gear missing on More")
-        gear.tap()
-
-        let accountRow = anyElement(app, "settings.hub.account")
-        XCTAssertTrue(accountRow.waitForExistence(timeout: 15), "Account row missing in Settings")
-        accountRow.tap()
-
-        let signOut = anyElement(app, "more.row.sign_out")
-        XCTAssertTrue(signOut.waitForExistence(timeout: 15), "Sign-out row missing on the Account screen")
-        signOut.tap()
-
-        answerLogoutConfirmation(app)
-
-        // Logout drops the session → RootView swaps back to onboarding.
-        let welcome = app.buttons["onboarding.welcome.cta"]
-        let welcomeAppeared = welcome.waitForExistence(timeout: 25)
-        if !welcomeAppeared { attachLogoutState(app) }
-        XCTAssertTrue(welcomeAppeared, "Logout should return to the onboarding welcome screen")
-    }
-
     /// A sign-out is a two-step interaction now, and the first step
     /// is the product working rather than an obstacle.
     ///
@@ -545,7 +503,7 @@ final class AuthJourneyUITest: XCTestCase {
     /// 08-09's own `testLogoutConfirmationPreservesSessionOnCancel` and is not
     /// duplicated here.
     @MainActor
-    private func answerLogoutConfirmation(_ app: XCUIApplication) {
+    func answerLogoutConfirmation(_ app: XCUIApplication) {
         // D-17-09-A. 17-08 made the sheet substrate unreachable here, so this
         // waited the full 15 s before falling through. Order swapped, not
         // tolerance: both substrates stay answerable, the wait is spent on the
@@ -595,7 +553,7 @@ final class AuthJourneyUITest: XCTestCase {
     /// rows and destructive `Button`s in a `List` don't always surface as
     /// `.buttons`, so match on `.any`.
     @MainActor
-    private func anyElement(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+    func anyElement(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 }

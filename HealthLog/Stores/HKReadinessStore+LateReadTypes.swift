@@ -9,6 +9,23 @@ import Foundation
 /// does not grow; it reads the store's `healthKit`, `defaults` and
 /// `currentUserID`, which are internal for that reason.
 public extension HKReadinessStore {
+    /// The read types that joined after the first sheet of an installation in
+    /// the field, by identifier: everything ``lateReadTypes()`` can hold that
+    /// is also in the default read set.
+    internal nonisolated static let lateReadIdentifiers: Set<String> = Set(
+        [HeartRateVariabilityRMSSD.identifier, waistIdentifier, ecgIdentifier, HealthKitServer144Types.stateOfMindRuntimeIdentifier]
+            + HealthKitBasalEnergy.announcedLateReadIdentifiers + AppleHealthIngestTypes.allIdentifiers
+            + HealthKitWorkoutDistanceTypes.identifiers
+    )
+
+    /// The same for the types written to Apple Health.
+    internal nonisolated static let lateShareIdentifiers: Set<String> = [
+        waistIdentifier, HealthKitServer144Types.stateOfMindRuntimeIdentifier
+    ]
+
+    internal nonisolated static let waistIdentifier = "HKQuantityTypeIdentifierWaistCircumference"
+    internal nonisolated static let ecgIdentifier = "HKDataTypeIdentifierElectrocardiogram"
+
     /// One-shot per-user flag: has the RMSSD read request run?
     nonisolated static let rmssdReadRequestedKeyPrefix = "hl.healthkit.rmssdReadRequested."
 
@@ -189,7 +206,8 @@ public extension HKReadinessStore {
                 )
             }
                 // The feature types an installation from before the one
-                // sheet may still owe an answer for (nutrients, cycle).
+                // sheet may still owe an answer for (ECG, mood, waist for
+                // writing, workout distances, nutrients, cycle).
                 + featureLateReadTypes()
         }
 
@@ -265,7 +283,9 @@ public extension HKReadinessStore {
                 for entry in ask {
                     defaults.set(true, forKey: entry.flag)
                 }
-                await featureGates?.afterCollectedRequest()
+                // The answer moves the write statuses the settings show.
+                await refresh()
+                await featureGates?.afterCollectedRequest(Set(ask.map(\.type.identifier)))
                 // A count only: no type name, no user.
                 // swiftlint:disable:next hllog_public_privacy_interpolation
                 HLLog.healthKit.info("late read request ran for \(ask.count, privacy: .public) type(s) (returning user)")

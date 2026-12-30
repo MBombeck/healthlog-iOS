@@ -3,7 +3,8 @@ import SwiftUI
 /// **The one (i) per screen.**
 ///
 /// Sits once in the screen's header or toolbar and opens ``HLInfoSheet`` with
-/// everything the cards do not say themselves (the 1.4 design
+/// everything the cards do not say themselves, as a popover at the button in
+/// a regular window (the 1.4 design
 /// notes). It only reveals information and never navigates
 /// elsewhere (HIG, Lists and tables). Inside a sheet's own stack
 /// (``SwiftUI/View/hlSheetStack()``) it pushes the page instead of stacking a
@@ -41,7 +42,7 @@ struct HLInfoButton: View {
                 }
                 .modifier(InfoButtonTraits(content: content, style: style, identifier: accessibilityIdentifier))
                 .hlZoomSource(accessibilityIdentifier, in: zoom)
-                .sheet(isPresented: $isPresented) {
+                .hlAnchored(isPresented: $isPresented) {
                     HLInfoSheet(content: content)
                         .hlZoomTransition(from: accessibilityIdentifier, in: zoom)
                 }

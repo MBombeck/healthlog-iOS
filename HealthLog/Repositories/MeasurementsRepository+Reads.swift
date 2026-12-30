@@ -183,13 +183,13 @@ public extension MeasurementsRepository {
     /// detail screen reads `/api/measurements/series` and the two disagree.
     ///
     /// Internally calls `recent(kind:, limit: 400)` (the same path the chart
-    /// detail uses for `sourceCountsForRange`), then `MetricDataState.derive`
+    /// detail uses for `recentInRange`), then `MetricDataState.derive`
     /// to bucket the result into `.empty(.noData) / .empty(.outsideRange) /
     /// .empty(.sourceFiltered) / .ready`.
     ///
     /// `range` is expressed in days back from `now` — `30` matches the chart
     /// detail's `.month` default. `sourceFilter` mirrors the same enum the
-    /// chart-detail SourcesChipStrip applies; `nil` = all sources.
+    /// chart-detail source filter applies; `nil` = all sources.
     ///
     /// **Note (F1 perf):** Single-kind convenience. For multi-kind fan-out
     /// (e.g. dashboard tile-grid), prefer `recentAll(limit:)` + per-kind
@@ -285,9 +285,9 @@ public extension MeasurementsRepository {
                 decoding: MeasurementSeries.self,
                 forceRevalidate: forceRevalidate,
                 fetch: { try await self.fetchSeriesDirect(kind: kind, days: cappedDays) }
-            )
+            ).onDeviceDays()
         }
-        return try await fetchSeriesDirect(kind: kind, days: cappedDays)
+        return try await fetchSeriesDirect(kind: kind, days: cappedDays).onDeviceDays()
     }
 
     private func fetchSeriesDirect(kind: MetricKind, days: Int) async throws -> MeasurementSeries {

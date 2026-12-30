@@ -1,0 +1,19 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "plateau": {
+        "medicationId": "cmy1e4hs00005onzkv1246acz",
+        "drug": "Trulicity",
+        "doseValue": 7.5,
+        "doseUnit": "mg",
+        "doseSince": "2026-11-20",
+        "daysOnDose": 34,
+        "weightDeltaKg": -0.2,
+        "readingsCount": 9
+      },
+      "windowDays": 21
+    },
+    "error": null
+  }
+}

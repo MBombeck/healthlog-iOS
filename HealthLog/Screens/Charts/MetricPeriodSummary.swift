@@ -68,7 +68,7 @@ extension MetricPeriodSummary.Model {
 
     /// "17. Okt. bis 17. Nov.": day and short month, the year only when the
     /// period does not end in the current year or spans two.
-    static func period(_ domain: ClosedRange<Date>, calendar: Calendar = .current, now: Date = .now) -> String {
+    static func period(_ domain: ClosedRange<Date>, calendar: Calendar = .person, now: Date = .now) -> String {
         let sameYear = calendar.component(.year, from: domain.lowerBound) == calendar.component(.year, from: domain.upperBound)
             && calendar.component(.year, from: domain.upperBound) == calendar.component(.year, from: now)
         let style: Date.FormatStyle = sameYear

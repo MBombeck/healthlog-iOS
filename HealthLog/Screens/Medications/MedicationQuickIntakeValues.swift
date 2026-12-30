@@ -22,9 +22,11 @@ struct IntakeOption: Hashable, Identifiable {
     }
 
     /// `"HH:mm"` rendering for the scheduled-time column on the chooser
-    /// + confirm screen. Honours the user's time-format preference.
+    /// + confirm screen. Honours the user's time-format preference. Last
+    /// evening's dose says its day.
     var scheduledTimeString: String {
-        HLTimeFormat.time(intake.scheduledAt)
+        Calendar.person.isDateInToday(intake.scheduledAt)
+            ? HLTimeFormat.time(intake.scheduledAt) : MedicationCard.relativeDateTime(intake.scheduledAt)
     }
 
     static func == (lhs: IntakeOption, rhs: IntakeOption) -> Bool {
@@ -68,7 +70,7 @@ struct MedicationQuickIntakeOptions: Equatable {
         medications: [Medication],
         intakes: [MedicationIntake],
         now: Date,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .person
     ) -> MedicationQuickIntakeOptions {
         let calendar = MedicationDueRule.calendar(timeZone: timeZone)
         let pending = intakes

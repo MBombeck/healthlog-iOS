@@ -619,8 +619,10 @@
 
             let login = Task { await fixture.store.login(email: "replacement@example.invalid", password: "replacement-entry") }
             try await waitUntilStarted(heldRevoke)
-            try await Task.sleep(for: .milliseconds(250))
-            #expect(!trace.snapshot.contains("/api/auth/login"), "the sign-in went out while the revoke was unanswered")
+            #expect(
+                await stays(for: .milliseconds(250)) { !trace.snapshot.contains("/api/auth/login") },
+                "the sign-in went out while the revoke was unanswered"
+            )
 
             heldRevoke.release()
             await login.value

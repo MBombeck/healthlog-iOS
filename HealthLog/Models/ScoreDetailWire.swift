@@ -58,6 +58,8 @@ public struct ScoreDetail: Decodable, Sendable, Equatable {
         public let usual: Double?
         /// The web path of the part's own page; the app maps it to its screen.
         public let valuesRoute: String?
+        /// The part's name in the answer's language (server 1.51).
+        public let label: String?
 
         public var id: String {
             key
@@ -69,7 +71,8 @@ public struct ScoreDetail: Decodable, Sendable, Equatable {
             weight: Double? = nil,
             observed: Observed? = nil,
             usual: Double? = nil,
-            valuesRoute: String? = nil
+            valuesRoute: String? = nil,
+            label: String? = nil
         ) {
             self.key = key
             self.value = value
@@ -77,9 +80,10 @@ public struct ScoreDetail: Decodable, Sendable, Equatable {
             self.observed = observed
             self.usual = usual
             self.valuesRoute = valuesRoute
+            self.label = label
         }
 
-        private enum CodingKeys: String, CodingKey { case key, value, weight, observed, usual, valuesRoute }
+        private enum CodingKeys: String, CodingKey { case key, value, weight, observed, usual, valuesRoute, label }
         private struct Usual: Decodable { let value: Double? }
 
         public init(from decoder: Decoder) throws {
@@ -90,6 +94,7 @@ public struct ScoreDetail: Decodable, Sendable, Equatable {
             observed = try? c?.decodeIfPresent(Observed.self, forKey: .observed)
             usual = (try? c?.decodeIfPresent(Usual.self, forKey: .usual))?.value
             valuesRoute = try? c?.decodeIfPresent(String.self, forKey: .valuesRoute)
+            label = try? c?.decodeIfPresent(String.self, forKey: .label)
         }
     }
 
@@ -227,20 +232,24 @@ public struct ScoreMethod: Decodable, Sendable, Equatable {
         /// The base weight, 0 to 1; `nil` where the parts are not weighted.
         public let weight: Double?
         public let window: Window?
+        /// The input's name in the answer's language (server 1.51).
+        public let label: String?
 
-        public init(key: String, weight: Double? = nil, window: Window? = nil) {
+        public init(key: String, weight: Double? = nil, window: Window? = nil, label: String? = nil) {
             self.key = key
             self.weight = weight
             self.window = window
+            self.label = label
         }
 
-        private enum CodingKeys: String, CodingKey { case key, weight, window }
+        private enum CodingKeys: String, CodingKey { case key, weight, window, label }
 
         public init(from decoder: Decoder) throws {
             let c = try? decoder.container(keyedBy: CodingKeys.self)
             key = (try? c?.decodeIfPresent(String.self, forKey: .key)) ?? ""
             weight = try? c?.decodeIfPresent(Double.self, forKey: .weight)
             window = try? c?.decodeIfPresent(Window.self, forKey: .window)
+            label = try? c?.decodeIfPresent(String.self, forKey: .label)
         }
     }
 

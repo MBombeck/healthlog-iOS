@@ -41,8 +41,8 @@ struct CadenceSubControls: Equatable, Hashable {
     var dayOfMonth: Int
     /// Multi-month interval (1…12) for `everyNMonths`.
     var intervalMonths: Int
-    /// Anchor date whose month + day drive `yearly`.
-    var yearlyDate: Date
+    /// The day whose month and day drive `yearly`.
+    var yearlyDay: CalendarDay
     /// Rolling interval in days (1…365) for `rolling`.
     var rollingDays: Int
     /// Cyclic ON-week count (1…52) for `cyclic`. Named for the wire key the
@@ -68,7 +68,7 @@ struct CadenceSubControls: Equatable, Hashable {
             intervalWeeks: 2,
             dayOfMonth: 1,
             intervalMonths: 3,
-            yearlyDate: now,
+            yearlyDay: CalendarDay(of: now),
             rollingDays: 7,
             cyclicOnWeeks: 3,
             cyclicOffWeeks: 1

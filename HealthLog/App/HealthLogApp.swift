@@ -52,6 +52,7 @@ struct HealthLogApp: App {
         #if canImport(UIKit)
             IntentMedicationNamePrivacy.isDeviceLocked = { !UIApplication.shared.isProtectedDataAvailable }
         #endif
+        FeatureTips.configure()
         // The ordered launch prologue. Everything that must happen
         // before the first `AppEnvironment.resolve` of the process lives in
         // `LaunchPrologue.run`, in one place, and returns the order it ran in
@@ -89,17 +90,17 @@ struct HealthLogApp: App {
             resolveEnvironment: { AppEnvironment.resolve(keychain: $0) }
         )
         let env = prologue.environment
-        // 25-01 (decision E-2026-08-28) — the update-notice arming decision,
-        // taken exactly once per install from the prologue's own ledger.
-        // `.freshInstall` disarms the card forever (a fresh install runs
-        // onboarding and must never see it, even when onboarding is skipped);
-        // the two pre-existing outcomes arm it. Recorded here, in the same
-        // init that ran the guard, so a fresh install's very first launch
-        // writes its disarm before any UI exists.
-        HealthKitUpdateNotice.recordLaunch(outcome: prologue.freshInstall)
+        // #316 — before anyone can sign in: whose monitor readings wait here.
+        if !DemoMode.isActive {
+            RetiredCuffOwner.bindAtLaunch(directory: .documentsDirectory, defaults: .standard, keychain: keychain)
+        }
         // H3 (1.7) — before any importer reads an anchor: anchors a restore
         // carried over from another device are dropped, never resumed from.
-        HealthKitAnchorDeviceBinding.reconcile(defaults: UserDefaults.standard, keychain: keychain)
+        if case .foreignAnchorsDropped = HealthKitAnchorDeviceBinding.reconcile(defaults: .standard, keychain: keychain) {
+            // Day totals another device sent; its days are not emptied here.
+            HealthKitDailyStatsCache.discardStoreOfAnotherDevice()
+            CycleSampleDayStore.standard.removeAll()
+        }
 
         #if canImport(AuthenticationServices) && canImport(UIKit)
             let passkey: PasskeyServiceProtocol = PasskeyService()
@@ -173,9 +174,15 @@ struct HealthLogApp: App {
             // bootstrap awaits this before it asks the outbox to open; a
             // background write does not wait for it at all.
             .hlEmitFirstFrame(FirstFrameSignal.shared)
+        #if DEBUG
+            // Pictures of the open Duo: where the fold lies (#351).
+            .background { FoldProbe() }
+        #endif
             // Date pickers stack their label at the
             // accessibility sizes, app-wide (sheets inherit it).
             .datePickerStyle(HLAdaptiveDatePickerStyle())
+            // A date SwiftUI words itself is in the person's zone too.
+            .environment(\.timeZone, .person)
             .environment(container.authStore)
             // Capability surface (auth + reachability).
             .environment(container.backendAvailability)
@@ -215,16 +222,10 @@ struct HealthLogApp: App {
             // second-factor enrolment gate (the latter read by `RootView`).
             .environment(container.sessionsStore)
             .environment(container.mfaEnrollmentGateStore)
-            .environment(container.withingsIntegrationStore)
+            // Every source the server fetches from (#286).
+            .environment(container.connectionStores)
             // WHOOP integration store.
             .environment(container.whoopIntegrationStore)
-            // v1.18.7 web-parity (❌-7) — Oura / Polar / Fitbit / Nightscout.
-            .environment(container.ouraIntegrationStore)
-            .environment(container.polarIntegrationStore)
-            .environment(container.fitbitIntegrationStore)
-            // v1.28.11 — Strava workout/activity connector.
-            .environment(container.stravaIntegrationStore)
-            .environment(container.nightscoutIntegrationStore)
             // Self-hosted avatar store (display + upload).
             .environment(container.avatarStore)
             .environment(container.hkReadinessStore)
@@ -368,6 +369,8 @@ struct HealthLogApp: App {
                 // exists once the user opens the export/import surface, which
                 // is exactly the user whose crashed import left the residue.
                 async let sweptImportTemps = AppContainer.sweepAppleHealthImportTemps()
+                // The process may have started before the first unlock.
+                await container.resolveSealedEnvironment()
                 await container.authStore.bootstrap()
                 _ = await sweptImportTemps
                 // Once auth state is resolved, warm the SWR
@@ -424,12 +427,6 @@ struct HealthLogApp: App {
                 // flag so walkthrough tests exercise a true first login on a
                 // reused simulator.
                 UserDefaults.standard.removeObject(forKey: FirstLoginSyncBanner.completedDefaultsKey)
-                // A reused simulator's container carries an install
-                // sentinel from earlier runs, which would arm the update-
-                // notice card on this build's first onboarding walkthrough.
-                // The walkthroughs exercise a true first launch, and a true
-                // first launch never sees the card.
-                HealthKitUpdateNotice.disarm()
             }
             if let idx = args.firstIndex(of: "-uitest-baseURL"),
                idx + 1 < args.count

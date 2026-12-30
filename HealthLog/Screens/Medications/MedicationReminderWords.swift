@@ -81,7 +81,7 @@ enum MedicationReminderWords {
     static func text(
         _ summary: Summary,
         locale: Locale = HLTimeFormat.current().formattingLocale,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .person
     ) -> String {
         switch summary {
         case .autoRecorded:

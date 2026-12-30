@@ -51,8 +51,9 @@ enum DeepLinkRoute: Equatable {
     case invite(token: String)
     /// Screens only a push `url` opens
     /// (``fromPushPath(_:)``): `/checkups` (Vorsorge), `/cycle`,
-    /// `/settings/security` and `/settings/integrations`. No custom-scheme
-    /// spelling; the router lands each on its More-stack screen.
+    /// `/settings/security` and `/settings/integrations`. Only the cycle has a
+    /// custom-scheme spelling too (`healthlog://cycle`, a widget ring); the
+    /// router lands each on its More-stack screen.
     case checkups
     /// VISIT — `/checkups?visit=<id>`: Vorsorge with that booked visit.
     case checkupsVisit(id: String)
@@ -73,6 +74,17 @@ enum DeepLinkRoute: Equatable {
     /// N2 — `healthlog://labs`: the lab values, from the threshold nudge
     /// ("your value is above the range you set").
     case labs
+    /// `healthlog://score/<ring id>` (#379): the page of that score, from
+    /// a ring of the "My rings" and "My overview" widgets.
+    case score(HeroRingID)
+    /// `healthlog://capture`: the capture flow, from "My overview".
+    case capture
+    /// `healthlog://capture/<kind>`: the form for one kind, from "My value"
+    /// (#369). A kind the form does not record opens the capture flow.
+    case captureKind(MetricKind)
+    /// `healthlog://own-metric/<id>`, with `/log` for its entry sheet: a
+    /// metric the person defined, from "My value".
+    case ownMetric(id: String, logs: Bool)
     case settingsSecurity
     case settingsIntegrations
     /// #193: "About me" under More, where the emergency card's Wallet
@@ -145,8 +157,32 @@ enum DeepLinkRoute: Equatable {
         "mental-wellbeing": .mentalWellbeing,
         "timeline": .timeline,
         "seizures": .seizures,
-        "labs": .labs
+        "labs": .labs,
+        "cycle": .cycle,
+        "capture": .capture
     ]
+
+    /// `score/<ring id>` for a ring this build knows, else `nil`.
+    private static func scoreRoute(host: String, parts: [String]) -> DeepLinkRoute? {
+        guard host == "score", let raw = parts.first else { return nil }
+        return HeroRingID(rawValue: raw).map(DeepLinkRoute.score)
+    }
+
+    /// The two links of "My value" with a path: a known kind of the form, or
+    /// an own metric whose id passes the allowlist.
+    private static func valueRoute(host: String, parts: [String]) -> DeepLinkRoute? {
+        guard let first = parts.first else { return nil }
+        switch host {
+        case "capture":
+            return MetricKind(rawValue: first)
+                .flatMap { WidgetValueLink.loggableKinds.contains($0) ? .captureKind($0) : nil }
+        case "own-metric":
+            guard let id = validated(first, regex: idAllowlist) else { return nil }
+            return .ownMetric(id: id, logs: parts.dropFirst().first == "log")
+        default:
+            return nil
+        }
+    }
 
     /// Returns the candidate string only when it matches the allowlist regex.
     /// Non-matches are dropped (caller falls back to `.unknown`).
@@ -178,7 +214,9 @@ enum DeepLinkRoute: Equatable {
 
         // Payload-free hosts resolve directly (keeps the path-bearing switch
         // below lean — each is a single, parameterless route).
-        if let simple = Self.simpleRoutes[host] {
+        if let simple = Self.valueRoute(host: host, parts: parts) ?? Self.simpleRoutes[host]
+            ?? Self.scoreRoute(host: host, parts: parts)
+        {
             self = simple
             return
         }

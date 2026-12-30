@@ -104,7 +104,7 @@ struct MedicationDSTCardSlotTests {
         )
         #expect(derived.map(\.id) == ["srv-today"])
         #expect(MedicationQuickMarkState.resolve(medicationId: med.id, todayIntakes: derived, now: now) == .takenToday)
-        #expect(ActiveMedicationsSection.resolveDispatchDose(medicationId: med.id, todayIntakes: derived, now: now) == nil)
+        #expect(MedicationTapDose.resolve(medicationId: med.id, rows: derived, now: now).recorded == nil)
     }
 
     @Test("Today list lost the row, tapped before 20:00: the app sends today's 20:00, never yesterday's", arguments: days)
@@ -140,7 +140,7 @@ struct MedicationDSTCardSlotTests {
             calendar: day.calendar
         )
         #expect(derived.map(\.scheduledAt) == [day.at(20)])
-        let pick = ActiveMedicationsSection.resolveDispatchDose(medicationId: med.id, todayIntakes: derived, now: day.at(19, 30))
+        let pick = MedicationTapDose.resolve(medicationId: med.id, rows: derived, now: day.at(19, 30)).recorded
         #expect(pick?.scheduledAt == day.at(20))
     }
 

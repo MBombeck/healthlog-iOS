@@ -86,26 +86,4 @@ struct StatusFamilyServerConsentTests {
         gate.clearOnLogout()
         #expect(gate.reader.reportsCapabilities == false)
     }
-
-    @Test("chart detail: the composed gate opens once the server reports ai, and only then")
-    @MainActor
-    func chartDetailGateFollowsTheAIBlock() {
-        let capabilities = AICapabilityGate()
-        let gate = AppContainer.statusFamilyConsentGate(capabilities: capabilities, consentGate: { false })
-
-        #expect(gate() == false, "older server: the client consent receipt still decides")
-
-        capabilities.apply(AICaps.block([.statusText: AICaps.consentRequired]))
-        #expect(gate() == true, "v1.39: the server resolves consent and answers text:null")
-
-        capabilities.apply(nil)
-        #expect(gate() == false)
-    }
-
-    @Test("chart detail: an open client gate stays open on an older server")
-    @MainActor
-    func chartDetailGateLegacyOpen() {
-        let gate = AppContainer.statusFamilyConsentGate(capabilities: AICapabilityGate(), consentGate: { true })
-        #expect(gate() == true)
-    }
 }

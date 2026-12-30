@@ -549,13 +549,13 @@ private struct GuidePeriodAfter: View {
 /// number field; a date is a row like any other.
 private struct GuideInputAfter: View {
     @State private var bbt: Double? = 36.5
-    @State private var date = Date(timeIntervalSince1970: 0)
+    @State private var day = CalendarDay.earliest
 
     var body: some View {
         Form {
             Section {
                 HLNumberField("cycle.capture.bbt.label", value: $bbt, unit: .celsius, range: 35 ... 39, fractionDigits: 2 ... 2)
-                DatePicker(selection: $date, displayedComponents: .date) {
+                HLDatePicker(day: $day) {
                     HLRowTitle("cycle.capture.date")
                 }
             }

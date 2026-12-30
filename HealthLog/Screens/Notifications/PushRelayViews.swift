@@ -5,22 +5,17 @@ import SwiftUI
 // server without the offer shows the screens exactly as before.
 
 /// Home: the one question for an existing account (the server offered the
-/// relay after this account signed in), the calm line about a disrupted
-/// sync, and the note after a tap the server did not confirm. Right after a
-/// sign-in the shell asks the same question as a sheet instead.
+/// relay after this account signed in) and the calm line about a disrupted
+/// sync. Right after a sign-in the shell asks the same question as a sheet
+/// instead. The note after an action that was not carried out stands above
+/// them, ``PushRelayRefusedActionSection``.
 struct PushRelayDashboardSection: View {
     @Environment(\.appContainer) private var container
 
     var body: some View {
         if let relay = container?.pushRelay {
             if relay.asksRelayQuestion, !relay.asksInSignInFlow {
-                HLCard(style: .elevated) {
-                    VStack(alignment: .leading, spacing: HLSpace.sm) {
-                        Text("Notifications from your server")
-                            .hlText(.cardTitle)
-                        PushRelayQuestionContent(relay: relay, onAnswered: {})
-                    }
-                }
+                PushRelayQuestionCard(relay: relay)
             }
             if relay.asksConsentAgain {
                 PushRelayConsentChangedCard(relay: relay)
@@ -28,51 +23,89 @@ struct PushRelayDashboardSection: View {
             if relay.asksOperatorQuestion {
                 PushRelayOperatorCard(relay: relay)
             }
-            if relay.unverifiedTapNotice {
-                PushRelayNoticeLine(
-                    text: "This notification was not confirmed by your server, so HealthLog did nothing.",
-                    systemImage: "questionmark.circle"
-                ) { relay.unverifiedTapNotice = false }
-            }
-            if relay.showsDegradedLine {
-                PushRelayNoticeLine(
-                    text: PushRelayCopy.degraded(capability: relay.capability),
-                    systemImage: "arrow.triangle.2.circlepath"
-                )
-            }
+            PushRelayDegradedLine()
+        }
+    }
+}
+
+/// Home: the question as the start page's one notice. "Set up" opens the
+/// same sheet the shell raises after a sign-in, with the privacy notice; "No"
+/// answers for good, like the sheet's "Not now"; closing the sheet only goes
+/// back to the card. A question is answered, never swiped away.
+struct PushRelayQuestionCard: View {
+    let relay: PushRelayStore
+    @State private var showsQuestion = false
+
+    /// `notOnThisDevice`: the person already said yes on another device and
+    /// only has to say it again here. That comes before what it is good for.
+    static func ask(notOnThisDevice: Bool) -> DailyAsk {
+        .notice(
+            "relay_question",
+            title: String(localized: "pushRelay.question.title"),
+            line: notOnThisDevice
+                ? String(localized: "pushRelay.question.notOnThisDevice")
+                : String(localized: "pushRelay.question.body"),
+            actionKey: "daily.action.setUp",
+            secondaryKey: "admin.pushRelay.question.no",
+            stays: true
+        )
+    }
+
+    var body: some View {
+        HomeNoticeCard(
+            ask: Self.ask(notOnThisDevice: relay.notOnThisDevice),
+            isPending: relay.isWorking,
+            onAction: { showsQuestion = true },
+            onSecondary: { relay.answerNotNow() }
+        )
+        .sheet(isPresented: $showsQuestion) {
+            PushRelayQuestionSheet(relay: relay, closing: .leavesOpen) { showsQuestion = false }
         }
     }
 }
 
 /// **The one question (#190 5.1 (3)), right after sign-in.** The shell raises
 /// it once the onboarding (with the notification permission) handed over and
-/// the server offers the relay. Same content as the dashboard card.
+/// the server offers the relay. The dashboard card opens the same sheet.
 struct PushRelayQuestionSheet: View {
+    /// What closing the sheet without a button means.
+    enum Closing: Equatable {
+        /// After a sign-in: asked once, so closing is "Not now".
+        case answersNotNow
+        /// From the card on Home: the question goes on standing there.
+        case leavesOpen
+    }
+
     let relay: PushRelayStore
+    var closing: Closing = .answersNotNow
     let onAnswered: () -> Void
     @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         HLSheetScaffold(
-            "Notifications from your server",
+            "Notifications",
             size: .content(measuredHeight: contentHeight),
             isBusy: relay.isWorking,
             closeIdentifier: "pushRelay.question.close",
-            onClose: answerNotNow
+            onClose: close
         ) {
             HLPage {
                 PushRelayQuestionContent(relay: relay, onAnswered: onAnswered)
             }
             .hlSheetContentHeight($contentHeight)
         }
-        // A required answer: no swipe skips it.
-        .interactiveDismissDisabled(true)
+        // Where closing is an answer, no swipe skips it.
+        .interactiveDismissDisabled(closing == .answersNotNow)
     }
 
-    /// The close button answers like "Not now".
-    private func answerNotNow() {
-        relay.answerNotNow()
-        onAnswered()
+    private func close() {
+        Self.close(closing, relay: relay, onAnswered)
+    }
+
+    /// What the close button does.
+    static func close(_ closing: Closing, relay: PushRelayStore, _ dismiss: () -> Void) {
+        if closing == .answersNotNow { relay.answerNotNow() }
+        dismiss()
     }
 }
 
@@ -177,16 +210,16 @@ struct PushRelayLiveActivityToggle: View {
     }
 }
 
-/// The calm line on the medication screen (#190 5.6), the same as on Home.
+/// The calm notice about doses from other devices (#190 5.6), on Home and on
+/// the medication screen. It guards against taking a dose twice: opening
+/// HealthLog reads the doses anew (``AppContainer/checkMedicationFreshness()``),
+/// so that is what it asks for. No button, and it cannot be put away.
 struct PushRelayDegradedLine: View {
     @Environment(\.appContainer) private var container
 
     var body: some View {
         if let relay = container?.pushRelay, relay.showsDegradedLine {
-            PushRelayNoticeLine(
-                text: PushRelayCopy.degraded(capability: relay.capability),
-                systemImage: "arrow.triangle.2.circlepath"
-            )
+            HomeNoticeCard(ask: PushRelayCopy.degraded(capability: relay.capability))
         }
     }
 }
@@ -207,47 +240,81 @@ struct PushIntakeSyncLine: View {
     }
 }
 
-/// One quiet line with an optional close button.
-struct PushRelayNoticeLine: View {
-    let text: LocalizedStringKey
-    let systemImage: String
-    var onClose: (() -> Void)?
+/// **An action in a notification that was not carried out**, as the start
+/// page's one notice. The title says what did not happen, the line what to do.
+/// For a dose the button leads to it instead of only putting the notice away.
+struct PushRelayRefusedActionCard: View {
+    let action: RefusedNotificationAction
+    let onAction: () -> Void
+    let onClose: () -> Void
+
+    static func ask(_ action: RefusedNotificationAction) -> DailyAsk {
+        switch action {
+        case .dose:
+            .notice(
+                "refused_action",
+                title: String(localized: "pushRelay.refusedAction.dose.title"),
+                line: String(localized: "pushRelay.refusedAction.dose.body"),
+                actionKey: "daily.action.open"
+            )
+        case .snooze:
+            .notice(
+                "refused_action",
+                title: String(localized: "pushRelay.refusedAction.snooze.title"),
+                line: String(localized: "pushRelay.refusedAction.snooze.body")
+            )
+        case .other:
+            .notice(
+                "refused_action",
+                title: String(localized: "pushRelay.refusedAction.title"),
+                line: String(localized: "pushRelay.refusedAction.body")
+            )
+        }
+    }
 
     var body: some View {
-        HLCard {
-            HStack(alignment: .firstTextBaseline, spacing: HLSpace.sm) {
-                Image(systemName: systemImage)
-                    .hlText(.rowSubtitle)
-                    .accessibilityHidden(true)
-                Text(text)
-                    .hlText(.rowTitle)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if let onClose {
-                    HLDismissButton(action: onClose)
-                }
+        HomeNoticeCard(ask: Self.ask(action), onAction: onAction, onHide: onClose)
+    }
+}
+
+/// Home, before every other notice: something was asked for in a
+/// notification and not done, and an open dose waits for nobody.
+struct PushRelayRefusedActionSection: View {
+    /// Opens today's intakes, the page a dose is entered on.
+    let onShowIntakes: () -> Void
+    @Environment(\.appContainer) private var container
+
+    var body: some View {
+        if let relay = container?.pushRelay, let action = relay.refusedAction {
+            PushRelayRefusedActionCard(action: action) {
+                relay.refusedAction = nil
+                if action == .dose { onShowIntakes() }
+            } onClose: {
+                relay.refusedAction = nil
             }
         }
     }
 }
 
 enum PushRelayCopy {
-    /// The calm line's text. `relay.since` is when the RELAY's state last
-    /// changed, so it names the start of a disruption only while that state is
-    /// not `ok`; a device whose intake sync alone is degraded gets the line
-    /// without a time. A start that is not today carries its date (device zone).
-    static func degraded(capability: RelayCapability, now: Date = .now) -> LocalizedStringKey {
-        degraded(since: capability.state == .ok ? nil : capability.since, now: now)
-    }
-
-    static func degraded(since: Date?, now: Date = .now) -> LocalizedStringKey {
-        guard let since, since <= now else {
-            return "Sync with your other devices is disrupted. Check HealthLog before taking a dose."
+    /// The notice about late doses. `relay.since` is when the RELAY's state
+    /// last changed, so it names the start of a disruption only while that
+    /// state is not `ok`; a device whose intake sync alone is degraded gets
+    /// the line without a time. A start that is not today carries its date
+    /// (device zone).
+    static func degraded(capability: RelayCapability, now: Date = .now) -> DailyAsk {
+        let line = if let since = degradedSinceLabel(capability: capability, now: now) {
+            String(localized: "pushRelay.degraded.since \(since)")
+        } else {
+            String(localized: "pushRelay.degraded.body")
         }
-        let time = Calendar.current.isDate(since, inSameDayAs: now)
-            ? HLTimeFormat.time(since)
-            : HLDateFormat.dateTime(since)
-        return "Sync with your other devices is disrupted since \(time). Check HealthLog before taking a dose."
+        return .notice(
+            "late_doses",
+            title: String(localized: "pushRelay.degraded.title"),
+            line: line,
+            actionKey: nil,
+            stays: true
+        )
     }
 
     /// The line about `push.device.intakeSync` in the settings: what is not
@@ -263,10 +330,10 @@ enum PushRelayCopy {
         }
     }
 
-    /// The same decision as a plain value, for tests.
+    /// Since when, `nil` where no start may be named.
     static func degradedSinceLabel(capability: RelayCapability, now: Date = .now) -> String? {
         guard capability.state != .ok, let since = capability.since, since <= now else { return nil }
-        return Calendar.current.isDate(since, inSameDayAs: now) ? HLTimeFormat.time(since) : HLDateFormat.dateTime(since)
+        return Calendar.person.isDate(since, inSameDayAs: now) ? HLTimeFormat.time(since) : HLDateFormat.dateTime(since)
     }
 }
 
@@ -280,7 +347,7 @@ struct PushRelaySettingsCard: View {
     var body: some View {
         PushDeviceSignedInElsewhereNotice()
         if let relay = container?.pushRelay, relay.showsSettings {
-            HLCard("Notifications from your server") {
+            HLCard("pushRelay.question.title") {
                 if relay.capability.asksOperator {
                     PushRelayOperatorRow()
                 }
@@ -334,6 +401,13 @@ struct PushRelaySettingsCard: View {
                         .accessibilityIdentifier("pushRelay.settings.details")
                     }
                     if showsDetails {
+                        // The consent text is bound to its version and says
+                        // "relay"; everything around it says "delivery
+                        // service". This line says that both are one.
+                        Text("pushRelay.settings.sameService")
+                            .hlText(.rowSubtitle)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("pushRelay.settings.sameService")
                         PushRelayConsentText()
                     }
                 }

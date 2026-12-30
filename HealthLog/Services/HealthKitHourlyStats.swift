@@ -123,6 +123,55 @@ public struct HealthKitHourlyStatRow: Sendable, Equatable {
     }
 }
 
+/// Apple Health reported a deleted sample of a summed type, and no sweep has
+/// looked at the open hours since. Per account and type.
+enum HourlyDeletionMark {
+    static let keyPrefix = "hl.healthkit.hourlyDeletion."
+
+    private static func key(_ type: String, ownerID: String) -> String {
+        keyPrefix + type + "." + HealthKitBackfillWindowStore.partitionToken(for: ownerID)
+    }
+
+    static func set(_ type: String, ownerID: String, now: Date, defaults: UserDefaults) {
+        guard HealthKitHourlyStatRow.identifiers.contains(type) else { return }
+        defaults.set(now, forKey: key(type, ownerID: ownerID))
+    }
+
+    static func read(ownerID: String, defaults: UserDefaults) -> [String: Date] {
+        HealthKitHourlyStatRow.identifiers.reduce(into: [:]) { marks, type in
+            marks[type] = defaults.object(forKey: key(type, ownerID: ownerID)) as? Date
+        }
+    }
+
+    /// Forgets the marks a sweep read, never a later one.
+    static func clear(_ marks: [String: Date], ownerID: String, defaults: UserDefaults) {
+        let current = read(ownerID: ownerID, defaults: defaults)
+        for (type, date) in marks where current[type] == date {
+            defaults.removeObject(forKey: key(type, ownerID: ownerID))
+        }
+    }
+}
+
+/// Which empty hours go out as 0.
+///
+/// The server needs them: it builds a day from its hours only once four are
+/// there. But a phone that was just set up shows hours as empty whose steps are
+/// still on their way, and a 0 takes the place of what another phone sent.
+struct HourlyZeroRule {
+    /// ``HealthKitAnchorDeviceBinding/setUpAt(defaults:)``.
+    let setUpAt: Date?
+    /// The external ids of the hours this phone sent a value for.
+    let sentWithValue: Set<String>
+    /// Types with a reported deletion since the last sweep.
+    let deletedTypes: Set<String>
+
+    func sends(_ row: HealthKitHourlyStatRow) -> Bool {
+        guard row.value == 0 else { return true }
+        if sentWithValue.contains(row.externalId) { return deletedTypes.contains(row.hkIdentifier) }
+        return setUpAt.map { row.hourStart >= $0 } ?? true
+    }
+}
+
 /// What one hourly read produced. `timeZoneIdentifier` names the zone the
 /// hours were cut in; `nil` means the reader has no hourly support at all.
 public struct HealthKitHourlyStatsRead: Sendable, Equatable {

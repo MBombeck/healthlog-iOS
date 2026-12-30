@@ -72,10 +72,9 @@ struct SettingsAccountScreen: View {
             accountCard
             lifecycleCard
         }
-        .navigationTitle("Account")
+        .hlSubpageTitle("Account")
         // Self-gated: without the feature key nothing is asked.
         .task { await setupContainer?.setupStore.refresh() }
-        .navigationBarTitleDisplayMode(.inline)
         // Konto-löschen sheet relocated here alongside the delete
         // card it serves. Same DeleteAccountScreen the hub previously mounted.
         .sheet(isPresented: $showDeleteConfirmation) {

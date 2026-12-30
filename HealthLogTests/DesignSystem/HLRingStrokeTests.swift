@@ -76,22 +76,13 @@ struct HLRingStrokeTests {
         #expect(HLRing.valueMinimumScale == 0.6)
     }
 
-    @Test("the value grows with Dynamic Type until the inner diameter caps it")
-    func valueFontGrowsThenCaps() {
-        // Public issue #6, round 2 — `fontRatio` is a `@ScaledMetric`; at
-        // accessibility sizes it nearly doubles (0.22 → ≈ 0.456 at AX5) while
-        // the ring stays 92 pt. The font follows Dynamic Type up to
-        // `valueFontCap` of the inner diameter and stands still beyond it.
-        let side: CGFloat = 92
+    @Test("the value grows with the ring until the inner diameter caps it", arguments: [60.0, 92, 140, 200])
+    func valueFontGrowsThenCaps(side: CGFloat) {
         let stroke = HLRing.derivedStroke(forSide: side)
-        let inner = HLRing.innerDiameter(forSide: side, stroke: stroke)
-        let cap = inner * HLRing.valueFontCap
-        let standard = HLRing.valueFontSize(forSide: side, stroke: stroke, scaledRatio: 0.22)
-        let larger = HLRing.valueFontSize(forSide: side, stroke: stroke, scaledRatio: 0.30)
-        let ax5 = HLRing.valueFontSize(forSide: side, stroke: stroke, scaledRatio: 0.456)
-        #expect(abs(standard - 20.24) < 0.01, "the default size is untouched by the cap")
-        #expect(larger > standard, "bigger text still gets bigger text below the cap")
-        #expect(abs(ax5 - cap) < 0.001, "past the cap the value stands still")
+        let cap = HLRing.innerDiameter(forSide: side, stroke: stroke) * HLRing.valueFontCap
+        let size = HLRing.valueFontSize(forSide: side, stroke: stroke)
+        #expect(size == min(side * HLRing.valueRatio, cap))
+        #expect(size > side * 0.3, "a ring of \(side) pt sets its value in \(size) pt")
         #expect(HLRing.valueFontCap == 0.42)
     }
 
@@ -99,13 +90,13 @@ struct HLRingStrokeTests {
     func longestValueFitsAtTheFloor() {
         // "11/11" is five glyphs of the rounded bold face at ≈ 0.55 em each
         // (monospaced digits; the "/" is narrower, so this over-estimates).
-        // Even when Dynamic Type drives the font to the cap, shrinking to
+        // Even with the font at the cap, shrinking to
         // `valueMinimumScale` must leave the string inside the ring — that is
         // what keeps `lineLimit(1)` from answering with an ellipsis.
         let side: CGFloat = 92
         let stroke = HLRing.derivedStroke(forSide: side)
         let inner = HLRing.innerDiameter(forSide: side, stroke: stroke)
-        let capped = HLRing.valueFontSize(forSide: side, stroke: stroke, scaledRatio: 0.456)
+        let capped = HLRing.valueFontSize(forSide: side, stroke: stroke)
         let widthAtFloor = 5 * 0.55 * capped * HLRing.valueMinimumScale
         #expect(widthAtFloor < inner, "\(widthAtFloor) pt of glyphs do not fit \(inner) pt")
     }

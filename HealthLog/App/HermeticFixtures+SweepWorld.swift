@@ -23,6 +23,10 @@ enum SweepWorldFixtures {
             return envelope(healthScoreConfigJSON)
         case "/api/measurement-reminders":
             return (200, Data(remindersJSON.utf8))
+        case "/api/insights/correlations":
+            // The same two pairs the citation walk shows. The shared `{}` is
+            // no discovery answer, so the block wore its read error.
+            return (200, Data(CitationFixtures.correlationsJSON.utf8))
         case "/api/nutrients":
             return envelope(nutrientOverviewJSON)
         case "/api/nutrients/daily":

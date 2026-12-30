@@ -337,7 +337,25 @@ public actor WorkoutsRepository: WorkoutBatchUploading {
     /// Single wire path shared by the optimistic POST and the outbox replay —
     /// guarantees both legs send the identical body + encoder, differing only
     /// in where the idempotency key comes from (fresh vs persisted).
+    /// A body too large goes out in halves, each under a key of its own,
+    /// because the server repeats a refusal under the old one for a day. The
+    /// answer reads as one for the whole batch.
     private func postBatch(
+        _ workouts: [WorkoutIngestDTO],
+        idempotencyKey: IdempotencyKey,
+        authLease: OutboxQueue.AuthLease?
+    ) async throws -> WorkoutBatchResponseDTO {
+        do {
+            return try await sendBatch(workouts, idempotencyKey: idempotencyKey, authLease: authLease)
+        } catch HLError.server(413, _, _) where workouts.count > 1 {
+            let middle = workouts.count / 2
+            let first = try await postBatch(Array(workouts[..<middle]), idempotencyKey: IdempotencyKey(), authLease: authLease)
+            let second = try await postBatch(Array(workouts[middle...]), idempotencyKey: IdempotencyKey(), authLease: authLease)
+            return first.followed(by: second, startingAt: middle)
+        }
+    }
+
+    private func sendBatch(
         _ workouts: [WorkoutIngestDTO],
         idempotencyKey: IdempotencyKey,
         authLease: OutboxQueue.AuthLease?
@@ -349,7 +367,8 @@ public actor WorkoutsRepository: WorkoutBatchUploading {
             workouts,
             allowed: routeUploadAllowed(authLease?.ownerUserID)
         )
-        let payload = WorkoutBatchPayload(workouts: gated.workouts)
+        // A queued batch can meet a server without the zones (#372).
+        let payload = WorkoutBatchPayload(workouts: gated.workouts.map { $0.listed() })
         let base: APIRequest<WorkoutBatchResponseDTO> = try .post(
             HealthIngestRoute.workoutsBatch,
             body: payload,

@@ -112,6 +112,16 @@ struct MedicationScheduleRowsH3Tests {
         #expect(MedicationScheduleRows.isEditableAsOne(same.displaySchedule.entries))
         #expect(!MedicationScheduleRows.isEditableAsOne(mixed.displaySchedule.entries))
         #expect(!MedicationScheduleRows.isEditableAsOne(sharedTime.displaySchedule.entries))
-        #expect(MedicationScheduleRows.readOnlyLines(mixed.displaySchedule.entries).count == 2)
+        // One row, but with a day the picker cannot hold: a new time would
+        // write "the 1st and the 15th" back as "the 1st".
+        let twiceAMonth = try Self.medication([
+            Self.row("08:00", rrule: "FREQ=MONTHLY;BYMONTHDAY=1,15", label: nil, dose: nil)
+        ])
+        #expect(!MedicationScheduleRows.isEditableAsOne(twiceAMonth.displaySchedule.entries))
+        var draft = MedicationEditDraft(prefill: EditMedicationFormState(from: twiceAMonth))
+        draft.times = [TimeOfDay(hour: 9, minute: 0)]
+        #expect(draft.patch(for: twiceAMonth).schedules == nil)
+        let details = mixed.displaySchedule.entries.compactMap(MedicationScheduleRows.detail)
+        #expect(Set(details).count == 2, "each row reads with its own rhythm")
     }
 }

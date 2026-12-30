@@ -26,7 +26,7 @@ struct StreakRail: View {
                     }
                 }
             }
-            .padding(.horizontal, HLSpace.lg)
+            .padding(.horizontal, HLLayout.pageMargin)
             .padding(.vertical, HLSpace.xxs)
         }
         .scrollClipDisabled()
@@ -83,7 +83,7 @@ private struct StreakCapsule: View {
         sparklineValues: [],
         peakIndex: nil,
         previousValue: nil,
-        bucket: .month,
+        buckets: [.month, .year, .allTime],
         impressiveness: 0.6
     )
     return StreakRail(streaks: [record, record, record], onTap: { _ in })

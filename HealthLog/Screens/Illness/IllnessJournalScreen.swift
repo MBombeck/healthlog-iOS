@@ -20,8 +20,12 @@ struct IllnessJournalScreen: View {
     @State private var store: IllnessStore?
     @State private var showAddSheet = false
     @State private var showInsights = false
+    @State private var showSymptoms = false
     @State private var editingEpisode: IllnessEpisodeDTO?
     @State private var includeResolved = true
+    /// The episode beside the list on a wide window.
+    @State private var selection = HLPaneSelection<String>()
+    @State private var showsDetailBeside = false
     /// Re-evaluated each appear so an opt-in flip flips us from the opt-in
     /// screen to the list without a manual reload.
     @State private var isEnabled = true
@@ -54,23 +58,13 @@ struct IllnessJournalScreen: View {
                 // did not cover). `HLAsyncListScreen` renders the `List` root from
                 // frame 1 (skeleton / empty / loaded are rows INSIDE it); the v0150
                 // stable section spine lives in `loadedRows` below.
-                HLAsyncListScreen(
-                    phase: phase,
-                    refresh: { await reload() },
-                    loading: {
-                        SectionRootHeader("illness.journal.title", inList: true)
-                        HLAsyncListSkeletonRows()
-                    },
-                    empty: {
-                        SectionRootHeader("illness.journal.title", inList: true)
-                        emptyRows
-                    },
-                    content: {
-                        SectionRootHeader("illness.journal.title", inList: true)
-                        if let store { loadedRows(store: store) }
-                    }
-                )
-                .hlPageMargins()
+                HLListDetail(kind: .rows, detailAvailable: phase == .loaded && paneEpisode != nil) { layout in
+                    listRoot(layout)
+                        .hlHoldsPane($selection, in: shownEpisodes.map(\.id), known: episodeIDs, while: layout.showsDetail)
+                        .onChange(of: layout.isSideBySide, initial: true) { _, beside in showsDetailBeside = beside }
+                } detail: {
+                    detailPane
+                }
             }
         }
         // Inline when pushed; as a sidebar tab the journal heads itself. The
@@ -88,6 +82,14 @@ struct IllnessJournalScreen: View {
                 EditEpisodeSheet(store: store, episode: episode)
             }
         }
+        .navigationDestination(for: IllnessEpisodeRoute.self) { route in
+            if let store {
+                IllnessEpisodeDetailScreen(store: store, episode: route.episode)
+            }
+        }
+        .navigationDestination(isPresented: $showSymptoms) {
+            SymptomManagementScreen()
+        }
         .navigationDestination(isPresented: $showInsights) {
             if let store {
                 IllnessInsightsScreen(store: store)
@@ -101,18 +103,78 @@ struct IllnessJournalScreen: View {
         moduleOffReason == nil && isEnabled && store?.isDisabled != true && !phase.isError
     }
 
-    /// One group: the insights wait in the more menu, adding stands
-    /// outermost.
-    private var pageActions: HLTabHeaderActions {
-        [
-            .more(identifier: "illness.toolbar.more") {
-                Button("illness.insights.title", systemImage: "chart.bar.xaxis") {
-                    showInsights = true
-                }
-                .accessibilityIdentifier("illness.toolbar.insights")
+    private func listRoot(_ layout: HLListDetailLayout.Resolution) -> some View {
+        HLAsyncListScreen(
+            phase: phase,
+            refresh: { await reload() },
+            loading: {
+                SectionRootHeader("illness.journal.title", inList: true)
+                HLAsyncListSkeletonRows()
             },
-            .add(label: "illness.add.title", identifier: "illness.toolbar.add") { showAddSheet = true }
-        ]
+            empty: {
+                SectionRootHeader("illness.journal.title", inList: true)
+                emptyRows
+            },
+            content: {
+                SectionRootHeader("illness.journal.title", inList: true)
+                if let store { loadedRows(store: store, layout: layout) }
+            }
+        )
+        .hlPageMargins()
+    }
+
+    /// The episodes the list shows, in its order.
+    private var shownEpisodes: [IllnessEpisodeDTO] {
+        IllnessPresentation.shownEpisodes(store?.episodes ?? [], includeResolved: includeResolved)
+    }
+
+    /// Every episode there is, also the ended ones the list leaves out.
+    private var episodeIDs: [String] {
+        store?.episodes.map(\.id) ?? []
+    }
+
+    /// The episode beside the list: the chosen one, else the one that stood
+    /// there first. Ending it moves it down the list or out of it, and it
+    /// stays beside the list all the same.
+    private var paneEpisode: IllnessEpisodeDTO? {
+        guard let id = selection.resolvedOrFirst(in: shownEpisodes.map(\.id), known: episodeIDs) else { return nil }
+        return store?.episodes.first { $0.id == id }
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        if let store, let episode = paneEpisode {
+            IllnessEpisodeDetailScreen(store: store, episode: episode, listMenu: AnyView(menuItems))
+                .id(episode.id)
+        } else {
+            Color.clear.background(HLSurface.primary)
+        }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("illness.insights.title", systemImage: "chart.bar.xaxis") {
+            showInsights = true
+        }
+        .accessibilityIdentifier("illness.toolbar.insights")
+        if container?.canManageSymptoms == true {
+            Button("symptoms.manage.entry", systemImage: "slider.horizontal.3") {
+                showSymptoms = true
+            }
+            .accessibilityIdentifier("illness.toolbar.symptoms")
+        }
+    }
+
+    /// One group: the insights wait in the more menu, adding stands
+    /// outermost. Beside the list the episode's own menu carries the
+    /// journal's entries, so the bar never holds two menus.
+    private var pageActions: HLTabHeaderActions {
+        var items: [HLTabHeaderAction] = []
+        if !showsDetailBeside {
+            items.append(.more(identifier: "illness.toolbar.more") { menuItems })
+        }
+        items.append(.add(label: "illness.add.title", identifier: "illness.toolbar.add") { showAddSheet = true })
+        return HLTabHeaderActions(items)
     }
 
     /// Maps store state to the stable-root render phase. `nil` store and the first
@@ -144,10 +206,11 @@ struct IllnessJournalScreen: View {
     // result is unchanged while the scroll offset survives the reload.
 
     @ViewBuilder
-    private func loadedRows(store: IllnessStore) -> some View {
+    private func loadedRows(store: IllnessStore, layout: HLListDetailLayout.Resolution) -> some View {
         let groups = IllnessPresentation.groupEpisodes(store.episodes)
         let activeGroups = groups.filter(\.parent.isActive)
         let resolvedGroups = groups.filter { !$0.parent.isActive }
+        let selectedID = layout.isSideBySide ? paneEpisode?.id : nil
         Section {
             Toggle(isOn: $includeResolved) {
                 HLRowTitle("illness.journal.showResolved")
@@ -157,7 +220,7 @@ struct IllnessJournalScreen: View {
         .hlFormRowSurface()
         Section {
             ForEach(activeGroups) { group in
-                episodeGroup(group, store: store)
+                episodeGroup(group, store: store, selects: layout.isSideBySide, selectedID: selectedID)
             }
         } header: {
             if !activeGroups.isEmpty {
@@ -168,7 +231,7 @@ struct IllnessJournalScreen: View {
         Section {
             if includeResolved {
                 ForEach(resolvedGroups) { group in
-                    episodeGroup(group, store: store)
+                    episodeGroup(group, store: store, selects: layout.isSideBySide, selectedID: selectedID)
                 }
             }
         } header: {
@@ -183,12 +246,17 @@ struct IllnessJournalScreen: View {
     }
 
     @ViewBuilder
-    private func episodeGroup(_ group: IllnessEpisodeGroup, store: IllnessStore) -> some View {
-        episodeRow(group.parent, childCount: group.children.count, store: store)
+    private func episodeGroup(
+        _ group: IllnessEpisodeGroup,
+        store: IllnessStore,
+        selects: Bool,
+        selectedID: String?
+    ) -> some View {
+        episodeRow(group.parent, childCount: group.children.count, store: store, selects: selects, selectedID: selectedID)
         ForEach(group.children) { child in
             // A child episode steps in by one card inset so it reads as part
             // of the parent above it.
-            episodeRow(child, store: store)
+            episodeRow(child, store: store, selects: selects, selectedID: selectedID)
                 .padding(.leading, HLLayout.cardInset)
         }
     }
@@ -196,20 +264,27 @@ struct IllnessJournalScreen: View {
     private func episodeRow(
         _ episode: IllnessEpisodeDTO,
         childCount: Int = 0,
-        store: IllnessStore
+        store: IllnessStore,
+        selects: Bool,
+        selectedID: String?
     ) -> some View {
-        IllnessEpisodeRow(episode: episode, childCount: childCount)
-            .hlRowLink(inList: true) {
-                IllnessEpisodeDetailScreen(store: store, episode: episode)
+        let content = IllnessEpisodeRow(episode: episode, childCount: childCount)
+        return Group {
+            if selects {
+                HLRowButton { selection.select(episode.id) } label: { content }
+                    .hlPaneRow(isSelected: episode.id == selectedID)
+            } else {
+                content.hlRowLink(inList: true, value: IllnessEpisodeRoute(episode: episode))
             }
-            .hlSwipeDelete(.confirmed(title: "illness.delete.confirm.title") {
-                await deleteRow(episode, store: store)
-            }) {
-                Button("illness.edit.action", systemImage: "pencil") {
-                    editingEpisode = episode
-                }
-                .tint(HLAccent.userBrandTint)
+        }
+        .hlSwipeDelete(.confirmed(title: "illness.delete.confirm.title") {
+            await deleteRow(episode, store: store)
+        }) {
+            Button("illness.edit.action", systemImage: "pencil") {
+                editingEpisode = episode
             }
+            .tint(HLAccent.userBrandTint)
+        }
     }
 
     /// Empty-phase rows, rendered INSIDE the stable `List` root (not a sibling
@@ -260,6 +335,12 @@ struct IllnessJournalScreen: View {
     private func deleteRow(_ episode: IllnessEpisodeDTO, store: IllnessStore) async {
         await store.deleteEpisode(episode, undoMessage: String(localized: "illness.delete.undo"))
     }
+}
+
+/// One episode on a navigation path. By value, so a page pushed on a phone
+/// stays when the window widens and the row turns into a choice.
+struct IllnessEpisodeRoute: Hashable {
+    let episode: IllnessEpisodeDTO
 }
 
 /// One episode in the journal: name, one line of side facts, the course as

@@ -108,38 +108,21 @@ struct InjectionBodyMap: View {
     /// Dashed = recommended (rotation suggestion),
     /// orange = last-used site. Quiet, monochrome chrome bar under the map.
     private var legend: some View {
-        HStack(spacing: HLSpace.md) {
-            legendItem(
-                label: String(localized: "med.injection.legend.recommended"),
-                swatch: AnyView(
-                    Circle()
-                        .strokeBorder(
-                            HLText.secondary,
-                            style: StrokeStyle(lineWidth: 1.5, dash: [3, 3])
-                        )
-                        .frame(width: 14, height: 14)
-                )
-            )
-            legendItem(
-                label: String(localized: "med.injection.legend.last_used"),
-                swatch: AnyView(
+        HLChartLegend([
+            .init(
+                .drawn(Circle().strokeBorder(HLText.secondary, style: StrokeStyle(lineWidth: 1.5, dash: [3, 3]))),
+                "med.injection.legend.recommended"
+            ),
+            .init(
+                .drawn(
                     Circle()
                         .fill(HLColor.statusWarn.opacity(HLOpacity.surfaceTintWeak))
                         .overlay(Circle().strokeBorder(HLColor.statusWarn, lineWidth: 1.5))
-                        .frame(width: 14, height: 14)
-                )
+                ),
+                "med.injection.legend.last_used"
             )
-        }
-        .hlText(.rowSubtitle)
+        ])
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func legendItem(label: String, swatch: AnyView) -> some View {
-        HStack(spacing: HLSpace.xs) {
-            swatch
-            Text(label)
-        }
     }
 
     @ViewBuilder

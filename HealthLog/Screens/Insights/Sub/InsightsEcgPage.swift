@@ -75,9 +75,7 @@ struct InsightsEcgPage: View {
                 recordingsList
 
                 if store.loadFailed {
-                    Text("insights.ecg.loadError")
-                        .hlText(.rowSubtitle)
-                        .fixedSize(horizontal: false, vertical: true)
+                    HLBlockFailure("insights.ecg.loadError") { await store.refresh() }
                 }
 
                 HLSyncStatusFooter(screenLoading: store.isLoading)
@@ -92,7 +90,11 @@ struct InsightsEcgPage: View {
     /// stands in the free area like on every page of the pager.
     private var phase: HLLoadPhase {
         if store.hasRecordings { return .loaded }
-        if store.list == nil, store.isLoading { return .loading }
+        if store.list == nil {
+            if store.isLoading { return .loading }
+            // Never "nothing on record" for a read that did not arrive.
+            if store.loadFailed { return .error { await store.refresh() } }
+        }
         return .empty
     }
 

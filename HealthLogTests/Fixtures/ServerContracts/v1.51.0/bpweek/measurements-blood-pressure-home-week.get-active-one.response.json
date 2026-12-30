@@ -1,0 +1,167 @@
+{
+  "data": {
+    "week": {
+      "id": "cmyhl45c0004qe4zk01lw2h37",
+      "status": "active",
+      "plannedDays": 7,
+      "startDay": "2027-01-04",
+      "endDay": "2027-01-10",
+      "dayIndexToday": 3,
+      "timeZone": "Europe/Berlin",
+      "morningHour": 7,
+      "eveningHour": 20,
+      "reminders": true,
+      "days": [
+        {
+          "day": "2027-01-04",
+          "dayIndex": 1,
+          "morning": {
+            "state": "missed",
+            "readings": []
+          },
+          "evening": {
+            "state": "missed",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-05",
+          "dayIndex": 2,
+          "morning": {
+            "state": "complete",
+            "readings": [
+              {
+                "measurementId": "cmyjqbfcg004te4zk72f6nr7x",
+                "at": "2027-01-05T06:00:00.000Z",
+                "systolic": 128,
+                "diastolic": 82,
+                "counted": true
+              },
+              {
+                "measurementId": "cmyjqbfcg004ve4zk0rhu2s82",
+                "at": "2027-01-05T06:02:00.000Z",
+                "systolic": 126,
+                "diastolic": 80,
+                "counted": true
+              }
+            ]
+          },
+          "evening": {
+            "state": "complete",
+            "readings": [
+              {
+                "measurementId": "cmyjqbfcg004xe4zkbppvqzyw",
+                "at": "2027-01-05T18:30:00.000Z",
+                "systolic": 124,
+                "diastolic": 78,
+                "pulse": 64,
+                "counted": true
+              },
+              {
+                "measurementId": "cmyjqbfcg0051e4zksn90u09i",
+                "at": "2027-01-05T18:30:20.000Z",
+                "systolic": 122,
+                "diastolic": 78,
+                "pulse": 62,
+                "counted": true
+              }
+            ]
+          }
+        },
+        {
+          "day": "2027-01-06",
+          "dayIndex": 3,
+          "morning": {
+            "state": "one",
+            "readings": [
+              {
+                "measurementId": "cmyjqbfcg0055e4zkaww98mi1",
+                "at": "2027-01-06T06:00:30.000Z",
+                "systolic": 130,
+                "diastolic": 84,
+                "pulse": 66,
+                "counted": false
+              }
+            ]
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-07",
+          "dayIndex": 4,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-08",
+          "dayIndex": 5,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-09",
+          "dayIndex": 6,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-10",
+          "dayIndex": 7,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        }
+      ],
+      "progress": {
+        "countedReadings": 4,
+        "plannedReadings": 24
+      },
+      "summary": {
+        "overall": {
+          "count": 4
+        },
+        "morning": {
+          "count": 2
+        },
+        "evening": {
+          "count": 2
+        },
+        "minReadings": 12,
+        "minPartReadings": 6
+      },
+      "nextStep": {
+        "kind": "second_reading",
+        "slot": "morning",
+        "after": "2027-01-06T06:01:30.000Z",
+        "until": "2027-01-06T06:10:30.000Z"
+      }
+    }
+  },
+  "error": null
+}

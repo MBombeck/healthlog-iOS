@@ -155,6 +155,19 @@ struct E2CMetricPagesTests {
         #expect(title.contains(", "))
     }
 
+    @Test("beside its detail a reading's title takes the short form")
+    func shortRowTitle() throws {
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-12-23T12:00:00Z"))
+        let older = try #require(ISO8601DateFormatter().date(from: "2026-12-16T07:30:00Z"))
+        let short = MeasurementBucketing.shortRowTitle(older, now: now, calendar: Self.calendar)
+        let long = MeasurementBucketing.rowTitle(older, now: now, calendar: Self.calendar)
+        #expect(short.count < long.count)
+        #expect(short.hasSuffix(HLTimeFormat.time(older)))
+        #expect(!short.contains("2026"))
+        let lastYear = try #require(ISO8601DateFormatter().date(from: "2025-12-16T07:30:00Z"))
+        #expect(MeasurementBucketing.shortRowTitle(lastYear, now: now, calendar: Self.calendar).contains("25"))
+    }
+
     @Test("a summary states the span of its values once, with one unit")
     func summarySpan() {
         #expect(MeasurementSummaryRow.span("72,0", "72,0", unit: "kg") == "72,0 kg")
@@ -230,7 +243,7 @@ struct E2CMetricPagesTests {
                 sparklineValues: [],
                 peakIndex: nil,
                 previousValue: nil,
-                bucket: .month,
+                buckets: [.month, .year, .allTime],
                 impressiveness: 0
             )
         }

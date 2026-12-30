@@ -113,62 +113,42 @@ struct F10AChartFootLineTests {
     }
 }
 
-/// The score tiles: on the phone the fifth tile takes the whole row; on the
-/// iPad no tile stands alone and none is under 128 pt.
+/// The derived values under "Your health scores" (#334): the metric
+/// role's grid, two on the phone, even over the open Duo's fold, no tile
+/// under the role's 176 pt and none stretched across a row.
 @MainActor
 @Suite("F10A score grid lone tile")
 struct F10AScoreGridTests {
     nonisolated static let widths: [CGFloat] = [320, 440, 466, 540, 669, 744, 834, 1032, 1133, 1376]
 
-    private static let grid = HLTileGrid(
-        minimumTileWidth: HLTileGrid.ringTileMinimumWidth,
-        maximumColumns: InsightsScoreCardsBlock.maximumTileColumns,
-        evenColumns: true,
-        avoidsLoneTile: true,
-        spansLoneTile: true
-    )
+    private static let grid = InsightsScoreCardsBlock.grid(.large)
 
     private static func content(_ window: CGFloat) -> CGFloat {
         min(window - 2 * HLLayout.pageMargin, HLLayout.readableWidth)
     }
 
-    @Test("on the phone the fifth score spans the row")
+    @Test("on the phone the third value keeps its column width")
     func phone() {
         let width = Self.content(402)
-        let count = Self.grid.columns(width: width, itemCount: 5)
+        let count = Self.grid.columns(width: width, itemCount: 3)
         #expect(count == 2)
-        let lone = Self.grid.tileWidth(width: width, count: count, index: 4, itemCount: 5)
-        #expect(lone == Self.grid.rowWidth(width: width, count: count))
-        let other = Self.grid.tileWidth(width: width, count: count, index: 3, itemCount: 5)
-        #expect(other == Self.grid.tileWidth(width: width, count: count))
+        #expect(Self.grid.tileWidth(width: width, count: count) == (width - HLLayout.tileGap) / 2)
     }
 
-    @Test("at every width no tile stands beside a hole and none is under 128 pt", arguments: widths)
+    @Test("at every width no tile is under 176 pt, and the open Duo stays even", arguments: widths)
     func everyWidth(window: CGFloat) {
         let width = Self.content(window)
-        for itemCount in 1 ... 7 {
+        for itemCount in 1 ... 3 {
             let count = Self.grid.columns(width: width, itemCount: itemCount)
-            for index in 0 ..< itemCount {
-                let tile = Self.grid.tileWidth(width: width, count: count, index: index, itemCount: itemCount)
-                #expect(tile >= HLTileGrid.ringTileMinimumWidth || count == 1)
-            }
-            if HLTileGrid.leavesLoneTile(itemCount: itemCount, columns: count) {
-                let lone = Self.grid.tileWidth(width: width, count: count, index: itemCount - 1, itemCount: itemCount)
-                #expect(lone == Self.grid.rowWidth(width: width, count: count))
-            }
+            let tile = Self.grid.tileWidth(width: width, count: count)
+            #expect(tile >= HLTileRole.metric.minimumWidth || count == 1)
+            #expect(count.isMultiple(of: 2) || count == 1 || width >= HLAdaptiveGrid.oddRowMinimumWidth)
         }
-    }
-
-    @Test("a grid without the option keeps the lone tile at column width")
-    func withoutOption() {
-        let grid = HLTileGrid(minimumTileWidth: 128, maximumColumns: 2, evenColumns: true)
-        let width: CGFloat = 370
-        #expect(grid.tileWidth(width: width, count: 2, index: 4, itemCount: 5) == grid.tileWidth(width: width, count: 2))
     }
 
     @Test("the narrowest tile leaves a name 110 pt, enough for the longest one-word score name")
     func labelWidth() {
-        let room = HLTileGrid.ringTileMinimumWidth - 2 * HLLayout.cardInset + 2 * ScoreRingTileLabel.insetReach
+        let room = HLAdaptiveGrid.ringTileMinimumWidth - 2 * HLLayout.cardInset + 2 * ScoreRingTileLabel.insetReach
         #expect(room >= 110)
         #expect(ScoreRingTileLabel.insetReach < HLLayout.cardInset)
     }
@@ -277,7 +257,7 @@ struct F10ARoundThreeTests {
 
     @Test("the short mood grid keeps its weeks compact")
     func moodGrid() {
-        #expect(MoodHeatmapSection.weekColumnMaxWidth <= 32)
-        #expect(MoodHeatmapSection.weekColumnMaxWidth >= 10)
+        #expect(HLHeatmapMetrics.maximumColumn <= 32)
+        #expect(HLHeatmapMetrics.maximumColumn >= 10)
     }
 }

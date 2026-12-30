@@ -18,7 +18,7 @@ enum MetricChartScale {
         for range: ChartDetailStore.Range,
         dates: [Date],
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> ClosedRange<Date>? {
         let upper = max(now, dates.max() ?? now)
         let lower: Date? = if range == .all {
@@ -290,22 +290,4 @@ enum MetricDurationFormat {
 
     /// The least height of the duration axis, in hours.
     static let minimumHourSpan: Double = 3
-}
-
-// MARK: - Chart height
-
-/// How tall the metric chart stands. On the phone and in narrow windows the
-/// fixed regular height; from the side-by-side width on the chart takes at
-/// least two fifths of the visible page height, so a wide window shows the
-/// course large instead of a third of empty page.
-enum MetricChartHeight {
-    /// The share of the visible height the chart takes on a wide window.
-    static let wideShare: CGFloat = 0.4
-
-    static func height(visibleHeight: CGFloat, width: CGFloat) -> CGFloat {
-        guard width >= HLLayout.sideBySideMinimum - 2 * HLLayout.pageMargin, visibleHeight.isFinite else {
-            return HLChartStyle.heightRegular
-        }
-        return max(HLChartStyle.heightRegular, (visibleHeight * wideShare).rounded())
-    }
 }

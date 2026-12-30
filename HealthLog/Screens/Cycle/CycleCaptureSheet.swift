@@ -23,10 +23,10 @@ struct CycleCaptureSheet: View {
     let store: CycleStore
     let healthKit: AnyHealthKitWriter?
     /// Optional initial day (C5 calendar day-tap seeds the editor to that date).
-    var initialDate: Date?
+    var initialDay: CalendarDay?
     @Environment(\.dismiss) private var dismiss
 
-    @State private var date: Date = .now
+    @State private var day = CalendarDay()
     /// The basal temperature reads in the account's unit; the stepper
     /// still steps and stores canonical °C.
     @Environment(\.unitPreferences) private var units
@@ -89,13 +89,16 @@ struct CycleCaptureSheet: View {
             Form {
                 Group {
                     periodSection
-                    flowSection
-                    symptomsSection
-                    fertilitySection
-                    cervixSection
-                    intimacySection
-                    testsAndContraceptionSection
-                    noteSection
+                    Group {
+                        flowSection
+                        symptomsSection
+                        fertilitySection
+                        cervixSection
+                        intimacySection
+                        testsAndContraceptionSection
+                        noteSection
+                    }
+                    .disabled(!dayLoad.canEdit)
                     if dayLoad.state == .failed {
                         DayLogLoadFailedSection { Task { await loadDay() } }
                     }
@@ -119,19 +122,17 @@ struct CycleCaptureSheet: View {
                     Task { await commitFromPrompt() }
                 }
                 Button("cycle.capture.reconcile.decline") {
-                    store.declineFlowReconciliation(for: Self.dayKey(date))
+                    store.declineFlowReconciliation(for: day.key)
                     Task { await commitFromPrompt() }
                 }
                 Button(HLControlWord.cancel.key, role: .cancel) {}
             } message: {
                 Text("cycle.capture.reconcile.message")
             }
+            .dayLogChangeGuard(dayLoad, day: $day)
         }
-        // The date picker shows days in the ACCOUNT zone, the zone
-        // `dayKey` cuts the server key in, so the day picked is the day sent.
-        .environment(\.timeZone, ProfileDay.timeZone)
-        .onAppear { if let initialDate { date = initialDate } }
-        .task(id: Self.dayKey(date)) {
+        .onAppear { if let initialDay { day = initialDay } }
+        .task(id: day) {
             await loadDay()
             await store.loadCustomSymptoms()
         }
@@ -149,7 +150,13 @@ struct CycleCaptureSheet: View {
     // MARK: - Sections
 
     private var periodSection: some View {
-        CycleCapturePeriodSection(store: store, date: $date, periodAction: $periodAction, isSaving: isSaving)
+        CycleCapturePeriodSection(
+            store: store,
+            // Another day over changes asks first.
+            day: Binding(get: { day }, set: { if let next = dayLoad.pick($0, isDirty: isDirty) { day = next } }),
+            periodAction: $periodAction,
+            isLocked: isSaving || !dayLoad.canEdit
+        )
     }
 
     private var flowSection: some View {
@@ -408,7 +415,7 @@ struct CycleCaptureSheet: View {
     }
 
     private func loadDay() async {
-        let requestedKey = Self.dayKey(date)
+        let requestedKey = day.key
         let store = store
         let row: CycleDayLogDTO
         switch await dayLoad.load(key: requestedKey, read: { try await store.loadDayLog(date: requestedKey) }) {
@@ -463,7 +470,7 @@ struct CycleCaptureSheet: View {
         if CycleFlowReconciliation.shouldAskPeriodStarted(
             flow: flow,
             periodAction: periodAction,
-            date: Self.dayKey(date),
+            date: day.key,
             days: store.calendar?.days ?? [],
             declined: store.flowReconciliationDeclined
         ) {
@@ -487,7 +494,7 @@ struct CycleCaptureSheet: View {
         let write = buildWrite()
         let ok = await store.commitCapture(
             dayLog: write,
-            period: Self.buildPeriodRequest(action: periodAction, date: date),
+            period: Self.buildPeriodRequest(action: periodAction, day: day),
             existingID: existingID,
             patch: existingID == nil ? nil : buildPatch()
         )
@@ -506,21 +513,20 @@ extension CycleCaptureSheet {
     /// Build the contract `CyclePeriodRequest` for a pending period choice, or
     /// `nil` when the user picked no period change. Pure + unit-testable.
     /// `externalId` is the stable per-day-per-action UPSERT key.
-    static func buildPeriodRequest(action: CyclePeriodAction?, date: Date) -> CyclePeriodRequest? {
+    static func buildPeriodRequest(action: CyclePeriodAction?, day: CalendarDay) -> CyclePeriodRequest? {
         guard let action else { return nil }
-        let key = dayKey(date)
         return CyclePeriodRequest(
             action: action,
-            date: key,
-            loggedAt: iso(date),
-            externalId: "cycle-period:\(action.rawValue):\(key)"
+            date: day.key,
+            loggedAt: iso(day.moment()),
+            externalId: "cycle-period:\(action.rawValue):\(day.key)"
         )
     }
 
     /// Build the contract `CycleDayLogWrite` from the current form state.
     func buildWrite() -> CycleDayLogWrite {
         Self.buildWrite(
-            date: date,
+            day: day,
             flow: flow,
             selectedSymptoms: selectedSymptoms,
             symptomSeverity: symptomSeverity,
@@ -564,7 +570,7 @@ extension CycleCaptureSheet {
             contraceptive: patchField(contraceptive),
             symptoms: .set(symptoms),
             note: trimmedNote.isEmpty ? .clear : .set(trimmedNote),
-            loggedAt: Self.iso(date)
+            loggedAt: Self.iso(day.moment())
         )
     }
 

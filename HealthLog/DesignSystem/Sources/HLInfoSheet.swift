@@ -250,7 +250,7 @@ struct HLInfoPage: View {
                 .foregroundStyle(HLText.tertiary)
                 .accessibilityHidden(true)
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: HLHitTarget.minimum)
         .contentShape(Rectangle())
     }
 
@@ -329,7 +329,7 @@ struct HLSourceRow: View {
                     .foregroundStyle(.tint)
                     .accessibilityHidden(true)
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: HLHitTarget.minimum)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(Text("sources.sheet.openLink"))

@@ -10,10 +10,10 @@ import Foundation
     //
     // A cycle day-log is one row per day under `cycle-hk:<day>`, folded from
     // every foreign sample of that day. A deleted sample comes back as a bare
-    // UUID, so ``CycleSampleDayMap`` turns it into its day and type; a day
-    // left without any sample is deleted on the server, a day that keeps one
-    // gets the deleted type's fields rebuilt
-    // (`CycleHealthKitImporter+DayRebuild.swift`). The delete goes out after
+    // UUID, so ``CycleSampleDayMap`` turns it into its day and type, and the
+    // day gets the deleted type's fields rebuilt
+    // (`CycleHealthKitImporter+DayRebuild.swift`). A day of which nothing is
+    // left, here and at the server, is deleted. The delete goes out after
     // every queued upload for that day left the outbox, because a late
     // re-post of a deleted day revives it.
 
@@ -84,11 +84,13 @@ import Foundation
             return false
         }
 
-        /// Adds one page's samples to the map. Synchronous on the actor, so
-        /// two interleaved sweeps never lose each other's entries.
-        func recordSampleDays(_ samples: [HKSample], identifier: String) {
+        /// Adds one page's samples to the map, and notes that this phone sends
+        /// them. Synchronous on the actor, so two interleaved sweeps never lose
+        /// each other's entries.
+        func recordSampleDays(_ samples: [HKSample], identifier: String, ownerID: String) {
             let pairs = sampleDayPairs(samples, identifier: identifier)
             guard !pairs.isEmpty else { return }
+            sentHere.noteCycle(pairs, type: identifier, ownerID: ownerID)
             var map = sampleDays.load(partitionToken: partitionToken)
             map.record(pairs, identifier: identifier)
             sampleDays.save(map, partitionToken: partitionToken)
@@ -124,10 +126,7 @@ import Foundation
                 pairs.append((type.identifier, sampleDayPairs(samples, identifier: type.identifier)))
             }
             var map = sampleDays.load(partitionToken: partitionToken)
-            for typePairs in pairs {
-                map.record(typePairs.pairs, identifier: typePairs.identifier)
-            }
-            map.seeded = true
+            map.seed(pairs)
             return sampleDays.save(map, partitionToken: partitionToken)
         }
 
@@ -151,49 +150,51 @@ import Foundation
 
         // MARK: - Deletions
 
-        /// Sends the days `deletedIDs` emptied to the delete route, or keeps
-        /// them for later (route closed, server out of reach, cycle tracking
-        /// off on the server). Never holds the cursor: what cannot go now
-        /// waits in ``AppleHealthPendingDeletions``.
+        /// Takes what the deleted samples wrote out of their days
+        /// (``correctTouchedDays(requiring:)``). Never holds the cursor: a day
+        /// that cannot go now waits in the map.
         func forwardDeletions(_ deletedIDs: [String], requiring lease: HealthSyncAuthenticatedLease) async {
             var map = sampleDays.load(partitionToken: partitionToken)
             let before = map
-            let emptied = deletedIDs.isEmpty && map.pendingDeleted.isEmpty ? [] : map.removeDeleted(deletedIDs)
+            adoptEarlierBuild(&map, ownerID: lease.ownerID)
+            map.removeDeleted(deletedIDs, sentHere: sentHere.cycleSamples(ownerID: lease.ownerID))
             // Saved whenever a sample left, also when its day keeps another:
             // otherwise the next deletion of that day would still count it.
             if map != before {
                 // A map that cannot be written would forget the deletion.
                 guard sampleDays.save(map, partitionToken: partitionToken) else { return }
             }
-            await sendEmptiedDays(emptied, requiring: lease)
+            if map.notesSent {
+                AppleHealthPendingDeletions.clear(.cycleDayLog, ownerID: lease.ownerID, defaults: defaults)
+            }
             await correctTouchedDays(requiring: lease)
         }
 
-        private func sendEmptiedDays(_ emptied: [String], requiring lease: HealthSyncAuthenticatedLease) async {
-            let ids = AppleHealthPendingDeletions.toSend(
-                emptied,
-                .cycleDayLog,
-                ownerID: lease.ownerID,
-                routeOpen: AppleHealthIngestCapability.isAvailable(.appleHealthDeletes, defaults: defaults),
-                defaults: defaults
-            )
-            guard !ids.isEmpty, lease.isCurrent else { return }
-            // Contract: a queued day-log for a deleted day would revive it.
-            _ = await retryQueue?()?.pruneQueuedAppleHealthUploads(.logCycleDayLog, removing: Set(ids), ownerUserID: lease.ownerID)
-            do {
-                for start in stride(from: 0, to: ids.count, by: AppleHealthDeleteDomain.maxIDsPerRequest) {
-                    let end = min(start + AppleHealthDeleteDomain.maxIDsPerRequest, ids.count)
-                    try lease.requireCurrent()
-                    try await repo.deleteAppleHealthDayLogs(Array(ids[start ..< end]))
-                }
-                AppleHealthPendingDeletions.clear(.cycleDayLog, ownerID: lease.ownerID, defaults: defaults)
-            } catch let error where !Self.isModuleOff(error) && AppleHealthDeleteRefusal.isFinal(error) {
-                // The server read the request and said no for good.
-                AppleHealthPendingDeletions.clear(.cycleDayLog, ownerID: lease.ownerID, defaults: defaults)
-            } catch {
-                AppleHealthPendingDeletions.keep(ids, .cycleDayLog, ownerID: lease.ownerID, defaults: defaults)
-                HLLog.healthKit.info("cycle HK deletions kept for a later pass")
+        /// What builds up to 1.8 left behind on this very phone: the samples in
+        /// the map were sent from here (the anchors stand behind them, so none
+        /// comes again), and the days put aside while the server had no route
+        /// are owed. Once, and only where the phone cannot have changed. The map
+        /// lies outside every backup and goes with a change of phone; the week
+        /// covers a copy that came along all the same.
+        func adoptEarlierBuild(_ map: inout CycleSampleDayMap, ownerID: String) {
+            guard !map.notesSent, isSettledPhone() else { return }
+            let byType = Dictionary(grouping: map.dayBySample) { map.typeBySample[$0.key] ?? CycleSampleDayMap.allTypes }
+            for (type, samples) in byType {
+                sentHere.noteCycle(samples.map { ($0.key, $0.value) }, type: type, ownerID: ownerID)
             }
+            for id in AppleHealthPendingDeletions.pending(.cycleDayLog, ownerID: ownerID, defaults: defaults) {
+                guard let day = id.split(separator: ":").last.map(String.init) else { continue }
+                map.pendingCorrections[day, default: []].insert(CycleSampleDayMap.allTypes)
+            }
+            map.notesSent = true
+        }
+
+        /// Deletes a day of which nothing is left. A queued day-log for it would
+        /// bring it back (contract), so that goes first.
+        func deleteDay(_ externalID: String, requiring lease: HealthSyncAuthenticatedLease) async throws {
+            _ = await retryQueue?()?.pruneQueuedAppleHealthUploads(.logCycleDayLog, removing: [externalID], ownerUserID: lease.ownerID)
+            try lease.requireCurrent()
+            try await repo.deleteAppleHealthDayLogs([externalID])
         }
     }
 

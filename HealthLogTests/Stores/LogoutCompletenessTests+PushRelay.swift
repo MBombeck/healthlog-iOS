@@ -19,12 +19,12 @@
                 healthKit: MockHealthKitWriter()
             )
             container.pushRelay.lastDataChange = RelayDataChange(domains: ["medications"])
-            container.pushRelay.unverifiedTapNotice = true
+            container.pushRelay.refusedAction = .dose
 
             await container.performFullLocalLogout(reason: .userInitiated)
 
             #expect(container.pushRelay.lastDataChange == nil)
-            #expect(!container.pushRelay.unverifiedTapNotice)
+            #expect(container.pushRelay.refusedAction == nil)
             #expect(!container.pushRelay.isOn)
         }
     }

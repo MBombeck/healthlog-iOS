@@ -110,37 +110,32 @@ struct MedicationReminderCompletionTests {
 
     // MARK: - Slot of a fired reminder
 
-    @Test("same zone: the delivery instant is the slot")
+    @Test("same zone: the delivery instant is the slot, nothing is pinned")
     func sameZoneKeepsDelivery() {
         let delivered = date(berlin, 11, 8).addingTimeInterval(20)
-        #expect(MedicationReminderSlot.accountSlot(deliveredAt: delivered, deviceTimeZone: berlin, accountTimeZone: berlin) == delivered)
+        let booking = MedicationReminderSlot.booking(deliveredAt: delivered, deviceTimeZone: berlin, accountTimeZone: berlin)
+        #expect(booking.scheduledFor == delivered)
+        #expect(booking.pin == nil)
     }
 
-    @Test("west of the account zone: the earlier account slot of the same clock time")
-    func westMapsBack() {
-        let delivered = date(newYork, 11, 8)
-        let slot = MedicationReminderSlot.accountSlot(deliveredAt: delivered, deviceTimeZone: newYork, accountTimeZone: berlin)
-        #expect(slot == date(berlin, 11, 8))
-    }
-
-    @Test("east of the account zone: no future slot, the delivery instant stays")
-    func eastKeepsDelivery() {
-        let delivered = date(tokyo, 11, 8)
-        let slot = MedicationReminderSlot.accountSlot(deliveredAt: delivered, deviceTimeZone: tokyo, accountTimeZone: berlin)
-        #expect(slot == delivered)
+    @Test("away: the account slot of the day and time the phone shows, seconds of lag left out")
+    func awayMapsTheShownTime() throws {
+        let auckland = try #require(TimeZone(identifier: "Pacific/Auckland"))
+        for device in [newYork, tokyo, auckland] {
+            let delivered = date(device, 11, 8).addingTimeInterval(20)
+            let booking = MedicationReminderSlot.booking(deliveredAt: delivered, deviceTimeZone: device, accountTimeZone: berlin)
+            #expect(booking.pin == date(berlin, 11, 8), "\(device.identifier)")
+        }
     }
 
     @MainActor
-    @Test("a Spezi banner resolves to the account slot when an account zone is given")
+    @Test("a Spezi banner resolves to the account slot")
     func resolvedPayloadMapsSlot() throws {
         var info = NotificationService.medicationUserInfo(medicationId: "med_1", scheduleId: nil, scheduledFor: date(berlin, 10, 20))
         info["speziScheduled"] = true
-        let delivered = MedicationReminderSlot.accountSlot(
-            deliveredAt: date(newYork, 11, 8),
-            deviceTimeZone: newYork,
-            accountTimeZone: berlin
+        let action = NotificationService.doseAction(
+            userInfo: info, deliveredAt: date(newYork, 11, 8), deviceTimeZone: newYork, accountTimeZone: berlin
         )
-        let payload = try #require(NotificationService.resolvedPayload(userInfo: info, deliveredAt: delivered))
-        #expect(payload.scheduledFor == date(berlin, 11, 8))
+        #expect(try #require(action.payload).scheduledFor == date(berlin, 11, 8))
     }
 }

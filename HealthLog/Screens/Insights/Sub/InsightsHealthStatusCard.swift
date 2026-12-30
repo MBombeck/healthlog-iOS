@@ -15,15 +15,18 @@ struct InsightsHealthStatusCard: View {
     let status: InsightsHealthStatusDTO?
 
     var body: some View {
-        if let status, status.hasContent {
+        // A vital this build cannot name has no row.
+        let deviations = (status?.deviations ?? []).filter { ServerName.measurement($0.type) != nil }
+        let shifts = (status?.shifts ?? []).filter { ServerName.measurement($0.metric) != nil }
+        if status?.hasContent == true, !(deviations.isEmpty && shifts.isEmpty) {
             // A card head (15 semibold), not the label over a key figure.
             HLCard("clinicalSignals.healthStatus.title") {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
                     VStack(alignment: .leading, spacing: HLSpace.sm) {
-                        ForEach(status.deviations) { deviation in
+                        ForEach(deviations) { deviation in
                             DeviationRow(deviation: deviation)
                         }
-                        ForEach(status.shifts) { shift in
+                        ForEach(shifts) { shift in
                             ShiftRow(shift: shift)
                         }
                     }
@@ -67,7 +70,7 @@ private struct DeviationRow: View {
     }
 
     private var name: String {
-        deviation.metricKind?.displayName ?? deviation.type
+        ServerName.measurement(deviation.type) ?? ""
     }
 
     private var subline: String {
@@ -109,7 +112,7 @@ private struct ShiftRow: View {
     }
 
     private var name: String {
-        shift.metricKind?.displayName ?? shift.metric
+        ServerName.measurement(shift.metric) ?? ""
     }
 
     private var subline: String {

@@ -59,40 +59,40 @@ struct SettingsDashboardScreen: View {
             // a look-and-feel setting, so they belong next to the profile.
             customizeCard
         }
-        .navigationTitle("Appearance")
-        .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $showHeroRings) {
-            ScoreRingSelectionSheet(
-                initialSelection: layoutStore.selectedScoreRings,
-                initialOrder: layoutStore.heroRingOrder,
-                heroRings: HeroRingsEdit.current(
-                    layoutStore: layoutStore,
-                    digestStore: digestStore,
-                    featureKeys: featureKeys
-                )
-            ) { chosen, order in
-                Task { await layoutStore.setScoreRings(selected: chosen, heroOrder: order) }
-            }
-            .hlSheetPresentation(.standard)
-        }
-        .sheet(isPresented: $showHeroItems) {
-            HeroItemKindSelectionSheet(
-                initialSelection: layoutStore.enabledHeroItemKinds,
-                offered: homeD ? TodayHomeD.offeredAskKinds(featureKeys: featureKeys) : HeroItemKind.railKinds,
-                asksCard: homeD
-            ) { chosen in
-                let sent = TodayHomeD.sendable(
-                    chosen,
-                    featureKeys: featureKeys,
-                    stored: layoutStore.layout.enabledHeroItemKinds
-                )
-                Task { await layoutStore.setEnabledHeroItemKinds(sent) }
-            }
-        }
+        .hlSubpageTitle("Appearance")
         .task {
             // Cheap on hot launch (SWR returns cache); ensures the picker
             // pre-selects the current selection on a deep-link entry.
             await layoutStore.load()
+        }
+    }
+
+    private var heroRingsSheet: some View {
+        ScoreRingSelectionSheet(
+            initialSelection: layoutStore.selectedScoreRings,
+            initialOrder: layoutStore.heroRingOrder,
+            heroRings: HeroRingsEdit.current(
+                layoutStore: layoutStore,
+                digestStore: digestStore,
+                featureKeys: featureKeys
+            )
+        ) { chosen, order in
+            Task { await layoutStore.setScoreRings(selected: chosen, heroOrder: order) }
+        }
+    }
+
+    private var heroItemsSheet: some View {
+        HeroItemKindSelectionSheet(
+            initialSelection: layoutStore.enabledHeroItemKinds,
+            offered: homeD ? TodayHomeD.offeredAskKinds(featureKeys: featureKeys) : HeroItemKind.railKinds,
+            asksCard: homeD
+        ) { chosen in
+            let sent = TodayHomeD.sendable(
+                chosen,
+                featureKeys: featureKeys,
+                stored: layoutStore.layout.enabledHeroItemKinds
+            )
+            Task { await layoutStore.setEnabledHeroItemKinds(sent) }
         }
     }
 
@@ -132,6 +132,7 @@ struct SettingsDashboardScreen: View {
                 showHeroRings = true
             }
             .accessibilityIdentifier("settings.dashboard.heroRingsRow")
+            .hlAnchored(isPresented: $showHeroRings) { heroRingsSheet }
             HLSettingsActionRow(
                 title: homeD ? "daily.morning.toDo" : "Today highlights",
                 subtitle: homeD ? "settings.dashboard.asks.subtitle" : "settings.dashboard.heroItems.subtitle",
@@ -140,6 +141,7 @@ struct SettingsDashboardScreen: View {
                 showHeroItems = true
             }
             .accessibilityIdentifier("settings.dashboard.heroItemsRow")
+            .hlAnchored(isPresented: $showHeroItems) { heroItemsSheet }
             HLSettingsActionRow(title: "settings.appearance.insightsTabs", presents: .push) {
                 SettingsInsightsCustomizationScreen()
             }

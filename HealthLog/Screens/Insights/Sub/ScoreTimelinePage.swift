@@ -4,7 +4,8 @@ import SwiftUI
 /// **The score page "Verlauf"** (concept C, feature `insights.score-detail-v2`).
 ///
 /// The day picker, one card with the small ring, the day's coverage and the
-/// month's mean, the 7 or 30 day bars with the picked day in full ink; then
+/// month's mean, the bars of the week or the month (the floating period bar)
+/// with the picked day in full ink; then
 /// "Was hier zählt" with the parts of the picked day; then "Alle Werte" and
 /// "Berechnung". Where the page has the width (``HLLayout/sideBySideMinimum``)
 /// the card stands beside the parts.
@@ -34,6 +35,8 @@ struct ScoreTimelinePage<Notes: View, MethodExtras: View>: View {
         .navigationTitle(Text(verbatim: model.title))
         .navigationBarTitleDisplayMode(.inline)
         .hlSheetStack()
+        // The period bar of every chart page, floating at the bottom edge.
+        .hlPeriodBar(selection: $window, label: "Time range")
         .accessibilityIdentifier("insights.scoreTimeline.\(model.id)")
     }
 
@@ -68,8 +71,7 @@ struct ScoreTimelinePage<Notes: View, MethodExtras: View>: View {
                         accessibilityLabel: model.ringStatement()
                     )
                     facts
-                    if !stacked { Spacer(minLength: HLSpace.sm) }
-                    windowPicker
+                    if !stacked { Spacer(minLength: 0) }
                 }
                 ScoreTimelineBars(
                     bars: model.visibleBars(window),
@@ -101,21 +103,6 @@ struct ScoreTimelinePage<Notes: View, MethodExtras: View>: View {
             }
             .accessibilityElement(children: .combine)
         }
-    }
-
-    private var windowPicker: some View {
-        HLAdaptiveSegmentedPicker(
-            "insights.scoreDetail.windowPicker",
-            selection: $window,
-            labels: ScoreTimelineModel.Window.allCases.map { LocalizedStringKey($0.label) },
-            values: ScoreTimelineModel.Window.allCases
-        ) {
-            ForEach(ScoreTimelineModel.Window.allCases, id: \.self) { window in
-                Text(verbatim: window.label).tag(window)
-            }
-        }
-        .fixedSize()
-        .accessibilityIdentifier("insights.scoreTimeline.window")
     }
 
     // MARK: - The parts and the closing rows
@@ -252,54 +239,65 @@ private struct ScoreTimelineFactorRow: View {
 /// The day bars of the card: the picked day in the series ink, every other
 /// day in the low-emphasis ink of the same series (``HLChartTints``), the
 /// app's axes (``HLChartAxis``) at the bands' floors 50 and 70 and the top
-/// of the scale. A tap on a bar picks its day.
+/// of the scale. The bars start at 0: a bar's length reads as an amount, and
+/// from 40 on a day of 88 stood four times as tall as one of 52. Sliding over the bars reads them like every other chart, a
+/// tap on a bar picks its day.
 struct ScoreTimelineBars: View {
     let bars: [ScoreTimelineModel.Bar]
     let selectedDay: String
     let title: String
     let onPick: (String) -> Void
 
-    @State private var touched: Date?
+    @State private var selectedDate: Date?
 
     /// The value ticks: the bands' floors and the top (mockup C).
     nonisolated static let ticks: [Double] = [50, 70, 100]
 
-    /// The chart's height on the page.
-    nonisolated static let height: CGFloat = 200
-
-    /// Where the bars start: 40, or the next ten below the lowest bar.
-    nonisolated static func floor(_ values: [Double]) -> Double {
-        let lowest = values.min() ?? 40
-        return min(40, (lowest / 10).rounded(.down) * 10)
-    }
+    /// The whole scale of a score.
+    nonisolated static let domain: ClosedRange<Double> = 0 ... 100
 
     /// The stored day nearest to `date`, for a tap between two bars.
     nonisolated static func day(nearest date: Date, in bars: [ScoreTimelineModel.Bar]) -> String? {
-        bars.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }?.day
+        HLChartScrubber.nearest(to: date, in: bars, date: \.midday)?.day
     }
 
     var body: some View {
-        let floor = Self.floor(bars.map(\.value))
-        Chart(bars) { bar in
-            BarMark(
-                x: .value(String(localized: "Date"), bar.date, unit: .day),
-                yStart: .value(String(localized: "Value"), floor),
-                yEnd: .value(String(localized: "Value"), max(bar.value, floor))
-            )
-            .foregroundStyle(bar.day == selectedDay ? HLChartTints.series : HLChartTints.seriesLow)
-            .cornerRadius(2)
+        Chart {
+            ForEach(bars) { bar in
+                BarMark(
+                    x: .value(String(localized: "Date"), bar.date, unit: .day, calendar: .person),
+                    y: .value(String(localized: "Value"), bar.value)
+                )
+                .foregroundStyle(bar.day == selectedDay ? HLChartTints.series : HLChartTints.seriesLow)
+                .cornerRadius(2)
+            }
+            HLChartScrubber.marks(selectedDate: selectedDate, in: bars, date: \.midday, value: \.value) { bar in
+                HLScrubCallout(title: HLDateFormat.dayMonth(bar.date), value: Self.valueText(bar.value))
+            }
         }
-        .chartYScale(domain: floor ... 100)
-        .hlChartAxes(dates: bars.map(\.date), unit: "", ticks: Self.ticks.filter { $0 >= floor })
-        .chartXSelection(value: $touched)
-        .onChange(of: touched) { _, date in
-            guard let date, let day = Self.day(nearest: date, in: bars) else { return }
-            touched = nil
-            if day != selectedDay { onPick(day) }
+        .chartYScale(domain: Self.domain)
+        .hlChartAxes(dates: bars.map(\.date), unit: "", ticks: Self.ticks)
+        .hlChartScrub($selectedDate) { date in
+            HLChartScrubber.nearest(to: date, in: bars, date: \.midday).map {
+                HLScrubCallout.spokenText(
+                    title: HLDateFormat.dayMonth($0.date),
+                    value: Self.valueText($0.value),
+                    unit: nil,
+                    marksRecord: false
+                )
+            }
+        } onPick: { date in
+            guard let day = Self.day(nearest: date, in: bars), day != selectedDay else { return }
+            onPick(day)
         }
-        .frame(height: Self.height)
+        .sensoryFeedback(HLChartScrubber.haptic, trigger: selectedDay)
+        .frame(height: HLChartStyle.height(.side))
         .accessibilityChartDescriptor(HLChartDescriptor(descriptor))
         .accessibilityIdentifier("insights.scoreTimeline.bars")
+    }
+
+    private static func valueText(_ value: Double) -> String {
+        HLValueFormat.number(value, fractionDigits: 0 ... 0)
     }
 
     private var descriptor: AXChartDescriptor {
@@ -318,7 +316,7 @@ struct ScoreTimelineBars: View {
 
 // MARK: - "Alle Werte"
 
-/// Every scored day, newest first, over 30 or 90 days or the whole record
+/// Every scored day, newest first, over a month, three months or the whole record
 /// (`GET /api/insights/score-history`, `days` 30, 90 or 3650). A day of the
 /// page's window picks it on the page; an older day stands with its number
 /// (the app has no day view to open it in). Pushed in the score's own
@@ -328,15 +326,30 @@ struct ScoreTimelineValuesPage: View {
     let onPick: (String) -> Void
 
     /// The ranges of the list and the `days` each asks for.
-    enum Range: Int, CaseIterable, Hashable {
+    enum Range: Int, HLRangeOption {
         case month = 30
         case quarter = 90
         case all = 3650
 
+        var id: Int {
+            rawValue
+        }
+
+        /// The words of the app's one period set, with the three months only
+        /// this list offers written the same way.
         var label: String {
             switch self {
-            case .month, .quarter: String(localized: "insights.scoreDetail.window \(rawValue)")
-            case .all: String(localized: "insights.scoreDetail.rangeAll")
+            case .month: HLTimeRange.month.label
+            case .quarter: "3M"
+            case .all: HLTimeRange.all.label
+            }
+        }
+
+        var rangeAccessibilityLabel: String {
+            switch self {
+            case .month: HLTimeRange.month.rangeAccessibilityLabel
+            case .quarter: String(localized: "timeline.period.quarter")
+            case .all: HLTimeRange.all.rangeAccessibilityLabel
             }
         }
     }
@@ -353,17 +366,6 @@ struct ScoreTimelineValuesPage: View {
 
     var body: some View {
         HLPage {
-            HLAdaptiveSegmentedPicker(
-                "insights.scoreDetail.windowPicker",
-                selection: $range,
-                labels: Range.allCases.map { LocalizedStringKey($0.label) },
-                values: Range.allCases
-            ) {
-                ForEach(Range.allCases, id: \.self) { range in
-                    Text(verbatim: range.label).tag(range)
-                }
-            }
-            .accessibilityIdentifier("insights.scoreTimeline.values.range")
             HLCard(layout: .rows) {
                 ForEach(shown) { bar in
                     row(bar)
@@ -372,6 +374,7 @@ struct ScoreTimelineValuesPage: View {
         }
         .navigationTitle(Text("All values"))
         .navigationBarTitleDisplayMode(.inline)
+        .hlPeriodBar(selection: $range, label: "Time range")
         .accessibilityIdentifier("insights.scoreTimeline.values")
         .task(id: range) {
             guard range != .month, loaded[range] == nil else { return }

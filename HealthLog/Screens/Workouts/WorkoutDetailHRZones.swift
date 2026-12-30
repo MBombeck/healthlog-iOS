@@ -12,6 +12,9 @@ struct HRZone: Identifiable, Equatable {
     let index: Int
     let label: String
     let seconds: Double
+    /// Place on the colour ramp, 1 to 5, when the zones are not five. `nil`:
+    /// the index is the place.
+    var ramp: Double?
     var id: Int {
         index
     }
@@ -33,7 +36,7 @@ struct HRZoneBar: View {
                 HStack(spacing: 0) {
                     ForEach(zones) { zone in
                         Rectangle()
-                            .fill(color(for: zone.index))
+                            .fill(color(for: zone))
                             .frame(width: width(for: zone, in: geo.size.width))
                     }
                 }
@@ -46,7 +49,7 @@ struct HRZoneBar: View {
                 ForEach(zones) { zone in
                     HStack(spacing: HLSpace.xs) {
                         Circle()
-                            .fill(color(for: zone.index))
+                            .fill(color(for: zone))
                             .frame(width: 8, height: 8)
                         Text(zone.label)
                             .font(.hlCaption.weight(.semibold))
@@ -64,6 +67,16 @@ struct HRZoneBar: View {
     private func width(for zone: HRZone, in totalWidth: CGFloat) -> CGFloat {
         guard total > 0 else { return 0 }
         return totalWidth * CGFloat(zone.seconds / total)
+    }
+
+    /// Between two steps of the ramp the colours blend, so nine zones stay
+    /// nine colours. On a step it is the step's own colour.
+    private func color(for zone: HRZone) -> Color {
+        guard let ramp = zone.ramp else { return color(for: zone.index) }
+        let step = Int(ramp.rounded(.down))
+        let share = ramp - Double(step)
+        guard share > 0.001 else { return color(for: step) }
+        return color(for: step).mix(with: color(for: step + 1), by: share)
     }
 
     /// Zone-0 (rest) → zone-5 (max): cool to warm via the canonical ramp.

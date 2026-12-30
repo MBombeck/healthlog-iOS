@@ -62,18 +62,8 @@ public extension AppContainer {
         /// Forced second-factor enrolment signal (`/api/auth/me`
         /// plus the server's `hl_mfa_enroll` UX-hint cookie).
         public let mfaEnrollment: MfaEnrollmentRepository
-        public let withings: WithingsRepository
         /// WHOOP integration (server-brokered OAuth + BYO-key).
         public let whoop: WhoopRepository
-        // v1.18.7 web-parity (❌-7) — Oura / Polar / Fitbit (server-OAuth) +
-        // Nightscout (URL+token self-hoster). Data already flows server-side;
-        // these surface the missing iOS manage card.
-        public let oura: OAuthIntegrationRepository
-        public let polar: OAuthIntegrationRepository
-        public let fitbit: OAuthIntegrationRepository
-        /// v1.28.11 — Strava workout/activity ingest (same OAuth shape).
-        public let strava: OAuthIntegrationRepository
-        public let nightscout: NightscoutRepository
         /// User-level injection-site global deny-list
         /// (`/api/auth/me/injection-site-prefs`, server v1.8.5).
         public let injectionSitePrefs: InjectionSitePrefsRepository
@@ -118,7 +108,7 @@ public extension AppContainer {
                 medications: MedicationsRepository(api: apiClient, outbox: outbox, swr: swr)
             )),
             // Therapy-log server seam (side-effects + inventory).
-            medicationTherapyLog: MedicationTherapyLogRepository(api: apiClient, outbox: outbox),
+            medicationTherapyLog: MedicationTherapyLogRepository(api: apiClient, outbox: outbox, swr: swr),
             mood: MoodRepository(api: apiClient, outbox: outbox, swr: swr),
             dashboard: DashboardRepository(api: apiClient),
             insights: InsightsRepository(api: apiClient),
@@ -136,13 +126,7 @@ public extension AppContainer {
             sessions: SessionsRepository(api: apiClient),
             accountDataReset: AccountDataResetRepository(api: apiClient),
             mfaEnrollment: MfaEnrollmentRepository(api: apiClient),
-            withings: WithingsRepository(api: apiClient),
             whoop: WhoopRepository(api: apiClient),
-            oura: OAuthIntegrationRepository(api: apiClient, provider: .oura),
-            polar: OAuthIntegrationRepository(api: apiClient, provider: .polar),
-            fitbit: OAuthIntegrationRepository(api: apiClient, provider: .fitbit),
-            strava: OAuthIntegrationRepository(api: apiClient, provider: .strava),
-            nightscout: NightscoutRepository(api: apiClient),
             injectionSitePrefs: InjectionSitePrefsRepository(api: apiClient),
             moduleGate: ModuleGateRepository(api: apiClient)
         )

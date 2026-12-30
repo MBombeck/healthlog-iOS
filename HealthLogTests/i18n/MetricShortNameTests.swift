@@ -112,11 +112,19 @@ struct MetricShortNameTests {
             .runningSpeed,
             .rowingSpeed,
             .weight,
-            .bloodPressure,
             .sleep
         ] {
             #expect(MetricKindDescriptor.shortTitles[kind] == nil, "\(kind)")
             #expect(kind.descriptor.shortTitle.key == kind.descriptor.title.key, "\(kind)")
+            #expect(kind.shortDisplayName == kind.displayName, "\(kind)")
+        }
+    }
+
+    @Test("blood pressure, strain and stress keep their full name in every slot")
+    func fullNameKept() {
+        #expect(MetricKindDescriptor.keepsFullName == [.bloodPressure, .strainScore, .stressScore])
+        for kind in MetricKindDescriptor.keepsFullName {
+            #expect(MetricKindDescriptor.shortTitles[kind] != nil, "\(kind) needs no exception")
             #expect(kind.shortDisplayName == kind.displayName, "\(kind)")
         }
     }

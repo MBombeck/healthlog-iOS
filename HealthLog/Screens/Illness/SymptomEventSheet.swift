@@ -42,6 +42,7 @@ struct SymptomEventSheet: View {
     let onDone: @MainActor () async -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appContainer) private var container
     @State private var definitionId: String?
     @State private var intensity: Int?
     @State private var occurredAt: Date
@@ -49,12 +50,16 @@ struct SymptomEventSheet: View {
     @State private var note: String
     @State private var isWorking = false
     @State private var errorText: String?
-    @State private var showDiscardConfirm = false
     /// Each symptom's last intensity, read once when logging (#191 QoL).
     @State private var lastIntensities: [String: Int] = [:]
     /// The symptoms picked when logging, each with its intensity (#45).
-    @State private var picks = SymptomPicks()
-    private let initialDraft: Draft
+    @State private var picks: SymptomPicks
+    /// Own symptoms added from here, offered after the ones the page came with.
+    @State private var added: [SymptomDefinition] = []
+    @State private var showAddSymptom = false
+    /// The page as it opened. State, not a constant: a new entry starts at
+    /// the present moment, and the parent's next pass would start another.
+    @State private var initialDraft: Draft
 
     static let noteLimit = 500
 
@@ -69,22 +74,12 @@ struct SymptomEventSheet: View {
         var picks = SymptomPicks()
     }
 
-    /// What a tap on back does: the same rule as the leading button of an
-    /// editor sheet.
-    nonisolated static func backStep(initial: Draft, current: Draft, isWorking: Bool) -> HLSheetBar.CloseStep {
-        HLSheetBar.closeStep(isDirty: initial != current, isBusy: isWorking)
-    }
-
-    /// Whether the system back button and its swipe give way to the asking one.
-    nonisolated static func holdsBack(initial: Draft, current: Draft, isWorking: Bool) -> Bool {
-        backStep(initial: initial, current: current, isWorking: isWorking) != .leaves
-    }
-
     init(
         mode: Mode,
         episode: IllnessEpisodeDTO?,
         episodes: [IllnessEpisodeDTO],
         repository: SymptomEventsRepository?,
+        picked: String? = nil,
         onDone: @escaping @MainActor () async -> Void
     ) {
         self.mode = mode
@@ -94,7 +89,14 @@ struct SymptomEventSheet: View {
         self.onDone = onDone
         let draft = switch mode {
         case .create:
-            Draft(definitionId: nil, intensity: nil, occurredAt: Date.now, episodeId: episode?.id, note: "")
+            Draft(
+                definitionId: nil,
+                intensity: nil,
+                occurredAt: Date.now,
+                episodeId: episode?.id,
+                note: "",
+                picks: SymptomPicks(picked: picked.map { [$0] } ?? [])
+            )
         case let .edit(event, _):
             Draft(
                 definitionId: event.definitionId,
@@ -104,12 +106,13 @@ struct SymptomEventSheet: View {
                 note: event.note ?? ""
             )
         }
-        initialDraft = draft
+        _initialDraft = State(initialValue: draft)
         _definitionId = State(initialValue: draft.definitionId)
         _intensity = State(initialValue: draft.intensity)
         _occurredAt = State(initialValue: draft.occurredAt)
         _chosenEpisodeId = State(initialValue: draft.episodeId)
         _note = State(initialValue: draft.note)
+        _picks = State(initialValue: draft.picks)
     }
 
     private var currentDraft: Draft {
@@ -121,10 +124,6 @@ struct SymptomEventSheet: View {
             note: note,
             picks: picks
         )
-    }
-
-    private var holdsBack: Bool {
-        Self.holdsBack(initial: initialDraft, current: currentDraft, isWorking: isWorking)
     }
 
     private var editedEvent: SymptomEvent? {
@@ -180,10 +179,10 @@ struct SymptomEventSheet: View {
                     }
                 }
                 Section {
-                    DatePicker(
+                    HLDatePicker(
                         selection: $occurredAt,
-                        in: ...Date.now,
-                        displayedComponents: [.date, .hourAndMinute]
+                        max: Date.now,
+                        kind: .moment(stored: editedEvent?.occurredDate)
                     ) {
                         HLRowTitle("symptoms.field.when")
                     }
@@ -214,29 +213,21 @@ struct SymptomEventSheet: View {
         .hlPageMargins()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(holdsBack)
-        .hlDiscardGuard(
-            isDirty: initialDraft != currentDraft,
-            isSaving: isWorking,
-            isPresented: $showDiscardConfirm,
-            onDiscard: { dismiss() }
-        )
-        .toolbar {
-            if holdsBack {
-                ToolbarItem(placement: .topBarLeading) {
-                    // The system back cannot ask first. While input is open the
-                    // page is left like a form, with the cross, which asks; it
-                    // is gone once there is nothing to lose.
-                    Button(HLControlWord.cancel.key, systemImage: "xmark", action: goBack)
-                        .disabled(isWorking)
-                        .accessibilityIdentifier("symptoms.edit.back")
-                }
-            }
-        }
         // A pushed page has no sheet bar of its own: the check mark of every
         // sheet stands at the trailing edge and the page goes back once saved.
-        .hlConfirmBar(Self.confirmAction(isEnabled: canSave) { await save() }, identifier: Self.saveIdentifier)
+        // While input is open the page is left like a form, with the cross,
+        // which asks.
+        .hlConfirmBar(
+            Self.confirmAction(isEnabled: canSave) { await save() },
+            identifier: Self.saveIdentifier,
+            backIdentifier: "symptoms.edit.back",
+            isDirty: initialDraft != currentDraft,
+            isBusy: isWorking
+        )
         .task { await loadLastIntensities() }
+        .sheet(isPresented: $showAddSymptom) {
+            SymptomDefinitionSheet(target: .create) { label, icon in await addSymptom(label: label, icon: icon) }
+        }
     }
 
     /// Logging only: the last intensity of each symptom, the value a pick
@@ -271,12 +262,15 @@ struct SymptomEventSheet: View {
     @ViewBuilder
     private var symptomField: some View {
         switch mode {
-        case let .create(definitions):
+        case .create:
             // Chips, one tap each, as on the web; a filter from 13 on. The
             // ones felt most lately come first (#191 QoL).
-            SymptomChipPicker(definitions: SymptomUsage.orderedByUse(definitions), picked: picks.picked) { id in
-                picks.toggle(id, last: lastIntensities[id])
-            }
+            SymptomChipPicker(
+                definitions: SymptomUsage.orderedByUse(offered),
+                picked: picks.picked,
+                onToggle: { id in picks.toggle(id, last: lastIntensities[id]) },
+                onAdd: canAddSymptoms ? { openAddSymptom() } : nil
+            )
         case let .edit(_, label):
             LabeledContent {
                 Text(verbatim: SymptomEventFormat.label(label))
@@ -307,14 +301,6 @@ struct SymptomEventSheet: View {
             )
             .disabled(isWorking)
             .accessibilityIdentifier("symptoms.edit.delete")
-        }
-    }
-
-    private func goBack() {
-        switch Self.backStep(initial: initialDraft, current: currentDraft, isWorking: isWorking) {
-        case .locked: break
-        case .asksFirst: showDiscardConfirm = true
-        case .leaves: dismiss()
         }
     }
 
@@ -393,14 +379,52 @@ struct SymptomEventSheet: View {
     }
 }
 
+// MARK: - Adding an own symptom (#285)
+
+extension SymptomEventSheet {
+    /// The symptoms to pick from when logging: the page's own and the ones
+    /// added since, each once.
+    private var offered: [SymptomDefinition] {
+        guard case let .create(definitions) = mode else { return [] }
+        return Self.offered(definitions, added: added)
+    }
+
+    nonisolated static func offered(_ definitions: [SymptomDefinition], added: [SymptomDefinition]) -> [SymptomDefinition] {
+        definitions + added.filter { new in !definitions.contains { $0.id == new.id } }
+    }
+
+    private var canAddSymptoms: Bool {
+        repository != nil && container?.canManageSymptoms == true
+    }
+
+    private func openAddSymptom() {
+        // Needs a real server: in the demo, a short notice.
+        guard !DemoNotice.intercept() else { return }
+        showAddSymptom = true
+    }
+
+    /// Creates the symptom and picks it: adding one here is almost always
+    /// followed by logging it. The sentence of a refusal, `nil` once saved.
+    private func addSymptom(label: String, icon: String) async -> String? {
+        guard let repository else { return nil }
+        do {
+            let created = try await repository.createDefinition(SymptomDefinitionCreate(label: label, icon: icon))
+            added.append(created)
+            picks.toggle(created.id, last: nil)
+            return nil
+        } catch {
+            return SymptomDefinitionsStore.sentence(for: error)
+        }
+    }
+}
+
 // MARK: - Logging several at once (#45)
 
 extension SymptomEventSheet {
     /// Whether the page says that several can be picked: logging, with more
     /// than one symptom to pick from (the web's `severalHint`).
     private var offersSeveral: Bool {
-        if case let .create(definitions) = mode { return definitions.count > 1 }
-        return false
+        offered.count > 1
     }
 
     /// One intensity row per picked symptom when logging (one row before the
@@ -436,8 +460,7 @@ extension SymptomEventSheet {
     }
 
     private func label(of id: String) -> String {
-        guard case let .create(definitions) = mode else { return SymptomEventFormat.label(nil) }
-        return SymptomEventFormat.label(definitions.first { $0.id == id }?.label)
+        SymptomEventFormat.label(offered.first { $0.id == id }?.label)
     }
 
     private func intensityPicker(selection: Binding<Int?>, title: Text, allowsNone: Bool) -> some View {

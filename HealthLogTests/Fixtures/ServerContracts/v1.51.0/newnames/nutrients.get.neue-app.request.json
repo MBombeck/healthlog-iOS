@@ -1,0 +1,7 @@
+{
+  "method": "GET",
+  "path": "/api/nutrients",
+  "headers": {
+    "X-HealthLog-Hero-Item-Kinds": "feature_offer,insights.readiness-night-parts,nutrients.meal-codes,health-connect.screen-time"
+  }
+}

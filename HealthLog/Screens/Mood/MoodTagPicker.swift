@@ -124,8 +124,7 @@ struct MoodTagTile: View {
                 // The label below DOES scale (semantic `.hlCaption`), which is
                 // the text VoiceOver + Dynamic-Type users read.
                 Image(systemName: MoodTagSFSymbol.symbol(forTag: tag))
-                    // swiftlint:disable:next dynamic_type_bypass
-                    .font(.system(size: 22, weight: .regular))
+                    .font(.hlIcon(HLIconSize.lg, weight: .regular))
                     .frame(height: 26)
                     .foregroundStyle(selected ? AnyShapeStyle(.tint) : AnyShapeStyle(HLText.primary))
                     .accessibilityHidden(true)
@@ -232,8 +231,7 @@ struct MoodRatedFactorRow: View {
         VStack(alignment: .leading, spacing: HLSpace.xs) {
             HStack(spacing: HLSpace.xs) {
                 Image(systemName: MoodTagSFSymbol.symbol(forTag: factor))
-                    // swiftlint:disable:next dynamic_type_bypass
-                    .font(.system(size: 15, weight: .regular))
+                    .font(.hlIcon(HLIconSize.md, weight: .regular))
                     .foregroundStyle(rating == nil ? HLText.tertiary : HLText.secondary)
                     .accessibilityHidden(true)
                 Text(factor.localizedLabel)
@@ -303,7 +301,7 @@ struct MoodRatedFactorRow: View {
             // (HIG minimum), so the thumb is comfortable to grab and the
             // horizontal scrub is easier to start than a vertical scroll — which
             // also shrinks the residual vertical-scroll dead-zone over the band.
-            .frame(height: 44)
+            .frame(height: HLHitTarget.minimum)
             .contentShape(Rectangle())
             // A deliberate HORIZONTAL drag scrubs the value; a tap sets it
             // at the touch point. `minimumDistance: 8` + the horizontal lock let
@@ -335,7 +333,7 @@ struct MoodRatedFactorRow: View {
             .sensoryFeedback(.selection, trigger: rating)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: rating)
         }
-        .frame(height: 44)
+        .frame(height: HLHitTarget.minimum)
     }
 
     /// Map a 0…1 thumb position to a clamped raw rating (two-state snaps to the
@@ -457,9 +455,7 @@ struct MoodFreeTextTagInput: View {
                 HLIconButton(systemImage: "plus", label: "mood.tags.free.add", size: .inline, action: add)
                     .disabled(input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(HLSpace.md)
-            .background(HLSurface.tertiary)
-            .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
+            .hlFieldPlate()
 
             HStack {
                 if let message {

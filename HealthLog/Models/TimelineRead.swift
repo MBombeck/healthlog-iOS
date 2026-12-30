@@ -194,6 +194,9 @@ public struct TimelineItem: Decodable, Sendable, Equatable, Identifiable {
     public let sub: String?
     /// Items of one medication share it; `nil` for an item that stands alone.
     public let group: String?
+    /// How exactly the dates are known: a life event may name a month or a
+    /// year only. Every other item is dated to the day.
+    public let precision: LifeEventPrecision
 
     public init(
         id: String,
@@ -204,7 +207,8 @@ public struct TimelineItem: Decodable, Sendable, Equatable, Identifiable {
         startKnown: Bool = true,
         label: String,
         sub: String? = nil,
-        group: String? = nil
+        group: String? = nil,
+        precision: LifeEventPrecision = .day
     ) {
         self.id = id
         self.kind = kind
@@ -215,6 +219,7 @@ public struct TimelineItem: Decodable, Sendable, Equatable, Identifiable {
         self.label = label
         self.sub = sub
         self.group = group
+        self.precision = precision
     }
 
     public init(from decoder: Decoder) throws {
@@ -229,6 +234,13 @@ public struct TimelineItem: Decodable, Sendable, Equatable, Identifiable {
         label = (try? container.decodeIfPresent(String.self, forKey: .label)) ?? ""
         sub = try? container.decodeIfPresent(String.self, forKey: .sub)
         group = try? container.decodeIfPresent(String.self, forKey: .group)
+        precision = (try? container.decodeIfPresent(LifeEventPrecision.self, forKey: .precision)) ?? .day
+    }
+
+    /// ``sub`` of a medication, a course or a dose change in the reader's
+    /// language; see ``MedicationDoseText``.
+    var shownDose: String? {
+        sub.map { MedicationDoseText.shown($0) }
     }
 
     /// A span has an end or is still open; everything else is a point.
@@ -237,7 +249,7 @@ public struct TimelineItem: Decodable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, start, end, open, startKnown, label, sub, group
+        case id, kind, start, end, open, startKnown, label, sub, group, precision
     }
 }
 

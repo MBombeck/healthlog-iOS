@@ -57,7 +57,7 @@ struct SleepStageCompositionCard: View {
                         } else {
                             // The page's period control names the range.
                             chart
-                                .frame(height: HLChartStyle.heightRegular)
+                                .frame(height: HLChartStyle.height(.side))
                                 .accessibilityLabel(Text("sleep.composition.a11y"))
                                 .accessibilityValue(Text(accessibilitySummary))
                             percentageRows
@@ -85,7 +85,7 @@ struct SleepStageCompositionCard: View {
                 ForEach(SleepStageComposition.stackOrder, id: \.self) { stage in
                     if let minutes = dated.night.stages[stage], minutes > 0 {
                         BarMark(
-                            x: .value("Night", dated.date, unit: .day),
+                            x: .value("Night", dated.date, unit: .day, calendar: .person),
                             y: .value("Minutes", minutes)
                         )
                         .foregroundStyle(color(for: stage))
@@ -151,7 +151,7 @@ struct SleepStageCompositionCard: View {
     /// column. A malformed key has no date and no column.
     nonisolated static func dated(
         _ nights: [SleepStageNight],
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> [(night: SleepStageNight, date: Date)] {
         nights.compactMap { night in
             SleepNightDay.localAnchor(forDayKey: night.dayKey, calendar: calendar).map { (night, $0) }

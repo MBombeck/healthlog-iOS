@@ -54,7 +54,7 @@ enum MedicationCyclicPrnFixtures {
     /// rename of the form-side vocabulary.
     static func buildCyclicSchedules() -> [MedicationScheduleDTO] {
         let sub = CadenceSubControls.makeDefault(now: fixedNow)
-        let value = MedicationCadenceLogic.encode(.cyclic, sub, calendar: utcCalendar)
+        let value = MedicationCadenceLogic.encode(.cyclic, sub)
         return MedicationCadenceLogic.buildSchedules(
             value: value,
             times: [TimeOfDay(hour: 8, minute: 0)],
@@ -67,7 +67,7 @@ enum MedicationCyclicPrnFixtures {
     /// no times — mirrored here.
     static func buildAsNeededSchedules() -> [MedicationScheduleDTO] {
         let sub = CadenceSubControls.makeDefault(now: fixedNow)
-        let value = MedicationCadenceLogic.encode(.asNeeded, sub, calendar: utcCalendar)
+        let value = MedicationCadenceLogic.encode(.asNeeded, sub)
         return MedicationCadenceLogic.buildSchedules(
             value: value,
             times: [],

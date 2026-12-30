@@ -4,7 +4,22 @@ import SwiftUI
 
 public enum HLChartStyle {
     public static let lineWidth: CGFloat = 2
-    public static let pointSize: CGFloat = 6
+    /// The line beside the main one that stays in the background: the daily
+    /// line under its 7-day average, a context line, a bridge over a gap.
+    public static let secondaryLineWidth: CGFloat = 1
+    /// The line in a board of many rows, where the full width would fill the
+    /// row (the timeline).
+    public static let denseLineWidth: CGFloat = 1.5
+    /// A measured point on its line, as an area in square points. The size
+    /// of the blood pressure page, for every line chart.
+    public static let pointSymbolSize: CGFloat = 20
+    /// Points that carry the reading themselves, without a line of their
+    /// own ink: a correlation's cloud, the temperature dots in their phase.
+    public static let scatterSymbolSize: CGFloat = 40
+    /// The one point that stands out: the newest reading, a peak, a dose, a
+    /// confirmed ovulation. Smaller than the scrubber's dot, so the touched
+    /// point is never in doubt.
+    public static let latestPointSymbolSize: CGFloat = 55
     /// **The app's two chart heights.** Before this there were
     /// eleven, set by hand per chart (32 to 280 pt). Every chart now takes one
     /// of these; the full-screen chart fills its screen.
@@ -113,6 +128,11 @@ public enum HLChartGrid {
     /// overlays. `[4, 3]` reads as discrete dashes at both chart heights
     /// HLChartStyle ships (36 pt compact, 220 pt regular).
     public static let thresholdDash: [CGFloat] = [4, 3]
+
+    /// The dash of what surrounds a series and is no limit: a medication
+    /// change behind the line, a bridge over a gap. Finer than
+    /// ``thresholdDash``, so the two never read as one another.
+    public static let contextDash: [CGFloat] = [2, 3]
 
     /// Threshold-rule stroke width — heavier than gridlines so the dashed
     /// red/green pops above the series, but still thinner than the primary

@@ -99,40 +99,8 @@ extension EditProfileScreen {
     var identityValidationError: String? {
         EditProfileFormValidator.fullNameError(for: fullName)
             ?? EditProfileFormValidator.insurerNameError(for: insurerName)
-            ?? insuranceValidationError
+            ?? ProfileFormDiff.insuranceError(in: currentForm, offersCountry: offersInsuranceCountry)
             ?? EditProfileFormValidator.insurerIkNumberError(for: insurerIkNumber)
-    }
-
-    /// Folds any diverged patient-identity field into the diff `patch`.
-    /// Empty string clears (the server collapses `""` → null). The KVNR is
-    /// sent verbatim; the server normalises + runs the authoritative mod-10
-    /// check. Returns `true` when at least one field diverged.
-    func applyIdentityDiff(to patch: inout ProfilePatch) -> Bool {
-        var dirty = false
-
-        let trimmedFullName = fullName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedFullName != baseline.fullName {
-            patch.fullName = trimmedFullName.isEmpty ? .some(nil) : .some(trimmedFullName)
-            dirty = true
-        }
-
-        let trimmedInsurer = insurerName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedInsurer != baseline.insurerName {
-            patch.insurerName = trimmedInsurer.isEmpty ? .some(nil) : .some(trimmedInsurer)
-            dirty = true
-        }
-
-        if applyInsuranceDiff(to: &patch) {
-            dirty = true
-        }
-
-        let trimmedIK = insurerIkNumber.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedIK != baseline.insurerIkNumber {
-            patch.insurerIkNumber = trimmedIK.isEmpty ? .some(nil) : .some(trimmedIK)
-            dirty = true
-        }
-
-        return dirty
     }
 
     /// Applies the loaded profile's patient-identity values to the form

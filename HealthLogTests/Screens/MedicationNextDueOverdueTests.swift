@@ -83,10 +83,10 @@ struct MedicationNextDueOverdueTests {
 
     // MARK: - Presentation: next-dose line keeps the PAST open slot
 
-    @Test("computeNextDose returns the past open slot instead of suppressing it")
-    func computeNextDoseKeepsOverdueSlot() throws {
+    @Test("The next dose is the past open slot instead of suppressing it")
+    func nextDoseKeepsOverdueSlot() throws {
         let med = medication(nextDueAt: Self.overdueInstant, nextDueOverdue: true)
-        let next = try MedicationCard.computeNextDose(
+        let next = try MedicationNextDose.next(
             medication: med,
             timeZone: #require(TimeZone(identifier: "Europe/Berlin")),
             now: Self.now
@@ -97,10 +97,11 @@ struct MedicationNextDueOverdueTests {
     @Test("Without the flag a past nextDueAt stays suppressed (pre-v1.16.4 rule)")
     func withoutFlagPastInstantSuppressed() throws {
         let med = medication(nextDueAt: Self.overdueInstant, nextDueOverdue: nil)
-        let next = try MedicationCard.computeNextDose(
+        let next = try MedicationNextDose.next(
             medication: med,
             timeZone: #require(TimeZone(identifier: "Europe/Berlin")),
-            now: Self.now
+            now: Self.now,
+            serverNamesDose: false
         )
         #expect(next == nil)
     }
@@ -109,7 +110,7 @@ struct MedicationNextDueOverdueTests {
     func futureInstantIgnoresOverdueArm() throws {
         let future = Self.now.addingTimeInterval(3600)
         let med = medication(nextDueAt: future, nextDueOverdue: true)
-        let next = try MedicationCard.computeNextDose(
+        let next = try MedicationNextDose.next(
             medication: med,
             timeZone: #require(TimeZone(identifier: "Europe/Berlin")),
             now: Self.now
@@ -160,11 +161,11 @@ struct MedicationNextDueOverdueTests {
             todayIntakes: [overdueIntake],
             now: Self.now
         ) == .actionable(intakeId: "intake_overdue"))
-        #expect(ActiveMedicationsSection.resolveDispatchDose(
+        #expect(MedicationTapDose.resolve(
             medicationId: "med_overdue",
-            todayIntakes: [overdueIntake],
+            rows: [overdueIntake],
             now: Self.now
-        )?.id == "intake_overdue")
+        ).recorded?.id == "intake_overdue")
 
         // b162 unchanged: a FUTURE pending dose is upcoming, not markable.
         let futureIntake = MedicationIntake(

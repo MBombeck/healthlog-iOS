@@ -218,8 +218,7 @@ struct MentalWellbeingForm: View {
     private var submitSection: some View {
         VStack(alignment: .leading, spacing: HLSpace.sm) {
             if store.lastError != nil {
-                Text("mentalHealth.error")
-                    .hlText(.emptyMessage, status: HLColor.statusBad)
+                HLFormErrorText(String(localized: "mentalHealth.error"))
                     .accessibilityIdentifier("mentalHealth.error")
             }
             HLButton(

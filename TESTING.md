@@ -82,6 +82,92 @@ Or in Xcode: ⌘U.
 
 The HealthLogTests target uses Swift Testing (Xcode 16+ only). UITests use XCTest.
 
+The suites that only touch `HealthLogCore` also run on the Mac, without a
+simulator: `scripts/verify-spm-core-build.sh` builds the package and runs the
+list `coreTestSources` in `Package.swift`.
+
+### Output of a test run
+
+Pictures and logs a test leaves behind go to `/tmp/hl-test-out/<run>/<name>`
+(`HealthLogUITests/Support/TestOutput.swift`). The serialized gate names `<run>`
+anew for every call and prints the folder, so two runs beside each other never
+clear or read each other's files; folders older than a week are removed. Scratch
+files a test only needs itself go to the temporary directory under a name with a
+`UUID`. The SwiftLint rule `shared_test_folder` refuses a fixed folder.
+
+### Waiting, and the order of things
+
+A test waits for a condition, never for a time: `await eventually { … }` for
+something that comes, `await stays { … }` for "nothing came of it"
+(`HealthLogTests/Support/Eventually.swift`). The SwiftLint rule
+`fixed_wait_before_expectation` refuses a sleep in front of an expectation.
+
+A test calls what the app calls, in the app's order, and answers what the server
+answers. A helper the app never calls by hand, or a stubbed count the real
+server would not send, makes a test green over the fault it was written for. No
+script can see that; it is the first question of a review: would this test have
+been red before the fix?
+
+### Mistakes that came back
+
+Each of these was found by hand more than once and is now held by a check. They
+need neither Xcode nor a simulator, run in CI and have a self-test.
+
+| Mistake | Held by |
+|---|---|
+| A read on a view that can be empty: it never starts, or not again; the few right places stand in the script with their reason | `scripts/check-empty-view-reads.py` |
+| An answer that arrives after its account signed out | `RequestOwnerBinding.requireSignedIn` in `APIClient`, `LateAnswerAfterSignOutTests` |
+| An old value that looks new, because "now" was the default | lint `value_age_default`, `widget_snapshot_stamp` |
+| A closure literal at a system callback that leaves the main thread | lint `system_callback_literal` |
+| A dose shown, printed or announced as it is stored, in English | lint `shown_dose` |
+| A word in the doctor's report in the app's language instead of the report's | lint `report_language` |
+| A fixed wait, a folder two runs share | lint `fixed_wait_before_expectation`, `shared_test_folder` |
+
+`scripts/test-lint-rules.sh` shows each of these lint rules its mistake and the
+right form beside it. A new entry starts with the second time a mistake is
+found, repairs every place first, and must not report code that is right.
+
+### Reference data beside the pictures
+
+`TEST_RUNNER_HL_SWEEP_RECORD=1` makes the QA sweep write two files beside each
+picture: `<name>.tree.json`, the accessibility tree, and `<name>.http.jsonl`,
+every request the app made since the picture before, with its answer. The app is
+launched with `-uitest-record <folder>` for that. The Android port reads both.
+
+### Resizing and folding
+
+`ResizeStateUITests` changes the window under the running app. On the 13-inch
+iPad the simulator must run windowed apps (Settings, Multitasking & Gestures);
+the test drags the window itself. Folding the Duo needs someone, or a script,
+at the Device Hub: `TEST_RUNNER_HL_GEOMETRY_DIR=<folder of this run>` makes the
+test write each change it wants to `<folder>/request` and wait for the window to
+show it. Without the variable the Duo cases are skipped.
+
+### The award matrix
+
+`scripts/award-matrix.py` photographs twelve screens on nine surfaces (iPhone,
+the Duo folded, open and as a book, iPad mini, 13-inch iPad and a free window),
+reads the element tree beside each picture for what breaks the layout criteria
+and lays one contact sheet per surface. `list` shows the runs.
+
+```bash
+scripts/run-serialized-xcode-gate.sh award -- build-for-testing
+python3 scripts/award-matrix.py run --out <dir> --suffix award --base
+python3 scripts/award-matrix.py check --out <dir>
+python3 scripts/award-matrix.py sheet --out <dir> --before <earlier dir>
+```
+
+The run says when the Duo has to be folded, opened or half closed in Xcode's
+Device Hub, and when the iPad's window needs a hand; no command line can do
+either. A case fails when it does not reach its screen, and `check` names every
+picture the asked-for runs lack; both it and `fold` end with 2 when they could
+not look at all they need, so 0 means checked and clean.
+
+`award-matrix.py fold --out <dir>` answers one question on its own: does a tile
+lie in the Duo's fold. The app writes where the fold is (`FoldProbe`, Debug
+builds only). Without a measured fold in the book pose and tiles on both Home
+and Insights it gives no verdict.
+
 ## Known gaps + roadmap
 
 See `.planning/ROADMAP.md` for phase breakdown. Current state:
@@ -106,8 +192,9 @@ and `xcodegen`. Debug is then compiled once with
 `xcodebuild build-for-testing`; the unit suite and the three release UI classes
 run from those products with `test-without-building`, so neither test step
 compiles again. A Release build for the symbol check and the HealthLogCore SPM
-build follow. The self-hosted Mac mini runner uses the exact Xcode 27.2
-release/archive toolchain pinned in `project.yml`; a GitHub-hosted runner
+build with its Mac suites (`scripts/verify-spm-core-build.sh`) follow. The
+self-hosted Mac mini runner uses the exact Xcode 27.2 release/archive toolchain
+pinned in `project.yml`; a GitHub-hosted runner
 installs the same version, compiles with two jobs at a time and runs the unit
 suite in two parts without the UI classes. While it works,
 `scripts/ci-runner-stats.sh` logs load, memory, swap and disk every five

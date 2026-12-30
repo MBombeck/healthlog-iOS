@@ -50,24 +50,24 @@ struct LogBloodPressureIntent: AppIntent {
     }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         try await SystemBudget.run { try await performInBudget() }
     }
 
     /// The intent's work. It runs in the system's time budget (``SystemBudget``),
     /// so a write the system cancels stays queued.
     @MainActor
-    private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
+    private func performInBudget() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let deps = IntentDependencies.resolve()
         guard IntentDependencies.isSignedIn(deps) else {
-            return .result(dialog: IntentCopy.signInRequired)
+            return .result(dialog: IntentCopy.signInRequired, view: MeasurementIntentSnippet(glance: nil))
         }
 
         // Guard the physiological ordering — a systolic below diastolic
         // is a transposed entry. Surface a dialog rather than persisting
         // a nonsensical pair.
         guard systolic > diastolic else {
-            return .result(dialog: IntentDialog(IntentCopy.bpOrderInvalid))
+            return .result(dialog: IntentDialog(IntentCopy.bpOrderInvalid), view: MeasurementIntentSnippet(glance: nil))
         }
 
         let recordedAt = Date()
@@ -79,6 +79,7 @@ struct LogBloodPressureIntent: AppIntent {
             value: .bloodPressure(systolic: systolic, diastolic: diastolic),
             source: .manual
         )
+        let snippet = MeasurementIntentSnippet(glance: LatestValue.savedGlance(measurement, units: deps.units()))
         let sys = systolic.formatted(.number.precision(.fractionLength(0)))
         let dia = diastolic.formatted(.number.precision(.fractionLength(0)))
 
@@ -89,18 +90,19 @@ struct LogBloodPressureIntent: AppIntent {
             // Durably enqueued (incl. a transient-refresh 401) — saved, not lost.
             queuedBecause = error
         } catch {
-            return .result(dialog: IntentCopy.writeFailed)
+            return .result(dialog: IntentCopy.writeFailed, view: MeasurementIntentSnippet(glance: nil))
         }
 
         guard let pulse else {
-            if let queuedBecause { return .result(dialog: IntentCopy.queued(after: queuedBecause)) }
+            if let queuedBecause { return .result(dialog: IntentCopy.queued(after: queuedBecause), view: snippet) }
             return .result(
                 dialog: IntentDialog(
                     LocalizedStringResource(
                         "Logged \(sys)/\(dia) mmHg blood pressure.",
                         comment: "AppIntents — blood pressure logged confirmation"
                     )
-                )
+                ),
+                view: snippet
             )
         }
 
@@ -112,13 +114,14 @@ struct LogBloodPressureIntent: AppIntent {
         } catch let error as HLError where error.shouldPersistToOutbox {
             queuedBecause = queuedBecause ?? error
         } catch {
-            return .result(dialog: IntentDialog(IntentCopy.bpPulseNotSaved(systolic: sys, diastolic: dia)))
+            return .result(dialog: IntentDialog(IntentCopy.bpPulseNotSaved(systolic: sys, diastolic: dia)), view: snippet)
         }
-        if let queuedBecause { return .result(dialog: IntentCopy.queued(after: queuedBecause)) }
+        if let queuedBecause { return .result(dialog: IntentCopy.queued(after: queuedBecause), view: snippet) }
         let bpm = pulse.formatted(.number.precision(.fractionLength(0)))
-        let time = recordedAt.formatted(date: .omitted, time: .shortened)
+        let time = recordedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: .person))
         return .result(
-            dialog: IntentDialog(IntentCopy.bpLoggedWithPulse(systolic: sys, diastolic: dia, pulse: bpm, time: time))
+            dialog: IntentDialog(IntentCopy.bpLoggedWithPulse(systolic: sys, diastolic: dia, pulse: bpm, time: time)),
+            view: snippet
         )
     }
 }

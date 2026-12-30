@@ -129,7 +129,10 @@
                 serverAverage30: 16.9,
                 nights30: [0.5, 1.5]
             )
-            #expect(descriptor.headlineValue == HLValueFormat.number(1, fractionDigits: 0 ... 1))
+            // In hours and minutes like every other value of the page, which
+            // names its unit itself.
+            #expect(descriptor.headlineValue == MetricDurationFormat.text(hours: 1))
+            #expect(descriptor.unitCaption.isEmpty)
             // Another kind keeps the server's mean as it is.
             let steps = InsightsMetricStatusDescriptor.build(
                 kind: .steps, digest: nil, target: nil, latestValue: nil, serverAverage30: 16.9, nights30: [0.5]

@@ -18,11 +18,15 @@ struct EditMedicationSheet: View {
     /// Where the sheet opens: at the top with the name focused, or at the
     /// packaging rows ("Dosis ändern" under the courses).
     var landing: Landing = .top
+    /// A row of a plan with several rhythms was written while the sheet stays
+    /// open; the page behind it reads the plan again.
+    var onPlanChanged: () -> Void = {}
 
     // Non-private so the Build 6.2 lifecycle extension (`+Lifecycle.swift`,
     // split out for file_length) can read the store.
     @Environment(MedicationsStore.self) var store
     @Environment(DeliveryPreferencesStore.self) private var deliveryPreferences
+    @Environment(\.appContainer) private var container
 
     // Editable state, pre-filled in onAppear.
     @State private var name: String = ""
@@ -30,8 +34,8 @@ struct EditMedicationSheet: View {
     /// #174 — the medication's note.
     @State private var note: String = ""
     @State private var times: [ScheduleTimeRow] = []
-    /// `nil` = a stored category this build has no row for (shown as itself, never rewritten).
-    @State private var category: MedicationCategoryOption? = .other
+    @State private var category = MedicationCategoryPick.other
+    @State private var categories = MedicationCategoriesModel()
     @State private var treatmentClass: MedicationTreatmentClassOption = .generic
     @State private var dosesPerUnitText: String = ""
     /// **H1/H2** — units one dose consumes (whole / curated fraction / any other server value, kept as is).
@@ -89,6 +93,7 @@ struct EditMedicationSheet: View {
     @State var isProcessingLifecycle = false
     @State var lifecycleError: HLError?
     @State var showEndConfirm = false
+    @State var closing = HLClosingAction()
     // Non-private so the Build 6.2 lifecycle extension can drive the save haptic.
     /// Save haptic drivers (see `AddMedicationSheet`). `saveTick`
     /// bumps on a successful/queued PUT, `saveErrorTick` on a failure.
@@ -138,8 +143,8 @@ struct EditMedicationSheet: View {
                 if intake.server != nil { MedicationTrackIntakeSection(isOn: $intake.tracked) }
 
                 if !scheduleEditable {
-                    // H3 — rows with their own cadence stay as served.
-                    MedicationLockedScheduleSection(entries: medication.displaySchedule.entries)
+                    // H3 — rows with their own cadence are edited one by one.
+                    MedicationPlanRowsSection(medication: medication, onChanged: onPlanChanged)
                 } else {
                     Section {
                         CadencePicker(kind: $cadenceKind, sub: $cadenceSub)
@@ -152,7 +157,7 @@ struct EditMedicationSheet: View {
                             }
                             .simultaneousGesture(scheduleEngagement, including: .all)
                             .id(Landing.scheduleAnchor)
-                        if let nextDue = medication.nextDueAt {
+                        if let nextDue = store.settlingNextDose(of: medication).nextDueAt {
                             // Read-only display of the server-computed next reminder
                             // instant. NEVER sent on PUT — it is purely
                             // informational and already drives the local reminders.
@@ -183,9 +188,7 @@ struct EditMedicationSheet: View {
                 Section {
                     // Form rows that stack at the accessibility sizes instead
                     // of cutting their value in the middle ("Allge…dheit").
-                    HLFormPicker("Category", selection: $category, options: categoryOptions) { option in
-                        Text(verbatim: option?.displayName ?? prefill?.unknownCategoryLabel ?? "")
-                    }
+                    MedicationCategoryPicker(pick: $category, model: categories)
                     HLFormPicker("Class", selection: $treatmentClass, options: MedicationTreatmentClassOption.allCases) { option in
                         Text(verbatim: option.displayName)
                     }
@@ -258,7 +261,7 @@ struct EditMedicationSheet: View {
     /// Every field the person can change, in one comparable value.
     private var formFingerprint: [AnyHashable] {
         [
-            name, dose, note, ScheduleTimeRow.times(times), category, treatmentClass, dosesPerUnitText, unitsPerDose,
+            name, dose, note, ScheduleTimeRow.times(times), category, categories.newName, treatmentClass, dosesPerUnitText, unitsPerDose,
             !slotDoseIntents.isEmpty, notificationsEnabled, deliveryForm, trackInjectionSites, allowedInjectionSites,
             cadenceKind, cadenceSub, startsOn, endsOn, intake.tracked, autoMarkTaken.isOn,
             graceEnabled, graceMinutes, liveActivityEnabled, liveActivityScope, criticalAlarmEnabled,
@@ -266,7 +269,7 @@ struct EditMedicationSheet: View {
         ]
     }
 
-    private var isDirty: Bool {
+    var isDirty: Bool {
         guard let baseline else { return false }
         return baseline != formFingerprint
     }
@@ -279,13 +282,6 @@ struct EditMedicationSheet: View {
     /// the way DOWN so the picker's own tap handling stays untouched.
     private var scheduleEngagement: some Gesture {
         TapGesture().onEnded { focusedField = MedicationEditorFocus.resolve(.scheduleEditorEngaged, from: focusedField) }
-    }
-
-    /// The categories, led by the server's own label when it sent one this
-    /// app does not know (kept as `nil`, so a save does not overwrite it).
-    private var categoryOptions: [MedicationCategoryOption?] {
-        let known = MedicationCategoryOption.allCases.map { Optional($0) }
-        return prefill?.unknownCategoryLabel == nil ? known : [nil] + known
     }
 
     /// H3 — `false` when the served rows have more than one cadence: the
@@ -306,9 +302,9 @@ struct EditMedicationSheet: View {
                                 times.removeAll { $0.id == row.id }
                             })
                         }
-                        DatePicker(
+                        HLDatePicker(
                             selection: bindingForTime(rowID: row.id),
-                            displayedComponents: [.hourAndMinute]
+                            kind: .clock
                         ) {
                             HLRowTitle("med.form.time.label \(idx + 1)")
                         }
@@ -442,7 +438,7 @@ struct EditMedicationSheet: View {
         dose = state.dose
         note = state.note
         times = ScheduleTimeRow.rows(state.editorTimes)
-        category = state.category
+        category = MedicationCategoryPick(state, stored: medication.category)
         treatmentClass = state.treatmentClass
         dosesPerUnitText = state.dosesPerUnitText
         unitsPerDose = state.unitsPerDose
@@ -496,7 +492,8 @@ extension EditMedicationSheet {
 
     private var isValid: Bool {
         guard MedicationFormLogic.isValidCore(name: name, dose: dose),
-              MedicationFormLogic.isDosesPerUnitTextValid(dosesPerUnitText) else { return false }
+              MedicationFormLogic.isDosesPerUnitTextValid(dosesPerUnitText),
+              categories.isValid(category) else { return false }
         let value = MedicationCadenceLogic.encode(cadenceKind, cadenceSub)
         return MedicationCadenceLogic.isCadenceValid(
             value: value,
@@ -516,7 +513,8 @@ extension EditMedicationSheet {
         draft.dose = dose
         draft.note = note
         draft.times = ScheduleTimeRow.times(times)
-        draft.category = category
+        draft.category = category.builtIn
+        draft.unlistedCategory = category.wire
         draft.treatmentClass = treatmentClass
         draft.dosesPerUnitText = dosesPerUnitText
         draft.unitsPerDose = unitsPerDose
@@ -566,6 +564,13 @@ extension EditMedicationSheet {
         defer { isSaving = false }
         saveError = nil
 
+        do {
+            category = try await categories.resolve(category, repo: container?.medicationsRepo)
+        } catch {
+            saveError = MedicationCategoriesModel.shown(error)
+            saveErrorTick &+= 1
+            return false
+        }
         await persistDeliveryPreferences()
 
         // RMW rules (schedules, unitsPerDose, category, treatmentClass,
@@ -576,6 +581,7 @@ extension EditMedicationSheet {
         switch outcome {
         case .success, .queued:
             saveTick &+= 1 // Success haptic before dismiss.
+            if patch.schedules != nil { store.readTodayAfterDelete() } // Open doses of the old times are gone
             onSaved()
             return true
         case let .failed(err):
@@ -592,14 +598,12 @@ extension EditMedicationSheet {
         Binding(
             get: {
                 let time = times.first(where: { $0.id == rowID })?.time ?? TimeOfDay(hour: 12, minute: 0)
-                let calendar = Calendar.current
-                let now = Date()
-                return calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: now) ?? now
+                return HLClockTime.date(hour: time.hour, minute: time.minute)
             },
             set: { newDate in
-                let comps = Calendar.current.dateComponents([.hour, .minute], from: newDate)
+                let parts = HLClockTime.parts(newDate)
                 guard let idx = times.firstIndex(where: { $0.id == rowID }) else { return }
-                times[idx].time = TimeOfDay(hour: comps.hour ?? 0, minute: comps.minute ?? 0)
+                times[idx].time = TimeOfDay(hour: parts.hour, minute: parts.minute)
             }
         )
     }

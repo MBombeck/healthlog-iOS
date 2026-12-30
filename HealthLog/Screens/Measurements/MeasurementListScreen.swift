@@ -122,115 +122,24 @@ struct MeasurementListScreen: View {
     @State private var debouncedSearchText: String = ""
     @State private var searchDebounceTask: Task<Void, Never>?
 
+    /// The reading shown beside the list on a wide window. Its own state, not
+    /// ``selection``: that one collects the rows of the edit mode.
+    @State private var paneSelection = HLPaneSelection<String>()
+    /// The trend beside the list, made when the detail first stands there.
+    @State private var trend: MeasurementListTrend?
+
     var body: some View {
-        List(selection: $selection) {
-            // Source-filter chip row mounted as the first list
-            // section so the chips scroll with the content (Apple Health's
-            // filter-strip pattern in the drill-down lists). Hides itself
-            // entirely when there are no measurements yet so the empty
-            // state stays clean.
-            if !measurements.isEmpty {
-                Section {
-                    SourceFilterChips(
-                        available: availableSourcesCache,
-                        selection: $selectedSource
-                    )
-                    .listRowInsets(EdgeInsets(top: HLSpace.xs, leading: 0, bottom: HLSpace.xs, trailing: 0))
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .selectionDisabled()
-                }
-                // The two optional filters as rows of one card, like the
-                // readings below; loose on the page they had their own inset.
-                Section {
-                    ValueRangeFilterControl(
-                        isExpanded: $showValueRange,
-                        minText: $valueMinText,
-                        maxText: $valueMaxText,
-                        unit: unitPreferences.unitLabel(for: kind)
-                    )
-                    .selectionDisabled()
-                    DateRangeFilterControl(
-                        isExpanded: $showDateRange,
-                        from: $dateFrom,
-                        to: $dateTo
-                    )
-                    .selectionDisabled()
-                }
-                .hlFormRowSurface()
-            }
-            if filteredCache.isEmpty, !measurements.isEmpty, !isLoading {
-                Section {
-                    NoMatchesState()
-                        .listRowBackground(Color.clear)
-                        .listRowSeparator(.hidden)
-                        .selectionDisabled()
-                }
-            }
-            // One card per week (readings) or per month and year (summaries),
-            // never a card per day: the day stands in each row's title.
-            ForEach(bucketedGroups) { group in
-                Section {
-                    ForEach(group.sections) { section in
-                        sectionRows(section)
-                    }
-                } header: {
-                    HLSectionHeader(verbatim: MeasurementBucketing.title(of: group.header), rank: .group)
-                }
-                .hlFormRowSurface()
-            }
-            if measurements.isEmpty, !isLoading {
-                // The button names the next step; no sentence repeats it.
-                HLEmptyState(icon: "tray", title: "No measurements yet", message: vendorMonitorHint) {
-                    HLButton("Log a measurement", systemImage: "plus", variant: .secondary) {
-                        router.requestMeasure(prefill: kind)
-                    }
-                    .accessibilityIdentifier("measurements.list.empty.log")
-                    if vendorMonitorHint != nil {
-                        // #317: the same link as the devices screen's page.
-                        HLTextLink("devices.vendorApp.healthLink") { router.requestAppleHealthSettings() }
-                            .accessibilityIdentifier("measurements.list.empty.vendorApp")
-                    }
-                }
-                .accessibilityIdentifier("measurements.list.empty")
-                .listRowBackground(Color.clear)
-                .listRowSeparator(.hidden)
-                .selectionDisabled()
-            }
-            // Build 3 / item 3.3 — LOAD MORE, replacing the invisible 400-row
-            // cap. NOT auto-triggered on scroll: an infinite scroll here would
-            // silently pull thousands of rows through filtering + bucketing on
-            // the main actor. An explicit tap keeps that cost visible.
-            if canLoadMore {
-                Section {
-                    HLLoadMoreRow(hasMore: true, isLoading: isLoadingMore) {
-                        Task { await loadMore() }
-                    }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparator(.hidden)
-                    .selectionDisabled()
-                    .accessibilityIdentifier("measurements.list.loadMore")
-                }
-            }
-            // Canonical sync-status footer (same primitive
-            // as Dashboard/Insights). Hosted as an empty section's FOOTER so
-            // the self-suppressed state collapses to zero height (no phantom
-            // row).
-            Section {} footer: {
-                HLSyncStatusFooter(screenLoading: isLoading)
-            }
+        HLListDetail(kind: .rows, detailAvailable: !measurements.isEmpty) { layout in
+            list(layout)
+        } detail: {
+            detailPane
         }
-        .listStyle(.insetGrouped)
-        .hlPageMargins()
-        // Soft scroll edge: the rows blur into the navigation bar.
-        .hlScrollEdgeSoft()
         .navigationTitle(kind.displayName)
         .navigationBarTitleDisplayMode(.inline)
         // Expanded prompt reflects the wider search-scope
         // (note + source label + date label). Old "Notiz suchen" prompt
         // misled the user into thinking only notes are searchable.
         .searchable(text: $searchText, prompt: Text("Search measurement"))
-        .hlRefresh(in: .list) { await load() }
         .task { await loadIfStale() }
         // Re-fetch the server-filtered page whenever the source
         // chip changes (and clear it when the filter is lifted).
@@ -267,24 +176,10 @@ struct MeasurementListScreen: View {
                 editing = nil
             }
         }
-        // Native Edit-mode multi-select. The trailing button
-        // toggles edit mode (selection circles on the raw rows); the bottom
-        // bar carries the destructive bulk action while editing. Swipe
-        // actions are system-suppressed during edit mode.
-        .environment(\.editMode, $editMode)
+        .modifier(MeasurementListTrendCover(kind: kind, trend: trend))
         // Selecting is the page's one bar action: the checklist, filled
         // while choosing; VoiceOver says "Select" and "selected".
         .hlPageActions(HLTabHeaderActions(measurements.isEmpty ? [] : [.select(isOn: isSelecting)]))
-        // The delete of a selection rides the page's bottom bar: the list
-        // makes room for it, so it never covers the last row's value.
-        .hlBottomBar {
-            if editMode.isEditing {
-                HStack {
-                    Spacer()
-                    bulkDeleteButton
-                }
-            }
-        }
         // While selecting, the tab bar gives way to the bottom bar that
         // carries the delete; it would otherwise cover it.
         .toolbar(editMode.isEditing ? .hidden : .visible, for: .tabBar)
@@ -597,20 +492,211 @@ extension MeasurementListScreen {
 }
 
 extension MeasurementListScreen {
+    /// The list, alone on a phone, beside the detail on a wide window.
+    private func list(_ layout: HLListDetailLayout.Resolution) -> some View {
+        let paneID = layout.isSideBySide ? paneReading?.id : nil
+        return List(selection: $selection) {
+            filterSections
+            // One card per week (readings) or per month and year (summaries),
+            // never a card per day: the day stands in each row's title.
+            ForEach(bucketedGroups) { group in
+                Section {
+                    ForEach(group.sections) { section in
+                        sectionRows(section, selects: layout.isSideBySide && !editMode.isEditing, paneID: paneID)
+                    }
+                } header: {
+                    HLSectionHeader(verbatim: MeasurementBucketing.title(of: group.header), rank: .group)
+                }
+                .hlFormRowSurface()
+            }
+            emptyState
+            loadMoreSection
+            // Canonical sync-status footer (same primitive
+            // as Dashboard/Insights). Hosted as an empty section's FOOTER so
+            // the self-suppressed state collapses to zero height (no phantom
+            // row).
+            Section {} footer: {
+                HLSyncStatusFooter(screenLoading: isLoading)
+            }
+        }
+        .listStyle(.insetGrouped)
+        .hlPageMargins()
+        // Soft scroll edge: the rows blur into the navigation bar.
+        .hlScrollEdgeSoft()
+        .hlRefresh(in: .list) { await load() }
+        // Native Edit-mode multi-select. The trailing button
+        // toggles edit mode (selection circles on the raw rows); the bottom
+        // bar carries the destructive bulk action while editing. Swipe
+        // actions are system-suppressed during edit mode.
+        .environment(\.editMode, $editMode)
+        // The delete of a selection rides the page's bottom bar: the list
+        // makes room for it, so it never covers the last row's value.
+        .hlBottomBar {
+            if editMode.isEditing {
+                HStack {
+                    Spacer()
+                    bulkDeleteButton
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var filterSections: some View {
+        // Source-filter chip row mounted as the first list
+        // section so the chips scroll with the content (Apple Health's
+        // filter-strip pattern in the drill-down lists). Hides itself
+        // entirely when there are no measurements yet so the empty
+        // state stays clean.
+        if !measurements.isEmpty {
+            Section {
+                SourceFilterChips(
+                    available: availableSourcesCache,
+                    selection: $selectedSource
+                )
+                .listRowInsets(EdgeInsets(top: HLSpace.xs, leading: 0, bottom: HLSpace.xs, trailing: 0))
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+            }
+            // The two optional filters as rows of one card, like the
+            // readings below; loose on the page they had their own inset.
+            Section {
+                ValueRangeFilterControl(
+                    isExpanded: $showValueRange,
+                    minText: $valueMinText,
+                    maxText: $valueMaxText,
+                    unit: unitPreferences.unitLabel(for: kind)
+                )
+                .selectionDisabled()
+                DateRangeFilterControl(
+                    isExpanded: $showDateRange,
+                    from: $dateFrom,
+                    to: $dateTo
+                )
+                .selectionDisabled()
+            }
+            .hlFormRowSurface()
+        }
+        if filteredCache.isEmpty, !measurements.isEmpty, !isLoading {
+            Section {
+                NoMatchesState()
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var emptyState: some View {
+        if measurements.isEmpty, !isLoading {
+            // The button names the next step; no sentence repeats it.
+            HLEmptyState(icon: "tray", title: "No measurements yet", message: vendorMonitorHint) {
+                HLButton("Log a measurement", systemImage: "plus", variant: .secondary) {
+                    router.requestMeasure(prefill: kind)
+                }
+                .accessibilityIdentifier("measurements.list.empty.log")
+                if vendorMonitorHint != nil {
+                    // #317: the same link as the vendor app page.
+                    HLTextLink("devices.vendorApp.healthLink") { router.requestAppleHealthSettings() }
+                        .accessibilityIdentifier("measurements.list.empty.vendorApp")
+                }
+            }
+            .accessibilityIdentifier("measurements.list.empty")
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .selectionDisabled()
+        }
+    }
+
+    @ViewBuilder
+    private var loadMoreSection: some View {
+        // Build 3 / item 3.3 — LOAD MORE, replacing the invisible 400-row
+        // cap. NOT auto-triggered on scroll: an infinite scroll here would
+        // silently pull thousands of rows through filtering + bucketing on
+        // the main actor. An explicit tap keeps that cost visible.
+        if canLoadMore {
+            Section {
+                HLLoadMoreRow(hasMore: true, isLoading: isLoadingMore) {
+                    Task { await loadMore() }
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .selectionDisabled()
+                .accessibilityIdentifier("measurements.list.loadMore")
+            }
+        }
+    }
+
+    // MARK: - Detail beside the list
+
+    private var paneReading: Measurement? {
+        MeasurementListPaneRule.reading(selected: paneSelection.selected, in: filteredCache, kind: kind)
+    }
+
+    /// The selected reading and the trend of the metric.
+    @ViewBuilder
+    private var detailPane: some View {
+        if let trend {
+            MeasurementListPane(
+                kind: kind,
+                measurement: paneReading,
+                trend: trend,
+                settledWrites: container?.measurementsStore.settledWrites ?? 0,
+                onEdit: { editing = $0 },
+                onDelete: { await performDelete($0) }
+            )
+        } else {
+            HLSurface.primary
+                .onAppear { trend = container.map { MeasurementListTrend(store: $0.makeChartDetailStore(kind: kind)) } }
+        }
+    }
+
+    /// A reading as a row that selects it for the detail; the swipe and the
+    /// context menu stay as on the phone.
+    private func paneRow(_ measurement: Measurement, paneID: String?) -> some View {
+        let isSelected = measurement.id == paneID
+        return MeasurementSwipeActions(
+            measurement: measurement,
+            onEdit: { editing = $0 },
+            onDelete: { await performDelete($0) },
+            content: {
+                HLRowButton {
+                    paneSelection.select(MeasurementListPaneRule.selection(
+                        afterTapOn: measurement.id,
+                        current: paneSelection.selected
+                    ))
+                } label: {
+                    MeasurementRow(measurement: measurement, title: MeasurementBucketing.shortRowTitle(measurement.recordedAt))
+                }
+            }
+        )
+        .hlPaneRow(isSelected: isSelected)
+        .accessibilityIdentifier("measurements.list.row")
+    }
+
     /// The rows of one bucket: the readings of a day, or a summary row with
     /// its readings under it while open. Server-derived rows stay read-only
-    /// (no swipe, no selection).
+    /// (no swipe, no selection). `selects`: a tap shows the reading in the
+    /// detail beside the list.
     @ViewBuilder
-    private func sectionRows(_ section: MeasurementSection) -> some View {
+    private func sectionRows(_ section: MeasurementSection, selects: Bool, paneID: String?) -> some View {
         switch section {
         case let .day(_, items):
             ForEach(items) { m in
-                MeasurementSwipeRow(
-                    measurement: m,
-                    title: MeasurementBucketing.rowTitle(m.recordedAt),
-                    onEdit: { editing = $0 },
-                    onDelete: { await performDelete($0) }
-                )
+                Group {
+                    if selects {
+                        paneRow(m, paneID: paneID)
+                    } else {
+                        MeasurementSwipeRow(
+                            measurement: m,
+                            title: MeasurementBucketing.rowTitle(m.recordedAt),
+                            onEdit: { editing = $0 },
+                            onDelete: { await performDelete($0) }
+                        )
+                    }
+                }
                 .selectionDisabled(m.isServerDerivedReadOnly)
             }
         case let .weeklySummary(_, items), let .monthlySummary(_, items):
@@ -624,8 +710,14 @@ extension MeasurementListScreen {
             .selectionDisabled()
             if expandedSummaryIDs.contains(section.id) {
                 ForEach(items) { m in
-                    MeasurementRow(measurement: m)
-                        .selectionDisabled(m.isServerDerivedReadOnly)
+                    Group {
+                        if selects {
+                            paneRow(m, paneID: paneID)
+                        } else {
+                            MeasurementExplainedRow(measurement: m)
+                        }
+                    }
+                    .selectionDisabled(m.isServerDerivedReadOnly)
                 }
             }
         }

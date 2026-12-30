@@ -80,7 +80,7 @@ struct IntradayPulseChartView: View {
                         x: .value("Minute", Self.date(forMinute: only.startMinute)),
                         y: .value("bpm", only.mean)
                     )
-                    .symbolSize(24)
+                    .symbolSize(HLChartStyle.pointSymbolSize)
                     .foregroundStyle(HLChartTints.series)
                 } else {
                     ForEach(run) { bucket in
@@ -89,7 +89,7 @@ struct IntradayPulseChartView: View {
                             y: .value("bpm", bucket.mean),
                             series: .value("Run", index)
                         )
-                        .interpolationMethod(.monotone)
+                        .interpolationMethod(HLChartStyle.seriesInterpolation)
                         .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineCap: .round))
                         .foregroundStyle(HLChartTints.series)
                     }
@@ -102,7 +102,7 @@ struct IntradayPulseChartView: View {
                 value: \.mean
             ) { bucket in
                 HLScrubCallout(
-                    title: IntradayPulseMath.minuteLabel(bucket.startMinute),
+                    title: HLTimeFormat.clock(minutesAfterMidnight: bucket.startMinute),
                     value: HLValueFormat.number(bucket.mean, fractionDigits: 0 ... 0),
                     unit: unitLabel
                 )
@@ -110,17 +110,7 @@ struct IntradayPulseChartView: View {
         }
         .chartXScale(domain: Self.date(forMinute: 0) ... Self.date(forMinute: 1440))
         .chartYScale(domain: yDomain)
-        .chartXAxis {
-            AxisMarks(values: IntradayPulseMath.axisTicks.map(Self.date(forMinute:))) { value in
-                AxisGridLine().foregroundStyle(HLText.primary.opacity(HLChartGrid.lineOpacity))
-                AxisValueLabel {
-                    if let date = value.as(Date.self) {
-                        Text(verbatim: IntradayPulseMath.minuteLabel(Self.minute(of: date)))
-                            .hlText(.rowSubtitle)
-                    }
-                }
-            }
-        }
+        .chartXAxis { HLChartAxis.hours(Self.date(forMinute: 0) ... Self.date(forMinute: 1440), zone: .gmt) }
         // Values on the leading edge with the unit across them, like the
         // range chart above.
         .hlChartValueAxis()
@@ -128,7 +118,7 @@ struct IntradayPulseChartView: View {
         .hlChartScrub($selectedDate) { date in
             scrubAnnouncement(at: date)
         }
-        .frame(height: HLChartStyle.heightRegular)
+        .frame(height: HLChartStyle.height(.side))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("insights.intraday.title"))
         .accessibilityValue(Text(accessibilitySummary))
@@ -138,7 +128,8 @@ struct IntradayPulseChartView: View {
     // MARK: - Minute axis
 
     /// The fixed day the minutes are laid on. Only offsets from it are ever
-    /// read back, so neither its date nor the time zone shows anywhere.
+    /// read back, so its date shows nowhere. It is midnight in GMT, the zone
+    /// the time-of-day axis counts in.
     nonisolated static let anchor = Date(timeIntervalSinceReferenceDate: 0)
 
     /// A minute of the local day as a point on the anchor day.
@@ -155,7 +146,7 @@ struct IntradayPulseChartView: View {
     private func scrubAnnouncement(at date: Date) -> String? {
         guard let bucket = HLChartScrubber.nearest(to: date, in: day.series, date: \.scrubDate) else { return nil }
         return HLScrubCallout.spokenText(
-            title: IntradayPulseMath.minuteLabel(bucket.startMinute),
+            title: HLTimeFormat.clock(minutesAfterMidnight: bucket.startMinute),
             value: HLValueFormat.number(bucket.mean, fractionDigits: 0 ... 0),
             unit: unitLabel,
             marksRecord: false
@@ -177,7 +168,7 @@ struct IntradayPulseChartView: View {
                     yEnd: .value("High", bucket.max ?? bucket.mean),
                     series: .value("Envelope", series)
                 )
-                .interpolationMethod(.monotone)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .foregroundStyle(HLChartTints.seriesLow.opacity(0.25))
             }
         }

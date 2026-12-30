@@ -1,0 +1,8 @@
+{
+  "method": "PATCH",
+  "path": "/api/medications/cmy1e4hs0000uonzk4bdbyx7v/schedule-revisions/cmy1e4hs0000wonzk6q3e2in4",
+  "body": {
+    "validFrom": "2026-02-04T08:00:00.000Z",
+    "validUntil": "2026-03-01T08:00:00.000Z"
+  }
+}

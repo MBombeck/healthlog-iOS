@@ -6,7 +6,7 @@ import Observation
 public final class MeasurementsStore {
     /// `internal(set)` (not `private(set)`) so the focused
     /// `MeasurementsStore+BulkDelete.swift` extension can apply the optimistic
-    /// multi-row removal (mirrors the `seriesBackedByKind` seam below).
+    /// multi-row removal.
     public internal(set) var recent: [Measurement] = [] {
         didSet { onRecentDidChange?(recent) }
     }
@@ -19,19 +19,13 @@ public final class MeasurementsStore {
     /// entering the view-observation graph. The writer diff-skips no-ops, so a
     /// chatty `didSet` is cheap.
     public var onRecentDidChange: (@MainActor ([Measurement]) -> Void)?
-    /// **W1 Fix 2 — series-backed per-kind cache for cumulative/stats kinds.**
-    /// Kinds where `MetricKind.prefersSeriesForRecent` is `true` (today
-    /// `.steps`) are stored server-side as one `stats:<id>:<day>` row per day.
-    /// A HK-power-user's per-sample step rows overflow the global 400-row
-    /// `/api/measurements` page (`recent`), so the Trends/Charts list-row
-    /// sparkline read "No data yet" even though the (series-routed) detail
-    /// screen rendered fine — an operator-confirmed data-source mismatch. This
-    /// cache holds the series-routed slice (same source the detail uses,
-    /// `repo.recent(kind:)` → `/api/measurements/series`) so the list rows
-    /// project a sparkline from the dense per-day frame. Hydrated by `load()`;
-    /// read via `samples(forKind:)`. `internal(set)` (not `private(set)`) so
-    /// the focused `MeasurementsStore+SeriesBacked.swift` extension can write it.
-    public internal(set) var seriesBackedByKind: [MetricKind: [Measurement]] = [:]
+    /// The day series of the kinds a day total stands for (`.steps`), read for
+    /// the widgets that show them and for nothing else (#378). See
+    /// `MeasurementsStore+SeriesBacked.swift`.
+    var seriesBackedByKind: [MetricKind: [Measurement]] = [:] {
+        didSet { onSeriesBackedDidChange?() }
+    }
+
     public private(set) var isLoading: Bool = false
     /// `internal(set)` so `+BulkDelete.swift` can surface its
     /// failure through the same banner binding every other write uses.
@@ -81,13 +75,12 @@ public final class MeasurementsStore {
 
     /// Session-owned work started by `load()`. These handles are retained so
     /// terminal teardown can cancel and await every measurement side effect.
-    @ObservationIgnored var seriesHydrationTask: Task<Void, Never>?
     @ObservationIgnored var latestPageMirrorTask: Task<Void, Never>?
+    @ObservationIgnored var seriesHydrationTask: Task<Void, Never>?
     @ObservationIgnored var historicalBackfillTask: Task<Void, Never>?
     @ObservationIgnored var historicalBackfillTaskID: UUID?
 
-    /// W1 Fix 2 — `internal` (not `private`) so the series-backed cache
-    /// hydration in `MeasurementsStore+SeriesBacked.swift` can reach the repo.
+    /// `internal` (not `private`) so the store's extension files reach the repo.
     let repo: MeasurementsRepository
     /// Internal (not private) so the `MeasurementsStore+QuickCapture.swift`
     /// extension's HK-mirror write can reach it.
@@ -260,23 +253,7 @@ public final class MeasurementsStore {
     public func load(limit: Int = 400, force: Bool = false) async {
         guard let lease = captureLeaseOrRecordRefusal() else { return }
         defer { settleLoad(lease) }
-        // W1 Fix 2 — hydrate the series-backed per-kind cache for cumulative/
-        // stats kinds concurrently with the global recent page. The global
-        // page can carry zero rows for these kinds (steps overflow it), so the
-        // list-row sparkline must read the series-routed slice instead. Kicked
-        // off the critical path so it doesn't gate the recent-page paint; it
-        // writes `seriesBackedByKind` on the main actor when it lands. `weak
-        // self` keeps a mid-flight hydration from retaining a torn-down store.
-        if let previousHydration = seriesHydrationTask {
-            previousHydration.cancel()
-            await previousHydration.value
-            guard authenticatedEffectIsCurrent(lease) else { return }
-        }
-        let hydrationTask = Task { [weak self] in
-            guard let self else { return }
-            await hydrateSeriesBackedKinds(lease: lease)
-        }
-        seriesHydrationTask = hydrationTask
+        refreshSeriesBackedKinds(lease: lease)
         // SWR-aware path. Same `.empty → .cached →
         // .fresh` ladder `DashboardStore` / `ChartsStore` use so the
         // Trends/Charts tab + Insights tab paint the cached page on
@@ -335,6 +312,7 @@ public final class MeasurementsStore {
                     latestPageMirrorTask = Task { [weak self] in
                         guard let self, authenticatedEffectIsCurrent(lease) else { return }
                         await healthKit.mirrorServerMeasurements(page)
+                        await followServerChanges(healthKit: healthKit, lease: lease)
                     }
                     // One-shot historical backfill. The
                     // latest-page mirror above only ever sees this 400-row page;
@@ -420,17 +398,11 @@ public final class MeasurementsStore {
         let effectiveContext: GlucoseContext? = measurement.kind == .glucose
             ? (glucoseContext ?? measurement.glucoseContext)
             : nil
-        let optimistic = Measurement(
-            id: measurement.id,
-            kind: measurement.kind,
-            recordedAt: recordedAt,
-            value: value,
-            note: note,
-            source: measurement.source,
-            externalUUID: measurement.externalUUID,
-            bloodPressureDiastolicId: measurement.bloodPressureDiastolicId,
-            glucoseContext: effectiveContext
-        )
+        var optimistic = measurement
+        optimistic.recordedAt = recordedAt
+        optimistic.value = value
+        optimistic.note = note
+        optimistic.glucoseContext = effectiveContext
         // Bump so an in-flight stale `.fresh` can't clobber
         // this optimistic edit back to the server-cached (pre-edit) value.
         bumpMutationGeneration()
@@ -453,42 +425,7 @@ public final class MeasurementsStore {
             replaceOwnHealthKitCopy(of: measurement, with: saved)
             noteWriteSettled()
             if let i = recent.firstIndex(where: { $0.id == measurement.id }) {
-                // Preserve the diastolic peer id across the merge.
-                // The non-fanout PUT response (or a server that doesn't echo the
-                // dia row id) can return a `saved` row with a nil
-                // `bloodPressureDiastolicId`, which would unlink the BP pair so a
-                // SUBSEQUENT edit falls back to the systolic-only PATCH path and
-                // the diastolic row drifts. Carry the original peer id forward
-                // whenever the server didn't echo one. The glucose path likewise
-                // re-applies its optimistic context until SB-25 lands wire-side
-                // support; for non-glucose, non-BP rows both branches are
-                // no-ops over `saved`.
-                let mergedDiastolicId = saved.bloodPressureDiastolicId
-                    ?? measurement.bloodPressureDiastolicId
-                let merged = measurement.kind == .glucose
-                    ? Measurement(
-                        id: saved.id,
-                        kind: saved.kind,
-                        recordedAt: saved.recordedAt,
-                        value: saved.value,
-                        note: saved.note,
-                        source: saved.source,
-                        externalUUID: saved.externalUUID,
-                        bloodPressureDiastolicId: mergedDiastolicId,
-                        glucoseContext: effectiveContext
-                    )
-                    : Measurement(
-                        id: saved.id,
-                        kind: saved.kind,
-                        recordedAt: saved.recordedAt,
-                        value: saved.value,
-                        note: saved.note,
-                        source: saved.source,
-                        externalUUID: saved.externalUUID,
-                        bloodPressureDiastolicId: mergedDiastolicId,
-                        glucoseContext: saved.glucoseContext
-                    )
-                recent[i] = merged
+                recent[i] = saved.completed(after: measurement, glucoseContext: effectiveContext)
             }
             return true
         } catch let err as HLError {
@@ -597,7 +534,7 @@ public final class MeasurementsStore {
             externalId: nil,
             createdAt: now
         )
-        let bucket = TimeBucket.classify(achievedAt: measurement.recordedAt, now: now)
+        let buckets = TimeBucket.buckets(achievedAt: measurement.recordedAt, now: now)
         return PersonalRecord(
             id: dto.id,
             base: dto,
@@ -605,10 +542,10 @@ public final class MeasurementsStore {
             sparklineValues: priorLeader.sparklineValues,
             peakIndex: priorLeader.peakIndex,
             previousValue: priorLeader.base.value,
-            bucket: bucket,
+            buckets: buckets,
             impressiveness: PersonalRecordsStore.impressivenessScore(
                 record: dto,
-                bucket: bucket,
+                bucket: TimeBucket.narrowest(of: buckets),
                 now: now
             )
         )
@@ -650,4 +587,10 @@ public final class MeasurementsStore {
         .sleep: "SLEEP_DURATION",
         .glucose: "BLOOD_GLUCOSE"
     ]
+
+    /// Runs when a day series landed (#378: the steps of the widgets).
+    @ObservationIgnored var onSeriesBackedDidChange: (@MainActor () -> Void)?
+    /// Whether anything shows a day series now. Nothing does until the widgets
+    /// are wired, and then only while one of them is placed.
+    @ObservationIgnored var showsSeriesBacked: @Sendable () async -> Bool = { false }
 }

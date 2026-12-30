@@ -77,7 +77,7 @@ enum TreatmentSeriesWording {
 
     /// A `YYYY-MM-DD` key in the user's date style.
     static func day(_ key: String) -> String? {
-        TreatmentSeriesDraft.date(key).map { HLDateFormat.date($0, style: .abbreviated) }
+        CalendarDay(key).map { HLDateFormat.date($0.noon(), style: .abbreviated) }
     }
 
     static func visitStatus(_ raw: String?) -> String? {
@@ -102,13 +102,5 @@ enum TreatmentSeriesWording {
         case "PROCEDURE": String(localized: "series.kind.procedure")
         default: String(localized: "series.kind.other")
         }
-    }
-
-    /// The message a visit write shows for `error`: the calm sentence for a
-    /// series that is gone, the save failure otherwise.
-    static func visitSaveError(_ error: Error) -> String {
-        TreatmentSeriesRefusal.isSeriesNotFound(error)
-            ? String(localized: "series.notFound")
-            : String(localized: "visit.form.saveFailed")
     }
 }

@@ -272,7 +272,7 @@ struct IllnessRepositoryTests {
             return (HTTPURLResponse(url: req.url!, statusCode: 201, httpVersion: nil, headerFields: nil)!, body)
         }
         let repo = try makeRepo()
-        let created = try await repo.createEpisode(IllnessEpisodeCreate(label: "Cold", type: .infection))
+        let created = try await repo.createEpisode(IllnessEpisodeCreate(label: "Cold", type: .infection), clientEntityId: "optimistic-test")
         #expect(created.id == "e9")
     }
 

@@ -90,7 +90,7 @@ struct LifeMonthPickerRow: View {
     // MARK: - Values
 
     static var thisMonth: LifeYearMonth {
-        let parts = Calendar(identifier: .gregorian).dateComponents([.year, .month], from: .now)
+        let parts = Calendar.person.wireDays.dateComponents([.year, .month], from: .now)
         return LifeYearMonth(checkedYear: parts.year ?? 2026, month: parts.month ?? 1)
     }
 

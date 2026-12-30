@@ -101,6 +101,22 @@ struct MedicationCategoryEditV1394Tests {
         #expect(patch.schedules == nil)
     }
 
+    @Test("a dose unit or form this build does not know stays as stored when something else is edited (#362)", arguments: [
+        "2 sachets", "1 pumps", "3 somethingNew"
+    ])
+    func unknownDoseUnitIsKept(dose: String) throws {
+        let raw = Self.json(category: "OTHER")
+            .replacingOccurrences(of: "500 mg", with: dose)
+            .replacingOccurrences(of: "\"externalSource\":null", with: "\"deliveryForm\":\"SACHET\",\"externalSource\":null")
+        let served = try JSONDecoder.hlDefault.decode(MedicationWireDTO.self, from: Data(raw.utf8)).toDomain()
+        var draft = MedicationEditDraft(prefill: EditMedicationFormState(from: served))
+        draft.note = "after breakfast"
+        let patch = draft.patch(for: served)
+        #expect(patch.dose == dose)
+        #expect(patch.deliveryForm == nil, "an unknown form is left out, so the server keeps it")
+        #expect(patch.unitsPerDose == nil)
+    }
+
     @Test("a changed category or class row is sent as chosen")
     func changedRowsAreSent() throws {
         let served = try Self.medication(category: "OPHTHALMIC")

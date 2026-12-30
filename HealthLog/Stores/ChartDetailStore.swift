@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Owns the state of a single chart-detail screen — range selection, source
-/// filter, the loaded series for that combination, and server-fetched findings.
+/// filter and the loaded series for that combination.
 ///
 /// **Lifecycle:** one instance per opened detail screen. `ChartDetailScreen.task(id:)`
 /// re-runs `load()` when `queryKey` changes, which moves whenever the user changes
@@ -88,17 +88,6 @@ public final class ChartDetailStore {
     // MARK: - Outputs
 
     public internal(set) var series: MeasurementSeries?
-    /// AI-Befund envelope for this metric (server `/api/insights/{metric}-status`).
-    /// `nil` = no endpoint for this metric kind, the endpoint 404'd, OR
-    /// the user has not granted AI-consent (in which case
-    /// ``findingsConsentClosed`` is true and the UI surfaces a CTA).
-    public internal(set) var findings: MetricStatusDTO?
-    /// True when the most recent `load()` skipped the Befunde fetch because
-    /// the AI-consent gate is closed. Drives a dedicated UI state
-    /// in `FindingsList` — distinguishes "user hasn't consented" from
-    /// "server returned empty findings". Mirrors the consent-gate surfacing
-    /// on the Insights tab.
-    public internal(set) var findingsConsentClosed: Bool = false
     /// Per-metric ``MetricSummary`` from the
     /// comprehensive digest (`/api/insights/comprehensive`). Carries the
     /// 7/30/90-day regression slopes + the `avg30LastYear` baseline that the
@@ -112,6 +101,12 @@ public final class ChartDetailStore {
     /// card's arrow. Keyed by the window it was read for, so a range switch
     /// never shows the previous range's change (``rangeChange``).
     public internal(set) var rangeTrend: (windowDays: Int, value: AnalyticsRangeTrend)?
+    /// When the state on the page was stored, while it is the one of an
+    /// earlier read (``showStoredStateIfEmpty(range:limit:now:)``).
+    public internal(set) var storedStateFrom: Date?
+    /// When the server's answer took the place of a stored state. `nil` on a
+    /// page that never showed one (``pageAgeLine(now:)``).
+    var storedStateGaveWayAt: Date?
     public internal(set) var isLoading: Bool = false
     public internal(set) var error: HLError?
     /// Unified `MetricDataState` derived from the same `recent(kind:)` page
@@ -148,38 +143,6 @@ public final class ChartDetailStore {
     /// series' unit. A row from the measurements page is canonical mg/dL.
     var latestRawIsInSeriesUnit = false
 
-    /// Per-source provenance for the current range — computed iOS-side from
-    /// `MeasurementsRepository.recent(kind:)` since `/api/measurements/series`
-    /// does NOT emit per-point `source` today.
-    ///
-    /// **Why iOS-side:** the chart-detail screen pulls a measurements page
-    /// for the drill-down list anyway, so the round trip is shared. Once
-    /// the server exposes per-point provenance (or a `bySource` summary on
-    /// the series endpoint), this becomes a fallback for offline.
-    ///
-    /// Ordered descending by count — chip strip renders dominant source
-    /// first. Sorted secondary by source.rawValue for stable ordering when
-    /// counts tie.
-    public internal(set) var sourceCountsForRange: [SourceCount] = []
-
-    /// Plain-old-data summary of one provenance source's contribution to the
-    /// visible range. Used by the SourcesChipStrip.
-    public struct SourceCount: Sendable, Equatable, Identifiable {
-        public let source: MeasurementSource
-        public let count: Int
-        public let latest: Date?
-
-        public var id: String {
-            source.rawValue
-        }
-
-        public init(source: MeasurementSource, count: Int, latest: Date?) {
-            self.source = source
-            self.count = count
-            self.latest = latest
-        }
-    }
-
     /// Driver for `task(id:)` — bumped whenever any input that requires a re-fetch changes.
     public var queryKey: String {
         "\(kind.rawValue)-\(range.rawValue)-\(sourceFilter?.rawValue ?? "all")-v\(_queryKeyVersion)"
@@ -189,16 +152,6 @@ public final class ChartDetailStore {
 
     let measurementsRepo: MeasurementsRepository
     let insightsRepo: MetricInsightsRepository
-    /// Resolver for the BCP-47 language tag. Sync + Sendable so it can be
-    /// captured into a `Task` without strict-concurrency complaints.
-    let resolveLocale: @Sendable () -> String
-    /// Optional consent gate. When non-nil and closed, the
-    /// Befunde fetch is skipped at the store layer AND the
-    /// ``findingsConsentClosed`` flag flips so `FindingsList` can render
-    /// the consent-required CTA instead of the generic "empty" state.
-    /// Default `nil` keeps unit tests building (gate-not-wired ⇒ legacy
-    /// behaviour: hit the repo, which has its own gate when production-wired).
-    let consentGate: (@MainActor () -> Bool)?
     /// Optional pre-load hook fired BEFORE the server
     /// `series` + `recent` fan-out. The dashboard wires it to the HK
     /// daily-stats refresh for cumulative kinds (Steps + future sum-per-
@@ -258,10 +211,6 @@ public final class ChartDetailStore {
         kind: MetricKind,
         measurementsRepo: MeasurementsRepository,
         insightsRepo: MetricInsightsRepository,
-        resolveLocale: @escaping @Sendable () -> String = {
-            AppLanguage.current.serverCode
-        },
-        consentGate: (@MainActor () -> Bool)? = nil,
         preLoadHook: (@Sendable () async -> Void)? = nil,
         liveTodayStepsProvider: (@MainActor () -> Double?)? = nil,
         heightCmProvider: (@MainActor () -> Double?)? = nil,
@@ -270,8 +219,6 @@ public final class ChartDetailStore {
         self.kind = kind
         self.measurementsRepo = measurementsRepo
         self.insightsRepo = insightsRepo
-        self.resolveLocale = resolveLocale
-        self.consentGate = consentGate
         self.preLoadHook = preLoadHook
         self.liveTodayStepsProvider = liveTodayStepsProvider
         self.heightCmProvider = heightCmProvider
@@ -299,8 +246,8 @@ public final class ChartDetailStore {
     /// the unmodified `series`.
     public var displaySeries: MeasurementSeries? {
         guard let series else { return nil }
-        guard kind == .steps, let liveValue = liveTodayStepCount else { return series }
-        let calendar = Calendar.current
+        guard kind == .steps, series.phoneCountsToday(), let liveValue = liveTodayStepCount else { return series }
+        let calendar = Calendar.person
         let dayStart = calendar.startOfDay(for: .now)
         guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return series }
         let patched = Self.replacingTodayValue(
@@ -406,9 +353,7 @@ public final class ChartDetailStore {
     public func plotPoints(_ points: [SeriesPoint], units: UnitPreferences) -> [SeriesPoint] {
         guard kind.unitFamily != nil, kind.unitFamily != .glucose else { return points }
         return points.map { point in
-            SeriesPoint(
-                id: point.id,
-                at: point.at,
+            point.with(
                 value: convertSeriesValue(point.value, units: units),
                 secondary: point.secondary.map { convertSeriesValue($0, units: units) }
             )
@@ -432,12 +377,13 @@ public final class ChartDetailStore {
         return pinned
     }
 
-    /// Converts a SUMMARY-derived canonical value (e.g. the
-    /// `avg30LastYear` baseline + its delta) into the user's unit. UNLIKE the
+    /// Converts a SUMMARY-derived canonical level (e.g. the
+    /// `avg30LastYear` baseline) into the user's unit. UNLIKE the
     /// series, the analytics summary is canonical for EVERY family (including
-    /// glucose), so glucose converts here too. Multiplicative → safe for both
-    /// levels and deltas. The matching label is ``displayUnit(units:)`` for
-    /// weight/BP and the glucose suffix for glucose.
+    /// glucose), so glucose converts here too. A level only: °F carries an
+    /// offset, so a difference of two summary values goes through
+    /// `convertSummaryDelta(_:units:)`. The matching label is
+    /// ``summaryDisplayUnit(units:)``.
     public func convertSummaryValue(_ value: Double, units: UnitPreferences) -> Double {
         let units = effectiveUnits(units)
         return units.displayValue(value, kind: kind)
@@ -487,6 +433,15 @@ public final class ChartDetailStore {
         return displaySeries?.points.last
     }
 
+    /// The stored reading behind ``latestPoint``, for what only a stored
+    /// reading knows (its origin). `nil` when the headline is a day total, the
+    /// derived BMI or a point of the curve: those carry a placeholder source.
+    var headlineReading: Measurement? {
+        guard kind != .steps, kind != .bmi, !latestRawIsInSeriesUnit, let reading = latestRawMeasurement,
+              kind == .sleep || !reading.isSyntheticServerRow else { return nil }
+        return reading
+    }
+
     /// A canonical reading in the unit the page's series arrived in. Glucose
     /// is the one family the server converts on the series (mmol/L accounts
     /// get mmol/L points), and the hero, the status card and the chart read
@@ -498,12 +453,7 @@ public final class ChartDetailStore {
         }
         var units = UnitPreferences.standard
         units.glucose = unit
-        return SeriesPoint(
-            id: point.id,
-            at: point.at,
-            value: units.displayValue(point.value, kind: kind),
-            secondary: point.secondary
-        )
+        return point.with(value: units.displayValue(point.value, kind: kind), secondary: point.secondary)
     }
 
     /// Delta of the latest point against the average of the prior window.
@@ -580,11 +530,6 @@ public final class ChartDetailStore {
         }
         return sorted[mid]
     }
-
-    // `sourceBreakdown` (always-empty placeholder) was removed in v0.4.1 —
-    // the chip strip now binds to `sourceCountsForRange`, computed iOS-side
-    // from `MeasurementsRepository.recent(kind:)` until the server adds
-    // per-point provenance on `/api/measurements/series`.
 }
 
 /// Adopt the canonical `HLRangePicker` so the detail chart's period
@@ -634,12 +579,7 @@ extension ChartDetailStore {
     ) -> [SeriesPoint] {
         points.map { point in
             guard point.at >= dayStart, point.at < dayEnd else { return point }
-            return SeriesPoint(
-                id: point.id,
-                at: point.at,
-                value: liveValue,
-                secondary: point.secondary
-            )
+            return point.with(value: liveValue, secondary: point.secondary)
         }
     }
 }

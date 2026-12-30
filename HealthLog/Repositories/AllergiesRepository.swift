@@ -151,12 +151,14 @@ public actor AllergiesRepository {
 
     /// `DELETE /api/allergies/{id}` (soft, idempotent). Returns the server's
     /// `deleted` flag. Outbox-backed.
+    ///
+    /// `hold`: the undo window, see ``UndoHold``.
     @discardableResult
-    public func delete(id: String) async throws -> Bool {
+    func delete(id: String, after hold: UndoHold? = nil) async throws -> Bool {
         let key = IdempotencyKey()
         return try await writeAhead(
             .deleteAllergy, payload: OutboxQueue.Payloads.DeleteAllergy(id: id),
-            key: key, clientEntityId: id
+            key: key, clientEntityId: id, after: hold
         ) { [self] in
             let req: APIRequest<DeleteRecordResult> = .delete("/api/allergies/\(id)", idempotencyKey: key)
             let deleted = try await api.send(req).deleted
@@ -171,6 +173,11 @@ public actor AllergiesRepository {
             "/api/allergies/\(id)", idempotencyKey: IdempotencyKey(raw: idempotencyKey)
         )
         _ = try await api.send(req)
+    }
+
+    /// Records whose delete still waits on this phone.
+    func waitingDeletes() async -> Set<String> {
+        await outbox.entities(waitingFor: .deleteAllergy)
     }
 
     // MARK: - Cache invalidation
@@ -192,12 +199,13 @@ public actor AllergiesRepository {
         payload: some Encodable & Sendable,
         key: IdempotencyKey,
         clientEntityId: String? = nil,
+        after hold: UndoHold? = nil,
         send: @Sendable () async throws -> Result
     ) async throws -> Result {
         let data = try encoder.encode(payload)
         let op = OutboxQueue.Operation(
             kind: kind, payload: data, idempotencyKey: key.raw, clientEntityId: clientEntityId
         )
-        return try await outbox.writeAhead(op, send: send)
+        return try await outbox.writeAhead(op, after: hold, send: send)
     }
 }

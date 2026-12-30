@@ -26,21 +26,101 @@
         }
 
         @Test("the first foreground of a process reads, a fresh read is kept for an hour, a server change starts over")
-        func freshness() throws {
+        func freshness() async throws {
             let freshness = try ServerCapabilityFreshness(defaults: Self.scratchDefaults())
             let now = Date(timeIntervalSince1970: 1_795_000_000)
             #expect(freshness.isStale(at: now), "no read yet in this process")
-            #expect(freshness.note(["daily.morning"], at: now), "nothing was applied yet: the first read is a change")
+            #expect(freshness.isChange(["daily.morning"]), "nothing was applied yet: the first read is a change")
+            await freshness.refreshIfStale(now: now, read: { ["daily.morning"] }, reload: {})
             #expect(!freshness.isStale(at: now.addingTimeInterval(59 * 60)))
             #expect(freshness.isStale(at: now.addingTimeInterval(ServerCapabilityFreshness.staleAfter)))
             #expect(freshness.isStale(at: now.addingTimeInterval(-60)), "a clock set back reads again")
-            #expect(!freshness.note(["daily.morning"], at: now), "the same keys are no change")
-            #expect(freshness.note(["daily.morning", "push.device-diagnostics"], at: now))
-            #expect(!freshness.note(["push.device-diagnostics", "daily.morning"], at: now), "the same keys in another order are no change")
+            #expect(!freshness.isChange(["daily.morning"]), "the same keys are no change")
+            #expect(freshness.isChange(["daily.morning", "push.device-diagnostics"]))
+            await freshness.refreshAfterSignIn(now: now, read: { ["daily.morning", "push.device-diagnostics"] }, reload: {})
+            #expect(!freshness.isChange(["push.device-diagnostics", "daily.morning"]), "the same keys in another order are no change")
             freshness.forget()
             #expect(freshness.isStale(at: now))
             #expect(freshness.readAt == nil)
             #expect(freshness.appliedFeatures == nil, "nothing applied belongs to the new server")
+        }
+
+        @Test("a reload that was cut short is still owed: the features count as applied only once the surfaces loaded")
+        func interruptedReloadIsMadeUp() async throws {
+            let defaults = try Self.scratchDefaults()
+            let now = Date(timeIntervalSince1970: 1_795_000_000)
+            let freshness = ServerCapabilityFreshness(defaults: defaults)
+
+            // Cancelled while the surfaces load.
+            await Task {
+                await freshness.refreshAfterSignIn(now: now, read: { ["daily.morning"] }, reload: {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                })
+            }.value
+            #expect(freshness.appliedFeatures == nil)
+            #expect(freshness.isStale(at: now.addingTimeInterval(1)), "the next foreground asks again")
+
+            let pass = Pass()
+            pass.answer = ["daily.morning"]
+            await freshness.refreshIfStale(now: now.addingTimeInterval(1), read: pass.read, reload: pass.reload)
+            #expect(pass.reloads == 1)
+            #expect(freshness.appliedFeatures == ["daily.morning"])
+        }
+
+        @Test("a server change while the surfaces load: the old server's features are not kept for the new one")
+        func serverChangeDuringReload() async throws {
+            let freshness = try ServerCapabilityFreshness(defaults: Self.scratchDefaults())
+            let now = Date(timeIntervalSince1970: 1_795_000_000)
+            await freshness.refreshIfStale(now: now, read: { ["daily.morning"] }, reload: { freshness.forget() })
+            #expect(freshness.appliedFeatures == nil)
+            #expect(freshness.isStale(at: now))
+        }
+
+        @Test("two foregrounds at once read once; when that read fails the later one asks itself")
+        func overlappingForegroundsShareTheRead() async throws {
+            let freshness = try ServerCapabilityFreshness(defaults: Self.scratchDefaults())
+            let now = Date(timeIntervalSince1970: 1_795_000_000)
+            let pass = Pass()
+            pass.answer = ["daily.morning"]
+            async let first: Void = freshness.refreshIfStale(now: now, read: pass.read, reload: pass.reload)
+            async let second: Void = freshness.refreshIfStale(now: now, read: pass.read, reload: pass.reload)
+            _ = await (first, second)
+            #expect(pass.reads == 1)
+            #expect(pass.reloads == 1)
+
+            freshness.forget()
+            pass.answer = nil
+            async let third: Void = freshness.refreshIfStale(now: now, read: pass.read, reload: pass.reload)
+            async let fourth: Void = freshness.refreshIfStale(now: now, read: pass.read, reload: pass.reload)
+            _ = await (third, fourth)
+            #expect(pass.reads == 3, "a failed read is not shared")
+        }
+
+        @Test("the foreground step that asked is cancelled with its account: the read ends with it and is still owed")
+        func readEndsWithItsStep() async throws {
+            let freshness = try ServerCapabilityFreshness(defaults: Self.scratchDefaults())
+            let now = Date(timeIntervalSince1970: 1_795_000_000)
+            let server = Phase09Gate()
+            var reloads = 0
+            let step = Task {
+                await freshness.refreshIfStale(now: now, read: {
+                    // Like a request: ends early when it is cancelled.
+                    await server.wait()
+                    return ["daily.morning"]
+                }, reload: { reloads += 1 })
+            }
+            #expect(await phase09AwaitCondition { server.arrivalCount == 1 })
+            step.cancel()
+            let ended = Phase09Counter()
+            let waiter = Task {
+                await step.value
+                ended.record("ended")
+            }
+            #expect(await phase09AwaitCondition(timeout: .seconds(10)) { ended.count == 1 }, "the read outlived its account")
+            server.open()
+            await waiter.value
+            #expect(freshness.appliedFeatures == nil)
+            #expect(freshness.isStale(at: now), "the next foreground asks again")
         }
 
         // MARK: Changed against what was applied, not against the process

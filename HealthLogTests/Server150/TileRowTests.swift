@@ -20,16 +20,16 @@ struct TileRowTests {
     nonisolated static let windows: [CGFloat] = [320, 440, 466, 540, 669, 744, 834, 1032, 1133, 1376]
 
     @Test(
-        "closed, the row follows the server's rule max(2, floor((w + 12) / 188)), at most six",
-        arguments: zip(windows, [2, 2, 2, 2, 3, 3, 4, 5, 5, 6])
+        "closed, the row follows the server's rule max(2, floor((w + 12) / 188)), at most six, even on the open Duo",
+        arguments: zip(windows, Array(zip([2, 2, 2, 2, 3, 3, 4, 5, 5, 6], [2, 2, 2, 2, 2, 3, 4, 5, 5, 6])))
     )
-    func capacityFollowsTheGrid(window: CGFloat, expected: Int) {
+    func capacityFollowsTheGrid(window: CGFloat, expected: (Int, Int)) {
         let content = TodayLayout.contentWidth(windowWidth: window)
-        #expect(DashboardTileRow.capacity(width: content, dynamicTypeSize: .large) == expected)
-        #expect(DashboardTileRow.serverColumns(width: content) == expected)
+        #expect(DashboardTileRow.serverColumns(width: content) == expected.0)
+        #expect(DashboardTileRow.capacity(width: content, dynamicTypeSize: .large) == expected.1)
     }
 
-    @Test("a 390 pt phone shows two tiles side by side, three from about 600 pt, six at 1440 pt")
+    @Test("a 390 pt phone shows two tiles side by side, three from 700 pt of row, six at 1440 pt")
     func capacityAtTheAgreedWidths() {
         func capacity(_ window: CGFloat) -> Int {
             DashboardTileRow.capacity(width: TodayLayout.contentWidth(windowWidth: window), dynamicTypeSize: .large)
@@ -37,7 +37,12 @@ struct TileRowTests {
         #expect(capacity(390) == 2)
         #expect(capacity(320) == 2)
         #expect(capacity(583) == 2)
-        #expect(capacity(584) == 3)
+        // Three by the server's rule, but under the odd-row width the middle
+        // tile would lie on the open Duo's fold (#332).
+        #expect(capacity(584) == 2)
+        #expect(capacity(669) == 2)
+        #expect(capacity(731) == 2)
+        #expect(capacity(732) == 3)
         #expect(capacity(1440) == 6)
         #expect(capacity(2000) == 6)
         // The rule on the strip width itself: 364 is the first width with two
@@ -117,6 +122,17 @@ struct TileRowTests {
         #expect(DashboardTileRow.gridColumns(shape: .rowAndCharts, capacity: 2, shownCount: 2, expanded: false) == 2)
         #expect(DashboardTileRow.gridColumns(shape: .rowAndCharts, capacity: 2, shownCount: 9, expanded: true) == 2)
         #expect(DashboardTileRow.gridColumns(shape: .rowAndCharts, capacity: 5, shownCount: 3, expanded: false) == 3)
+        // Home D wraps and closes its last row with one column fewer: five
+        // over three becomes four over four (#332).
+        #expect(DashboardTileRow.gridColumns(shape: .rowAndCharts, capacity: 5, shownCount: 8, expanded: false) == 4)
+        #expect(DashboardTileRow.gridColumns(shape: .rowAndCharts, capacity: 5, shownCount: 7, expanded: false) == 4)
+        #expect(DashboardTileRow.gridColumns(shape: .rowAndCharts, capacity: 5, shownCount: 10, expanded: false) == 5)
+        // An even row stays even: four over two on the open Duo across.
+        #expect(DashboardTileRow.gridColumns(shape: .rowAndCharts, capacity: 4, shownCount: 6, expanded: false) == 4)
+        // One empty place stays: the page would grow for one tile.
+        #expect(DashboardTileRow.gridColumns(shape: .rowAndCharts, capacity: 6, shownCount: 11, expanded: false) == 6)
+        // The closed row still holds exactly its capacity.
+        #expect(DashboardTileRow.gridColumns(shape: .row, capacity: 5, shownCount: 5, expanded: false) == 5)
         #expect(DashboardTileRow.gridColumns(shape: .row, capacity: 2, shownCount: 2, expanded: false) == 2)
         #expect(DashboardTileRow.gridColumns(shape: .row, capacity: 2, shownCount: 9, expanded: true) == nil)
         #expect(DashboardTileRow.gridColumns(shape: .everyTile, capacity: 2, shownCount: 9, expanded: false) == nil)

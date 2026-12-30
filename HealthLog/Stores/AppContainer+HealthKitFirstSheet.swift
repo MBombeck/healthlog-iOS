@@ -16,11 +16,48 @@ import Foundation
                 nutrientsEnabled: { [weak self] in
                     self?.moduleGate.modules?[ModuleKey.nutrients.wireKey] == true
                 },
-                afterCollectedRequest: { [weak self] in
+                profileHeightOpen: { [weak self] in
+                    self?.settingsStore.profileHeightIsOpen ?? false
+                },
+                moodEnabled: { [weak self] in
+                    self?.moduleGate.isEnabled(.mood) ?? false
+                },
+                afterCollectedRequest: { [weak self] asked in
+                    await self?.fillEmptyProfileHeight()
+                    self?.mirrorOwedHistory()
+                    await self?.adoptCollectedSyncs(asked)
                     await self?.cycleStore.restartImporterAfterAuthorization()
                     await self?.nutrientDailySync?.triggerNutrientSync()
                 }
             )
+        }
+
+        /// ECG and mood asked from the card start as they do after the first
+        /// sheet (``FirstSheetSyncAdoption``); a type that was not in this
+        /// request leaves its switch alone.
+        private func adoptCollectedSyncs(_ asked: Set<String>) async {
+            // The request needs a signed-in account, so an ECG has somewhere to go.
+            let plan = FirstSheetSyncAdoption.plan(hasAuthenticatedServer: true)
+            if plan.mood, asked.contains(HealthKitServer144Types.stateOfMindRuntimeIdentifier) {
+                await moodHealthSyncStore.adoptFirstSheetGrant()
+            }
+            if plan.ecg, asked.contains(HKReadinessStore.ecgIdentifier) {
+                await ecgHealthSyncStore.adoptFirstSheetGrant()
+            }
+        }
+
+        /// The readings from before HealthLog was allowed to write their kind,
+        /// once per account and kind. Asks nothing and shows nothing.
+        func mirrorOwedHistory() {
+            guard let healthKit, !DemoMode.isActive else { return }
+            measurementsStore.runHistoricalHealthKitBackfillIfNeeded(healthKit: healthKit)
+        }
+
+        /// #297: an account without a height takes the newest one from
+        /// Apple Health. Asks nothing and shows nothing.
+        func fillEmptyProfileHeight() async {
+            guard healthKit != nil, !DemoMode.isActive, hkReadinessStore.isConnected else { return }
+            await settingsStore.fillEmptyHeight(from: ProfileHeight.latestInAppleHealth)
         }
     }
 #endif

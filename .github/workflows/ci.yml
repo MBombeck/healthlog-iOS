@@ -179,7 +179,7 @@ jobs:
             curl -fsSL --retry 3 -o "$tools/$1" "$2"
             echo "$3  $tools/$1" | shasum -a 256 -c -
           }
-          fetch xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.46.0/xcodegen.zip 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
+          fetch xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
           fetch swiftformat.zip https://github.com/nicklockwood/SwiftFormat/releases/download/0.63.0/swiftformat.zip 28c7802e11fa5ae113d903066439c6bb1be20a8ac1ad9709c42616a7e273fb0f
           fetch swiftlint.zip https://github.com/realm/SwiftLint/releases/download/0.65.1/portable_swiftlint.zip c1e429b0599cf1b516f369a2d9ec04eaf0e436f3c12b637df8851fa52ff694d0
           unzip -q "$tools/xcodegen.zip" -d "$tools"
@@ -262,6 +262,19 @@ jobs:
           # permission prompts and the Swift-composed strings. Self-test first.
           python3 scripts/check-visible-punctuation.py --self-test
           python3 scripts/check-visible-punctuation.py
+          # #358 — no technical terms in texts everybody sees (Today,
+          # Medications, Insights, Log, notifications, first steps). The word
+          # list, the areas and the reasoned exceptions stand in
+          # scripts/plain-words.json. Self-test first.
+          python3 scripts/check-plain-words.py --self-test
+          python3 scripts/check-plain-words.py
+          # Mistakes that came back more than once, each held by one check:
+          # the lint rules against the form they were written for, a read on a
+          # view that is not there yet.
+          bash scripts/test-lint-rules.sh
+          python3 scripts/check-empty-view-reads.py --self-test
+          python3 scripts/check-empty-view-reads.py
+          scripts/check-bundle-names.sh
           # 1.5 Z1 — catalog workbench (R2 3.3). Self-tests first, so a check
           # that no longer bites fails before it can wave the catalogs
           # through: the catalog writer, the merge driver, the format gate.
@@ -560,10 +573,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # SPM Core Build verifies the iOS-free subset compiles. SPM `swift test` is
-      # intentionally NOT run — the same suites run under xcodebuild test (above)
-      # against an iOS Simulator with the URLProtocol-mock infrastructure that
-      # macOS-host SPM doesn't honour identically.
+      # SPM Core Build verifies the iOS-free subset compiles and that its
+      # arithmetic and decoding suites pass on the Mac (#354; the list is
+      # `coreTestSources` in `Package.swift`). The suites that need the
+      # URLProtocol stub stay out, macOS-host SPM doesn't honour it identically;
+      # they run under xcodebuild test above.
       #
       # 09-15 — this step invoked `swift build` raw and was therefore red from
       # `a617af3f` onwards without anything noticing, because a red step nobody

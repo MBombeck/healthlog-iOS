@@ -56,6 +56,13 @@ public final class DocumentsStore {
     public internal(set) var lastUploadError: DocumentUploadError?
     public internal(set) var highlightedDocumentId: String?
 
+    /// Moves with every confirmed review, so the open page of the document
+    /// reads itself again.
+    var factsRevision = 0
+
+    /// The preview pictures of the rows (#291).
+    @ObservationIgnored let thumbnails = DocumentThumbnails()
+
     let repository: DocumentsRepository
     let undo: UndoCoordinator?
     @ObservationIgnored private var authenticatedSessionRegistry = AuthenticatedSessionLeaseRegistry()
@@ -335,6 +342,7 @@ public final class DocumentsStore {
     public func clearOnLogout() {
         rotateOwnedAuthenticatedSessionBoundary()
         invalidateQueries()
+        thumbnails.wipe()
         documents = []
         usage = nil
         nextCursor = nil
@@ -372,6 +380,7 @@ public final class DocumentsStore {
     func applyError(_ error: Error) {
         if DocumentsRepository.isModuleDisabled(error) {
             isDisabled = true
+            thumbnails.wipe()
             documents = []
             usage = nil
             nextCursor = nil

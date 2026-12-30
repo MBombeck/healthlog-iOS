@@ -79,6 +79,9 @@ public enum MeasurementBatchAcceptance {
         /// SpO2 after 90 days) or day (the mean types after 36 hours) the server
         /// has already folded into a `stats:` row (`folded-window.ts`).
         public static let foldedWindow = "folded_window"
+        /// Server 1.51.0 (#300) — a `duplicate`: the same reading already
+        /// came from the account's direct connection to that app.
+        public static let sameReadingOtherSource = "same_reading_other_source"
         /// Server 1.49.0 — the person deleted this Apple Health row in
         /// HealthLog (web, the app's own delete, MCP). The re-post is refused
         /// for as long as the tombstone lives; nothing is written.
@@ -92,12 +95,24 @@ public enum MeasurementBatchAcceptance {
         /// stored one (another device summed the day later). The newer value
         /// stays.
         public static let stale = "stale"
+        /// Server 1.51.0 — a day total lower than the stored one whose
+        /// `replaces` does not name it: the server knows more of the day than
+        /// this device does. The stored total stays.
+        public static let lowerThanStored = "lower_than_stored"
         /// The sample ends more than five minutes after the server's clock
         /// (`isPlausibleEntryInstant`). The rest of the batch is stored.
         public static let implausibleTimestamp = "implausible_timestamp"
         /// A `stats:HKQuantityTypeIdentifierHeartRate:` bucket id with a
         /// malformed suffix.
         public static let malformedHeartRateBucketID = "malformed_hr_bucket_id"
+        /// Server 1.51.0: a `stats:<type>:<YYYY-MM-DD>` day total whose id
+        /// names a date that is not on the calendar. The rest of the batch is
+        /// stored.
+        public static let malformedDayTotalID = "malformed_day_total_id"
+        /// Server 1.51.0 (PR #2287), every batch route: the database refuses
+        /// this one entry because of what it holds. The rest is stored. A write
+        /// that only failed for a moment is never answered like this.
+        public static let unwritable = "unwritable"
     }
 
     /// Skips the server calls final and that say nothing is wrong with the
@@ -105,7 +120,12 @@ public enum MeasurementBatchAcceptance {
     /// the cursor and it is never written to the skip register, because the
     /// register offers its rows again with every build and the answer would be
     /// the same each time.
-    public static let droppedSkipReasons: Set<String> = [Reason.deletedInHealthLog, Reason.stale, Reason.excluded]
+    public static let droppedSkipReasons: Set<String> = [
+        Reason.deletedInHealthLog, Reason.stale, Reason.lowerThanStored, Reason.excluded
+    ]
+
+    /// Skips of a day total that say the server holds another one.
+    static let anotherTotalStands: Set<String> = [Reason.stale, Reason.lowerThanStored]
 
     /// `true` for a skip the caller drops instead of registering.
     public static func isDropped(skipReason reason: String?) -> Bool {
@@ -159,6 +179,7 @@ public enum MeasurementBatchAcceptance {
             Reason.hourBucketTooOld,
             Reason.deletedInHealthLog,
             Reason.stale,
+            Reason.lowerThanStored,
             // Server 1.51.0 (#218): kept out of the sync by the person.
             Reason.excluded,
             // M1 (1.7): refusals of the one row, the rest of the page is
@@ -166,7 +187,9 @@ public enum MeasurementBatchAcceptance {
             // outbox for good; terminal, it goes to the skip register with its
             // reason and is offered again later (a late server clock heals).
             Reason.implausibleTimestamp,
-            Reason.malformedHeartRateBucketID
+            Reason.malformedHeartRateBucketID,
+            Reason.malformedDayTotalID,
+            Reason.unwritable
         ])
     }
 

@@ -27,6 +27,7 @@ struct IntegrationDisconnectButton: View {
         HLDeleteButton(
             "Disconnect",
             form: .page,
+            width: .fitted,
             action: Self.action(providerName: providerName, perform: disconnect)
         )
         .accessibilityIdentifier(identifier)

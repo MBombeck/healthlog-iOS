@@ -57,15 +57,13 @@ extension AppleHealthIntegrationDetailScreen {
                     ProgressView().controlSize(.mini)
                 case .done:
                     Label(String(localized: "settings.cycle.purge.done"), systemImage: "checkmark.circle.fill")
-                        .font(.hlFootnote)
-                        .foregroundStyle(HLColor.statusOK)
+                        .hlText(.note, status: HLColor.statusOK)
                 case .failed:
                     Label(
                         String(localized: "settings.cycle.purge.failed"),
                         systemImage: "exclamationmark.triangle.fill"
                     )
-                    .font(.hlFootnote)
-                    .foregroundStyle(HLColor.statusBad)
+                    .hlText(.note, status: HLColor.statusBad)
                 }
             }
         }
@@ -94,7 +92,7 @@ extension AppleHealthIntegrationDetailScreen {
                     .fixedSize(horizontal: false, vertical: true)
                 // Nachgeordnete Vollbreiten-Aktion; das `.primary` dieses
                 // Screens ist „Mit Apple Health verbinden".
-                HLButton("settings.cycle.optin.offer.confirm", variant: .secondary) {
+                HLButton("settings.cycle.optin.offer.confirm", variant: .secondary, width: .fitted) {
                     Task {
                         await container.settingsStore.setCycleTrackingOptIn(true)
                         await container.cycleStore.refreshGateLifecycle(requestingAuthorization: true)

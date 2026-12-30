@@ -102,6 +102,13 @@ struct InsightsLowFindingsTests {
         let open = WellnessScorePresentation.DeviationSummary(fired: true, contributing: ["RESTING_HEART_RATE"], checked: 2)
         #expect(WellnessScorePresentation.factorsText(open)
             != String(localized: "insights.derived.coincident.illnessExplained"))
+        #expect(WellnessScorePresentation.factorsText(open)?.contains(MetricKind.restingHeartRate.displayName) == true)
+        let unnamed = WellnessScorePresentation.DeviationSummary(
+            fired: true, contributing: ["RESTING_HEART_RATE", "SOME_FUTURE_VITAL"], checked: 2
+        )
+        #expect(WellnessScorePresentation.factorsText(unnamed) == WellnessScorePresentation.factorsText(open), "no raw word")
+        let onlyUnnamed = WellnessScorePresentation.DeviationSummary(fired: true, contributing: ["SOME_FUTURE_VITAL"], checked: 1)
+        #expect(WellnessScorePresentation.factorsText(onlyUnnamed) == nil)
     }
 
     // MARK: - N9

@@ -153,6 +153,8 @@ public extension AppContainer {
             seizuresStore,
             imagingStore,
             visitsStore,
+            recordSearchStore,
+            practitionersStore,
             vaccinationsStore,
             documentsStore,
             allergiesStore,
@@ -172,18 +174,14 @@ public extension AppContainer {
             accountSecurityStore,
             sessionsStore,
             mfaEnrollmentGateStore,
-            withingsIntegrationStore,
+            connectionStores,
             whoopIntegrationStore,
-            ouraIntegrationStore,
-            polarIntegrationStore,
-            fitbitIntegrationStore,
-            stravaIntegrationStore,
-            nightscoutIntegrationStore,
             avatarStore,
             hkReadinessStore,
             wellnessCardVisibilityStore,
             medicationVisibilityStore,
-            liveHealthKitTodayStore
+            liveHealthKitTodayStore,
+            retiredCuffQuestionStore
         ]
     }
 
@@ -251,8 +249,8 @@ public extension AppContainer {
         // stats repo actors hold their own caches that re-paint stale
         // data on next foreground if we don't drop them here. A2-Audit
         // §9 R8 + V0.5.2 R2 / H1.
-        await swr.invalidateAll()
-        await serverStatsRepos.invalidateAll()
+        // No load of the leaving account writes into a store cleared below.
+        await endReadsAndPurgeCaches()
 
         // 1b. URLCache PHI residue sweep (Data-Privacy audit H1). The three
         // authenticated `APIClient` sessions run on `URLSessionConfiguration
@@ -278,6 +276,7 @@ public extension AppContainer {
         if reason.clearsOutbox {
             await outbox.clearAll()
         }
+        settleRetiredCuffReadings(after: reason)
         if reason.clearsLocalRepos {
             // W-PHI-HARDENING precedent — a PHI wipe failure is a hard
             // shared-device invariant, so it is NO LONGER a silent `try?`. If the
@@ -360,13 +359,10 @@ public extension AppContainer {
         // device can never inherit a working device→provider key. Idempotent.
         BYOKeyStore(keychain: keychain).wipeAll()
 
-        // 4. @MainActor store resets. The 401 bridge previously also
-        // called `store.handleUnauthorized()` here — that path stays
-        // outside this helper because (a) it transitions auth phase,
-        // which only the bridge wants, and (b) it lives in the
-        // HealthLogCore module which can't import AppContainer.
-        unauthorizedRef.reset()
-
+        // 4. @MainActor store resets. The auth phase is not among them: it
+        // belongs to the 401 bridge and lives in the HealthLogCore module,
+        // which can't import AppContainer.
+        //
         // **Registry-driven store clear.** Every
         // `LogoutClearable` stored `AppContainer` property (the ~50 plain
         // synchronous `clearOnLogout()` stores — settings, measurements,
@@ -391,7 +387,7 @@ public extension AppContainer {
         if reason == .accountDeleted {
             moodHealthSyncStore.forgetRememberedChoice()
             medicationHealthSyncStore.forgetRememberedChoice()
-            ecgHealthSyncStore.forgetRememberedChoice()
+            forgetSensitiveHealthSwitches()
         }
         for clearable in logoutClearables {
             clearable.clearOnLogout()
@@ -419,6 +415,10 @@ public extension AppContainer {
         // widgets get a best-effort repaint to their empty/placeholder state
         // even on a write failure; the cascade continues either way. It
         // is AWAITED too: admission closes, the epoch retires and the queued widget writes drain before the placeholder lands.
+        // The reset below repaints every widget. Whatever they lay over the
+        // snapshot has to be gone by then, or a widget keeps the last tap of
+        // the person who left until its next timeline.
+        Self.removeAccountFiles()
         do {
             try await widgetSnapshotWriter.reset()
         } catch {
@@ -577,6 +577,9 @@ public extension AppContainer {
     /// discard instead of retaining, so measurements is currently the only
     /// registered owner). Idempotent — draining an idle store is a no-op.
     func drainAuthenticatedSessionWork() async {
+        // Cancelled here, awaited once the caches are gone: a load waiting on
+        // a shared request ends only when the cache cancels that request.
+        OutlivingLoads.shared.cancelAll()
         await measurementsStore.cancelAndDrainAuthenticatedWork()
         // The account that leaves takes the reminder-device decision with it.
         reminderPlanning.reset()
@@ -649,9 +652,14 @@ public extension AppContainer {
     /// runs exactly ``switchServer(to:)``. The same origin, or a first setup
     /// with nothing stored, keeps the plain write: re-confirming the address
     /// must not cost the outbox writes waiting for the next sign-in.
+    ///
+    /// **Without a known address the session itself says whose it is.** "No
+    /// address" used to count as another one, so an installation that had
+    /// lost only its address (a restore, or a start before the first unlock)
+    /// was signed out and its outbox emptied by typing the very address back
+    /// in.
     func adoptServerAddressFromSignIn(_ url: URL) async throws {
-        let changesOrigin = CredentialHostBinding.origin(of: environment.baseURL)
-            != CredentialHostBinding.origin(of: url)
+        let changesOrigin = !isServerOfStoredState(url)
         let holdsAccountState = environment.baseURL != nil
             || keychain.getString(forKey: KeychainKey.authToken) != nil
             || keychain.getString(forKey: KeychainKey.refreshToken) != nil
@@ -668,6 +676,17 @@ public extension AppContainer {
         guard CredentialHostBinding.origin(of: environment.baseURL) == CredentialHostBinding.origin(of: url) else {
             throw HLError.unknown("server switch deferred")
         }
+    }
+
+    /// Whether what this device holds belongs to the server at `url`: by the
+    /// address in use, else by the stored one, else by the origin that issued
+    /// the credentials. With none of the three it is not known to.
+    private func isServerOfStoredState(_ url: URL) -> Bool {
+        if let known = environment.baseURL ?? AppEnvironment.currentBaseURL(keychain: keychain) {
+            return CredentialHostBinding.origin(of: known) == CredentialHostBinding.origin(of: url)
+        }
+        guard let issuer = keychain.getString(forKey: KeychainKey.credentialHostFingerprint) else { return false }
+        return issuer == CredentialHostBinding.fingerprint(of: url)
     }
 
     /// **v0.5.7 G.5** — Coach chat transcript hygiene on logout /
@@ -711,5 +730,7 @@ extension AppContainer {
     static func clearSkipRegister(for reason: LogoutReason) async {
         guard reason.clearsOutbox else { return }
         await HealthKitSkippedRowRegister.shared.clearOnLogout()
+        // The totals this device sent were sent to the server being left.
+        DayTotalLedger.shared.forgetAll()
     }
 }

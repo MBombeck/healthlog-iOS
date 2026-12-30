@@ -68,8 +68,13 @@ struct MeasurementBatchAcceptanceReasonPinTests {
             // M1 (1.7): per-row refusals of `prepare.ts`, terminal for the page.
             "implausible_timestamp",
             "malformed_hr_bucket_id",
+            "malformed_day_total_id",
+            "unwritable",
             // Server 1.51.0 (#218): kept out of the sync by the person.
-            "excluded"
+            "excluded",
+            // Server 1.51.0: a day total below the stored one, sent by a phone
+            // that does not know what it would replace.
+            "lower_than_stored"
         ])
     }
 

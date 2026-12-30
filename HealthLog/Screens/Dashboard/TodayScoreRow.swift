@@ -24,6 +24,18 @@ struct TodayScoreTile: Identifiable, Equatable {
             }
         }
 
+        /// The other way round.
+        var ring: HeroRingID {
+            switch self {
+            case .health: .healthScore
+            case .sleep: .sleepScore
+            case .readiness: .readiness
+            case .recovery: .recovery
+            case .medications: .medCompliance
+            case .cycle: .cycle
+            }
+        }
+
         /// The ring id this tile answers to in `DailyMorning.heroRings`.
         init(_ ring: HeroRingID) {
             switch ring {
@@ -63,12 +75,23 @@ struct TodayScoreTile: Identifiable, Equatable {
     let href: String?
     /// What VoiceOver reads before the band word.
     let spokenBase: String
+    /// The server's one short line (the time asleep, the heaviest pull on
+    /// readiness), worded by the server. Drawn under the name only from the
+    /// second stage of the module grid (#333); `nil` for the health
+    /// score, which sends none.
+    var line: String?
 
     /// The whole statement for VoiceOver, the band's word included. What
-    /// explains the score (the pillar its number leaves unsaid, the time
-    /// asleep, a device's own value) stands on the score's page, not here.
+    /// explains the score (the pillar its number leaves unsaid, a device's
+    /// own value) stands on the score's page, not here.
     var spokenLabel: String {
-        HLScoreRingLockup.spokenLabel(spokenBase, tone: tone, isLoad: false, detail: lastValueLine)
+        spokenLabel(showingLine: false)
+    }
+
+    /// The statement with the short line where the row draws it.
+    func spokenLabel(showingLine: Bool) -> String {
+        let detail = showingLine && !isStale ? line ?? lastValueLine : lastValueLine
+        return HLScoreRingLockup.spokenLabel(spokenBase, tone: tone, isLoad: false, detail: detail)
     }
 }
 
@@ -124,7 +147,7 @@ enum TodayScoreRowPresentation {
 
     /// The tiles of `shown`, in its order. A ring whose data the morning
     /// does not carry has no tile; nothing is filled in or reordered.
-    private static func chosenTiles(
+    static func chosenTiles(
         _ shown: [HeroRingID],
         digest: DailyDigest?,
         scores: DailyMorning.Scores?,
@@ -165,7 +188,9 @@ enum TodayScoreRowPresentation {
             isStale: false,
             lastValueLine: nil,
             href: tile.href,
-            spokenBase: "\(tile.name), \(score.line ?? centre)"
+            spokenBase: "\(tile.name), \(score.line ?? centre)",
+            // The count ring's line is already its spoken centre.
+            line: nil
         )
     }
 
@@ -204,7 +229,8 @@ enum TodayScoreRowPresentation {
             isStale: tone == .notToday,
             lastValueLine: tone == .notToday ? score.line : nil,
             href: score.href.isEmpty ? nil : score.href,
-            spokenBase: base
+            spokenBase: base,
+            line: tone == .notToday ? nil : score.line
         )
     }
 }
@@ -226,13 +252,8 @@ enum TodayScoreRowLayout {
     }
 
     /// The narrowest place a ring may have when more than three stand in
-    /// one line: the ring and room for its name under it.
-    static let lineTileMinimum: CGFloat = 104
-
-    /// How much of the first ring past the third shows at the card's edge
-    /// while the row scrolls: enough to say there is more, no dots, no
-    /// arrow.
-    static let scrollPeek: CGFloat = 22
+    /// one line: the ring tile's role (``HLTileRole/ring``), as on Insights.
+    static let lineTileMinimum: CGFloat = HLTileRole.ring.minimumWidth
 
     enum Arrangement: Equatable {
         /// Every ring in one line, the row standing still.
@@ -243,6 +264,20 @@ enum TodayScoreRowLayout {
         case scrolls(inView: Int, tileWidth: CGFloat)
     }
 
+    /// The band's line for `count` rings in a card whose row is `rowWidth`
+    /// wide (``HLScoreRingBandLayout``): the scrolling line runs out to the
+    /// card's edges through its inset.
+    static func band(count: Int, rowWidth: CGFloat) -> HLScoreRingBandLayout.Arrangement {
+        HLScoreRingBandLayout.arrangement(
+            width: rowWidth,
+            count: count,
+            minimum: lineTileMinimum,
+            spacing: ringSpacing,
+            bleed: HLLayout.cardInset,
+            narrowest: scrollRingDiameter(rowWidth: rowWidth)
+        )
+    }
+
     /// Whether the row holds every ring or scrolls. Up to three it always
     /// holds them, as it always has. From four on (server 1.51, #232: a
     /// person may choose more) it holds them where each gets
@@ -250,11 +285,8 @@ enum TodayScoreRowLayout {
     /// not: three in view on a phone, as many as fit on a wider row. Never a
     /// second line. Not yet measured, it scrolls with three in view.
     static func arrangement(count: Int, rowWidth: CGFloat) -> Arrangement {
-        guard count > 3 else { return .fits }
-        let fit = rowWidth > 0 ? Int((rowWidth + ringSpacing) / (lineTileMinimum + ringSpacing)) : 0
-        guard count > fit else { return .fits }
-        let inView = max(3, fit)
-        return .scrolls(inView: inView, tileWidth: scrollTileWidth(rowWidth: rowWidth, inView: inView))
+        let band = band(count: count, rowWidth: rowWidth)
+        return band.scrolls ? .scrolls(inView: band.inView, tileWidth: band.tileWidth) : .fits
     }
 
     /// The ring's diameter in a scrolling row: the same as with three.
@@ -263,15 +295,23 @@ enum TodayScoreRowLayout {
     }
 
     /// A scrolling row's place per ring: `inView` places and their gaps,
-    /// then ``scrollPeek`` of the next ring up to the card's edge (the scroll
-    /// runs out to it through the card inset). Never narrower than the ring.
+    /// then a part of the next ring up to the card's edge (the scroll runs
+    /// out to it through the card inset). Never narrower than the ring.
     static func scrollTileWidth(rowWidth: CGFloat, inView: Int) -> CGFloat {
-        let diameter = scrollRingDiameter(rowWidth: rowWidth)
-        let places = CGFloat(inView)
-        // The next ring starts at inset + n (tile + gap) + (tile - ring) / 2
-        // and is seen up to rowWidth + 2 inset.
-        let tile = (rowWidth + HLLayout.cardInset - ringSpacing * places - scrollPeek + diameter / 2) / (places + 0.5)
-        return max(diameter, floor(tile))
+        let place = HLScoreRingBandLayout.scrollPlace(
+            width: rowWidth,
+            inView: inView,
+            spacing: ringSpacing,
+            bleed: HLLayout.cardInset
+        )
+        return max(scrollRingDiameter(rowWidth: rowWidth), place)
+    }
+
+    /// From the second stage of the module grid (``HLLayout/pairMinimum``)
+    /// the server's short line stands under the name; on the phone the ring
+    /// and its name say enough, the line stands on the score's page.
+    static func showsLine(rowWidth: CGFloat, textSize: DynamicTypeSize) -> Bool {
+        HLLayout.stage(width: rowWidth, dynamicTypeSize: textSize) >= .pair
     }
 
     /// The ring beside its name, at the accessibility sizes.
@@ -298,15 +338,18 @@ enum TodayScoreRowLayout {
 /// night's sleep score and today's readiness, each a door to its own page.
 ///
 /// A ring in the colour of its band with its number, and the score's short
-/// name under it. Nothing else: no heading, no line about the score, no
-/// device value. All of that stands on the score's page, one tap away. A
+/// name under it. On the phone nothing else: no heading, no line about the
+/// score, no device value; all of that stands on the score's page, one tap
+/// away. From the second stage the server's short line joins the name. A
 /// score that is not from today shows the bare track with a dash and "not
 /// from today" under its name, at every size.
 ///
-/// One card at every width, the rings side by side in one line; from four
-/// rings, where they do not all fit, the line scrolls with three in view. At
-/// the accessibility text sizes one under the other with the name beside the
-/// ring. Every ring is ``HLScoreRingLockup``.
+/// One card at every width, the rings side by side in one line
+/// (``HLScoreRingBand``); from four rings, where they do not all fit, the
+/// line scrolls with three in view. From the second stage of the module grid
+/// the server's short line stands under the name. At the accessibility text
+/// sizes one under the other with the name beside the ring. Every ring is
+/// ``HLScoreRingLockup``.
 struct TodayScoreRow: View {
     let tiles: [TodayScoreTile]
     let onOpen: (TodayScoreTile) -> Void
@@ -331,19 +374,28 @@ struct TodayScoreRow: View {
         switch TodayScoreRowLayout.form(textSize: dynamicTypeSize) {
         case .row:
             let rowWidth = width - HLLayout.cardInset * 2
-            switch TodayScoreRowLayout.arrangement(count: tiles.count, rowWidth: rowWidth) {
-            case .fits:
-                let diameter = TodayScoreRowLayout.ringDiameter(rowWidth: rowWidth, count: tiles.count)
-                HLCard {
-                    HStack(alignment: .top, spacing: TodayScoreRowLayout.ringSpacing) {
-                        ForEach(tiles) { tile in
-                            TodayScoreFace(tile: tile, form: .ringOverName, ringDiameter: diameter) { onOpen(tile) }
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
+            let diameter = TodayScoreRowLayout.band(count: tiles.count, rowWidth: rowWidth).scrolls
+                ? TodayScoreRowLayout.scrollRingDiameter(rowWidth: rowWidth)
+                : TodayScoreRowLayout.ringDiameter(rowWidth: rowWidth, count: tiles.count)
+            let showsLine = TodayScoreRowLayout.showsLine(rowWidth: rowWidth, textSize: dynamicTypeSize)
+            // The band of every score row (``HLScoreRingBand``): one line,
+            // three standing still, from a fourth a swipe; the scrolling
+            // line runs out to the card's edges.
+            HLCard {
+                HLScoreRingBand(
+                    tiles,
+                    minimumTileWidth: TodayScoreRowLayout.lineTileMinimum,
+                    spacing: TodayScoreRowLayout.ringSpacing,
+                    bleed: HLLayout.cardInset,
+                    narrowestTile: diameter
+                ) { tile in
+                    TodayScoreFace(
+                        tile: tile,
+                        form: .ringOverName,
+                        ringDiameter: diameter,
+                        showsLine: showsLine
+                    ) { onOpen(tile) }
                 }
-            case let .scrolls(_, tileWidth):
-                scrollingRow(tileWidth: tileWidth, diameter: TodayScoreRowLayout.scrollRingDiameter(rowWidth: rowWidth))
             }
         case .lines:
             HLCard {
@@ -354,28 +406,6 @@ struct TodayScoreRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-        }
-    }
-
-    /// One line wider than the card: it runs out to the card's edges, so the
-    /// first ring starts at the card inset and the next one past those in
-    /// view shows at the edge. Swiping settles on a ring, never
-    /// between two. VoiceOver reaches every ring and scrolls to it.
-    private func scrollingRow(tileWidth: CGFloat, diameter: CGFloat) -> some View {
-        HLCard {
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: TodayScoreRowLayout.ringSpacing) {
-                    ForEach(tiles) { tile in
-                        TodayScoreFace(tile: tile, form: .ringOverName, ringDiameter: diameter) { onOpen(tile) }
-                            .frame(width: tileWidth)
-                    }
-                }
-                .scrollTargetLayout()
-            }
-            .contentMargins(.horizontal, HLLayout.cardInset, for: .scrollContent)
-            .scrollTargetBehavior(.viewAligned)
-            .scrollIndicators(.hidden)
-            .padding(.horizontal, -HLLayout.cardInset)
         }
     }
 }
@@ -393,6 +423,8 @@ struct TodayScoreFace: View {
     let form: Form
     /// The ring over its name, sized to the row.
     var ringDiameter: CGFloat = TodayScoreRowLayout.sharedRingDiameter
+    /// The server's short line under the name (from the second stage on).
+    var showsLine = false
     let onTap: () -> Void
 
     var body: some View {
@@ -402,7 +434,7 @@ struct TodayScoreFace: View {
         }
         .hlPressable()
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text(verbatim: tile.spokenLabel))
+        .accessibilityLabel(Text(verbatim: tile.spokenLabel(showingLine: showsLine && form == .ringOverName)))
         .accessibilityHint(Text(verbatim: TodayHeroCopy.ringLink(metric: tile.name)))
         .accessibilityIdentifier("dashboard.scores.\(tile.id.rawValue)")
     }
@@ -420,6 +452,7 @@ struct TodayScoreFace: View {
                     .lineLimit(1)
                     .minimumScaleFactor(TodayScoreRowLayout.nameMinimumScale)
                 staleNote
+                shortLine
             }
             .frame(maxWidth: .infinity, alignment: .top)
         case .ringBesideName:
@@ -445,6 +478,20 @@ struct TodayScoreFace: View {
                 .lineLimit(1)
                 .minimumScaleFactor(TodayScoreRowLayout.nameMinimumScale)
                 .accessibilityIdentifier("dashboard.scores.notFromToday")
+        }
+    }
+
+    /// The server's line ("7 h 40 min asleep") under the name, where the
+    /// row is wide enough for it. Already spoken in the ring's label.
+    @ViewBuilder
+    private var shortLine: some View {
+        if showsLine, let line = tile.line {
+            Text(verbatim: line)
+                .hlText(.footnote)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .minimumScaleFactor(TodayScoreRowLayout.nameMinimumScale)
+                .accessibilityIdentifier("dashboard.scores.line")
         }
     }
 

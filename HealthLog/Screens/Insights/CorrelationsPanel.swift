@@ -368,14 +368,14 @@ private struct CorrelationCard<Point: Sendable>: View {
                             y: .value(yAxisTitle, yValue(p))
                         )
                         .foregroundStyle(tone)
-                        .symbolSize(40)
+                        .symbolSize(HLChartStyle.scatterSymbolSize)
                     }
                 }
                 // Values on the leading edge, like every chart with axes.
                 .hlChartValueAxis()
                 .chartXAxisLabel(xAxisTitle)
                 .hlChartUnit(yAxisTitle)
-                .frame(height: HLChartStyle.heightRegular)
+                .frame(height: HLChartStyle.height(.side))
                 .accessibilityChartDescriptor(HLChartDescriptor(chartDescriptor))
 
                 // Discreet "Ask the coach about this" footer link, scoped to

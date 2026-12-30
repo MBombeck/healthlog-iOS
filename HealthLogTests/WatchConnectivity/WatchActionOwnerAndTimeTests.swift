@@ -28,7 +28,7 @@ struct WatchActionOwnerAndTimeTests {
             seen.withLock { $0.append(at) }
             return .saved
         }
-        coordinator.onMarkIntake = { _, _, at in
+        coordinator.onMarkIntake = { _, _, at, _ in
             seen.withLock { $0.append(at) }
             return .saved
         }

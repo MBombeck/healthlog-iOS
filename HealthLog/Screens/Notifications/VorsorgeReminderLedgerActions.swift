@@ -46,7 +46,7 @@ struct VorsorgeReminderLedgerActions: View {
     var placement: Placement = .sheet
 
     @State private var isPickingSnoozeDay = false
-    @State private var snoozeDay = VorsorgeReminderLedgerActions.firstSelectableDay()
+    @State private var snoozeDay = CalendarDay().adding(.day, 1)
 
     private var isBusy: Bool {
         store.pendingAction[row.id] != nil
@@ -58,7 +58,7 @@ struct VorsorgeReminderLedgerActions: View {
             // while the longer label fits, stacked when it would break.
             switch placement {
             case .tile:
-                HLTileActions(tileItems)
+                HLTileActions(tileItems, subject: VorsorgeCard.title(for: row))
                     .disabled(isBusy)
             case .sheet:
                 HLTileActionRow(spacing: HLSpace.sm) {
@@ -115,21 +115,15 @@ struct VorsorgeReminderLedgerActions: View {
     /// contract deliberately put on the server.
     private var snoozePicker: some View {
         VStack(alignment: .leading, spacing: HLSpace.sm) {
-            DatePicker(
-                selection: $snoozeDay,
-                in: Self.selectableRange(),
-                displayedComponents: .date
-            ) {
+            HLDatePicker(day: $snoozeDay, in: Self.selectableRange()) {
                 HLRowTitle("vorsorge.action.snooze.day")
             }
             .datePickerStyle(.compact)
             .accessibilityIdentifier("vorsorge.detail.snooze.day")
             snoozeConfirmButton {
                 isPickingSnoozeDay = false
-                // The wire field is `format: date`, so the picked instant becomes
-                // a calendar day in the zone the person read the picker in —
-                // 08-19's `day(_:in:)`, never a `Date` through the ISO encoder.
-                let day = MeasurementReminderSnooze.day(snoozeDay, in: .current)
+                // The wire field is `format: date`: the picked day as it is.
+                let day = snoozeDay.key
                 Task { await store.snooze(id: row.id, until: day) }
             }
         }
@@ -143,17 +137,10 @@ struct VorsorgeReminderLedgerActions: View {
             .accessibilityIdentifier(placement == .tile ? "vorsorge.card.action.snooze.confirm" : "vorsorge.detail.snooze.confirm")
     }
 
-    /// Tomorrow, in the person's own calendar — the earliest day the accepted
-    /// route accepts. This is picker geometry, not due-date arithmetic: no
-    /// server field is read and nothing derived here is ever displayed as truth.
-    private static func firstSelectableDay(now: Date = .now, calendar: Calendar = .current) -> Date {
-        calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
-    }
-
-    /// The published window: at least tomorrow, at most five years out.
-    private static func selectableRange(now: Date = .now, calendar: Calendar = .current) -> ClosedRange<Date> {
-        let first = firstSelectableDay(now: now, calendar: calendar)
-        let last = calendar.date(byAdding: .year, value: 5, to: first) ?? first
-        return first ... last
+    /// The published window: at least tomorrow, at most five years out. Picker
+    /// geometry, not due-date arithmetic.
+    private static func selectableRange() -> ClosedRange<CalendarDay> {
+        let first = CalendarDay().adding(.day, 1)
+        return first ... first.adding(.year, 5)
     }
 }

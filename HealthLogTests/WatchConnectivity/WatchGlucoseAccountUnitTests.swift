@@ -50,7 +50,7 @@ struct WatchGlucoseAccountUnitTests {
             derivedIntakes: [],
             recentMoods: [],
             signedIn: true,
-            glucoseUnit: .mmolL
+            units: UnitPreferences(glucose: .mmolL)
         )
         #expect(mmol.glucoseUnit == .mmolL)
         let mgdl = WatchSnapshot.make(medications: [], derivedIntakes: [], recentMoods: [], signedIn: true)

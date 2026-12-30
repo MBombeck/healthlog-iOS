@@ -38,6 +38,19 @@ enum TimelineFixtures {
                 values: (value("values") ?? "").split(separator: ",").map(String.init)
             )
             return (200, envelope(body))
+        case "/api/timeline/readiness":
+            return (200, envelope(["verdict": "carries", "since": NSNull(), "lanes": [
+                ["key": "life", "status": "empty", "count": 0, "detail": NSNull(), "gaps": [["key": "lifeEventsEmpty", "count": 0]]],
+                [
+                    "key": "vaccinations",
+                    "status": "empty",
+                    "count": 0,
+                    "detail": NSNull(),
+                    "gaps": [["key": "vaccinationsEmpty", "count": 0]]
+                ]
+            ]]))
+        case "/api/life-events":
+            return (200, envelope(["events": [Any]()]))
         default:
             return nil
         }

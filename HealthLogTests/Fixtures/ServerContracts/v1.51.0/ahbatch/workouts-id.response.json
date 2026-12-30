@@ -1,0 +1,68 @@
+{
+  "data": {
+    "id": "cmy1lsmvl0002l8zknicuza3d",
+    "sportType": "running",
+    "startedAt": "2026-05-20T08:00:00.000Z",
+    "endedAt": "2026-05-20T08:45:00.000Z",
+    "dayKey": "2026-05-20",
+    "durationSec": 2700,
+    "distanceM": null,
+    "activeEnergyKcal": null,
+    "avgHr": null,
+    "maxHr": null,
+    "minHr": null,
+    "storedAvgHr": null,
+    "storedMaxHr": null,
+    "stepCount": null,
+    "elevationM": null,
+    "pauseDurationSec": null,
+    "source": "APPLE_HEALTH",
+    "externalId": "a",
+    "metadata": null,
+    "title": null,
+    "notes": null,
+    "performance": null,
+    "route": null,
+    "samples": null,
+    "hrSeries": null,
+    "zones": null,
+    "heartRateZones": {
+      "source": "user",
+      "zones": [
+        {
+          "zone": 1,
+          "highBpm": 136.8,
+          "seconds": 310
+        },
+        {
+          "zone": 2,
+          "highBpm": 147.6,
+          "seconds": 820,
+          "lowBpm": 136.8
+        },
+        {
+          "zone": 3,
+          "highBpm": 158.4,
+          "seconds": 940,
+          "lowBpm": 147.6
+        },
+        {
+          "zone": 4,
+          "seconds": 0,
+          "lowBpm": 158.4
+        }
+      ]
+    },
+    "splits": null,
+    "sportContext": null,
+    "aiInsight": null,
+    "ai": {
+      "available": false,
+      "reason": "no_provider",
+      "onDeviceAllowed": true
+    },
+    "canonicalId": "cmy1lsmvl0002l8zknicuza3d",
+    "previousWorkoutId": null
+  },
+  "error": null
+}

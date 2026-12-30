@@ -88,46 +88,21 @@ struct ManualSyncTriggerTests {
     // MARK: - Wire shape
 
     @Test(
-        "POSTs /api/<provider>/sync with no query — for all four providers",
-        arguments: [
-            (OAuthIntegrationRepository.Provider.oura, "/api/oura/sync"),
-            (.polar, "/api/polar/sync"),
-            (.strava, "/api/strava/sync"),
-            (.fitbit, "/api/fitbit/sync")
-        ]
+        "POSTs /api/<provider>/sync with no query, for every provider",
+        arguments: ConnectionProvider.allCases
     )
-    func oauthSyncPath(provider: OAuthIntegrationRepository.Provider, path: String) async throws {
+    func syncPath(provider: ConnectionProvider) async throws {
         let log = RequestLog()
         Self.install(log: log, status: 200, json: #"{"data":{"imported":3,"failed":false,"outcome":"success"},"error":null}"#)
-        let result = try await OAuthIntegrationRepository(api: Self.makeAPI(), provider: provider).sync()
+        let result = try await ConnectionRepository(api: Self.makeAPI(), provider: provider).sync()
 
         let call = try #require(log.snapshot.first)
         #expect(call.method == "POST")
-        #expect(call.path == path)
+        #expect(call.path == "/api/\(provider.rawValue)/sync")
         // "kein Body, keine Query" — the window is not the caller's to choose.
         #expect(call.query == nil)
         #expect(result.imported == 3)
         #expect(result.outcome == .success)
-    }
-
-    @Test("Nightscout posts its own /api/nightscout/sync")
-    func nightscoutSyncPath() async throws {
-        let log = RequestLog()
-        Self.install(log: log, status: 200, json: #"{"data":{"imported":12,"failed":false,"outcome":"success"},"error":null}"#)
-        let result = try await NightscoutRepository(api: Self.makeAPI()).sync()
-
-        let call = try #require(log.snapshot.first)
-        #expect(call.method == "POST")
-        #expect(call.path == "/api/nightscout/sync")
-        #expect(call.query == nil)
-        #expect(result.imported == 12)
-    }
-
-    @Test("every provider now offers the manual trigger — not Fitbit alone")
-    func everyProviderSupportsManualSync() {
-        for provider in OAuthIntegrationRepository.Provider.allCases {
-            #expect(provider.supportsManualSync, "\(provider.rawValue) lost its /sync route")
-        }
     }
 
     // MARK: - The four outcomes
@@ -143,7 +118,7 @@ struct ManualSyncTriggerTests {
     )
     func outcomeDecodes(payload: String, imported: Int, failed: Bool, outcome: ManualSyncOutcome) async throws {
         Self.install(log: nil, status: 200, json: #"{"data":\#(payload),"error":null}"#)
-        let result = try await OAuthIntegrationRepository(api: Self.makeAPI(), provider: .oura).sync()
+        let result = try await ConnectionRepository(api: Self.makeAPI(), provider: .oura).sync()
         #expect(result.imported == imported)
         #expect(result.failed == failed)
         #expect(result.outcome == outcome)
@@ -169,7 +144,7 @@ struct ManualSyncTriggerTests {
             status: 200,
             json: #"{"data":{"imported":2,"failed":false,"outcome":"success","fullSync":false},"error":null}"#
         )
-        let result = try await OAuthIntegrationRepository(api: Self.makeAPI(), provider: .fitbit).sync()
+        let result = try await ConnectionRepository(api: Self.makeAPI(), provider: .fitbit).sync()
         #expect(result.imported == 2)
         #expect(result.outcome == .success)
     }
@@ -181,7 +156,7 @@ struct ManualSyncTriggerTests {
             status: 200,
             json: #"{"data":{"imported":0,"failed":true,"outcome":"quarantined"},"error":null}"#
         )
-        let result = try await OAuthIntegrationRepository(api: Self.makeAPI(), provider: .polar).sync()
+        let result = try await ConnectionRepository(api: Self.makeAPI(), provider: .polar).sync()
         // Not a thrown decode error, and not a false "empty": 0 written with a
         // refusal is `failed`.
         #expect(result.outcome == .failed)
@@ -198,10 +173,10 @@ struct ManualSyncTriggerTests {
             json: #"{"data":null,"error":"Too many sync requests","meta":{"errorCode":"rate_limited_self"}}"#
         )
         await #expect(throws: HLError.self) {
-            _ = try await OAuthIntegrationRepository(api: Self.makeAPI(), provider: .strava).sync()
+            _ = try await ConnectionRepository(api: Self.makeAPI(), provider: .strava).sync()
         }
         do {
-            _ = try await OAuthIntegrationRepository(api: Self.makeAPI(), provider: .strava).sync()
+            _ = try await ConnectionRepository(api: Self.makeAPI(), provider: .strava).sync()
             Issue.record("a 429 must not resolve")
         } catch {
             #expect(ManualSyncState.classify(error) == .rateLimited(retryAfter: nil))
@@ -217,14 +192,13 @@ struct ManualSyncTriggerTests {
         let log = RequestLog()
         Self.install(log: log, status: 502, json: #"{"data":null,"error":"Oura sync failed"}"#)
         do {
-            _ = try await OAuthIntegrationRepository(api: Self.makeAPI(), provider: .oura).sync()
+            _ = try await ConnectionRepository(api: Self.makeAPI(), provider: .oura).sync()
             Issue.record("a 502 must not resolve")
         } catch {
             let state = ManualSyncState.classify(error)
             #expect(state == .upstreamUnavailable)
             // The three registers are genuinely distinct — this is the whole
             // point of the state enum.
-            if case .failed = state { Issue.record("502 must not read as a generic failure") }
             #expect(state != .rateLimited(retryAfter: nil))
         }
         // A 5xx is retriable by default; `maxRetries: 0` stops the client from
@@ -232,16 +206,12 @@ struct ManualSyncTriggerTests {
         #expect(log.snapshot.count == 1, "the 502 must not be retried")
     }
 
-    @Test("anything else stays a plain failure with user-facing copy")
+    @Test("anything else is a failure: no answer of the button, the error line says it")
     func otherErrorsRemainFailures() {
-        let state = ManualSyncState.classify(HLError.server(status: 500, code: nil, message: "boom"))
-        guard case let .failed(text) = state else {
-            Issue.record("a 500 should classify as .failed, got \(state)")
-            return
-        }
-        #expect(!text.isEmpty)
-        // Defense in depth: a 5xx must never leak the server's own message.
-        #expect(text != "boom")
+        #expect(ManualSyncState.classify(HLError.server(status: 500, code: nil, message: "boom")) == nil)
+        #expect(ManualSyncState.classify(HLError.server(status: 422, code: "garmin.key_refused", message: "boom")) == nil)
+        #expect(ManualSyncState.classify(HLError.canceled) == nil)
+        #expect(ManualSyncState.classify(CancellationError()) == nil)
     }
 
     @Test("a known reset window is carried into the state so the copy can name it")
@@ -261,10 +231,7 @@ struct ManualSyncTriggerTests {
             status: 429,
             json: #"{"data":null,"error":"Too many sync requests","meta":{"errorCode":"rate_limited_self"}}"#
         )
-        let store = OAuthIntegrationCore(
-            repo: OAuthIntegrationRepository(api: Self.makeAPI(), provider: .oura),
-            provider: .oura
-        )
+        let store = ConnectionStore(repo: ConnectionRepository(api: Self.makeAPI(), provider: .oura))
         await store.syncNow()
         #expect(store.syncState == .rateLimited(retryAfter: nil))
         #expect(store.error == nil, "a 429 is not the user's fault and must not read as a defect")
@@ -274,7 +241,7 @@ struct ManualSyncTriggerTests {
     @Test("a 502 lands on syncState ONLY — it is the provider's problem, not ours")
     func upstreamDoesNotPaintAnError() async {
         Self.install(log: nil, status: 502, json: #"{"data":null,"error":"Nightscout sync failed"}"#)
-        let store = NightscoutIntegrationStore(repo: NightscoutRepository(api: Self.makeAPI()))
+        let store = ConnectionStore(repo: ConnectionRepository(api: Self.makeAPI(), provider: .nightscout))
         await store.syncNow()
         #expect(store.syncState == .upstreamUnavailable)
         #expect(store.error == nil)
@@ -288,10 +255,7 @@ struct ManualSyncTriggerTests {
             status: 200,
             json: #"{"data":{"imported":0,"failed":false,"outcome":"empty"},"error":null}"#
         )
-        let store = OAuthIntegrationCore(
-            repo: OAuthIntegrationRepository(api: Self.makeAPI(), provider: .polar),
-            provider: .polar
-        )
+        let store = ConnectionStore(repo: ConnectionRepository(api: Self.makeAPI(), provider: .polar))
         await store.syncNow()
         guard let result = store.syncState.result else {
             Issue.record("an empty run should still publish a finished result, got \(store.syncState)")
@@ -303,17 +267,12 @@ struct ManualSyncTriggerTests {
     }
 
     @MainActor
-    @Test("a genuine failure still reaches the shared error surface")
+    @Test("a genuine failure reaches the error line, and only that")
     func genuineFailureStillErrors() async {
         Self.install(log: nil, status: 500, json: #"{"data":null,"error":"kaputt"}"#)
-        let store = OAuthIntegrationCore(
-            repo: OAuthIntegrationRepository(api: Self.makeAPI(), provider: .fitbit),
-            provider: .fitbit
-        )
+        let store = ConnectionStore(repo: ConnectionRepository(api: Self.makeAPI(), provider: .fitbit))
         await store.syncNow()
-        if case .failed = store.syncState {} else {
-            Issue.record("a 500 should land on .failed, got \(store.syncState)")
-        }
+        #expect(store.syncState == .idle)
         #expect(store.error != nil)
     }
 }

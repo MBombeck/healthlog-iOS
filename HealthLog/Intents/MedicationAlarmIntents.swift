@@ -1,7 +1,4 @@
 import Foundation
-#if canImport(UserNotifications)
-    import UserNotifications
-#endif
 #if canImport(AlarmKit)
     import AlarmKit
     import AppIntents
@@ -34,11 +31,18 @@ import Foundation
         @Parameter(title: "Scheduled For")
         var scheduledFor: Date
 
+        /// The server's slot this alarm was planned for. A weekly alarm has
+        /// another one every time and names none; neither does an alarm an
+        /// older build armed.
+        @Parameter(title: "Account Slot")
+        var accountSlot: Date?
+
         init() {}
 
-        init(medicationId: String, scheduledFor: Date) {
+        init(medicationId: String, scheduledFor: Date, accountSlot: Date?) {
             self.medicationId = medicationId
             self.scheduledFor = scheduledFor
+            self.accountSlot = accountSlot
         }
 
         @MainActor
@@ -51,16 +55,19 @@ import Foundation
         @MainActor
         private func performInBudget() async throws -> some IntentResult {
             let deps = IntentDependencies.resolve()
-            guard IntentDependencies.isSignedIn(deps) else { return .result() }
+            guard IntentDependencies.isSignedIn(deps) else {
+                await MedicationActionNotice.tell(.notSaved, medicationId: medicationId)
+                return .result()
+            }
             let idempotencyKey = IdempotencyKey()
-            // D3 #6: the dose that rang, booked onto the account slot when the
-            // phone is away from the account zone.
+            // D3 #6: the dose that rang, booked onto its account slot. A weekly
+            // alarm's `scheduledFor` can be days old, its occurrence is not.
             let occurrence = CriticalMedAlarmRouting.occurrence(of: scheduledFor, now: .now)
-            let booking = MedicationReminderSlot.booking(deliveredAt: occurrence)
+            let booking = MedicationReminderSlot.booking(deliveredAt: occurrence, plannedSlot: accountSlot)
             do {
                 let receipt = try await deps.medicationsRepo.recordFromReminderReturningReceipt(
                     medicationId: medicationId,
-                    scheduledFor: booking.pin ?? scheduledFor,
+                    scheduledFor: booking.scheduledFor,
                     status: .taken,
                     forceSlotInstant: booking.pin,
                     idempotencyKey: idempotencyKey
@@ -68,21 +75,18 @@ import Foundation
                 // R1 (1): the undo finds exactly the row this tap wrote.
                 ExternalTakeLog().record(
                     medicationId: medicationId,
-                    scheduledFor: scheduledFor,
+                    scheduledFor: booking.scheduledFor,
                     source: .alarm,
                     binding: ExternalTakeLog.Binding.forCommit(error: nil, receipt: receipt, idempotencyKey: idempotencyKey.raw)
                 )
-            } catch let already as MedicationAlreadyTaken {
-                // D3 #13: taken elsewhere already; nothing was recorded. The
-                // alarm is gone, so a quiet notice says when the first dose was.
-                await MedicationAlarmActions.confirmAlreadyTaken(already)
             } catch {
-                // Retriable errors already enqueued on the Outbox inside
-                // recordFromReminder; non-retriable are logged + swallowed so
-                // the alarm still stops (the AlarmKit stop button dismisses
-                // regardless of the intent result).
+                // D3 #13: the alarm is gone. Taken before elsewhere or not
+                // saved, a notice says it; a queued dose needs none.
                 HLLog.notifications.error(
                     "MedTakenAlarmIntent: recordFromReminder failed err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
+                )
+                await MedicationActionNotice.tell(
+                    MedicationActionNotice.outcome(of: error), medicationId: medicationId, scheduledFor: booking.scheduledFor
                 )
             }
             // D3 #8: reload and reconcile, so a suspended weekday comes back.
@@ -114,11 +118,17 @@ import Foundation
         @Parameter(title: "Dose")
         var dose: String
 
+        /// See ``MedTakenAlarmIntent/accountSlot``; the snooze alarm rings for
+        /// the same dose.
+        @Parameter(title: "Account Slot")
+        var accountSlot: Date?
+
         init() {}
 
-        init(medicationId: String, scheduledFor: Date, medicationName: String, dose: String) {
+        init(medicationId: String, scheduledFor: Date, accountSlot: Date?, medicationName: String, dose: String) {
             self.medicationId = medicationId
             self.scheduledFor = scheduledFor
+            self.accountSlot = accountSlot
             self.medicationName = medicationName
             self.dose = dose
         }
@@ -133,7 +143,10 @@ import Foundation
         @MainActor
         private func performInBudget() async throws -> some IntentResult {
             let deps = IntentDependencies.resolve()
-            guard IntentDependencies.isSignedIn(deps) else { return .result() }
+            guard IntentDependencies.isSignedIn(deps) else {
+                await MedicationActionNotice.tell(.notSaved, medicationId: medicationId)
+                return .result()
+            }
             // Re-arm a one-shot alarm after the snooze span. NO server call is made
             // here (matches the UN snooze): the bulk endpoint has no
             // `.snoozed` status, so the server intake row stays `pending`
@@ -144,7 +157,8 @@ import Foundation
                 medicationId: medicationId,
                 medicationName: medicationName,
                 dose: dose,
-                scheduledFor: scheduledFor
+                scheduledFor: scheduledFor,
+                accountSlot: accountSlot
             )
             await MedicationAlarmActions.didAct()
             return .result()
@@ -167,30 +181,4 @@ enum MedicationAlarmActions {
     static func didAct() async {
         await onAction?()
     }
-
-    #if canImport(UserNotifications)
-        /// The quiet "Already taken at 07:12 (pill box)" notice, the same one a
-        /// banner's Take shows (`NotificationService.confirmAlreadyTaken`).
-        static func confirmAlreadyTaken(_ already: MedicationAlreadyTaken) async {
-            do {
-                try await UNUserNotificationCenter.current().add(alreadyTakenRequest(already))
-            } catch {
-                HLLog.notifications.error(
-                    "alarm.taken: already-taken notice failed err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
-                )
-            }
-        }
-
-        nonisolated static func alreadyTakenRequest(_ already: MedicationAlreadyTaken) -> UNNotificationRequest {
-            let content = UNMutableNotificationContent()
-            content.title = String(localized: "med.already_taken.title")
-            content.body = already.message
-            content.interruptionLevel = .passive
-            return UNNotificationRequest(
-                identifier: "med-already-taken-\(UUID().uuidString)",
-                content: content,
-                trigger: nil
-            )
-        }
-    #endif
 }

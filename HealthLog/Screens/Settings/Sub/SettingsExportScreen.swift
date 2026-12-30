@@ -46,8 +46,7 @@ struct SettingsExportScreen: View {
             ImportDataCard()
             domainExportSection
         }
-        .navigationTitle("Export")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Export")
     }
 
     /// Labelled card pushing the doctor-handover hub. Mirrors the

@@ -1,0 +1,8 @@
+{
+  "data": null,
+  "error": "Invalid gzip body",
+  "meta": {
+    "errorCode": "measurement.batch.gzip_invalid",
+    "requestId": "17b92b94-0b53-4950-8c42-f1d60408676b"
+  }
+}

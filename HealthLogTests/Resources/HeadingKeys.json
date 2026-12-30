@@ -138,14 +138,16 @@
       "measurements.typeStressScore",
       "measurements.typeVo2Max",
       "more.mentalWellbeing.title",
+      "nutrients.energyBalance.title",
       "reminders.manage.title",
       "seizures.title",
+      "sleep.hypnogram.title",
       "sources.hub.title",
+      "timeline.title",
       "vaccinations.title",
       "visits.title"
     ],
     "areaHeader": [
-      "About",
       "Compliance",
       "Device health notifications",
       "Estimated drug level",
@@ -171,8 +173,8 @@
       "biomarker.detail.assessment",
       "biomarker.detail.lastMeasurement",
       "biomarker.detail.latestValues",
+      "bpWeek.title",
       "coach.cadenceSuggestion.title",
-      "customMetric.detail.lastValue",
       "customMetric.detail.recentValues",
       "cycle.bbt.title",
       "cycle.calendar.title",
@@ -201,14 +203,16 @@
       "insights.scores.heading",
       "labs.detail.background",
       "med.compliance.section.header",
+      "med.glp1Weight.title",
       "med.inventory.section.header",
       "med.wirkung.title",
       "mentalHealth.choosePrompt",
       "mood.patterns.title",
       "nutrients.detail.section.history",
+      "nutrients.detail.section.lastDay",
       "nutrients.detail.section.personalTarget",
       "nutrients.detail.section.reference",
-      "nutrients.detail.section.today",
+      "nutrients.energyBalance.section.average",
       "nutrients.energyBalance.section.days",
       "seizures.rescue.title",
       "series.heading",
@@ -217,9 +221,11 @@
       "sleep.hypnogram.section",
       "sleep.naps.section",
       "sleep.rhythm.section",
+      "vaccinations.form.documents",
       "vaccinations.form.note",
       "visits.field.outcome",
-      "visits.field.reason"
+      "visits.field.reason",
+      "visits.questions.title"
     ],
     "groupHeader": [
       "Context",
@@ -238,6 +244,7 @@
       "Properties",
       "Score cards",
       "Severity",
+      "Today",
       "Units",
       "Value",
       "What",
@@ -250,6 +257,7 @@
       "allergies.add.section.reaction",
       "anamnesis.history.title",
       "biomarker.catalog.hidden.section",
+      "bpWeek.firstDay",
       "customMetric.editor.analysis",
       "customMetric.editor.display",
       "customMetric.editor.identity",
@@ -303,6 +311,7 @@
       "nutrients.list.section.today",
       "nutrients.water.section",
       "profile.formats.header",
+      "related.title",
       "reminders.create.label.header",
       "reminders.create.location.label",
       "reminders.create.rrule.custom",
@@ -310,19 +319,17 @@
       "seizures.quick.title",
       "seizures.summary.title",
       "seizures.types.archived",
-      "sessions.section.browser",
       "settings.appearance.insightsTabs.section",
       "settings.dashboard.heroRings.onHome",
-      "settings.passkeys.registered",
-      "settings.passkeys.web.title",
       "symptoms.field.note",
+      "vaccinations.custom.components",
+      "vaccinations.form.documents",
       "visit.next.notable.title",
       "visit.next.title",
       "visits.past",
       "visits.upcoming"
     ],
     "cardTitle": [
-      "Notifications from your server",
       "sources.sheet.referencesTitle"
     ],
     "cardLabel": [
@@ -360,7 +367,6 @@
       "Coach",
       "Customize tab strip",
       "Delete account",
-      "Devices",
       "Edit",
       "Edit Profile",
       "Enable assistant insights",
@@ -369,6 +375,7 @@
       "Health Score",
       "Health score",
       "History",
+      "How are you?",
       "Injection sites",
       "Injektionsstelle",
       "Integrations",
@@ -377,9 +384,7 @@
       "Measurement",
       "Modules",
       "New connector token",
-      "Nightscout",
       "Notifications",
-      "Notifications from your server",
       "Past conversations",
       "Photograph medication",
       "Privacy & Security",
@@ -393,13 +398,14 @@
       "Use your own AI key",
       "WHOOP",
       "What the assistant knows",
-      "Withings",
+      "Workouts",
       "Your new token",
       "aboutMe.title",
       "achievements.title",
       "allergies.list.title",
       "anamnesis.title",
       "biomarker.catalog.title",
+      "bpWeek.title",
       "capture.picker.title",
       "coach.questions.answer.title",
       "coachContext.title",
@@ -410,11 +416,12 @@
       "dashboard.intakesSheet.title",
       "devices.vendorApp.title",
       "disclaimer.ack.nav.title",
-      "documents.chat.title",
       "documents.detail.conditionsSheetTitle",
       "documents.linkPicker.title",
       "documents.pageUpload",
+      "documents.review.title",
       "documents.trash.title",
+      "emergencyProfile.title",
       "environment.list.title",
       "familyHistory.list.title",
       "glp1.sideEffect.sheet.title",
@@ -426,8 +433,8 @@
       "illness.optIn.title",
       "imaging.form.pick",
       "import.title",
-      "insights.ecg.title",
       "insights.scoreDetail.method",
+      "labs.add.biomarker.section",
       "labs.add.sheetTitle",
       "labs.edit.title",
       "labs.merge.title",
@@ -442,13 +449,15 @@
       "meds.quick.title",
       "mentalHealth.card.history",
       "mood.tags.manage.title",
-      "nutrients.energyBalance.title",
       "nutrients.list.title",
       "nutrients.target.editor.title",
       "onboarding.mfa.navTitle",
       "onboarding.registration.navTitle",
+      "onboarding.serverurl.link.scan",
+      "practitioners.title",
       "pushRelay.liveActivity.question.title",
       "resetData.navTitle",
+      "search.title",
       "seizures.rescue.add",
       "seizures.rule.title",
       "seizures.types.title",
@@ -457,6 +466,7 @@
       "settings.about.licenses",
       "settings.appearance.insightsTabs",
       "settings.applehealth_import.title",
+      "settings.hkdiag.held_title",
       "settings.hkdiag.skipped_list_title",
       "settings.hkdiag.title",
       "settings.passkeys.title",
@@ -471,11 +481,15 @@
       "settings.security.twoFactor.title",
       "settings.support.title",
       "settings.timeZone.title",
+      "settings.widgets.title",
       "sharing.unified.title",
-      "sleep.hypnogram.title",
       "sleep.rating.lastNight",
       "symptoms.add",
+      "symptoms.manage.title",
       "timeline.title",
+      "vaccinations.custom.title",
+      "visit.form.editTitle",
+      "visits.procedures.title",
       "vorsorge.detail.history"
     ]
   },
@@ -494,7 +508,8 @@
       "kind": "navTitle",
       "key": "Privacy & Security",
       "languages": [
-        "de"
+        "de",
+        "ru"
       ],
       "reason": "The system's own name of this settings area (Datenschutz & Sicherheit)"
     },
@@ -542,7 +557,8 @@
       "kind": "navTitle",
       "key": "illness.insights.title",
       "languages": [
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
     },
@@ -636,7 +652,8 @@
         "de",
         "en",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Medical finding, read-only from Apple Health; a shortened name would be ambiguous"
     },
@@ -656,7 +673,8 @@
         "de",
         "en",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -699,7 +717,8 @@
         "de",
         "en",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -708,7 +727,8 @@
       "key": "Indoor temperature",
       "languages": [
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -724,7 +744,8 @@
       "kind": "tabTitle",
       "key": "Menopausal state",
       "languages": [
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -753,7 +774,8 @@
         "de",
         "en",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Glossary name of metric.sleepQualitySelf (server 1.51, #236); its short form (measurements.shortTypeSleepQualitySelf) comes with the app's glossary copy of release/v1.51.0, which is still pinned at v1.50.0"
     },
@@ -762,7 +784,8 @@
       "key": "Oxygen saturation",
       "languages": [
         "de",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
     },
@@ -772,7 +795,8 @@
       "languages": [
         "de",
         "en",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -847,7 +871,8 @@
       "key": "Stair descent speed",
       "languages": [
         "en",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -856,7 +881,8 @@
       "key": "Step length",
       "languages": [
         "en",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared metric name (web glossary, HealthLog#1559), binding for app and web; no short form agreed (#204)"
     },
@@ -866,7 +892,8 @@
       "languages": [
         "de",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -892,7 +919,8 @@
       "key": "Walking asymmetry",
       "languages": [
         "en",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -900,7 +928,8 @@
       "kind": "tabTitle",
       "key": "Walking steadiness",
       "languages": [
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -908,7 +937,8 @@
       "kind": "tabTitle",
       "key": "Workout strain",
       "languages": [
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "web parity, shared metric name"
     },
@@ -916,7 +946,8 @@
       "kind": "tabTitle",
       "key": "labs.list.title",
       "languages": [
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
     },
@@ -925,7 +956,8 @@
       "key": "measurements.shortTypeAudioExposureEvent",
       "languages": [
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -935,7 +967,8 @@
       "languages": [
         "en",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -944,7 +977,8 @@
       "key": "measurements.shortTypeBodyTemperatureDeviation",
       "languages": [
         "de",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -952,7 +986,8 @@
       "kind": "tabTitle",
       "key": "measurements.shortTypeBreathingDisturbanceEvent",
       "languages": [
-        "en"
+        "en",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -961,7 +996,8 @@
       "key": "measurements.shortTypeEstimatedWorkoutEffortScore",
       "languages": [
         "de",
-        "nl"
+        "nl",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -970,7 +1006,8 @@
       "key": "measurements.shortTypeHighHeartRateEvent",
       "languages": [
         "en",
-        "nl"
+        "nl",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -980,7 +1017,8 @@
       "languages": [
         "de",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -988,7 +1026,8 @@
       "kind": "tabTitle",
       "key": "measurements.shortTypeInsulinDelivery",
       "languages": [
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -996,7 +1035,8 @@
       "kind": "tabTitle",
       "key": "measurements.shortTypeIrregularRhythmNotification",
       "languages": [
-        "de"
+        "de",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1006,7 +1046,8 @@
       "languages": [
         "de",
         "es",
-        "nl"
+        "nl",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1014,7 +1055,8 @@
       "kind": "tabTitle",
       "key": "measurements.shortTypeMaxHeartRate",
       "languages": [
-        "en"
+        "en",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1022,7 +1064,8 @@
       "kind": "tabTitle",
       "key": "measurements.shortTypeRunningGroundContactTime",
       "languages": [
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1030,7 +1073,8 @@
       "kind": "tabTitle",
       "key": "measurements.shortTypeRunningStrideLength",
       "languages": [
-        "nl"
+        "nl",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1041,7 +1085,8 @@
         "de",
         "en",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1049,7 +1094,8 @@
       "kind": "tabTitle",
       "key": "measurements.shortTypeStairAscentSpeed",
       "languages": [
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1058,7 +1104,8 @@
       "key": "measurements.shortTypeWalkingHeartRateAverage",
       "languages": [
         "de",
-        "en"
+        "en",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1068,7 +1115,8 @@
       "languages": [
         "de",
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1085,7 +1133,8 @@
       "key": "measurements.shortTypeWalkingSteadinessEvent",
       "languages": [
         "de",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
     },
@@ -1102,9 +1151,265 @@
       "key": "measurements.shortTypeWorkoutEffortScore",
       "languages": [
         "nl",
-        "es"
+        "es",
+        "ru"
       ],
       "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "more.mentalWellbeing.title",
+      "languages": [
+        "de",
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "sources.hub.title",
+      "languages": [
+        "de",
+        "ru"
+      ],
+      "reason": "App's own title without a web counterpart; the short form 'Quellen' lost the meaning"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeLowHeartRateEvent",
+      "languages": [
+        "de",
+        "nl",
+        "ru"
+      ],
+      "reason": "server glossary short form, binding (HealthLog#1562), keeps the notification word; no shorter form"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Wheelchair distance",
+      "languages": [
+        "en",
+        "es",
+        "ru"
+      ],
+      "reason": "Web parity title (measurements.typeWheelchairDistance); the web glossary has no short form for it"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Wheelchair pushes",
+      "languages": [
+        "nl",
+        "es"
+      ],
+      "reason": "Web parity title (measurements.typeWheelchairPushes); the web glossary has no short form for it"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Body fat",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Fat-free mass",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Inhaler usage",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Rowing distance",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Vascular age",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Visceral fat",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeAcuteTrainingLoad",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeAudioExposureEnv",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeCardioRecovery",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeCyclingDistance",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeIndoorHumidity",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeMindfulMinutes",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypePeakExpiratoryFlow",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypePhysicalEffort",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeRunningVerticalOscillation",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeSkinTemperature",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeSleepNeed",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeTimeInDaylight",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeTotalBodyWater",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWaistCircumference",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWaistToHeight",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWalkingDoubleSupport",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "measurements.shortTypeWristTemperature",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Shared short form (web glossary, HealthLog#1553), binding for app and web; the server decided no shorter form (#204)"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "seizures.title",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Sleep efficiency",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
+    },
+    {
+      "kind": "tabTitle",
+      "key": "Exercise minutes",
+      "languages": [
+        "ru"
+      ],
+      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
     },
     {
       "kind": "tabTitle",
@@ -1121,49 +1426,6 @@
         "es"
       ],
       "reason": "Shared metric name (web glossary, HealthLog#1559), binding for app and web; no short form agreed (#204)"
-    },
-    {
-      "kind": "tabTitle",
-      "key": "more.mentalWellbeing.title",
-      "languages": [
-        "de"
-      ],
-      "reason": "Glossary term (web-glossary.json), binding for app and web; no shorter form allowed"
-    },
-    {
-      "kind": "tabTitle",
-      "key": "sources.hub.title",
-      "languages": [
-        "de"
-      ],
-      "reason": "App's own title without a web counterpart; the short form 'Quellen' lost the meaning"
-    },
-    {
-      "kind": "tabTitle",
-      "key": "measurements.shortTypeLowHeartRateEvent",
-      "languages": [
-        "de",
-        "nl"
-      ],
-      "reason": "server glossary short form, binding (HealthLog#1562), keeps the notification word; no shorter form"
-    },
-    {
-      "kind": "tabTitle",
-      "key": "Wheelchair distance",
-      "languages": [
-        "en",
-        "es"
-      ],
-      "reason": "Web parity title (measurements.typeWheelchairDistance); the web glossary has no short form for it"
-    },
-    {
-      "kind": "tabTitle",
-      "key": "Wheelchair pushes",
-      "languages": [
-        "nl",
-        "es"
-      ],
-      "reason": "Web parity title (measurements.typeWheelchairPushes); the web glossary has no short form for it"
     }
   ]
 }

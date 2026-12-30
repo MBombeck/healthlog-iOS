@@ -217,8 +217,8 @@
         }
 
         private func drainPlantedTask(_ container: AppContainer) async {
-            container.measurementsStore.seriesHydrationTask?.cancel()
-            await container.measurementsStore.seriesHydrationTask?.value
+            container.measurementsStore.latestPageMirrorTask?.cancel()
+            await container.measurementsStore.latestPageMirrorTask?.value
         }
 
         // MARK: - User logout + terminal 401
@@ -239,7 +239,7 @@
                 container.authStore.activateAuthenticatedSession(ownerID: "account-a")
             )
             let parkedLogoutWork = ParkedAuthenticatedWorkProbe()
-            container.measurementsStore.seriesHydrationTask = Task { await parkedLogoutWork.run() }
+            container.measurementsStore.latestPageMirrorTask = Task { await parkedLogoutWork.run() }
             let cascadeTail = CascadeTailLog()
             container.notificationClearOnLogoutHook = { @MainActor in
                 cascadeTail.record(
@@ -267,7 +267,7 @@
                 bridgeContainer.authStore.activateAuthenticatedSession(ownerID: "account-a")
             )
             let parkedBridgeWork = ParkedAuthenticatedWorkProbe()
-            bridgeContainer.measurementsStore.seriesHydrationTask = Task { await parkedBridgeWork.run() }
+            bridgeContainer.measurementsStore.latestPageMirrorTask = Task { await parkedBridgeWork.run() }
             let anchorCleanup = AnchorCleanupSpy()
             bridgeContainer.authStore.setOnLogoutCleanup { owner in
                 anchorCleanup.record(owner: owner)
@@ -319,7 +319,7 @@
             store.setPhaseForTesting(.authenticated(user("owner-a")))
             let leaseA = try #require(store.activateAuthenticatedSession(ownerID: "owner-a"))
             let parkedWork = ParkedAuthenticatedWorkProbe()
-            container.measurementsStore.seriesHydrationTask = Task { await parkedWork.run() }
+            container.measurementsStore.latestPageMirrorTask = Task { await parkedWork.run() }
 
             MockURLProtocol.install { req in
                 (
@@ -381,7 +381,7 @@
                 container.authStore.activateAuthenticatedSession(ownerID: "account-a")
             )
             let parkedWork = ParkedAuthenticatedWorkProbe()
-            container.measurementsStore.seriesHydrationTask = Task { await parkedWork.run() }
+            container.measurementsStore.latestPageMirrorTask = Task { await parkedWork.run() }
 
             await container.handleLocalLogout()
 
@@ -404,7 +404,7 @@
             let coordinatorLease = try #require(
                 coordinatorContainer.authStore.activateAuthenticatedSession(ownerID: "account-a")
             )
-            coordinatorContainer.measurementsStore.seriesHydrationTask = Task {
+            coordinatorContainer.measurementsStore.latestPageMirrorTask = Task {
                 await coordinatorParked.run()
             }
             let replacementURL = try #require(URL(string: "https://replacement.healthlog.local"))

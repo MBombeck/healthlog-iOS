@@ -7,23 +7,35 @@ import SwiftUI
 /// When indexing is possible the document is content-indexed silently on open —
 /// there is no user-facing "indexieren" button.
 ///
+/// Beside the documents list the same page stands as a column
+/// (``isEmbedded``), every part of it included.
+///
 /// Metadata edits commit inline (on submit / on change) — like the web sheet —
 /// so there is no dirty-guard here; the edits persist immediately.
 struct DocumentDetailScreen: View {
     @Environment(\.appContainer) private var container
     @Environment(\.dismiss) private var dismiss
+    @Environment(AuthStore.self) private var authStore: AuthStore?
 
     let store: DocumentsStore
     let documentId: String
+    /// The page stands beside the documents list: its name heads the column,
+    /// and its bar and sheets belong to the documents screen.
+    let isEmbedded: Bool
+    /// Whether opening the page reads the document for the search and the
+    /// chat (``autoIndexIfNeeded()``). Off while the page only stands beside
+    /// the list and nobody has chosen the document.
+    let indexesOnOpen: Bool
+    /// Where the documents screen keeps the open sheet of an embedded page.
+    private let externalSheet: Binding<DocumentPageSheet?>?
+    @State private var ownSheet: DocumentPageSheet?
     /// The list snapshot, painted instantly while the full detail loads.
     @State var document: InboundDocument
     @State var isLoading = true
     @State var actionError: String?
-    @State var shareURL: URL?
-    @State var showConditionEditor = false
     @State var availableEpisodes: [IllnessEpisodeDTO] = []
-    /// The detail's staged facts — kept so the "N Laborwerte" jump can count
-    /// non-rejected OBSERVATION facts without a second request.
+    /// The detail's staged facts — kept so the review row and the "N
+    /// Laborwerte" jump can count them without a second request.
     @State var facts: [ExtractedFact] = []
     /// The staged facts may leave part of the document out.
     @State var extractionIncomplete = false
@@ -31,6 +43,10 @@ struct DocumentDetailScreen: View {
     @State var readNotice: DocumentReadNotice?
     /// Related records from the detail read (`nil` from an older server).
     @State var related: [RelatedLink] = []
+    /// The visits this document may belong to, asked once its related records
+    /// are read and name none.
+    @State private var visitSuggestions = VisitSuggestions.none
+    @State private var hasReadRelated = false
     /// Server 1.51: the imaging exams the document is filed against.
     @State var imagingLinks: [DocumentImagingLink] = []
     /// Server 1.50.0: the read of lab values without AI is running.
@@ -70,15 +86,19 @@ struct DocumentDetailScreen: View {
     @State var isSummarising = false
     @State var summaryError: String?
 
-    // Vault Phase 4 — document chat (server v1.27.33). The scoped Q&A store is
-    // built lazily on open (needs the repository + this document's id); the sheet
-    // is gated on `document.hasContentIndex` + the same assist/consent gate.
-    @State var chatStore: DocumentChatStore?
-    @State var showChat = false
-
-    init(store: DocumentsStore, documentId: String, initialDocument: InboundDocument) {
+    init(
+        store: DocumentsStore,
+        documentId: String,
+        initialDocument: InboundDocument,
+        isEmbedded: Bool = false,
+        indexesOnOpen: Bool = true,
+        externalSheet: Binding<DocumentPageSheet?>? = nil
+    ) {
         self.store = store
         self.documentId = documentId
+        self.isEmbedded = isEmbedded
+        self.indexesOnOpen = indexesOnOpen
+        self.externalSheet = externalSheet
         _document = State(initialValue: initialDocument)
         _titleDraft = State(initialValue: initialDocument.title ?? "")
     }
@@ -89,7 +109,10 @@ struct DocumentDetailScreen: View {
             // place of a figure, then what was read from it (summary, the
             // AI actions, the lab values), then the background: the
             // editable details, the linked conditions, related records.
-            DocumentPreviewView(store: store, document: document)
+            if isEmbedded {
+                columnHeader
+            }
+            DocumentPreviewView(store: store, document: document, followsPageHeight: isEmbedded)
             summarySection
             ocrFailedNote
             if aiAssistEnabled, showsAssistActions {
@@ -100,6 +123,9 @@ struct DocumentDetailScreen: View {
             metadataCard
             conditionsCard
             DocumentImagingExamsCard(links: imagingLinks)
+            if visitSuggestionDay != nil, !visitSuggestions.candidates.isEmpty {
+                DocumentVisitSuggestionCard(documentID: documentId, candidates: visitSuggestions.candidates) { await reload() }
+            }
             RelatedRecordsSection(links: RelatedLinks.excludingEpisodes(
                 related,
                 linkedOn: Set(document.conditionLinks.map(\.episodeId))
@@ -108,74 +134,75 @@ struct DocumentDetailScreen: View {
                 HLFormErrorText(actionError)
             }
         }
-        .navigationTitle(Text(verbatim: document.resolvedTitle ?? String(localized: "documents.card.untitled")))
-        .navigationBarTitleDisplayMode(.inline)
-        .hlPageActions(pageActions)
-        .task { await onAppear() }
-        // Asks for the delete entry of the bar's menu.
-        .hlDeleteConfirmation()
-        .sheet(isPresented: $showConditionEditor) {
-            DocumentConditionLinkEditor(
-                linkedEpisodeIds: Set(document.conditionLinks.map(\.episodeId)),
-                available: availableEpisodes
-            ) { newIds in
-                Task { await applyConditionLinks(newIds) }
-            }
-        }
-        #if canImport(UIKit)
-        .sheet(item: shareItem) { item in
-            DocumentShareSheet(url: item.url) { shareURL = nil }
-        }
-        #endif
-        .sheet(isPresented: $showChat) {
-            if let chatStore {
-                DocumentChatSheet(store: chatStore)
-            }
-        }
-    }
-
-    /// Open the document-scoped chat. Builds the store lazily from the documents
-    /// repository + this document's id (chat is offered only for a content-indexed
-    /// document, gated in the assist card).
-    func openChat() {
-        chatStore = DocumentChatStore(repository: store.repository, documentId: documentId)
-        showChat = true
-    }
-
-    /// Asking the document sits on the place of the coach; download and
-    /// delete wait in the more menu, outermost.
-    private var pageActions: HLTabHeaderActions {
-        var items: [HLTabHeaderAction] = []
-        if canAskDocument {
-            items.append(HLTabHeaderAction(
-                role: .coach,
-                systemImage: "bubble.left.and.text.bubble.right",
-                label: "documents.chat.open",
-                identifier: "documents.chat.open",
-                isSelected: false,
-                kind: .button(openChat)
-            ))
-        }
-        items.append(.more(label: "documents.action.more", identifier: "documents.detail.menu") {
-            Button("documents.detail.download", systemImage: "square.and.arrow.down") {
-                Task { await prepareShare() }
-            }
-            // #187 — the original in the archive it came from, in the browser.
-            if let source = document.sourceLink {
-                Link(destination: source.url) {
-                    Label {
-                        Text("documents.detail.openInSource \(source.archive.displayName)")
-                    } icon: {
-                        Image(systemName: "arrow.up.right")
-                    }
-                }
-                .accessibilityIdentifier("documents.detail.openInSource")
-            }
-            HLDeleteMenuItem(.confirmed(title: "documents.detail.deleteConfirm.title") {
-                await performDelete()
-            })
+        .modifier(DocumentPageChrome(
+            isEmbedded: isEmbedded,
+            title: document.resolvedTitle ?? String(localized: "documents.card.untitled"),
+            actions: isEmbedded ? .none : pageActions,
+            sheet: $ownSheet,
+            store: store
+        ) { newIds in
+            Task { await applyConditionLinks(newIds) }
         })
-        return HLTabHeaderActions(items)
+        .task { await onAppear() }
+        .onChange(of: indexesOnOpen) { _, indexes in
+            guard indexes else { return }
+            Task { await autoIndexIfNeeded() }
+        }
+        .visitSuggestions(day: visitSuggestionDay, into: $visitSuggestions)
+        // A confirmed review, opened here or by the documents screen.
+        .onChange(of: store.factsRevision) { Task { await reload() } }
+        .onChange(of: listedRevision) { _, revision in
+            guard let revision, revision != document.updatedAt else { return }
+            Task { await reload() }
+        }
+    }
+
+    /// The day to look for a visit around; `nil` while the related records are
+    /// not read, once they name a visit, and for anyone but the record's owner
+    /// (``VisitPermissions/canFileDirectly``).
+    private var visitSuggestionDay: Date? {
+        guard hasReadRelated, !related.contains(where: { $0.kind == .encounter }),
+              VisitPermissions.current(authStore).canFileDirectly else { return nil }
+        return CalendarDate.localDay(document.displayDate)
+    }
+
+    /// The open sheet: the documents screen's while the page is embedded.
+    var pageSheet: Binding<DocumentPageSheet?> {
+        externalSheet ?? $ownSheet
+    }
+
+    /// Whether the viewer may read values from the document and confirm them:
+    /// the record's owner and the guardian of a managed profile.
+    var reviewsFacts: Bool {
+        guard let authStore, case let .authenticated(user) = authStore.phase else { return true }
+        return user.accountAccess.reviewsDocumentFacts
+    }
+
+    /// The document's name and facts as the head of its column.
+    private var columnHeader: some View {
+        let said = DocumentRowContent(document: document, isProcessing: false, isReady: false)
+        return HLColumnHeader(verbatim: said.title, subtitle: said.detail, titleIdentifier: "documents.pane.title")
+    }
+
+    /// When the list's copy of an embedded document last changed. Something
+    /// outside the page (the finished read of a new upload, the conditions
+    /// sheet, an edit of several documents) moves it, and the page reads
+    /// itself again.
+    private var listedRevision: String? {
+        guard isEmbedded else { return nil }
+        return store.documents.first { $0.id == documentId }?.updatedAt
+    }
+
+    private var pageActions: HLTabHeaderActions {
+        Self.actions(
+            document: document,
+            shareFile: DocumentShareFile(document: document, store: store) {
+                actionError = String(localized: "documents.detail.downloadError")
+            },
+            canAsk: canAskDocument,
+            ask: { ownSheet = .questions(about: document, repository: store.repository) },
+            delete: { await performDelete() }
+        )
     }
 
     var uploadedText: String {
@@ -194,7 +221,7 @@ struct DocumentDetailScreen: View {
     /// Reading both here in a SwiftUI body establishes observation, so the area
     /// appears/disappears live when consent or server availability changes.
     var aiAssistEnabled: Bool {
-        store.assistAvailable && (container?.documentExternalAIConsentGranted ?? false) && documentAICapable
+        Self.aiAssistEnabled(store: store, container: container)
     }
 
     /// The server's `documentAi` capability (`/api/auth/me` `ai`).
@@ -259,14 +286,20 @@ struct DocumentDetailScreen: View {
         do {
             let detail = try await store.detail(id: documentId)
             document = detail.document
+            if isEmbedded {
+                // The bar beside the list reads the list's copy: a finished
+                // read offers the chat there at once.
+                store.replaceDocument(detail.document)
+            }
             facts = detail.facts
             extractionIncomplete = detail.extractionIncomplete
             related = detail.related?.items ?? []
+            hasReadRelated = detail.related != nil
             imagingLinks = detail.imagingLinks ?? []
             syncEditState(from: detail.document)
         } catch {
             if DocumentsRepository.isModuleDisabled(error) {
-                dismiss()
+                await leave()
             } else {
                 actionError = String(localized: "documents.detail.loadError")
             }
@@ -286,7 +319,7 @@ struct DocumentDetailScreen: View {
     /// or a read cut off before any value replaces the spinner with one
     /// sentence (``DocumentReadNotice``); every other failure stays quiet.
     private func autoIndexIfNeeded() async {
-        guard !didAttemptAutoIndex else { return }
+        guard indexesOnOpen, !didAttemptAutoIndex else { return }
         didAttemptAutoIndex = true
         guard contentIndexEnabled, !document.hasContentIndex, !document.isTooLargeToRead else { return }
         do {
@@ -308,7 +341,10 @@ struct DocumentDetailScreen: View {
     }
 
     func syncEditState(from document: InboundDocument) {
-        titleDraft = document.title ?? ""
+        // A reload while the title is being typed keeps what was typed.
+        if !titleFocused {
+            titleDraft = document.title ?? ""
+        }
         if let date = document.documentDate, let parsed = Self.parseDay(date) {
             filingDate = parsed
         } else {
@@ -330,6 +366,16 @@ struct DocumentDetailScreen: View {
         dismiss()
     }
 
+    /// The module went off under the page: a pushed page goes back, a column
+    /// lets the documents screen show why.
+    private func leave() async {
+        if isEmbedded {
+            await store.load()
+        } else {
+            dismiss()
+        }
+    }
+
     func applyConditionLinks(_ ids: Set<String>) async {
         if let detail = await store.updateMetadata(id: documentId, .episodeIds(Array(ids))) {
             document = detail.document
@@ -338,32 +384,7 @@ struct DocumentDetailScreen: View {
         }
     }
 
-    private func prepareShare() async {
-        do {
-            let (data, response) = try await store.original(id: documentId)
-            let name = document.filename ?? "document"
-            let ext = Self.fileExtension(for: document.mimeType, response: response)
-            let url = FileManager.default.temporaryDirectory
-                .appendingPathComponent(UUID().uuidString)
-                .appendingPathComponent(name.hasSuffix(ext) ? name : name + ext)
-            try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(), withIntermediateDirectories: true
-            )
-            try data.write(to: url)
-            shareURL = url
-        } catch {
-            actionError = String(localized: "documents.detail.downloadError")
-        }
-    }
-
     // MARK: - Helpers
-
-    private var shareItem: Binding<ShareURLItem?> {
-        Binding(
-            get: { shareURL.map(ShareURLItem.init) },
-            set: { if $0 == nil { shareURL = nil } }
-        )
-    }
 
     /// The wire's calendar day, `yyyy-MM-dd` in UTC.
     private static let wireDay = Date.ISO8601FormatStyle(timeZone: .gmt).year().month().day()
@@ -374,10 +395,10 @@ struct DocumentDetailScreen: View {
     nonisolated static let filingPickerTimeZone: TimeZone = .gmt
 
     /// The local calendar day of `date`, as the picker's UTC midnight.
-    nonisolated static func pickerDay(forLocal date: Date, calendar local: Calendar = .current) -> Date {
+    nonisolated static func pickerDay(forLocal date: Date, calendar local: Calendar = .person) -> Date {
         var picker = Calendar(identifier: .gregorian)
         picker.timeZone = filingPickerTimeZone
-        let day = local.dateComponents([.year, .month, .day], from: date)
+        let day = CalendarDate.pickedParts(date, calendar: local)
         return picker.date(from: day) ?? date
     }
 
@@ -387,26 +408,5 @@ struct DocumentDetailScreen: View {
 
     nonisolated static func formatDay(_ date: Date) -> String {
         date.formatted(wireDay)
-    }
-
-    private static func fileExtension(for mimeType: String, response: HTTPURLResponse) -> String {
-        switch mimeType {
-        case "application/pdf": ".pdf"
-        case "image/jpeg": ".jpg"
-        case "image/png": ".png"
-        case "image/webp": ".webp"
-        case "image/gif": ".gif"
-        default:
-            // Fall back to any filename hint from the response, else no extension.
-            ""
-        }
-    }
-}
-
-/// Identifiable wrapper so the share URL drives a `.sheet(item:)`.
-struct ShareURLItem: Identifiable {
-    let url: URL
-    var id: String {
-        url.absoluteString
     }
 }

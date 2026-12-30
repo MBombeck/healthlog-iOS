@@ -60,31 +60,41 @@ public enum IntakeAnsweredSlot: Sendable, Equatable {
 /// and the server's answer in #191, 22.11.2026).**
 ///
 /// Both intake routes follow one rule. `scheduledFor` with a real slot binds
-/// when the slot lies behind the take, however late, or ahead of it while
-/// the take falls into the slot's window (by default the dose is due from 60
-/// minutes before its time). Further ahead it does not bind. So:
+/// when the slot lies behind the take, however late. Ahead of it, it binds only
+/// while the take falls into the slot's window, and with windows of one's own
+/// or doses close together the server may book the one before. So:
 ///
-/// - a dose that is due, overdue or missed goes out with `scheduledFor`;
-/// - a dose still upcoming, at most six hours ahead, with `forceSlotInstant`;
+/// - a dose whose time has come, or passed, goes out with `scheduledFor`;
+/// - one still ahead, by a minute or by six hours, with `forceSlotInstant`;
 /// - one further off is an extra dose (`extraDose: true`, single route only)
 ///   and its slot stays open.
 ///
-/// The write paths know the slot and the take, not the server's state, so
-/// "due" is read off the default window. A stored dose window that opens
-/// later still binds through the server's early grace (120 minutes); one that
-/// opens earlier is pinned, which binds as well. Where neither holds the
-/// answer says so (`slotInstant: null`) and the app resolves no slot.
+/// What a pin meets on a dose that is answered already is settled in
+/// `MedicationsRepository+HeldSlot.swift`.
 public enum DoseTakeRule {
     /// The reach of a pin ahead of the take, and of the server's
     /// nearest-slot rule.
-    public static let pinReach: TimeInterval = 6 * 60 * 60
+    public static let pinReach: TimeInterval = IntakeSlotAttribution.nearSlotCeilingMinutes * 60
     /// How long before its time a dose is due by default.
     public static let dueLead: TimeInterval = 60 * 60
 
+    /// Within this time of the last take another tap is likely the same one.
+    public static let secondTapWindow: TimeInterval = 15 * 60
+
+    /// **The second tap.** 08:00 is taken, and two minutes later the button is
+    /// pressed once more: that must not book 12:00. A tap that names no dose
+    /// asks when the last take of the medication (`takenAt`) is at most a
+    /// quarter of an hour old and the dose it would mean is still to come and
+    /// more than an hour off. One that is due, or was missed, is booked as ever.
+    public static func isSecondTap(for slot: Date, lastTakenAt: Date?, now: Date) -> Bool {
+        guard let lastTakenAt, now.timeIntervalSince(lastTakenAt) <= secondTapWindow else { return false }
+        return slot.timeIntervalSince(now) > dueLead
+    }
+
     public enum Binding: Sendable, Equatable {
-        /// Due, overdue or missed: `scheduledFor`.
+        /// Its time has come or passed: `scheduledFor`.
         case scheduledFor
-        /// Upcoming, within reach: `forceSlotInstant`.
+        /// Ahead of the take, within reach: `forceSlotInstant`.
         case pinned
         /// Further ahead: an extra dose, the slot stays open.
         case extraDose
@@ -92,7 +102,7 @@ public enum DoseTakeRule {
 
     public static func binding(slot: Date, takenAt: Date) -> Binding {
         let ahead = slot.timeIntervalSince(takenAt)
-        if ahead <= dueLead { return .scheduledFor }
+        if ahead <= 0 { return .scheduledFor }
         return ahead <= pinReach ? .pinned : .extraDose
     }
 
@@ -155,8 +165,8 @@ public enum BulkAheadSlotPolicy: Sendable, Equatable {
     /// As before 1.49.0: the slot goes out as `scheduledFor`, ahead or not.
     /// Kept as the way back, and for outbox entries an older build queued.
     case scheduledForAsSent
-    /// ``DoseTakeRule``: due, overdue or missed keeps `scheduledFor`; an
-    /// upcoming dose at most six hours ahead is pinned as well; one further
+    /// ``DoseTakeRule``: a dose whose time has come keeps `scheduledFor`; one
+    /// at most six hours ahead is pinned as well; one further
     /// ahead goes to the single route as an extra dose.
     case takeRule
 
@@ -213,6 +223,17 @@ public enum OwnDoseWrite {
 
     /// Set by the app once its Live Activity owners exist.
     @MainActor public static var onRecorded: (@MainActor (Dose) async -> Void)?
+    /// A dose announced as recorded was given up by the outbox: it was never
+    /// saved and is open again, or, where the write was to change a take into
+    /// a skip (`replacedTake`), taken as before.
+    @MainActor public static var onGivenUp: (@MainActor (_ dose: Dose, _ replacedTake: Bool) -> Void)?
+    /// A dose answered on a widget, a control or a Live Activity that was not
+    /// saved. Those surfaces show little or nothing of it, so the app says it.
+    @MainActor public static var onUnsaved: (@MainActor (_ medicationId: String, _ scheduledFor: Date) async -> Void)?
+    /// #388 — a corrected time or a released pin that waited in the outbox
+    /// was written: its entry, the row as the server answered it, and the dose
+    /// it stood on before (`nil` from an older build's queue).
+    @MainActor public static var onEdited: (@MainActor (_ eventId: String, _ updated: MedicationIntake, _ slotBefore: Date?) -> Void)?
 
     /// The dose a write resolved. An answer that names no slot recorded an
     /// extra dose: the planned dose is still open, and nothing ends.

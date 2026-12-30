@@ -1,0 +1,28 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "id": "cmy1e4hs00015onzki5m0byaq",
+      "validFrom": "2026-02-04T08:00:00.000Z",
+      "validUntil": "2026-03-01T08:00:00.000Z",
+      "source": "MANUAL",
+      "entries": [
+        {
+          "timesOfDay": [
+            "08:00"
+          ],
+          "label": null,
+          "dose": "10 mg",
+          "scheduleType": "SCHEDULED",
+          "rrule": "FREQ=WEEKLY;BYDAY=WE",
+          "rollingIntervalDays": null,
+          "daysOfWeek": null,
+          "cyclicOnWeeks": null,
+          "cyclicOffWeeks": null,
+          "rhythmUnreadable": false
+        }
+      ]
+    },
+    "error": null
+  }
+}

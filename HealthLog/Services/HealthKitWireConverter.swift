@@ -27,8 +27,8 @@ import Foundation
         /// - Andere Category-Types werden übersprungen (Server kennt sie nicht;
         ///   der Cursor-Advance kümmert sich darum, dass wir nicht endlos retryen).
         public static func entries(from sample: HKSample) -> [HealthKitBatchEntryDTO] {
-            // The reading's own zone, while the server takes it (#181).
-            HealthKitReadingTimeZone.stamp(unstampedEntries(from: sample), from: sample)
+            // Zone, origin and meal time, each while the server takes it.
+            HealthKitSampleDetails.stamp(unstampedEntries(from: sample), from: sample)
         }
 
         static func unstampedEntries(from sample: HKSample) -> [HealthKitBatchEntryDTO] {
@@ -113,8 +113,7 @@ import Foundation
                 if lower.contains("iphone") { return .phone }
                 if lower.contains("ipad") { return .phone } // iPads zählen wir zu phone
                 if lower.contains("scale") { return .scale }
-                if lower.contains("ring") { return .ring }
-                if lower.contains("band") { return .band }
+                if let worn = wornType(in: lower) { return worn }
             }
             // 2) Manche Drittanbieter (z. B. Withings via Health-Sync) setzen `name`
             //    statt `model`. Schwächeres Signal, aber besser als `unknown`.
@@ -122,9 +121,16 @@ import Foundation
             if name.contains("watch") { return .watch }
             if name.contains("iphone") || name.contains("ipad") { return .phone }
             if name.contains("scale") || name.contains("waage") { return .scale }
-            if name.contains("ring") { return .ring }
-            if name.contains("band") { return .band }
-            return .unknown
+            return wornType(in: name) ?? .unknown
+        }
+
+        /// A ring or band by whole words: "monitoring" is no ring, and a cuff
+        /// called one would drop out of the blood pressure week. "Miband" and
+        /// "wristband" are bands.
+        private static func wornType(in lowercased: String) -> HealthKitDeviceType? {
+            let words = lowercased.split { !$0.isLetter }
+            if words.contains("ring") { return .ring }
+            return words.contains { $0.hasSuffix("band") } ? .band : nil
         }
 
         // MARK: - Unit-Map

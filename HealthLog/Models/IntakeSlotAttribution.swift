@@ -11,26 +11,34 @@ import Foundation
 ///
 /// - a take within the on-time half-window of a slot counts for it
 ///   (`scheduledFor`, the server's canonical slot upsert);
-/// - a take further off, up to four hours, counts for it as late unless the
-///   person switches that off (`forceSlotInstant`);
+/// - a take after a dose of the same day that is still open counts for it,
+///   however late, and one up to six hours before a dose counts for that,
+///   unless the person switches it off (`forceSlotInstant`);
 /// - anything else, or a medication without dose times, is an extra dose
 ///   outside the schedule (no slot field);
-/// - a skip always names the slot it skips, the nearest one on that day.
+/// - while the day's doses cannot be read, the take says nothing about a dose
+///   and the server binds it by its time (``unresolved``);
+/// - a skip always names the slot it skips, by the same rule as a take. Opened
+///   from a certain dose the form skips that one (``IntakeFormDay``).
 ///
 /// A mirror of the web's `intake-form/slot-attribution.ts`. Pure: the caller
 /// hands in the calendar whose zone the time picker writes in.
 public enum IntakeSlotAttribution: Equatable, Sendable {
     /// Within the on-time window: counts for the slot.
     case slot(Slot)
-    /// Near, outside the on-time window, and the switch is on: counts as late.
+    /// Outside the on-time window, and the switch is on: counts as late.
     case late(Slot)
     /// An extra dose. `nearSlot` is the slot the take was near when the
     /// person switched the late count off, so the switch stays in view.
     case extra(nearSlot: Slot?)
-    /// A skip of the nearest slot.
+    /// A skip of the slot meant.
     case skip(Slot)
-    /// A skip with no slot to skip (no dose times).
+    /// A skip with no slot to skip: none is open, or the next one is more than
+    /// six hours ahead.
     case noSlot
+    /// The day's doses are not known here: a take that names no slot and
+    /// claims no extra dose either.
+    case unresolved
 
     /// A dose time on the day of the chosen time.
     public struct Slot: Equatable, Sendable {
@@ -53,7 +61,7 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
         }
     }
 
-    /// How a take sits against its nearest slot.
+    /// How a take sits against the slot meant.
     public enum TakeClass: Equatable, Sendable {
         case exact
         case near
@@ -62,8 +70,12 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
 
     /// The default on-time half-window in minutes (±1 h, the dose-window default).
     public static let onTimeMinutes: Double = 60
-    /// Past this gap a take is clearly its own extra dose.
-    public static let nearSlotCeilingMinutes: Double = 240
+    /// Further ahead than this, or back into the evening before, a take is
+    /// clearly its own extra dose. The server's
+    /// `NEAR_SLOT_CEILING_MINUTES`, and the one place the app keeps it: the
+    /// form, a tap without a time (``MedicationTapDose``) and the fields of a
+    /// write (``DoseTakeRule``) read it here.
+    public static let nearSlotCeilingMinutes: Double = 360
 
     // MARK: - Dose times
 
@@ -95,29 +107,8 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
         calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day)
     }
 
-    /// The dose time nearest to `takenAt` on its own day, or nil.
-    public static func nearestSlot(takenAt: Date, times: [TimeOfDay], calendar: Calendar) -> Slot? {
-        var best: Slot?
-        for time in times {
-            guard let instant = slotInstant(on: takenAt, at: time, calendar: calendar) else { continue }
-            let gap = abs(instant.timeIntervalSince(takenAt)) / 60
-            if best == nil || gap < (best?.gapMinutes ?? .infinity) {
-                best = Slot(time: time, instant: instant, gapMinutes: gap)
-            }
-        }
-        return best
-    }
-
-    /// How a take sits against its nearest slot.
-    public static func classify(_ nearest: Slot?) -> TakeClass {
-        guard let nearest else { return .extra }
-        if nearest.gapMinutes <= onTimeMinutes { return .exact }
-        if nearest.gapMinutes <= nearSlotCeilingMinutes { return .near }
-        return .extra
-    }
-
-    /// What the form will record. `countNear` is the person's switch for a
-    /// take near, but outside, a slot's on-time window (default on).
+    /// ``resolve(takenAt:daySlots:skipped:countNear:)`` for dose times that
+    /// fall on the day of `takenAt`.
     public static func resolve(
         takenAt: Date,
         times: [TimeOfDay],
@@ -125,18 +116,19 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
         countNear: Bool,
         calendar: Calendar
     ) -> IntakeSlotAttribution {
-        let nearest = nearestSlot(takenAt: takenAt, times: times, calendar: calendar)
-        if skipped {
-            return nearest.map(IntakeSlotAttribution.skip) ?? .noSlot
+        let slots = times.compactMap { time in
+            slotInstant(on: takenAt, at: time, calendar: calendar).map { DaySlot(instant: $0, time: time) }
         }
-        switch (classify(nearest), nearest) {
-        case let (.exact, slot?):
-            return .slot(slot)
-        case let (.near, slot?):
-            return countNear ? .late(slot) : .extra(nearSlot: slot)
-        default:
-            return .extra(nearSlot: nil)
-        }
+        return resolve(takenAt: takenAt, daySlots: slots, skipped: skipped, countNear: countNear)
+    }
+
+    /// How a take sits against the dose it is for. One of the past is taken
+    /// late, however late: how far back a dose may lie is for
+    /// ``inReach(_:of:calendar:)`` to say.
+    public static func classify(_ slot: Slot?, takenAt: Date) -> TakeClass {
+        guard let slot else { return .extra }
+        if slot.gapMinutes <= onTimeMinutes { return .exact }
+        return slot.instant <= takenAt || slot.gapMinutes <= nearSlotCeilingMinutes ? .near : .extra
     }
 
     // MARK: - The day's slots, as the server lists them (#191, final)
@@ -148,11 +140,29 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
     public struct DaySlot: Equatable, Sendable {
         public let instant: Date
         public let time: TimeOfDay
+        /// From this moment on the slot stands behind the others: a dose
+        /// entered later is for it only when no other one is due or at most
+        /// six hours ahead. For a slot from before the medication was added
+        /// that is the moment it was added, for last evening's the end of the
+        /// time it can be taken, as on the card. `nil`: never.
+        public var yieldsFrom: Date?
 
-        public init(instant: Date, time: TimeOfDay) {
+        public init(instant: Date, time: TimeOfDay, yieldsFrom: Date? = nil) {
             self.instant = instant
             self.time = time
+            self.yieldsFrom = yieldsFrom
         }
+    }
+
+    /// Every slot of a day a dose can still be recorded for: the open rows and
+    /// the ones from before the medication was added (HealthLog #2279). Without
+    /// those a dose taken on the minute went out as an extra one. Entered for a
+    /// time after `addedAt` they stand behind (``DaySlot/yieldsFrom``).
+    public static func openDaySlots(_ ledger: MedicationDoseHistoryEnvelope, addedAt: Date? = nil) -> [DaySlot] {
+        let earlier = (ledger.earlierSlots ?? []).compactMap { slot in
+            parseTime(slot.timeOfDay).map { DaySlot(instant: slot.at, time: $0, yieldsFrom: addedAt ?? .distantPast) }
+        }
+        return (openDaySlots(ledger.rows) + earlier).sorted { $0.instant < $1.instant }
     }
 
     /// The open slot rows of a day's ledger: `kind: "slot"`, not taken or
@@ -182,11 +192,96 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
         return TimeOfDay(hour: hour, minute: minute)
     }
 
-    /// The slot nearest to `takenAt` among the server's slots of that day.
-    public static func nearestSlot(takenAt: Date, daySlots: [DaySlot]) -> Slot? {
-        daySlots
+    /// What to read for the doses of `day`: the day itself and the hours beside
+    /// it that ``inReach(_:of:calendar:)`` may name.
+    public static func window(for day: Date, calendar: Calendar) -> ClosedRange<Date>? {
+        let start = calendar.startOfDay(for: day)
+        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
+        let reach = nearSlotCeilingMinutes * 60
+        return start.addingTimeInterval(-reach) ... end.addingTimeInterval(reach - 1)
+    }
+
+    /// The slots a dose at `takenAt` may be for: those of its day, and those of
+    /// the evening before or the morning after that are near enough. At 00:10
+    /// the dose of 23:30 is forty minutes late, not an extra one.
+    public static func inReach(_ slots: [DaySlot], of takenAt: Date, calendar: Calendar) -> [DaySlot] {
+        slots.filter {
+            calendar.isDate($0.instant, inSameDayAs: takenAt)
+                || abs($0.instant.timeIntervalSince(takenAt)) <= nearSlotCeilingMinutes * 60
+        }
+    }
+
+    /// The slot a dose at `takenAt` is for, taken or skipped, among those in
+    /// reach (``inReach(_:of:calendar:)``): the latest open one before it,
+    /// however late (the server's `nearest-open-slot.ts`). The next one goes
+    /// first only when it is due as well, at most an hour ahead, and nearer.
+    /// The rule a tap follows (``MedicationTapDose``).
+    ///
+    /// A slot that yields at `takenAt` (``DaySlot/yieldsFrom``) is meant only
+    /// when no other one has come or is at most six hours ahead.
+    public static func meantSlot(takenAt: Date, daySlots: [DaySlot]) -> Slot? {
+        let yields = { (slot: DaySlot) in slot.yieldsFrom.map { takenAt > $0 } ?? false }
+        let first = dueFirst(takenAt: takenAt, daySlots.filter { !yields($0) })
+        if let first, first.instant <= takenAt || first.gapMinutes <= nearSlotCeilingMinutes { return first }
+        return dueFirst(takenAt: takenAt, daySlots.filter(yields)) ?? first
+    }
+
+    private static func dueFirst(takenAt: Date, _ daySlots: [DaySlot]) -> Slot? {
+        let slots = daySlots
             .map { Slot(time: $0.time, instant: $0.instant, gapMinutes: abs($0.instant.timeIntervalSince(takenAt)) / 60) }
-            .min { $0.gapMinutes < $1.gapMinutes }
+        let due = slots.filter { $0.instant <= takenAt }.max { $0.instant < $1.instant }
+        let coming = slots.filter { $0.instant > takenAt }.min { $0.instant < $1.instant }
+        guard let due, let coming else { return due ?? coming }
+        return coming.gapMinutes <= onTimeMinutes && coming.gapMinutes < due.gapMinutes ? coming : due
+    }
+
+    /// The dose of the plan a take is for that names none, asked without the
+    /// server: the one ``meantSlot(takenAt:daySlots:)`` gives, as long as
+    /// nobody could mean another. With a second open dose within the on-time
+    /// hour of the take only the exact minute tells the two apart; then it is
+    /// `nil`, and the reminder of both stays. So does the reminder of a dose
+    /// more than that hour ahead: the server binds a take that names no dose by
+    /// the dose's window, and may book this one as an extra dose.
+    public static func certainSlot(takenAt: Date, openSlots: [DaySlot]) -> Date? {
+        guard let meant = meantSlot(takenAt: takenAt, daySlots: openSlots), classify(meant, takenAt: takenAt) != .extra,
+              meant.instant.timeIntervalSince(takenAt) <= onTimeMinutes * 60 else { return nil }
+        let onTime = openSlots.count { abs($0.instant.timeIntervalSince(takenAt)) <= onTimeMinutes * 60 }
+        return onTime > 1 && meant.gapMinutes >= 1 ? nil : meant.instant
+    }
+
+    /// What is known of the chosen day's doses. "Not read" is not "none": a
+    /// take offline used to go out as an extra dose, and the dose it was for
+    /// stayed open and reminded again.
+    public enum DayRead: Equatable, Sendable {
+        case loading
+        /// Offline, too slow, or a server without the route.
+        case unknown
+        case known([DaySlot])
+
+        /// The open doses, once they are known.
+        public var slots: [DaySlot]? {
+            if case let .known(slots) = self { return slots }
+            return nil
+        }
+
+        /// Only the doses a take or skip at `takenAt` may be for
+        /// (``IntakeSlotAttribution/inReach(_:of:calendar:)``).
+        public func inReach(of takenAt: Date, calendar: Calendar) -> DayRead {
+            guard case let .known(slots) = self else { return self }
+            return .known(IntakeSlotAttribution.inReach(slots, of: takenAt, calendar: calendar))
+        }
+    }
+
+    /// ``resolve(takenAt:daySlots:skipped:countNear:)`` with what is known of
+    /// the day.
+    public static func resolve(
+        takenAt: Date,
+        day: DayRead,
+        skipped: Bool,
+        countNear: Bool
+    ) -> IntakeSlotAttribution {
+        guard let slots = day.slots else { return skipped ? .noSlot : .unresolved }
+        return resolve(takenAt: takenAt, daySlots: slots, skipped: skipped, countNear: countNear)
     }
 
     /// ``resolve(takenAt:times:skipped:countNear:calendar:)`` on the server's
@@ -197,11 +292,13 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
         skipped: Bool,
         countNear: Bool
     ) -> IntakeSlotAttribution {
-        let nearest = nearestSlot(takenAt: takenAt, daySlots: daySlots)
+        let meant = meantSlot(takenAt: takenAt, daySlots: daySlots)
         if skipped {
-            return nearest.map(IntakeSlotAttribution.skip) ?? .noSlot
+            // As far ahead as a take, and however late.
+            guard let meant, classify(meant, takenAt: takenAt) != .extra else { return .noSlot }
+            return .skip(meant)
         }
-        switch (classify(nearest), nearest) {
+        switch (classify(meant, takenAt: takenAt), meant) {
         case let (.exact, slot?):
             return .slot(slot)
         case let (.near, slot?):

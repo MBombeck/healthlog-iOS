@@ -150,7 +150,7 @@ struct IntakeSiteCaptureSheet: View {
                 .accessibilityHidden(true)
             Text(medication.dose.isEmpty
                 ? medication.name
-                : "\(medication.name), \(medication.dose)")
+                : "\(medication.name), \(medication.shownDose)")
                 .hlText(.factLabel)
             Spacer(minLength: 0)
         }

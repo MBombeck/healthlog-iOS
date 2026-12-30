@@ -177,21 +177,18 @@ import Foundation
             let request = response.notification.request
             // #190 5.3: an unopened remote notification acts on nothing.
             if let relayTapGate,
-               !relayTapGate(request.identifier, request.trigger is UNPushNotificationTrigger, request.content.userInfo)
+               !relayTapGate(
+                   request,
+                   Self.refusedAction(for: response.actionIdentifier),
+                   response.actionIdentifier == UNNotificationDismissActionIdentifier
+               )
             {
                 return
             }
             let userInfo = request.content.userInfo
             let wrapped = RemoteNotificationUserInfo(userInfo)
             let actionID = response.actionIdentifier
-            // D3 #6: a Spezi banner away from the account zone books onto the
-            // account slot with its wall-clock time, pinned.
-            let booking = MedicationReminderSlot.booking(deliveredAt: response.notification.date)
-            let payload = Self.resolvedPayload(
-                userInfo: wrapped.raw,
-                deliveredAt: booking.scheduledFor
-            )
-            let slotPin = wrapped.raw["speziScheduled"] as? Bool == true ? booking.pin : nil
+            let (payload, slotPin) = Self.doseAction(userInfo: wrapped.raw, deliveredAt: response.notification.date)
             // eventType/actionID are fixed routing constants (enum-grade), no user data.
             // swiftlint:disable:next hllog_public_privacy_interpolation
             HLLog.notifications.info(
@@ -213,6 +210,17 @@ import Foundation
             await medicationFreshnessCheck?()
         }
 
+        /// What the notice says when this action is refused; `nil` where the
+        /// person asked for nothing (opened or swiped away).
+        static func refusedAction(for actionIdentifier: String) -> RefusedNotificationAction? {
+            switch actionIdentifier {
+            case UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier: nil
+            case actionMedicationTaken, actionMedicationSkipped: .dose
+            case actionMedicationSnooze, actionMoodSnooze: .snooze
+            default: .other
+            }
+        }
+
         /// Main-actor dispatch of a notification action. Public-internal
         /// scope so tests can drive the routing without the delegate
         /// dance — the test seam matches the production seam below.
@@ -228,12 +236,15 @@ import Foundation
         @MainActor
         private func routeAction(actionID: String, payload: APNsPayload?, slotPin: Date?, category: String?) async {
             // #193: the Wallet push's tap and swipe-away, behind its key.
-            if await handleEmergencyWalletReady(actionID: actionID, payload: payload, category: category) { return }
+            // Any other one swiped away asked for no page: the next opening
+            // stands where the person left the app.
+            if await handleEmergencyWalletReady(actionID: actionID, payload: payload, category: category)
+                || actionID == UNNotificationDismissActionIdentifier { return }
             switch actionID {
             case Self.actionMedicationTaken:
                 await handleMedicationTaken(payload: payload, slotPin: slotPin)
             case Self.actionMedicationSnooze:
-                await handleMedicationSnooze(payload: payload)
+                await handleMedicationSnooze(payload: payload, slotPin: slotPin)
             case Self.actionMedicationSkipped:
                 await handleMedicationSkipped(payload: payload)
             case Self.actionBriefingOpen:
@@ -291,6 +302,7 @@ import Foundation
                 // attach `medicationId` to the push.
                 // `healthlog://medications` now resolves to the
                 // Meds list root (`.medications`), not `.unknown` → Dashboard.
+                await MedicationActionNotice.tell(.notSaved, medicationId: nil)
                 HLLog.notifications.error("med.taken without medicationId — falling back to Meds list")
                 if let url = URL(string: "healthlog://medications") {
                     deepLinks.handle(url)
@@ -302,6 +314,7 @@ import Foundation
             // non-allowlisted ID never reaches the repository POST.
             guard let medicationId = Self.validatedMedicationId(rawId) else {
                 // Meds list root, not Dashboard (see above).
+                await MedicationActionNotice.tell(.notSaved, medicationId: nil)
                 HLLog.notifications.error(
                     "med.taken: medicationId rejected by allowlist — falling back to Meds list"
                 )
@@ -312,6 +325,7 @@ import Foundation
             }
             guard let repo = medicationsRepo else {
                 HLLog.notifications.error("med.taken: MedicationsRepository not wired — skipping roundtrip")
+                await MedicationActionNotice.tell(.notSaved, medicationId: medicationId)
                 return
             }
             let scheduledFor = payload.scheduledFor ?? .now
@@ -347,26 +361,32 @@ import Foundation
                 if receipt?.slot.isExtraDose != true {
                     Self.completeSpeziEventIfAvailable(medicationId: medicationId, scheduledFor: scheduledFor)
                 }
-            } catch let already as MedicationAlreadyTaken {
-                await confirmAlreadyTaken(already) // #189 (6): no second dose, say so.
-                Self.completeSpeziEventIfAvailable(medicationId: medicationId, scheduledFor: scheduledFor)
-            } catch let err as HLError {
-                // Med-intake triage logs must be accurate: a transient-refresh
-                // 401 is durably enqueued (`shouldPersistToOutbox`), NOT a
-                // non-retriable drop — log it as queued, not as a hard failure.
-                if err.shouldPersistToOutbox {
-                    HLLog.notifications.info(
-                        "med.taken: queued on outbox medicationId=\(medicationId, privacy: .private)"
-                    )
-                } else {
-                    HLLog.notifications.error(
-                        "med.taken: non-retriable err=\(LogSanitizer.redact(String(describing: err)), privacy: .public)"
-                    )
-                }
             } catch {
-                HLLog.notifications.error(
-                    "med.taken: unexpected err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
+                await answerUnrecorded(error, action: "med.taken", medicationId: medicationId, scheduledFor: scheduledFor)
+            }
+        }
+
+        /// Taken or Skip did not reach the server's books: queued it stays
+        /// quiet, a dose taken before is named (#189 (6), #366), and one
+        /// that was not saved says so. The banner is gone by now.
+        @MainActor
+        private func answerUnrecorded(_ error: Error, action: String, medicationId: String, scheduledFor: Date) async {
+            let outcome = MedicationActionNotice.outcome(of: error)
+            await MedicationActionNotice.tell(outcome, medicationId: medicationId, scheduledFor: scheduledFor)
+            switch outcome {
+            case .recorded, .queued:
+                HLLog.notifications.info(
+                    "dose action queued on outbox medicationId=\(medicationId, privacy: .private) action=\(action, privacy: .public)"
                 )
+            case .alreadyTaken:
+                Self.completeSpeziEventIfAvailable(medicationId: medicationId, scheduledFor: scheduledFor)
+            case .notSaved:
+                HLLog.notifications.error(
+                    "dose action not saved err=\(LogSanitizer.redact(String(describing: error)), privacy: .public) action=\(action, privacy: .public)"
+                )
+                // The reminder came from a plan the server no longer agrees
+                // with (deleted, ended, moved): read it again.
+                await medicationsStoreAccessor?()?.load(force: true)
             }
         }
 
@@ -374,6 +394,7 @@ import Foundation
         private func handleMedicationSkipped(payload: APNsPayload?) async {
             guard let payload, let rawId = payload.medicationId else {
                 // Meds list root, not Dashboard.
+                await MedicationActionNotice.tell(.notSaved, medicationId: nil)
                 HLLog.notifications.error("med.skipped without medicationId — falling back to Meds list")
                 if let url = URL(string: "healthlog://medications") {
                     deepLinks.handle(url)
@@ -383,6 +404,7 @@ import Foundation
             // See `handleMedicationTaken` for rationale.
             guard let medicationId = Self.validatedMedicationId(rawId) else {
                 // Meds list root, not Dashboard.
+                await MedicationActionNotice.tell(.notSaved, medicationId: nil)
                 HLLog.notifications.error(
                     "med.skipped: medicationId rejected by allowlist — falling back to Meds list"
                 )
@@ -393,6 +415,7 @@ import Foundation
             }
             guard let repo = medicationsRepo else {
                 HLLog.notifications.error("med.skipped: MedicationsRepository not wired — skipping roundtrip")
+                await MedicationActionNotice.tell(.notSaved, medicationId: medicationId)
                 return
             }
             let scheduledFor = payload.scheduledFor ?? .now
@@ -414,22 +437,8 @@ import Foundation
                     medicationId: medicationId,
                     scheduledFor: scheduledFor
                 )
-            } catch let err as HLError {
-                // Accurate triage: a transient-refresh 401 is durably enqueued
-                // (`shouldPersistToOutbox`), not a non-retriable drop.
-                if err.shouldPersistToOutbox {
-                    HLLog.notifications.info(
-                        "med.skipped: queued on outbox medicationId=\(medicationId, privacy: .private)"
-                    )
-                } else {
-                    HLLog.notifications.error(
-                        "med.skipped: non-retriable err=\(LogSanitizer.redact(String(describing: err)), privacy: .public)"
-                    )
-                }
             } catch {
-                HLLog.notifications.error(
-                    "med.skipped: unexpected err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
-                )
+                await answerUnrecorded(error, action: "med.skipped", medicationId: medicationId, scheduledFor: scheduledFor)
             }
         }
 
@@ -453,7 +462,7 @@ import Foundation
         }
 
         @MainActor
-        private func handleMedicationSnooze(payload: APNsPayload?) async {
+        private func handleMedicationSnooze(payload: APNsPayload?, slotPin: Date? = nil) async {
             // Local re-schedule only (snooze is a client-side concept). The
             // re-fired banner keeps the metadata and the category, so its
             // Taken / Skipped actions still name this dose.
@@ -472,7 +481,8 @@ import Foundation
             // name doesn't re-leak on the snoozed banner.
             let req = Self.buildMedicationSnoozeRequest(
                 payload: sanitisedPayload,
-                hideMedicationName: LockScreenPrivacy.hideMedicationName()
+                hideMedicationName: LockScreenPrivacy.hideMedicationName(),
+                plannedSlot: slotPin
             )
             do {
                 // Through the shared gate (Focus filter), like every other
@@ -526,7 +536,8 @@ import Foundation
         /// `NotificationService+MoodActions.swift`.
         static func buildMedicationSnoozeRequest(
             payload: APNsPayload?,
-            hideMedicationName: Bool = false
+            hideMedicationName: Bool = false,
+            plannedSlot: Date? = nil
         ) -> UNNotificationRequest {
             let id = snoozeIdentifier(medicationId: payload?.medicationId, scheduledFor: payload?.scheduledFor)
             let content = UNMutableNotificationContent()
@@ -563,7 +574,10 @@ import Foundation
                 }
                 if let eventType = payload.eventType { userInfo["eventType"] = eventType }
             }
+            // Away from home the snoozed banner still pins its dose.
+            if let plannedSlot { userInfo[ResolvedReminderPlan.plannedSlotKey] = Self.iso8601String(from: plannedSlot) }
             content.userInfo = userInfo
+            NotificationGrouping.apply(to: content)
             // Hide content in notifications: only the neutral text is stored.
             NotificationContentPrivacy.apply(to: content, kind: .reminder)
 
@@ -581,7 +595,7 @@ import Foundation
         /// Internal (was `private`) so the local-fallback orchestrator
         /// builds the same userInfo shape without re-implementing
         /// the formatter — single-source guarantee.
-        static func iso8601String(from date: Date) -> String {
+        nonisolated static func iso8601String(from date: Date) -> String {
             let f = ISO8601DateFormatter()
             f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
             return f.string(from: date)

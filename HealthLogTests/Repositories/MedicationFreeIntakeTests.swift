@@ -98,9 +98,11 @@ struct MedicationFreeIntakeTests {
 
         nonisolated(unsafe) var capturedBody: Data?
         MockURLProtocol.install { req in
+            let landed = HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            if EmptyDoseHistory.isAsked(req.url?.path) { return (landed, Data(EmptyDoseHistory.json.utf8)) }
             capturedBody = req.httpBody ?? Self.readStream(req.httpBodyStream)
             return (
-                HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                landed,
                 Data(#"{"data":{"id":"evt-2","medicationId":"med-1","scheduledFor":"2026-06-13T06:00:00.000Z","skipped":true}}"#.utf8)
             )
         }

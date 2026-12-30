@@ -1,0 +1,14 @@
+{
+  "format": "pdf",
+  "range": {
+    "days": 90
+  },
+  "selection": {
+    "v": 2,
+    "leaves": [
+      "PATIENT_IDENTITY",
+      "VISIT_QUESTIONS"
+    ]
+  },
+  "encounterId": "cm0unknown000000000000000"
+}

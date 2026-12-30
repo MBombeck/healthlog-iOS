@@ -25,6 +25,12 @@ public enum HeroRingChoice {
     /// fills it to three from the default.
     static let legacyDefault: [HeroRingID] = [.healthScore, .medCompliance]
 
+    /// Both defaults as the server resolves them, the 1.50 one filled to
+    /// three: what an account holds that never chose a ring.
+    static let neverChosen: [[HeroRingID]] = [
+        defaultChosen, chosen(resolved: nil, storedOrder: legacyDefault.map(\.rawValue))
+    ]
+
     /// Every ring the picker can list, in the server's order
     /// (`HERO_RING_CHOICES`).
     public static let catalogue: [HeroRingID] = [

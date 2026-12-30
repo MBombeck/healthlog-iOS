@@ -25,9 +25,12 @@ public struct HLDeleteAction {
     let perform: @MainActor () async -> Void
 
     /// Deletes at once. `perform` removes the entry through its store, which
-    /// offers the way back.
-    public static func undoable(perform: @escaping @MainActor () async -> Void) -> HLDeleteAction {
-        HLDeleteAction(step: .undoable, word: HLControlWord.delete.key, symbol: deleteSymbol, perform: perform)
+    /// offers the way back. `word` as for a confirmed one.
+    public static func undoable(
+        word: LocalizedStringKey = HLControlWord.delete.key,
+        perform: @escaping @MainActor () async -> Void
+    ) -> HLDeleteAction {
+        HLDeleteAction(step: .undoable, word: word, symbol: deleteSymbol, perform: perform)
     }
 
     /// Asks first, then deletes.
@@ -121,8 +124,12 @@ public final class HLDeleteRunner {
     public init() {}
 
     /// What a tap on a delete control does: ask, or delete.
-    func trigger(_ action: HLDeleteAction) {
-        guard !isRunning else { return }
+    ///
+    /// `endsSwipe`: the touch is the end of a sideways pull on the row the
+    /// control stands in (`hlSwipeIsActive`). The control moves with the row,
+    /// so the system counts that touch as a tap as well; it is none.
+    func trigger(_ action: HLDeleteAction, endsSwipe: Bool = false) {
+        guard !isRunning, !endsSwipe else { return }
         if action.requiresConfirmation {
             asked = action
             isAsking = true
@@ -161,7 +168,7 @@ public final class HLDeleteRunner {
 }
 
 /// The question in front of a confirmed deletion. An undoable one has none.
-private struct HLDeleteConfirmation: ViewModifier {
+struct HLDeleteConfirmation: ViewModifier {
     @Bindable var runner: HLDeleteRunner
 
     func body(content: Content) -> some View {
@@ -306,21 +313,43 @@ public struct HLDeleteButton: View {
 
     private let title: LocalizedStringKey?
     private let form: Form
+    private let width: HLButton.Width
     private let action: HLDeleteAction
+    /// The runner of the row around the button, which asks the question.
+    private let rowRunner: HLDeleteRunner?
     @State private var runner = HLDeleteRunner()
     @Environment(HLDeleteRunner.self) private var scopeRunner: HLDeleteRunner?
+    @Environment(\.hlSwipeIsActive) private var swipeIsActive
 
     /// - Parameter title: the words on the button. Without one the button
     ///   says the word of its action, "Delete" unless the action brings its
     ///   own.
+    /// - Parameter width: how wide the ``Form/page`` button stands; the other
+    ///   forms do not read it.
     public init(
         _ title: LocalizedStringKey? = nil,
         form: Form,
+        width: HLButton.Width = .full,
         action: HLDeleteAction
+    ) {
+        self.init(title, form: form, width: width, action: action, runner: nil)
+    }
+
+    /// - Parameter runner: for a row that offers the same deletion in more
+    ///   than one way (the sign, a pull, the long-press menu): one runner for
+    ///   all of them, and the row itself asks the question.
+    init(
+        _ title: LocalizedStringKey? = nil,
+        form: Form,
+        width: HLButton.Width = .full,
+        action: HLDeleteAction,
+        runner: HLDeleteRunner?
     ) {
         self.title = title
         self.form = form
+        self.width = width
         self.action = action
+        rowRunner = runner
     }
 
     /// What the button says, and how the sign alone is spoken.
@@ -329,36 +358,41 @@ public struct HLDeleteButton: View {
         return form == .remove ? Text("Remove") : action.wordText
     }
 
-    private var activeRunner: HLDeleteRunner {
-        form == .bar ? scopeRunner ?? runner : runner
+    var activeRunner: HLDeleteRunner {
+        if let rowRunner { return rowRunner }
+        return form == .bar ? scopeRunner ?? runner : runner
+    }
+
+    private func tap() {
+        activeRunner.trigger(action, endsSwipe: swipeIsActive)
     }
 
     public var body: some View {
         Group {
             switch form {
             case .row:
-                Button(role: .destructive) { runner.trigger(action) } label: { rowLabel }
+                Button(role: .destructive, action: tap) { rowLabel }
                     .buttonStyle(.plain)
-                    .disabled(runner.isRunning)
+                    .disabled(activeRunner.isRunning)
             case .page:
-                HLButton(title ?? action.word, variant: .destructive, isLoading: runner.isRunning) {
-                    runner.trigger(action)
+                HLButton(title ?? action.word, variant: .destructive, width: width, isLoading: activeRunner.isRunning) {
+                    tap()
                 }
             case .icon:
-                Button { runner.trigger(action) } label: { iconLabel }
+                Button(action: tap) { iconLabel }
                     .buttonStyle(.plain)
-                    .disabled(runner.isRunning)
+                    .disabled(activeRunner.isRunning)
                     .accessibilityLabel(label)
             case .remove:
-                Button { runner.trigger(action) } label: { removeLabel }
+                Button(action: tap) { removeLabel }
                     .buttonStyle(.plain)
-                    .disabled(runner.isRunning)
+                    .disabled(activeRunner.isRunning)
                     .accessibilityLabel(label)
             case .bar:
                 // Without the destructive role, like the confirmed swipe: a
                 // bar clears its selection for a destructive button before
                 // the question is answered.
-                Button { activeRunner.trigger(action) } label: {
+                Button(action: tap) {
                     Label { label } icon: { Image(systemName: action.symbol) }
                 }
                 .tint(HLColor.statusBad)

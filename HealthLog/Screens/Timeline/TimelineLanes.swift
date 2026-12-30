@@ -82,7 +82,8 @@ struct TimelineLaneTrack: Equatable, Identifiable, Sendable {
                 for (index, segment) in segments.enumerated() {
                     let end = (segment.end ?? today) + 1
                     guard segment.start <= window.to, end > window.from else { continue }
-                    let label = named ? segment.dose : [group.label, segment.dose].compactMap { $0 }.joined(separator: " ")
+                    let dose = segment.dose.map { MedicationDoseText.shown($0) }
+                    let label = named ? dose : [group.label, dose].compactMap { $0 }.joined(separator: " ")
                     named = true
                     bars.append(TimelineBar(
                         id: "\(period.id)#\(index)",
@@ -101,7 +102,8 @@ struct TimelineLaneTrack: Equatable, Identifiable, Sendable {
             }
             let marks = (group.points + group.strayDoses).compactMap { item -> TimelineMark? in
                 guard let day = TimelineDay.number(item.start), window.contains(day) else { return nil }
-                let text = item.kind == .doseChange ? item.sub : [group.label, item.sub].compactMap { $0 }.joined(separator: " ")
+                let text = item.kind == .doseChange ? item.shownDose : [group.label, item.shownDose].compactMap { $0 }
+                    .joined(separator: " ")
                 return TimelineMark(id: item.id, day: day, label: text)
             }
             guard bars.contains(where: { !$0.isPause }) || !marks.isEmpty else { return nil }

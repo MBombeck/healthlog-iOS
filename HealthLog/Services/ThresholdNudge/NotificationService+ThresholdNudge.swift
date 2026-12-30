@@ -85,6 +85,7 @@ import Foundation
                 userInfo["deepLink"] = deepLink.absoluteString
             }
             notification.userInfo = userInfo
+            NotificationGrouping.apply(to: notification)
             // Hide content in notifications: the reading stays out of the store.
             NotificationContentPrivacy.apply(to: notification, kind: .healthData)
 

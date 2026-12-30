@@ -24,21 +24,25 @@ import SwiftUI
 /// - **Band ticks:** 1pt hairlines at the 40 % + 70 % band boundaries
 ///   (`HLText.tertiary` @ 0.55), so a colour-blind user reads the band even
 ///   without the hue. Now shown on BOTH surfaces (was card-only).
+/// - **Without a rate** the row is its own placeholder: label, value and
+///   track in the skeleton's tone at the height of the finished row. The
+///   ticks mark the bands of a rate, so they come with it.
 public struct HLComplianceBar: View {
     private let label: String
-    private let rate: Int
+    private let rate: Int?
 
-    public init(label: String, rate: Int) {
+    /// - Parameter rate: `nil` while the rate is still on its way.
+    public init(label: String, rate: Int?) {
         self.label = label
         self.rate = rate
     }
 
     private var fillRatio: CGFloat {
-        CGFloat(max(0, min(100, rate))) / 100
+        CGFloat(max(0, min(100, rate ?? 0))) / 100
     }
 
     private var fillColor: Color {
-        ComplianceBand.band(forPercent: rate).color
+        ComplianceBand.band(forPercent: rate ?? 0).color
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -63,6 +67,25 @@ public struct HLComplianceBar: View {
                     rateText
                 }
             }
+            track
+                .frame(height: 6)
+        }
+        .redacted(reason: rate == nil ? .placeholder : [])
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(spokenLabel))
+    }
+
+    private var spokenLabel: String {
+        guard let rate else { return String(localized: "med.compliance.loading") }
+        return String(format: String(localized: "med.card.compliance.a11y"), label, rate)
+    }
+
+    @ViewBuilder
+    private var track: some View {
+        if rate == nil {
+            Capsule()
+                .fill(HLSurface.tertiary)
+        } else {
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule()
@@ -82,14 +105,7 @@ public struct HLComplianceBar: View {
                     bandTick(at: 0.70, width: proxy.size.width)
                 }
             }
-            .frame(height: 6)
         }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(String(
-            format: String(localized: "med.card.compliance.a11y"),
-            label,
-            rate
-        )))
     }
 
     private var labelText: some View {
@@ -99,7 +115,7 @@ public struct HLComplianceBar: View {
     }
 
     private var rateText: some View {
-        Text(HLNumberFormat.percent(rate))
+        Text(HLNumberFormat.percent(rate ?? 100))
             .hlText(HLFactRow.valueRole)
     }
 

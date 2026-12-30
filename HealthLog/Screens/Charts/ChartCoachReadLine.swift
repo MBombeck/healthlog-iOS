@@ -15,7 +15,7 @@ enum ChartCoachReadLine {
         _ strip: CoachReadStrip?,
         kind: MetricKind,
         units: UnitPreferences,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String? {
         guard let baseline = strip?.baseline, let isToday = baseline.latestIsToday else { return nil }
         func number(_ value: Double) -> String {
@@ -43,7 +43,7 @@ enum ChartCoachReadLine {
     }
 
     /// "3. November" for a `YYYY-MM-DD` day, read as a calendar day (no zone shift).
-    static func dayText(_ dayKey: String, calendar: Calendar = .current) -> String? {
+    static func dayText(_ dayKey: String, calendar: Calendar = .person) -> String? {
         guard let date = TimelineRepository.date(fromDayKey: dayKey, calendar: calendar) else { return nil }
         let style = Date.FormatStyle(calendar: calendar).day().month(.wide).locale(AppLanguage.current.formattingLocale)
         return HLDateFormat.appendingYearIfNeeded(date, base: style, calendar: calendar)

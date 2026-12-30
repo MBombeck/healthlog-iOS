@@ -91,7 +91,8 @@ struct SWRSessionEpochTests {
 
         // Now let the in-flight fetch resume + attempt its write-through.
         await gate.release()
-        _ = try await fetchTask.value
+        // Nor may it reach the caller: its store was cleared (#204).
+        await #expect(throws: HLError.canceled) { try await fetchTask.value }
 
         // The stale payload must NOT have landed in the purged cache.
         let peeked: Cached<Payload>? = await coordinator.peek(.healthScore, as: Payload.self)

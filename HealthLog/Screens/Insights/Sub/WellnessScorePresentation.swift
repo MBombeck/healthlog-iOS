@@ -184,7 +184,7 @@ enum WellnessScorePresentation {
     /// without the field, or a day key it cannot read.
     nonisolated static func lastOnText(
         _ dto: DerivedMetricDTO,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         language: AppLanguage = .current
     ) -> String? {
         guard isStale(dto),
@@ -199,7 +199,7 @@ enum WellnessScorePresentation {
     /// the sheet then keeps its usual heading.
     nonisolated static func contributorsHeading(
         _ dto: DerivedMetricDTO,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         language: AppLanguage = .current
     ) -> String? {
         guard isStale(dto),
@@ -223,14 +223,18 @@ enum WellnessScorePresentation {
 
     /// The ranked contributor rows for a `scoreWithBreakdown` metric, ordered
     /// present-first then by descending effective weight (web `rankByImpact`).
-    /// Empty for the no-breakdown archetypes.
+    /// Empty for the no-breakdown archetypes. A part without a name, neither
+    /// here nor from the server, has no row (``unnamedShare(_:)``).
     nonisolated static func rankedContributors(_ dto: DerivedMetricDTO) -> [Contributor] {
         guard let raw = dto.value?.contributors else { return [] }
         let nights = dto.value?.rhythmNights
         let minimum = dto.value?.rhythmMinNights
         return raw
             .compactMap { row -> Contributor? in
-                if row.value != nil { return Contributor(key: row.key, value: row.value, weight: row.weight) }
+                guard Contributor.name(row.key, label: row.label) != nil else { return nil }
+                if row.value != nil {
+                    return Contributor(key: row.key, value: row.value, weight: row.weight, serverLabel: row.label)
+                }
                 // Honest-only: a null contributor the server gives
                 // no reason for stays hidden, so no empty "—" row shows.
                 // A withheld sleep sub-score whose `gap` the server
@@ -238,13 +242,26 @@ enum WellnessScorePresentation {
                 guard let reason = SleepScoreGap(rawValue: row.gap ?? "")?.reasonLine(nights: nights, minimum: minimum) else {
                     return nil
                 }
-                return Contributor(key: row.key, value: nil, weight: row.weight, gapReason: reason)
+                return Contributor(key: row.key, value: nil, weight: row.weight, gapReason: reason, serverLabel: row.label)
             }
             .sorted { lhs, rhs in
                 // Present first (web `rankByImpact`), then by effective weight.
                 if (lhs.value != nil) != (rhs.value != nil) { return lhs.value != nil }
                 return lhs.weight > rhs.weight
             }
+    }
+
+    /// The share of a score that has no row: a part the server held back or
+    /// one nobody named. The weights are the true ones, so the shown rows then
+    /// add up to less than a whole. `nil` below one percent, and for a score
+    /// whose parts carry no share at all.
+    nonisolated static func unnamedShare(_ dto: DerivedMetricDTO) -> Double? {
+        unnamedShare((dto.value?.contributors ?? []).filter { Contributor.name($0.key, label: $0.label) != nil }.map(\.weight))
+    }
+
+    nonisolated static func unnamedShare(_ weights: [Double]) -> Double? {
+        let named = weights.reduce(0, +)
+        return named > 0 && named < 0.99 ? 1 - named : nil
     }
 
     // MARK: - Contributor row model
@@ -259,6 +276,8 @@ enum WellnessScorePresentation {
         /// Why a withheld sub-score has no value, shown in its row
         /// instead of the weight. `nil` on every scored row.
         var gapReason: String?
+        /// The part's name as the server sent it, for a key the app cannot name.
+        var serverLabel: String?
         var id: String {
             key
         }
@@ -268,8 +287,19 @@ enum WellnessScorePresentation {
             value.map { max(0, min(1, $0 / 100)) }
         }
 
-        /// Localized contributor label (READINESS + SLEEP_SCORE keys).
+        /// Localized contributor label. A contributor without one never
+        /// reaches a row (``WellnessScorePresentation/rankedContributors(_:)``).
         var label: String {
+            Self.name(key, label: serverLabel) ?? ""
+        }
+
+        /// The name of a part: the app's own, else the server's, else `nil`.
+        static func name(_ key: String, label: String?) -> String? {
+            ServerName.shown(own: ownName(key), label: label)
+        }
+
+        /// The app's names (READINESS, SLEEP_SCORE and strain keys).
+        private static func ownName(_ key: String) -> String? {
             switch key {
             // READINESS components.
             case "rhr": String(localized: "Resting heart rate")
@@ -283,7 +313,19 @@ enum WellnessScorePresentation {
             case "consistency": String(localized: "Consistency")
             case "timing": String(localized: "Timing")
             case "composition": String(localized: "Stages")
-            default: key
+            default: nightPartName(key)
+            }
+        }
+
+        /// The parts of server 1.51 (``ServerFeatureKey/readinessNightParts``).
+        private static func nightPartName(_ key: String) -> String? {
+            switch key {
+            case "load": String(localized: "workouts.summary.measure.load")
+            case "sleepDebt": String(localized: "Sleep debt")
+            case "temperature": String(localized: "records.metric.bodyTemperature")
+            case "spo2": String(localized: "Blood oxygen")
+            case "effort": String(localized: "measurements.shortTypePhysicalEffort")
+            default: nil
             }
         }
 
@@ -296,6 +338,8 @@ enum WellnessScorePresentation {
             case "hrv": .hrv
             case "sleep": .sleep
             case "respiratory": .respiratoryRate
+            case "sleepDebt": .sleep
+            case "spo2": .spo2
             default: nil
             }
         }
@@ -352,23 +396,5 @@ enum WellnessScorePresentation {
     nonisolated static func showsSignalsSection(_ summary: DeviationSummary?) -> Bool {
         guard let summary else { return false }
         return summary.fired && summary.contributingCount > 0
-    }
-
-    /// Localized human label for a server vital `MeasurementType` (the small set
-    /// the deviation card lists). Falls back to the raw token so an unmapped
-    /// vital still reads honestly rather than blank.
-    nonisolated static func vitalLabel(_ serverType: String) -> String {
-        switch serverType {
-        case "RESTING_HEART_RATE": String(localized: "Resting heart rate")
-        case "HEART_RATE_VARIABILITY": String(localized: "Heart rate variability")
-        case "RESPIRATORY_RATE": String(localized: "Respiratory rate")
-        case "OXYGEN_SATURATION": String(localized: "Oxygen saturation")
-        case "BODY_TEMPERATURE": String(localized: "Body temperature")
-        case "SKIN_TEMPERATURE": String(localized: "Skin temperature")
-        case "PULSE": String(localized: "Pulse")
-        case "BLOOD_PRESSURE_SYS": String(localized: "Blood pressure")
-        case "BLOOD_GLUCOSE": String(localized: "Blood glucose")
-        default: serverType
-        }
     }
 }

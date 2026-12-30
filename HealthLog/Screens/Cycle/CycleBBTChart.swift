@@ -114,7 +114,7 @@ struct CycleBBTChartModel: Equatable {
 
     /// N7 — the day's start in the zone the axis and callout format in, as
     /// `CycleHistoryChart` does. Noon UTC is already the next day from UTC+12.
-    static func chartDate(_ key: String, timeZone: TimeZone = .current) -> Date? {
+    static func chartDate(_ key: String, timeZone: TimeZone = .person) -> Date? {
         ProfileDay.startOfDay(forKey: key, timeZone: timeZone)
     }
 }
@@ -169,7 +169,7 @@ struct CycleBBTChart: View {
                 )
                 .foregroundStyle(pointColor(point))
                 .symbol(point.excluded ? .cross : .circle)
-                .symbolSize(point.excluded ? 70 : 42)
+                .symbolSize(point.excluded ? HLChartStyle.latestPointSymbolSize : HLChartStyle.scatterSymbolSize)
             }
             if !rawMode, let ovulation = model.ovulation {
                 RuleMark(x: .value(String(localized: "cycle.bbt.ovulation"), ovulation.date))
@@ -187,7 +187,7 @@ struct CycleBBTChart: View {
                 HLScrubCallout(title: HLDateFormat.dayMonth(point.date), value: valueText(point.value), unit: unitText)
             }
         }
-        .frame(height: HLChartStyle.heightRegular)
+        .frame(height: HLChartStyle.height(.side))
         .chartYScale(domain: model.yDomain)
         .hlChartAxes(dates: model.points.map(\.date), unit: unitText)
         .hlChartScrub($selectedDate) { [model, units] date in

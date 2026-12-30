@@ -92,7 +92,8 @@ struct MeasurementReminderRepositoryTests {
         }
 
         let created = try await repo.create(
-            MeasurementReminderCreate(label: "Annual blood test", measurementType: "WEIGHT", intervalDays: 30)
+            MeasurementReminderCreate(label: "Annual blood test", measurementType: "WEIGHT", intervalDays: 30),
+            idempotencyKey: IdempotencyKey(raw: "form-1")
         )
 
         #expect(created.id == "new-1")

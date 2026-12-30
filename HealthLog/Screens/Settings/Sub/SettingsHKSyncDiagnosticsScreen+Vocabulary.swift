@@ -102,6 +102,13 @@ enum HKSyncDiagnosticsVocabulary {
         return kind.displayName
     }
 
+    /// Whether the list has a name for the type; one without has no row.
+    static func namesFreshnessType(_ raw: String) -> Bool {
+        let key = normalizedTypeKey(raw)
+        return ["WORKOUTS", "WORKOUT", "MEDICATION_DOSE", "BLOOD_PRESSURE_DIA"].contains(key)
+            || MetricKind.allCases.contains { $0.availabilitySummaryKey == key }
+    }
+
     /// Upper case, every run of non-alphanumerics one underscore.
     static func normalizedTypeKey(_ raw: String) -> String {
         raw.uppercased()

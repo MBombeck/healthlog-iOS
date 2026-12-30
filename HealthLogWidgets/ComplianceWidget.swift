@@ -55,7 +55,7 @@ struct ComplianceProvider: TimelineProvider {
 
     func getSnapshot(in _: Context, completion: @escaping @Sendable (ComplianceEntry) -> Void) {
         let now = Date.now
-        let snapshot = store.read() ?? .placeholder
+        let snapshot = store.readForDisplay() ?? .placeholder
         let stale = WidgetTimelinePolicy.isComplianceStale(generatedAt: snapshot.generatedAt, now: now)
         completion(ComplianceEntry(
             date: now,
@@ -67,7 +67,7 @@ struct ComplianceProvider: TimelineProvider {
 
     func getTimeline(in _: Context, completion: @escaping @Sendable (Timeline<ComplianceEntry>) -> Void) {
         let now = Date.now
-        let snapshot = store.read() ?? .placeholder
+        let snapshot = store.readForDisplay() ?? .placeholder
         // A snapshot from a previous local day (or > 24 h old)
         // can't be shown as today's adherence; flag it so the view renders the
         // neutral "open the app" state instead of yesterday's counts.
@@ -164,28 +164,22 @@ private struct ComplianceWidgetView: View {
     }
 
     private var accessoryCircular: some View {
-        // A stale snapshot drives an empty gauge + em-dash
-        // rather than yesterday's fraction/counts painted as today's.
-        Gauge(value: entry.isStale ? 0 : entry.compliance.ringFraction) {
-            Image(systemName: entry.isStale ? "exclamationmark.arrow.circlepath" : "pills.fill")
-                .widgetLayer(.statusSymbol, in: .compliance)
-        } currentValueLabel: {
-            Text(ringValue)
-                .minimumScaleFactor(0.5)
-                .widgetLayer(.primaryValue, in: .compliance)
-                // Lock-screen accessory: the "4/6" count is PHI, redacted
-                // while the device is locked.
-                .privacySensitive()
-        }
-        .gaugeStyle(.accessoryCircular)
-        .widgetAccessibilityLabel(
-            entry.isStale
-                ? Text("widget.stale.open_app")
-                : Text("\(Text("widget.compliance.header")): \(Text(dosesLabel))")
+        // A stale snapshot draws the empty ring and the dash, never
+        // yesterday's counts as today's.
+        WidgetSmallRing(
+            content: .doses(
+                taken: entry.compliance.taken,
+                scheduled: entry.compliance.scheduled,
+                fraction: entry.compliance.ringFraction,
+                isKnown: !entry.isStale,
+                title: String(localized: "widget.compliance.header"),
+                spoken: entry.isStale ? String(localized: "widget.stale.open_app") : dosesLabel
+            ),
+            surface: .compliance
         )
     }
 
-    /// "4/6" — taken over scheduled. Shown in the ring centre + the gauge. A
+    /// "4/6" — taken over scheduled. Shown in the ring centre. A
     /// stale snapshot shows an em-dash instead of out-of-date counts.
     private var ringValue: String {
         if entry.isStale { return "—" }
@@ -196,11 +190,5 @@ private struct ComplianceWidgetView: View {
     private var dosesLabel: String {
         // N11 — "1 von 1 Dosis": the catalog picks the plural form.
         String(localized: "widget.compliance.doses \(entry.compliance.taken) \(entry.compliance.scheduled)")
-    }
-}
-
-private extension View {
-    func widgetAccessibilityLabel(_ label: Text) -> some View {
-        accessibilityElement().accessibilityLabel(label)
     }
 }

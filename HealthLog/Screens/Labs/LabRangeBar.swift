@@ -217,7 +217,7 @@ struct LabRangeBar: View {
 
     /// A bound as the figures under the bar show it.
     nonisolated static func number(_ value: Double) -> String {
-        HLValueFormat.number(value, fractionDigits: 0 ... 2)
+        RecordedNumber.limitText(value)
     }
 }
 

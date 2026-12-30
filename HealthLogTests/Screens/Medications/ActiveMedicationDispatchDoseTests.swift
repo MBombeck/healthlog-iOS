@@ -18,7 +18,7 @@ import Testing
 /// slot — recorded against a `scheduledFor` hours in the past that the
 /// operator never recognised as "the dose I just took".
 ///
-/// `ActiveMedicationsSection.resolveDispatchDose` now prefers the most-recent
+/// `MedicationTapDose.resolve` now prefers the most-recent
 /// already-due slot (the dose being acted on right now), falling back to the
 /// soonest upcoming slot. These tests pin that selection.
 @Suite("ActiveMedicationsSection — dispatch-dose resolution (ITEM-A)")
@@ -50,33 +50,33 @@ struct ActiveMedicationDispatchDoseTests {
     @Test("Evening tap marks the most-recent already-due slot, not the stale morning slot")
     func picksMostRecentDueSlot() {
         let intakes = [Self.intake(8), Self.intake(14), Self.intake(20)]
-        let resolved = ActiveMedicationsSection.resolveDispatchDose(
+        let resolved = MedicationTapDose.resolve(
             medicationId: Self.med,
-            todayIntakes: intakes,
+            rows: intakes,
             now: Self.now(20) // 20:30 — all three are due/overdue
-        )
+        ).recorded
         #expect(resolved?.id == "slot-20")
     }
 
     @Test("Midday tap marks the 14:00 slot once it has passed, not the morning slot")
     func picksCurrentWindowSlot() {
         let intakes = [Self.intake(8), Self.intake(14), Self.intake(20)]
-        let resolved = ActiveMedicationsSection.resolveDispatchDose(
+        let resolved = MedicationTapDose.resolve(
             medicationId: Self.med,
-            todayIntakes: intakes,
+            rows: intakes,
             now: Self.now(14) // 14:30 — 08:00 + 14:00 due, 20:00 upcoming
-        )
+        ).recorded
         #expect(resolved?.id == "slot-14")
     }
 
     @Test("Early tap (before any slot is due) marks the soonest upcoming slot")
     func picksSoonestUpcomingWhenNoneDue() {
         let intakes = [Self.intake(8), Self.intake(14), Self.intake(20)]
-        let resolved = ActiveMedicationsSection.resolveDispatchDose(
+        let resolved = MedicationTapDose.resolve(
             medicationId: Self.med,
-            todayIntakes: intakes,
+            rows: intakes,
             now: Self.now(6) // 06:30 — nothing due yet
-        )
+        ).recorded
         #expect(resolved?.id == "slot-8")
     }
 
@@ -87,33 +87,33 @@ struct ActiveMedicationDispatchDoseTests {
             Self.intake(14, status: .pending),
             Self.intake(20, status: .pending)
         ]
-        let resolved = ActiveMedicationsSection.resolveDispatchDose(
+        let resolved = MedicationTapDose.resolve(
             medicationId: Self.med,
-            todayIntakes: intakes,
+            rows: intakes,
             now: Self.now(20)
-        )
+        ).recorded
         #expect(resolved?.id == "slot-20")
     }
 
     @Test("Weekly single-dose med resolves its one slot unchanged (Trulicity parity)")
     func weeklySingleSlotUnchanged() {
         let intakes = [Self.intake(9, id: "trulicity-week")]
-        let resolved = ActiveMedicationsSection.resolveDispatchDose(
+        let resolved = MedicationTapDose.resolve(
             medicationId: Self.med,
-            todayIntakes: intakes,
+            rows: intakes,
             now: Self.now(20)
-        )
+        ).recorded
         #expect(resolved?.id == "trulicity-week")
     }
 
     @Test("No pending dose returns nil so the caller falls back to the ad-hoc synth POST")
     func nilWhenNoPending() {
         let intakes = [Self.intake(8, status: .taken)]
-        let resolved = ActiveMedicationsSection.resolveDispatchDose(
+        let resolved = MedicationTapDose.resolve(
             medicationId: Self.med,
-            todayIntakes: intakes,
+            rows: intakes,
             now: Self.now(20)
-        )
+        ).recorded
         #expect(resolved == nil)
     }
 }
@@ -122,7 +122,7 @@ struct ActiveMedicationDispatchDoseTests {
 
 /// **Ad-hoc mark `scheduledFor` resolution.**
 ///
-/// When `resolveDispatchDose` finds no pending today-row the tap falls through
+/// When `MedicationTapDose` finds no pending today-row the tap falls through
 /// to the ad-hoc synth POST. The old path keyed it on `scheduledFor = .now`,
 /// which mis-attributes a scheduled (non-PRN) med marked on a weekly off-day /
 /// cyclic off-week to the wrong slot. `resolveAdHocScheduledFor` now resolves
@@ -190,8 +190,8 @@ struct ActiveMedicationAdHocScheduledForTests {
         #expect(resolved == Self.saturdayNow)
     }
 
-    @Test("Daily med marked between slots resolves to the most-recent due slot")
-    func dailyResolvesMostRecentDue() {
+    @Test("Daily med marked between slots: the morning's open dose, however late")
+    func dailyBetweenSlots() {
         let med = Medication(
             id: "daily",
             name: "Lisinopril",
@@ -205,9 +205,69 @@ struct ActiveMedicationAdHocScheduledForTests {
             timeZone: Self.berlin
         )
         let cal = Self.cal()
-        // Most-recent due slot today is the 08:00 dose.
         #expect(cal.component(.hour, from: resolved) == 8)
+        // At half past two the evening before is past its time: not meant.
+        let night = cal.startOfDay(for: Self.saturdayNow).addingTimeInterval(2.5 * 3600)
+        let slots = [-4.0, 8, 20].map {
+            IntakeSlotAttribution.DaySlot(
+                instant: cal.startOfDay(for: Self.saturdayNow).addingTimeInterval($0 * 3600), time: TimeOfDay(hour: 8, minute: 0)
+            )
+        }
+        let atNight = ActiveMedicationsSection.resolveAdHocScheduledFor(
+            medication: med, now: night, timeZone: Self.berlin, daySlots: slots
+        )
+        #expect(atNight == slots[1].instant)
         #expect(cal.isDate(resolved, inSameDayAs: Self.saturdayNow))
+    }
+
+    @Test("added at two, tapped at half past: the eight o'clock dose from before is not meant", arguments: [[8.0, 20], [8]])
+    func fromBeforeAdding(hours: [Double]) {
+        let midnight = Self.cal().startOfDay(for: Self.saturdayNow)
+        let med = Medication(
+            id: "new", name: "Lisinopril", dose: "5 mg",
+            schedule: MedicationSchedule(times: hours.map { TimeOfDay(hour: Int($0), minute: 0) }),
+            createdAt: midnight.addingTimeInterval(14 * 3600)
+        )
+        let slots = hours.map {
+            IntakeSlotAttribution.DaySlot(instant: midnight.addingTimeInterval($0 * 3600), time: TimeOfDay(hour: Int($0), minute: 0))
+        }
+        for read in [slots, nil] {
+            let resolved = ActiveMedicationsSection.resolveAdHocScheduledFor(
+                medication: med, now: Self.saturdayNow, timeZone: Self.berlin, daySlots: read
+            )
+            #expect(resolved == (hours.count == 2 ? slots[1].instant : Self.saturdayNow))
+        }
+    }
+
+    @Test("the form and the card mean the same dose all day, last evening's only while it can be taken")
+    func formAndCardAgree() {
+        let midnight = Self.cal().startOfDay(for: Self.saturdayNow)
+        let med = Medication(
+            id: "two", name: "Lisinopril", dose: "5 mg",
+            schedule: MedicationSchedule(times: [TimeOfDay(hour: 7, minute: 0), TimeOfDay(hour: 23, minute: 0)]),
+            createdAt: midnight.addingTimeInterval(-30 * 24 * 3600)
+        )
+        let slots = [-1.0, 7, 23].map {
+            IntakeSlotAttribution.DaySlot(
+                instant: midnight.addingTimeInterval($0 * 3600), time: TimeOfDay(hour: ($0 == 7) ? 7 : 23, minute: 0)
+            )
+        }
+        let inForm = MedicationsStore.yieldingAfterTheirTime(slots, before: midnight, of: med, timeZone: Self.berlin)
+        for quarter in 0 ..< 96 {
+            let now = midnight.addingTimeInterval(Double(quarter) * 900 + 60)
+            let card = ActiveMedicationsSection.resolveAdHocScheduledFor(
+                medication: med, now: now, timeZone: Self.berlin,
+                daySlots: IntakeSlotAttribution.inReach(slots, of: now, calendar: Self.cal())
+            )
+            for skipped in [false, true] {
+                let form = IntakeSlotAttribution.resolve(
+                    takenAt: now, day: .known(inForm).inReach(of: now, calendar: Self.cal()), skipped: skipped, countNear: true
+                )
+                #expect((form.scheduledFor ?? form.forceSlotInstant) == card, "\(now), skipped \(skipped)")
+            }
+            if quarter == 8 { #expect(card == slots[0].instant) }
+            if quarter == 20 { #expect(card == slots[1].instant) }
+        }
     }
 }
 

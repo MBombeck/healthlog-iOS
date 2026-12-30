@@ -66,7 +66,7 @@ public final class LocalDoctorReportStore {
         medicationsStore: MedicationsStore,
         moodStore: MoodStore,
         settingsStore: SettingsStore,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         now: @escaping () -> Date = { .now }
     ) {
         self.renderer = renderer

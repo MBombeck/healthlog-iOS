@@ -20,8 +20,9 @@ import SwiftUI
     /// sees the white-on-light-grey legibility regression that
     /// SpeziChat's `MessageStyleModifier` produced.
     struct CoachTranscriptView: View {
-        let store: CoachConversationStore
-        var seed: String? // One-shot composer seed from a prompt chip
+        @Bindable var store: CoachConversationStore
+        /// Whose opener stands in the composer once.
+        let launch: CoachLaunch
         /// The welcome and the suggestion chips while the
         /// transcript is empty. They live inside the scroll view, so the
         /// composer above the keyboard always keeps its place: at the
@@ -29,8 +30,6 @@ import SwiftUI
         /// leaves, and as a fixed block above the transcript they pushed the
         /// composer under the keyboard (iOS 26.5).
         var emptyHeader: AnyView?
-        @State private var draft: String = ""
-        @State private var didApplySeed = false
         @FocusState private var inputFocused: Bool
         /// QoL-A2 (Felt-craft #5) — gate the transcript auto-scroll on
         /// reduce-motion (instant jump to tail when motion is disabled).
@@ -198,12 +197,13 @@ import SwiftUI
                     }
                 }
                 CoachInputRow(
-                    draft: $draft,
+                    draft: $store.composer.text,
                     focused: $inputFocused,
                     isResponding: store.isResponding
                 ) { Task { await submit() } }
             }
-            .onAppear(perform: applySeedIfNeeded)
+            .onAppear { offerSeed(alreadyOpen: false) }
+            .onChange(of: launch.id) { _, _ in offerSeed(alreadyOpen: true) }
             .overlay(alignment: .bottom) {
                 if let note = rememberNote {
                     rememberToast(success: note.success)
@@ -268,14 +268,12 @@ import SwiftUI
             )
         }
 
-        /// Prefill the composer with the chip seed once + focus (honest UI).
-        private func applySeedIfNeeded() {
-            guard !didApplySeed else { return }
-            didApplySeed = true
-            let trimmed = seed?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            guard !trimmed.isEmpty, draft.isEmpty, store.chat.isEmpty else { return }
-            draft = trimmed
-            inputFocused = true
+        /// Prefill the composer with the opener once + focus (honest UI). Over
+        /// a running conversation the page that opens the coach adds nothing;
+        /// a card that asks the coach already beside it does.
+        private func offerSeed(alreadyOpen: Bool) {
+            let seed = alreadyOpen || store.chat.isEmpty ? launch.seed : nil
+            if store.composer.offer(seed, launch: launch.id) { inputFocused = true }
         }
 
         private var visibleEntries: [ChatEntity] {
@@ -298,9 +296,9 @@ import SwiftUI
         }
 
         private func submit() async {
-            let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+            let trimmed = store.composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty, !store.isResponding else { return }
-            draft = ""
+            store.composer.text = ""
             await store.send(trimmed)
         }
     }
@@ -319,42 +317,14 @@ import SwiftUI
         let entity: ChatEntity
 
         var body: some View {
-            HStack {
-                if isUser { Spacer(minLength: HLSpace.xxl) }
-                Text(markdownAttributed(entity.content))
-                    .font(.hlBody)
-                    .foregroundStyle(bubbleForeground)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, HLSpace.md)
-                    .padding(.vertical, HLSpace.sm)
-                    .background(bubbleBackground)
-                    .clipShape(
-                        RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)
-                    )
-                if !isUser { Spacer(minLength: HLSpace.xxl) }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(accessibilityPrefix + entity.content)
+            CoachBubble(text: markdownAttributed(entity.content), isUser: isUser)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(accessibilityPrefix + entity.content)
         }
 
         private var isUser: Bool {
             if case .user = entity.role { return true }
             return false
-        }
-
-        /// User bubble = neutral `HLSurface.tertiary` (adaptive). Assistant
-        /// bubble = `surfaceCanonicalDracula` (#282A36, always dark).
-        private var bubbleBackground: Color {
-            isUser ? HLSurface.tertiary : HLColor.surfaceCanonicalDracula
-        }
-
-        /// User text = adaptive `HLText.primary` (high contrast on
-        /// tertiary). Assistant text = white on always-dark surface.
-        private var bubbleForeground: Color {
-            // Assistant bubble ink routes through the tokenized
-            // AI-hero white (HLColor.aiHeroInk) instead of a raw white literal.
-            isUser ? HLText.primary : HLColor.aiHeroInk
         }
 
         private var accessibilityPrefix: String {

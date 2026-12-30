@@ -71,9 +71,10 @@ final class ToolbarPlusUITests: XCTestCase {
         }
     }
 
-    /// Upright the sidebar slides over the page; it is put away for the photo.
+    /// Under the sidebar line (968 pt, `HLLayout.sidebarBesideMinimum`) the
+    /// sidebar slides over the page; it is put away for the photo.
     private func closeSidebarIfOverlaying() {
-        guard ShellNavigator.sidebarIsOpen(in: app), AdaptiveShell.windowFrame(in: app).width < 1100 else { return }
+        guard ShellNavigator.sidebarIsOpen(in: app), AdaptiveShell.windowFrame(in: app).width < 968 else { return }
         let toggle = AdaptiveShell.sidebarToggle(in: app)
         if toggle.exists, toggle.isHittable { toggle.tap() }
         Thread.sleep(forTimeInterval: 1)
@@ -86,7 +87,7 @@ final class ToolbarPlusUITests: XCTestCase {
         attachment.lifetime = .keepAlways
         add(attachment)
         guard let tag = Self.tag, !tag.isEmpty else { return }
-        let directory = URL(fileURLWithPath: "/tmp/nz-shots-\(tag)")
+        let directory = TestOutput.directory("nz-shots-\(tag)")
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? shot.pngRepresentation.write(to: directory.appendingPathComponent("\(name).png"))
     }

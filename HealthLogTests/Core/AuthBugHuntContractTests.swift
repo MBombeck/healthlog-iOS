@@ -179,7 +179,7 @@
 
         // MARK: - 7. Session end: the notice card and the notification
 
-        @Test("7: the card shows in the last seven days of a stalled expiry only")
+        @Test("7: the card shows in the last fourteen days of a stalled expiry only (#307)")
         func sessionEndingSoonRule() throws {
             let now = Date(timeIntervalSince1970: 1_800_000_000)
             let formatter = ISO8601DateFormatter()
@@ -191,13 +191,27 @@
                 return AuthService.sessionEndingSoon(keychain: keychain, now: now)
             }
             #expect(try probe(daysAhead: 6, stalled: true) != nil)
-            #expect(try probe(daysAhead: 8, stalled: true) == nil, "too far ahead")
+            #expect(try probe(daysAhead: 13.9, stalled: true) != nil)
+            #expect(try probe(daysAhead: 14.1, stalled: true) == nil, "too far ahead")
             #expect(try probe(daysAhead: 6, stalled: false) == nil, "a growing expiry is no end")
             #expect(try probe(daysAhead: -1, stalled: true) == nil, "already over")
             let keychain = InMemoryKeychain()
             try keychain.setString(formatter.string(from: now.addingTimeInterval(6 * 86400)), forKey: KeychainKey.refreshTokenExpiresAt)
             try keychain.setString(formatter.string(from: now.addingTimeInterval(5 * 86400)), forKey: KeychainKey.refreshTokenExpiryStalled)
             #expect(AuthService.sessionEndingSoon(keychain: keychain, now: now) == nil, "the marker belongs to another value")
+        }
+
+        @MainActor
+        @Test("7: the notice is an ask row with a later, and later holds for its day only")
+        func sessionEndingAsk() {
+            let end = Date(timeIntervalSince1970: 1_800_000_000)
+            let ask = SessionEndingNoticeCard.ask(endsAt: end)
+            #expect(ask.actions.count == 2)
+            #expect(TodayAskRoute.laterAction(of: ask)?.labelKey == "daily.action.later")
+            #expect(!SessionEndingNoticeCard.isPutOff(at: 0, now: end))
+            let tapped = end.timeIntervalSinceReferenceDate
+            #expect(SessionEndingNoticeCard.isPutOff(at: tapped, now: end))
+            #expect(!SessionEndingNoticeCard.isPutOff(at: tapped, now: end.addingTimeInterval(86400)))
         }
 
         @Test("7: a growing expiry clears the marker, and the marker goes with the session")

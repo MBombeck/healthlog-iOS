@@ -39,6 +39,7 @@ public extension MedicationsStore {
         extraDose: Bool = false
     ) async -> WriteOutcome {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return .failed(.canceled) }
+        let namesNone = !skipped && !extraDose && scheduledFor == nil && forceSlotInstant == nil
         do {
             let answer = try await repo.logIntakeReturningSlot(
                 medicationId: medicationId,
@@ -48,7 +49,8 @@ public extension MedicationsStore {
                 doseTaken: doseTaken,
                 injectionSite: injectionSite,
                 forceSlotInstant: forceSlotInstant,
-                extraDose: extraDose
+                extraDose: extraDose,
+                plannedSlot: namesNone ? certainSlot(medicationId: medicationId, takenAt: takenAt) : nil
             )
             let written = answer.intake
             try sessionLease.requireCurrent()
@@ -81,7 +83,9 @@ public extension MedicationsStore {
         } catch let err as HLError {
             guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
             error = IntakeWriteRefusal.explained(err)
-            return err.shouldPersistToOutbox ? .queued : .failed(err)
+            guard err.shouldPersistToOutbox else { return .failed(err) }
+            await noteQueuedTake(medicationId: medicationId, sessionLease: sessionLease)
+            return .queued
         } catch let already as MedicationAlreadyTaken {
             // #191: the slot already held a take; nothing was written.
             guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
@@ -104,17 +108,131 @@ public extension MedicationsStore {
 /// nothing else, so an off day never offers "counts for the 08:00 dose".
 extension MedicationsStore {
     /// The open slots of `day` for `medicationId`; `nil` when the ledger
-    /// could not be read (the form then records an extra dose).
-    func daySlots(medicationId: String, day: Date) async -> [IntakeSlotAttribution.DaySlot]? {
+    /// could not be read, which is not the same as a day without doses
+    /// (``IntakeSlotAttribution/DayRead``). The hours before and after the day
+    /// are read too: a dose shortly past midnight is mostly the evening's
+    /// (``IntakeSlotAttribution/inReach(_:of:calendar:)``).
+    func daySlots(
+        medicationId: String, day: Date, offersEarlier: Bool = ServerFeatureKeys.isOpen(.doseHistoryEarlierSlots)
+    ) async -> [IntakeSlotAttribution.DaySlot]? {
         let calendar = MedicationDueRule.calendar(timeZone: profileTimeZone)
-        let start = calendar.startOfDay(for: day)
-        guard let end = calendar.date(byAdding: .day, value: 1, to: start) else { return nil }
+        guard let window = IntakeSlotAttribution.window(for: day, calendar: calendar) else { return nil }
         guard let ledger = try? await repo.doseHistory(
             medicationID: medicationId,
-            from: start,
-            to: end.addingTimeInterval(-1)
+            from: window.lowerBound,
+            to: window.upperBound,
+            earlierSlots: offersEarlier
         ) else { return nil }
-        return IntakeSlotAttribution.openDaySlots(ledger.rows)
+        let medication = medications.first { $0.id == medicationId }
+        let slots = IntakeSlotAttribution.openDaySlots(ledger, addedAt: medication?.createdAt)
+        guard let medication else { return slots }
+        return Self.yieldingAfterTheirTime(slots, before: calendar.startOfDay(for: day), of: medication, timeZone: profileTimeZone)
+    }
+
+    /// The evening before goes first only while its dose can still be taken,
+    /// the rule of the card (``MedicationTapDose``): of 07:00 and 23:00 the
+    /// form meant last evening's at five in the morning, the card today's.
+    nonisolated static func yieldingAfterTheirTime(
+        _ slots: [IntakeSlotAttribution.DaySlot], before today: Date, of medication: Medication, timeZone: TimeZone
+    ) -> [IntakeSlotAttribution.DaySlot] {
+        slots.map { slot in
+            guard slot.instant < today else { return slot }
+            let row = MedicationIntake(
+                id: MedicationIntake.synthesizedPlaceholderID(medicationId: medication.id, scheduledAt: slot.instant),
+                medicationId: medication.id, scheduledAt: slot.instant, status: .pending
+            )
+            let end = MedicationLiveActivityPlan.missedAfter(row, medication: medication, now: slot.instant, timeZone: timeZone)
+            var slot = slot
+            slot.yieldsFrom = min(slot.yieldsFrom ?? end, end)
+            return slot
+        }
+    }
+
+    /// What the form knows of `day`. A medication without dose times has none
+    /// to ask for; every other read gets two seconds, so an entry offline is
+    /// not held up.
+    func dayRead(for medication: Medication, day: Date) async -> IntakeSlotAttribution.DayRead {
+        guard IntakeSlotAttribution.offersSkip(for: medication) else { return .known([]) }
+        return await daySlotsInTime(medicationId: medication.id, day: day).map { .known($0) } ?? .unknown
+    }
+
+    /// ``daySlots(medicationId:day:)``, `nil` past two seconds.
+    private func daySlotsInTime(medicationId: String, day: Date) async -> [IntakeSlotAttribution.DaySlot]? {
+        let read = _Concurrency.Task { @MainActor [weak self] in
+            await self?.daySlots(medicationId: medicationId, day: day)
+        }
+        // Past two seconds the read is cancelled; a cancelled read is `nil`.
+        let deadline = _Concurrency.Task {
+            try? await _Concurrency.Task.sleep(for: .seconds(2))
+            read.cancel()
+        }
+        let slots = await read.value
+        deadline.cancel()
+        return slots
+    }
+}
+
+// MARK: - A take without a connection
+
+extension MedicationsStore {
+    /// The dose a take is for that the form could not name offline, by the
+    /// plan and what this phone knows is done; `nil` in any doubt, and the
+    /// reminder stays. In doubt it is without today's list, for a plan it reads
+    /// only in part, for a day whose doses it does not know, for a take from
+    /// before the medication was added and next to another take that waits for
+    /// its dose.
+    func certainSlot(medicationId: String, takenAt: Date, now: Date = .now) -> Date? {
+        guard hasListOfToday, let listed = medications.first(where: { $0.id == medicationId }),
+              !contract.takesWithoutSlot.contains(where: { $0.medicationId == medicationId && !$0.isExtra }) else { return nil }
+        return Self.certainSlot(
+            of: settlingNextDose(of: [listed], now: now).first ?? listed, takenAt: takenAt, rows: todayIntakes,
+            settled: settledDoses(now: now), timeZone: profileTimeZone, now: now
+        ) { knowsDoses(ofDayAt: $0, now: now) }
+    }
+
+    /// The pure part: `medication` as ``settlingNextDose(of:now:)`` hands it
+    /// out, `rows` today's list, `isKnown` whether the doses of a slot's day
+    /// are known.
+    nonisolated static func certainSlot(
+        of medication: Medication, takenAt: Date, rows: [MedicationIntake], settled: [MedicationSettledDose],
+        timeZone: TimeZone, now: Date, isKnown: (Date) -> Bool
+    ) -> Date? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        guard !medication.asNeeded, medication.schedule.entries.allSatisfy({ $0.unreadRule == nil }),
+              takenAt >= medication.createdAt ?? .distantPast,
+              let window = IntakeSlotAttribution.window(for: takenAt, calendar: calendar) else { return nil }
+        let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: timeZone, now: now)
+        let planned = medication.schedule.entries.flatMap { entry in
+            MedicationRecurrenceEngine.occurrences(in: window, entry: entry, context: context).map(\.at)
+        }.filter { MedicationLiveActivityPlan.isOwed(fire: $0, medication: medication) }
+        let listed = rows.filter {
+            $0.medicationId == medication.id && $0.status != .taken && $0.status != .skipped && window.contains($0.slotAt)
+        }.map(\.slotAt)
+        let open = Set(planned + listed).filter {
+            !MedicationNextDose.isSettled($0, of: medication, by: settled, timeZone: timeZone, now: now)
+        }.sorted().map { instant in
+            let clock = calendar.dateComponents([.hour, .minute], from: instant)
+            return IntakeSlotAttribution.DaySlot(instant: instant, time: TimeOfDay(hour: clock.hour ?? 0, minute: clock.minute ?? 0))
+        }
+        let slots = IntakeSlotAttribution.inReach(open, of: takenAt, calendar: calendar)
+        guard slots.allSatisfy({ isKnown($0.instant) }) else { return nil }
+        return IntakeSlotAttribution.certainSlot(takenAt: takenAt, openSlots: yieldingAfterTheirTime(
+            slots, before: calendar.startOfDay(for: takenAt), of: medication, timeZone: timeZone
+        ))
+    }
+
+    /// The take waits. A dose it stands for was announced with the write
+    /// (``OwnDoseWrite``); one without a dose still moves a rolling plan on,
+    /// and its reminders and alarms with it.
+    private func noteQueuedTake(medicationId: String, sessionLease: AuthenticatedSessionLease) async {
+        await readWaitingDoses(sessionLease: sessionLease)
+        guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        onIntakesDidChange?()
+        let isRolling = medications.first { $0.id == medicationId }?.schedule.entries.contains {
+            if case .rolling = $0.cadence { true } else { false }
+        } ?? false
+        if isRolling { reconcileSpeziSchedulerIfAvailable() }
     }
 }
 
@@ -140,7 +258,8 @@ extension MedicationsStore {
     /// The slot a write answered with (`scheduledFor` of the row, the
     /// canonical slot instant), noted before the window read confirms it.
     func noteResolvedSlot(medicationId: String, slotAt: Date) {
-        let slot = MedicationReminderCompletion.ResolvedSlot(medicationId: medicationId, scheduledAt: slotAt)
+        let slot = MedicationReminderCompletion.ResolvedSlot(medicationId: medicationId, scheduledAt: slotAt, notedAt: .now)
+        beyondToday.notedAt[slot] = slot.notedAt
         guard !beyondToday.slots.contains(slot) else { return }
         beyondToday.slots.append(slot)
         onIntakesDidChange?()
@@ -194,10 +313,8 @@ extension MedicationsStore {
             let fresh = Self.resolvedSlots(inLedger: ledger.rows, medicationId: medicationId)
             let others = beyondToday.slots.filter { $0.medicationId != medicationId }
             let next = others + fresh
-            if Set(next) != Set(beyondToday.slots) {
-                beyondToday.slots = next
-                changed = true
-            }
+            if Set(next) != Set(beyondToday.slots) { changed = true }
+            beyondToday.slots = next
         }
         if changed { onIntakesDidChange?() }
     }
@@ -230,18 +347,19 @@ extension MedicationsStore {
         guard authenticatedEffectIsCurrent(sessionLease) else { return .keptKnown }
         let read = Set(medicationIDs)
         let fresh = medicationIDs.flatMap { medicationId in
-            window.resolvedSlots(of: medicationId).map {
-                MedicationReminderCompletion.ResolvedSlot(medicationId: medicationId, scheduledAt: $0)
+            window.medications.filter { $0.medicationId == medicationId }.flatMap(\.slots).filter(\.isResolved).map {
+                MedicationReminderCompletion.ResolvedSlot(
+                    medicationId: medicationId, scheduledAt: $0.slotInstant, wasTaken: $0.state.lowercased() == "taken"
+                )
             }
         }
         for medicationId in medicationIDs {
             beyondToday.readAt[medicationId] = now
         }
         let next = beyondToday.slots.filter { !read.contains($0.medicationId) } + fresh
-        if Set(next) != Set(beyondToday.slots) {
-            beyondToday.slots = next
-            onIntakesDidChange?()
-        }
+        let changed = Set(next) != Set(beyondToday.slots)
+        beyondToday.slots = next
+        if changed { onIntakesDidChange?() }
         return .applied
     }
 
@@ -253,17 +371,8 @@ extension MedicationsStore {
     func adHocDaySlots(for medication: Medication, now: Date = .now) async -> [IntakeSlotAttribution.DaySlot]? {
         guard !medication.asNeeded,
               medication.schedule.entries.contains(where: { $0.cadence != .asNeeded }) else { return nil }
-        let medicationId = medication.id
-        let read = _Concurrency.Task { @MainActor [weak self] in
-            await self?.daySlots(medicationId: medicationId, day: now)
+        return await daySlotsInTime(medicationId: medication.id, day: now).map {
+            IntakeSlotAttribution.inReach($0, of: now, calendar: MedicationDueRule.calendar(timeZone: profileTimeZone))
         }
-        // Past two seconds the read is cancelled; a cancelled read is `nil`.
-        let deadline = _Concurrency.Task {
-            try? await _Concurrency.Task.sleep(for: .seconds(2))
-            read.cancel()
-        }
-        let slots = await read.value
-        deadline.cancel()
-        return slots
     }
 }

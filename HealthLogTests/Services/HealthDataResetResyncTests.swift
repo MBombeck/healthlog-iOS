@@ -96,6 +96,73 @@
             #expect(await cursors.splitState(for: key)?.historyEnd == fresh.historyEnd, "the new walk starts at its own liveStart")
         }
 
+        @Test("every importer that keeps a note forgets it once per reset, for this account only")
+        func everyImporterForgets() throws {
+            let defaults = try #require(UserDefaults(suiteName: "test.data.reset.\(UUID().uuidString)"))
+            let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .deletingLastPathComponent().appendingPathComponent("HealthLog")
+            var source = ""
+            let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+            for case let url as URL in files where url.pathExtension == "swift" {
+                source += try String(contentsOf: url, encoding: .utf8).filter { !$0.isWhitespace }
+            }
+            let importers = HealthSyncCapability.allCases.filter { $0.afterDataReset == .nextPass }
+            #expect(importers.count == 10)
+            for importer in importers {
+                #expect(source.contains("HealthDataResetResync.owed(by:.\(importer.rawValue),"), "\(importer) never asks")
+                #expect(HealthDataResetResync.owed(by: importer, ownerID: "a", defaults: defaults) == nil, "nothing was reset")
+            }
+            HealthDataResetResync.arm(ownerID: "a", defaults: defaults)
+            for importer in importers {
+                let owed = try #require(HealthDataResetResync.owed(by: importer, ownerID: "a", defaults: defaults))
+                let part = try #require(HealthDataResetResync.owed(by: importer, part: "x", ownerID: "a", defaults: defaults))
+                owed.settle()
+                #expect(HealthDataResetResync.owed(by: importer, ownerID: "a", defaults: defaults) == nil)
+                #expect(HealthDataResetResync.owed(by: importer, part: "x", ownerID: "a", defaults: defaults)?.id == part.id)
+                #expect(HealthDataResetResync.owed(by: importer, ownerID: "b", defaults: defaults) == nil)
+            }
+            HealthDataResetResync.arm(ownerID: "a", defaults: defaults)
+            #expect(importers.allSatisfy { HealthDataResetResync.owed(by: $0, ownerID: "a", defaults: defaults) != nil })
+        }
+
+        @Test("labs, meals and doses read from the beginning")
+        func storesStartOver() throws {
+            let suite = "test.data.reset.\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let lease = try CollectorFixture.makeLease(registry: registry)
+            let owner = lease.ownerID
+
+            let labs = ClinicalLabRecordCursorStore(defaults: defaults)
+            var lab = ClinicalLabRecordCursor()
+            lab.anchor = Data([1])
+            labs.save(lab, owner: owner)
+            let meals = NutritionMealCursorStore(defaults: defaults)
+            var meal = NutritionMealCursor()
+            meal.since = SplitFixture.now
+            meals.save(meal, owner: owner)
+            labs.startOverAfterDataReset(owner: owner)
+            #expect(!meals.startOverAfterDataReset(owner: owner))
+            #expect(labs.load(owner: owner).anchor != nil, "nothing was reset")
+
+            HealthDataResetResync.arm(ownerID: owner, defaults: defaults)
+            labs.startOverAfterDataReset(owner: owner)
+            #expect(labs.load(owner: owner).anchor == nil)
+            #expect(meals.startOverAfterDataReset(owner: owner))
+            #expect(meals.load(owner: owner).since == nil)
+            labs.save(lab, owner: owner)
+            labs.startOverAfterDataReset(owner: owner)
+            #expect(labs.load(owner: owner).anchor != nil, "once")
+
+            let key = try #require(AppleHealthDoseLedger.key(for: lease.owner))
+            let doses = AppleHealthDoseLedger(storage: CollectorCursorBacking().storage, key: key, clock: { SplitFixture.now })
+            try doses.commit(observed: ["d": SplitFixture.now], accountedFor: ["d"], knownConcepts: ["c"], requiring: lease)
+            #expect(doses.readStart() != nil && !doses.settledIdentities().isEmpty)
+            try doses.startOver(requiring: lease)
+            #expect(doses.readStart() == nil && doses.settledIdentities().isEmpty && doses.knownConcepts() == nil)
+            #expect(try !doses.seedFromDateCursorIfNeeded(.now, requiring: lease), "the old watermark is not folded in again")
+        }
+
         @Test("a second reset arms again, and another account is not touched")
         func eachResetArmsOnceMore() throws {
             let defaults = try #require(UserDefaults(suiteName: "test.data.reset.\(UUID().uuidString)"))

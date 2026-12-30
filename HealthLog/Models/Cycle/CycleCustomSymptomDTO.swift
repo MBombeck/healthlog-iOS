@@ -19,30 +19,36 @@ public struct CycleCustomSymptomDTO: Codable, Sendable, Equatable, Identifiable,
     /// Cycle custom icons are server-controlled. Keep their rendering local to
     /// this feature and degrade unknown values to a stable, visible SF Symbol.
     public var safeSystemImage: String {
-        switch icon ?? "" {
-        case "Activity": "figure.run"
-        case "Heart": "heart"
-        case "HeartPulse": "waveform.path.ecg"
-        case "Brain": "brain.head.profile"
-        case "Zap": "bolt"
-        case "Flame": "flame"
-        case "Snowflake": "snowflake"
-        case "Droplet": "drop"
-        case "CircleDot": "circle.circle"
-        case "BatteryLow": "battery.25percent"
-        case "MoonStar": "moon.stars"
-        case "PersonStanding": "figure.stand"
-        case "Drama": "theatermasks"
-        case "Frown": "face.dashed"
-        case "Cookie": "birthday.cake"
-        case "Soup": "takeoutbag.and.cup.and.straw"
-        case "Pill": "pill"
-        case "Thermometer": "thermometer.medium"
-        case "Stethoscope": "stethoscope"
-        case "Tag": "tag"
-        default: "tag"
-        }
+        Self.systemImage(forIcon: icon)
     }
+
+    /// Shared with the illness symptoms, which draw from the same icon list.
+    public static func systemImage(forIcon icon: String?) -> String {
+        icon.flatMap { systemImages[$0] } ?? "tag"
+    }
+
+    private static let systemImages: [String: String] = [
+        "Activity": "figure.run",
+        "Heart": "heart",
+        "HeartPulse": "waveform.path.ecg",
+        "Brain": "brain.head.profile",
+        "Zap": "bolt",
+        "Flame": "flame",
+        "Snowflake": "snowflake",
+        "Droplet": "drop",
+        "CircleDot": "circle.circle",
+        "BatteryLow": "battery.25percent",
+        "MoonStar": "moon.stars",
+        "PersonStanding": "figure.stand",
+        "Drama": "theatermasks",
+        "Frown": "face.dashed",
+        "Cookie": "birthday.cake",
+        "Soup": "takeoutbag.and.cup.and.straw",
+        "Pill": "pill",
+        "Thermometer": "thermometer.medium",
+        "Stethoscope": "stethoscope",
+        "Tag": "tag"
+    ]
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)

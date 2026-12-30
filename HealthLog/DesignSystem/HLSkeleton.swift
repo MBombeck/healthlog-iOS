@@ -105,8 +105,10 @@ private struct SkeletonShimmer: View {
                         startPoint: .leading,
                         endPoint: .trailing
                     )
-                    .mask(overlayBaseShape)
+                    // Moved first, then masked: the band stays inside the
+                    // shape instead of running across the card.
                     .offset(x: phase * 200)
+                    .mask(overlayBaseShape)
                 }
             }
             .onAppear {

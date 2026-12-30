@@ -222,6 +222,39 @@ struct AchievementMedallionButton: View {
 
 // MARK: - Previews
 
+/// The medallions on the app's one grid: three across on every phone, up to
+/// five in reading width, so a medallion keeps the room it has on the phone;
+/// two from the first accessibility size on, one from AX3 on. A short last
+/// row stays leading: one column fewer would make the phone's page taller for
+/// a single medallion.
+struct AchievementGrid<Content: View>: View {
+    /// The narrowest a medallion with its two-line name gets: three across
+    /// down to a 360 pt window.
+    static var minimumWidth: CGFloat {
+        98
+    }
+
+    /// The most medallions in one row.
+    static var maximumColumns: Int {
+        5
+    }
+
+    @ViewBuilder let content: Content
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    static func layout(at size: DynamicTypeSize) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(
+            minimumTileWidth: minimumWidth,
+            maximumColumns: HLAdaptiveGrid.maximumColumns(maximumColumns, at: size)
+        )
+    }
+
+    var body: some View {
+        let layout = Self.layout(at: dynamicTypeSize)
+        layout { content }
+    }
+}
+
 #Preview("Earned — Trophy") {
     AchievementMedallion(
         achievement: Achievement(
@@ -378,13 +411,8 @@ struct AchievementMedallionButton: View {
             points: 50
         )
     ]
-    let columns = [
-        GridItem(.flexible(), spacing: HLSpace.md),
-        GridItem(.flexible(), spacing: HLSpace.md),
-        GridItem(.flexible(), spacing: HLSpace.md)
-    ]
     return ScrollView {
-        LazyVGrid(columns: columns, spacing: HLSpace.lg) {
+        AchievementGrid {
             ForEach(achievements) { a in
                 AchievementMedallion(achievement: a)
             }

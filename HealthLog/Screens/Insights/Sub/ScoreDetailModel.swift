@@ -290,7 +290,10 @@ extension ScoreDetailModel {
         }
         model.ring = Ring(.derived(dto, contract: contract))
         model.course = ScoreCourse(dto)
-        model.rows = contributors.prefix(6).map { row(for: $0, canOpenMood: canOpenMood) }
+        model.rows = contributors.map { row(for: $0, canOpenMood: canOpenMood) }
+        if !model.rows.isEmpty, let rest = WellnessScorePresentation.unnamedShare(dto) {
+            model.rows.append(restRow(share: rest))
+        }
         if model.rows.isEmpty {
             model.breakdownNote = breakdownNote(for: dto, source: source)
             model.footnotes = [provenanceLine(for: dto, source: source)]
@@ -304,6 +307,11 @@ extension ScoreDetailModel {
         canOpenMood: Bool
     ) -> Row {
         let weight = Int((contributor.weight * 100).rounded())
+        // A scored part without a share only takes points off; "0 %" would
+        // read as if it did nothing.
+        let share = contributor.weight == 0 && contributor.value != nil
+            ? String(localized: "insights.score.onlyLowers")
+            : String(localized: "Weight · \(HLNumberFormat.percent(weight))")
         let target: Target? = if contributor.key == "mood" {
             canOpenMood ? .mood : nil
         } else {
@@ -312,10 +320,22 @@ extension ScoreDetailModel {
         return Row(
             id: contributor.key,
             label: contributor.label,
-            detail: contributor.gapReason ?? String(localized: "Weight · \(HLNumberFormat.percent(weight))"),
+            detail: contributor.gapReason ?? share,
             valueText: contributor.value == nil ? nil : contributor.valueText,
             fraction: contributor.fraction,
             target: target
+        )
+    }
+
+    /// The share no row above accounts for, so the shares add up.
+    nonisolated static func restRow(share: Double) -> Row {
+        Row(
+            id: "rest",
+            label: String(localized: "insights.score.rest"),
+            detail: String(localized: "Weight · \(HLNumberFormat.percent(Int((share * 100).rounded())))"),
+            valueText: nil,
+            fraction: nil,
+            target: nil
         )
     }
 

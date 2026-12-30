@@ -87,7 +87,9 @@ struct VisitsTests {
         let next = try #require(list.upcoming.first)
         #expect(next.status == "PLANNED")
         #expect(next.kind == "SPECIALIST")
-        #expect(next.practitioner == Visit.Practitioner(name: "Dr. Weber", specialty: "Dermatologie", practice: "Hautpraxis am Markt"))
+        #expect(next.practitioner == Visit.Practitioner(
+            id: "p1", name: "Dr. Weber", specialty: "Dermatologie", practice: "Hautpraxis am Markt"
+        ))
         #expect(next.reason == "Fragen:\n- Muttermal Schulter\n- Creme täglich?")
         #expect(next.outcome == nil)
         #expect(next.occurredAt == Self.date("2026-12-21T08:30:00.000Z"))

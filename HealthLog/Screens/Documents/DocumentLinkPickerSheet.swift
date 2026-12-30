@@ -66,7 +66,7 @@ struct DocumentLinkPickerSheet: View {
                         .foregroundStyle(HLAccent.userBrandTint)
                 }
             } leading: {
-                HLRowGlyph(symbol: DocumentKindMeta.icon(document.kind))
+                DocumentRowSymbol(document: document)
             }
         }
         .accessibilityAddTraits(isLinked ? [.isSelected] : [])

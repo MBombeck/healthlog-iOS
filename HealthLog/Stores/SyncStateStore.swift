@@ -218,6 +218,10 @@ public final class SyncStateStore {
         SyncSlotGlyph.resolve(indicator: indicatorGlyph, attention: attention(now: now))
     }
 
+    /// Entries that are not on the server and that nothing sends by itself,
+    /// for the notice on Home and the page behind it (``UnsentEntriesScreen``).
+    public private(set) var unsentEntries: [UnsentEntry] = []
+
     /// How long the drain confirmation stays up. Injectable for tests.
     private let drainConfirmationHold: Duration
 
@@ -275,7 +279,9 @@ public final class SyncStateStore {
         outboxObservationTask = Task { [weak self] in
             for await ops in await outbox.changes {
                 let waiting = await outbox.waitingCount(in: ops)
+                let unsent = await outbox.unsentEntries()
                 guard let self else { return }
+                if unsentEntries != unsent { unsentEntries = unsent }
                 noteOutboxPending(waiting)
             }
         }
@@ -481,6 +487,7 @@ public final class SyncStateStore {
         failedDropCount = 0
         showsFailedDrop = false
         discardedWrites = []
+        unsentEntries = []
         // Drop the phase machine too; the generation bump
         // neutralizes any still-in-flight handshake or pending decay.
         handshakeGeneration &+= 1

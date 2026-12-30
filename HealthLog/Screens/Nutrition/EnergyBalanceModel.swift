@@ -51,11 +51,17 @@ final class EnergyBalanceModel {
 /// The page's wording, pure so tests can pin it. Every number is the
 /// server's; nothing is recomputed here.
 enum EnergyBalanceFormat {
+    static let unit = "kcal"
+
+    static func signedNumber(_ value: Double) -> String {
+        HLValueFormat.signedNumber(value, fractionDigits: 0 ... 0)
+    }
+
     /// A balance with its sign: "+120 kcal", "-340 kcal". Never coloured as
     /// good or bad: a deficit is a goal for one person and a warning for
     /// another.
     static func signedKcal(_ value: Double) -> String {
-        "\(HLValueFormat.signedNumber(value, fractionDigits: 0 ... 0)) kcal"
+        "\(signedNumber(value)) \(unit)"
     }
 
     static func kcal(_ value: Double) -> String {
@@ -117,11 +123,8 @@ enum EnergyBalanceFormat {
     }
 
     /// The day in the user's date format; today and yesterday by name.
-    static func dayTitle(_ day: EnergyBalanceDTO.Day, now: Date = .now, calendar: Calendar = .current) -> String {
-        let parts = day.day.split(separator: "-").compactMap { Int($0) }
-        if parts.count == 3,
-           let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
-        {
+    static func dayTitle(_ day: EnergyBalanceDTO.Day, now: Date = .now, calendar: Calendar = .person) -> String {
+        if let date = CalendarDate.localDay(day.day, calendar: calendar) {
             if calendar.isDate(date, inSameDayAs: now) { return String(localized: "Today") }
             if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
                calendar.isDate(date, inSameDayAs: yesterday) { return String(localized: "Yesterday") }

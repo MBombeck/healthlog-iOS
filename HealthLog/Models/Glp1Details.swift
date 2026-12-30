@@ -107,6 +107,13 @@ public struct PaginatedIntakeEvent: Codable, Sendable, Hashable, Identifiable {
     /// v1.42.2 — recorded by the server (`autoMarkTaken`), not the person.
     /// `nil` from an older server.
     public let autoRecorded: Bool?
+    /// The version and the write key of the row, for an undo that names both.
+    public let syncVersion: Int?
+    public let idempotencyKey: String?
+    /// The amount of this take where it differs from the configured dose.
+    public let doseTaken: String?
+    /// When the server last changed the row.
+    public let updatedAt: Date?
 
     public init(
         id: String,
@@ -114,7 +121,11 @@ public struct PaginatedIntakeEvent: Codable, Sendable, Hashable, Identifiable {
         skipped: Bool,
         scheduledFor: Date,
         injectionSite: String? = nil,
-        autoRecorded: Bool? = nil
+        autoRecorded: Bool? = nil,
+        syncVersion: Int? = nil,
+        idempotencyKey: String? = nil,
+        doseTaken: String? = nil,
+        updatedAt: Date? = nil
     ) {
         self.id = id
         self.takenAt = takenAt
@@ -122,6 +133,10 @@ public struct PaginatedIntakeEvent: Codable, Sendable, Hashable, Identifiable {
         self.scheduledFor = scheduledFor
         self.injectionSite = injectionSite
         self.autoRecorded = autoRecorded
+        self.syncVersion = syncVersion
+        self.idempotencyKey = idempotencyKey
+        self.doseTaken = doseTaken
+        self.updatedAt = updatedAt
     }
 }
 

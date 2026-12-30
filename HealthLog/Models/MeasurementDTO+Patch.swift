@@ -159,7 +159,12 @@ enum GlucoseContextEdit {
 /// reconciliation when HK deletes propagate from the system Health app.
 public struct ExternalIDBatch: Codable, Sendable {
     public let externalIds: [String]
-    public init(externalIds: [String]) {
+    /// When the read that found the `stats:` rows empty was made (server
+    /// 1.51.0). The body is strict: only where the server lists
+    /// ``StatsDeletionComputedAt/capability``, omitted otherwise.
+    public let computedAt: Date?
+    public init(externalIds: [String], computedAt: Date? = nil) {
         self.externalIds = externalIds
+        self.computedAt = computedAt
     }
 }

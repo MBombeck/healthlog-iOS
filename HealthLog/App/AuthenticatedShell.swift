@@ -76,6 +76,7 @@ struct AuthenticatedShell: View {
     /// Z6 — the page sheets that hold the layout, and the class last built.
     @State var sheetPresence = HLSheetPresence()
     @State var builtSizeClass: UserInterfaceSizeClass?
+    @State var pageMemory = ShellPageMemory()
 
     // Non-private: read by the same-module shell extensions (+Capture / +AIConsent).
     @Environment(\.appContainer) var container
@@ -257,9 +258,8 @@ struct AuthenticatedShell: View {
         // account). The router bumps a counter rather than silently dropping the
         // tap; we surface a calm, non-destructive alert. Counter edge (not `Bool`)
         // so back-to-back taps re-present even before the previous edge is handled.
-        .onChange(of: router.inviteWhileSignedInNoticeCount) { oldValue, newValue in
-            guard newValue > oldValue else { return }
-            showInviteWhileSignedInNotice = true
+        .onChange(of: router.edge(router.inviteWhileSignedInNoticeCount), initial: true) {
+            if router.consumeInviteNotice() { showInviteWhileSignedInNotice = true }
         }
         .alert(
             Text("invite.signedIn.notice.title"),
@@ -402,7 +402,12 @@ struct AuthenticatedShell: View {
                     routeMissing: container?.vaccinationsStore.isRouteMissing == true
                 )
             ),
-            medicationsTab: container?.moduleGate.isEnabled(.medications) != false
+            medicationsTab: container?.moduleGate.isEnabled(.medications) != false,
+            search: RecordSearchAvailability.isAvailable(
+                serverVersion: serverVersion,
+                active: container?.authStore.activeSharedRecord,
+                isRefused: container?.recordSearchStore.isRefused == true
+            )
         )
     }
 
@@ -452,7 +457,7 @@ struct AuthenticatedShell: View {
                 // container (tab strip + Übersicht/metric switch). `Übersicht`
                 // renders the existing `InsightsScreen` body verbatim; metric
                 // pills open `ChartDetailScreen` (interim destination, W2 swaps).
-                InsightsContainerScreen()
+                InsightsContainerScreen(pager: pageMemory.insightsPager)
                     .hlDemoBanner()
             }
 
@@ -568,13 +573,15 @@ struct AuthenticatedShell: View {
             // Each edge, and the shell's first appearance (Z1: the app lock
             // takes the shell off screen in the same foreground that bumped
             // the counter), picks them up through `deliverShellRequests()`,
-            // which hands each request out once.
-            .onChange(of: router.moodQuickEntryRequestCount) { deliverShellRequests() }
-            .onChange(of: router.medicationQuickIntakeRequestCount) { deliverShellRequests() }
-            .onChange(of: router.measurePrefillRequestCount) { deliverShellRequests() }
+            // which hands each request out once and none while the lock is
+            // undecided.
+            .onChange(of: router.shellRequestEdge) { deliverShellRequests() }
             .onAppear { deliverShellRequests() }
             .onChange(of: router.selectedTab) { oldValue, newValue in
                 if newValue == .measure {
+                    // A capture link that came before the lock decided: the
+                    // tab waits, `deliverShellRequests()` opens the picker.
+                    guard !router.holdsRequests else { return }
                     // Bump the Pow trigger BEFORE we present the
                     // sheet so the medium-impact haptic + scale-jump fire on
                     // the tap, not on the sheet's settle frame. Same trigger
@@ -589,7 +596,6 @@ struct AuthenticatedShell: View {
                     lastDestinationTab = newValue
                 }
             }
-            .onChange(of: router.captureRequestCount) { deliverShellRequests() }
     }
 }
 

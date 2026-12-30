@@ -23,8 +23,7 @@ struct GlucoseLatestUnitTests {
         let store = try ChartDetailStore(
             kind: kind,
             measurementsRepo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-            insightsRepo: MetricInsightsRepository(api: api),
-            resolveLocale: { "de" }
+            insightsRepo: MetricInsightsRepository(api: api)
         )
         let points = [5.2, 5.6].enumerated().map { index, value in
             SeriesPoint(id: "p\(index)", at: at.addingTimeInterval(Double(index - 2) * 86400), value: value, secondary: nil)

@@ -67,8 +67,8 @@ struct MoodProvider: TimelineProvider {
     /// The snapshot's mood with the last face tap laid over it (M12): the
     /// app writes the snapshot, the tap only leaves a marker.
     func entry(now: Date) -> MoodEntryTimeline {
-        let snapshot = store.read() ?? .placeholder
-        let applied = outcomes.applied(to: snapshot.recentMood, snapshotGeneratedAt: snapshot.generatedAt, now: now)
+        let snapshot = store.readForDisplay() ?? .placeholder
+        let applied = outcomes.applied(to: snapshot.recentMood, snapshotGeneratedAt: snapshot.moodAsOf, now: now)
         return MoodEntryTimeline(
             date: now,
             recentMood: applied.recentMood,
@@ -90,7 +90,7 @@ struct MoodProvider: TimelineProvider {
         let current = entry(now: now)
         // Reload at next local midnight so "logged today" flips back to the
         // quick-log prompt for the new day even if the app never opens.
-        let nextMidnight = Calendar.current.nextDate(
+        let nextMidnight = Calendar.person.nextDate(
             after: now,
             matching: DateComponents(hour: 0, minute: 0),
             matchingPolicy: .nextTime
@@ -105,12 +105,20 @@ enum MoodGlyph {
     /// SF Symbol face for a 1…5 mood score. Monochrome — the symbol renders
     /// in the widget's foreground tint, never a color emoji.
     static func symbol(for score: Int) -> String {
+        WidgetValueChoice.moodSymbol(score)
+    }
+
+    /// Localized level name, from the WIDGET's own catalog. H3: it used the
+    /// app's intent-enum keys ("Lousy" … "Great"), which the widget target
+    /// does not bundle, so every language showed the English word. The words
+    /// are the app's (`MoodCopy.scoreLabel`, `MoodWordsTests`).
+    static func name(for score: Int) -> String {
         switch max(1, min(5, score)) {
-        case 1: "face.dashed"
-        case 2: "cloud.rain"
-        case 3: "minus.circle"
-        case 4: "face.smiling"
-        default: "face.smiling.inverse"
+        case 1: String(localized: "widget.mood.level.1")
+        case 2: String(localized: "widget.mood.level.2")
+        case 3: String(localized: "widget.mood.level.3")
+        case 4: String(localized: "widget.mood.level.4")
+        default: String(localized: "widget.mood.level.5")
         }
     }
 }
@@ -307,18 +315,8 @@ private struct MoodWidgetView: View {
 
     // MARK: Copy helpers
 
-    /// Localized level name, from the WIDGET's own catalog. H3: it used the
-    /// app's intent-enum keys ("Lousy" … "Great"), which the widget target
-    /// does not bundle, so every language showed the English word. The words
-    /// are the web's (`mood.level*`).
     private func moodLevelName(_ score: Int) -> String {
-        switch max(1, min(5, score)) {
-        case 1: String(localized: "widget.mood.level.1")
-        case 2: String(localized: "widget.mood.level.2")
-        case 3: String(localized: "widget.mood.level.3")
-        case 4: String(localized: "widget.mood.level.4")
-        default: String(localized: "widget.mood.level.5")
-        }
+        MoodGlyph.name(for: score)
     }
 
     private func faceA11yLabel(_ score: Int) -> String {
@@ -326,7 +324,7 @@ private struct MoodWidgetView: View {
     }
 
     private func loggedLine(_ date: Date) -> String {
-        let time = date.formatted(date: .omitted, time: .shortened)
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: .person))
         return String(format: String(localized: "widget.mood.logged_at"), time)
     }
 }

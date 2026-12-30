@@ -23,6 +23,11 @@ struct InsightsCorrelationsDiscoveryBlock: View {
     /// The discovered pairs to render, ordered strongest-first (sourced from
     /// `CorrelationsDiscoveryStore.presentable`). Empty → the block hides.
     let pairs: [DiscoveredCorrelation]
+    /// The pairs whose two sides have a name; the others have no row.
+    private var named: [DiscoveredCorrelation] {
+        pairs.filter(Self.isNameable)
+    }
+
     /// Behaviour × outcome pairs the server assessed (the honest footer). Only
     /// rendered when at least one pair surfaced.
     let pairsTested: Int
@@ -67,11 +72,11 @@ struct InsightsCorrelationsDiscoveryBlock: View {
     @State private var isExpanded = Self.isInitiallyExpanded
 
     var body: some View {
-        if pairs.isEmpty, dismissedPairs.isEmpty, loadFailed {
+        if named.isEmpty, dismissedPairs.isEmpty, loadFailed {
             // N10: a failed read is said, with a retry, like the web.
             HLErrorState("insights.correlations.loadFailed", optionalRetry: onRetry)
                 .accessibilityIdentifier("insights.correlations.discovery.loadFailed")
-        } else if !pairs.isEmpty || !dismissedPairs.isEmpty {
+        } else if !named.isEmpty || !dismissedPairs.isEmpty {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 // The app's unfolding row: its chevron turns in the tone of
                 // every other row's indicator.
@@ -93,14 +98,14 @@ struct InsightsCorrelationsDiscoveryBlock: View {
                         // The reading instruction once, at the top,
                         // instead of a footer plus a second "Quellen" under the
                         // last card (each card carries its own citation).
-                        if !pairs.isEmpty {
+                        if !named.isEmpty {
                             Text(Self.footer(pairsTested: pairsTested))
                                 .hlText(.footnote)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .accessibilityIdentifier("insights.correlations.discovery.footer")
                         }
                         VStack(spacing: HLSpace.sm) {
-                            ForEach(pairs) { pair in
+                            ForEach(named) { pair in
                                 card(for: pair)
                             }
                         }

@@ -26,6 +26,9 @@ struct TodayAsksCard: View {
     let asks: [DailyAsk]
     /// The asks whose action is under way: their buttons wait.
     var pendingKeys: Set<String> = []
+    /// What the card is for VoiceOver: today's asks, or a notice in the same
+    /// form.
+    var group: TodayAsksGroup = .asks
     let onAction: (DailyAsk, DailyPriorityItem.Action) -> Void
 
     @State private var width: CGFloat = 0
@@ -42,7 +45,7 @@ struct TodayAsksCard: View {
             let form = TodayAsksLayout.form(
                 rowWidth: width - HLLayout.cardInset * 2,
                 widestMeta: widestMeta,
-                pairWidth: HLCompactActionPair.pairWidth(buttonWidth: buttonWidth),
+                pairWidth: TodayAsksLayout.buttonsWidth(asks, buttonWidth: buttonWidth),
                 isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
             )
             HLCard {
@@ -70,8 +73,37 @@ struct TodayAsksCard: View {
             // they only fade.
             .animation(reduceMotion ? .easeOut(duration: 0.2) : .smooth(duration: 0.3), value: ids)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(Text("daily.morning.toDo"))
-            .accessibilityIdentifier("dashboard.asks")
+            .modifier(TodayAsksGroupName(group: group))
+        }
+    }
+}
+
+/// The two things that stand in the ask card's form. Only today's asks are
+/// announced as "To do today"; a notice speaks with its own title.
+enum TodayAsksGroup: Equatable {
+    case asks
+    case notice
+
+    /// The name of the group, `nil` where the row's title says it all.
+    var name: LocalizedStringKey? {
+        self == .asks ? "daily.morning.toDo" : nil
+    }
+
+    var identifier: String {
+        self == .asks ? "dashboard.asks" : "dashboard.notice"
+    }
+}
+
+private struct TodayAsksGroupName: ViewModifier {
+    let group: TodayAsksGroup
+
+    func body(content: Content) -> some View {
+        if let name = group.name {
+            content
+                .accessibilityLabel(Text(name))
+                .accessibilityIdentifier(group.identifier)
+        } else {
+            content.accessibilityIdentifier(group.identifier)
         }
     }
 }
@@ -100,6 +132,12 @@ enum TodayAsksLayout {
         guard rowWidth > 0 else { return .oneLine }
         let room = HLAskRowBudget.textRoom(rowWidth: rowWidth, pairWidth: pairWidth)
         return ceil(widestMeta) <= room ? .oneLine : .stacked
+    }
+
+    /// The room the buttons take at the end of every row: the pair, or one
+    /// button where no ask of the card has a second.
+    static func buttonsWidth(_ asks: [DailyAsk], buttonWidth: CGFloat) -> CGFloat {
+        HLCompactActionPair.pairWidth(buttonWidth: buttonWidth, hasSecondary: asks.contains { $0.secondaryAction != nil })
     }
 
     /// Room between two asks. There are no dividers; stacked rows are
@@ -134,6 +172,22 @@ enum TodayAsksPresentation {
     /// The short verb on a button (`daily.action.*`, worded as on the web).
     static func label(_ action: DailyPriorityItem.Action) -> String {
         TodayHeroCopy.actionLabel(action.labelKey)
+    }
+
+    /// The label of one of a row's actions. The offer of a blood pressure
+    /// week is a consent and answers "Yes" and "No", whatever key the server
+    /// words it with (#308).
+    static func label(_ action: DailyPriorityItem.Action, of ask: DailyAsk) -> String {
+        guard ask.kindToken == .bloodPressureWeekOffer else { return label(action) }
+        return action == ask.primaryAction
+            ? String(localized: "admin.pushRelay.question.yes")
+            : String(localized: "admin.pushRelay.question.no")
+    }
+
+    /// The sign under a swiped row: a clock where it comes back later, else
+    /// the one of putting a card away.
+    static func swipeSymbol(_ action: DailyPriorityItem.Action) -> String {
+        action.labelKey == "daily.action.later" ? "clock" : HLSwipeToDismiss.symbol
     }
 
     /// The line under the title: the state in a few words, worded on the
@@ -212,19 +266,20 @@ struct TodayAskRow: View {
         .contentShape(Rectangle())
         // A swipe does what "Later" does, for every row that has one. A
         // consent has none: it is answered, never put off.
-        .hlSwipeToDismiss(
-            isEnabled: laterAction != nil && !isPending,
-            title: "daily.action.later",
-            systemImage: "clock"
-        ) {
-            if let laterAction { onAction(laterAction) }
-        }
+        .hlSwipeActions(isEnabled: !isPending, leading: laterSwipe, trailing: laterSwipe)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("dashboard.asks.row.\(ask.kind)")
     }
 
-    private var laterAction: DailyPriorityItem.Action? {
-        TodayAskRoute.laterAction(of: ask)
+    /// The swipe carries the word of the button it stands for ("Later", or
+    /// "Not now" where the row does not come back).
+    private var laterSwipe: HLSwipeAction? {
+        TodayAskRoute.laterAction(of: ask).map { action in
+            HLSwipeAction(
+                Text(verbatim: TodayAsksPresentation.label(action)),
+                systemImage: TodayAsksPresentation.swipeSymbol(action)
+            ) { onAction(action) }
+        }
     }
 
     /// The title over the state line. On one line each beside the buttons:
@@ -260,7 +315,11 @@ struct TodayAskRow: View {
                 // warning colour, as on the web (#203, 28 Nov 2026).
                 .foregroundStyle(TodayAsksPresentation.metaStyle(ask))
                 .lineLimit(oneLine ? 1 : nil)
-                .fixedSize(horizontal: oneLine, vertical: true)
+                // Never at its own width: a long line on one line would push
+                // the card past the page, the card would measure that width
+                // and never learn that the line does not fit. The form
+                // decides whether it does (``TodayAskMetaProbe``).
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("dashboard.asks.meta")
         }
     }
@@ -269,8 +328,8 @@ struct TodayAskRow: View {
     private func buttons(sharesWidth: Bool) -> some View {
         if let primary = ask.primaryAction {
             TodayAskButtons(
-                primaryTitle: TodayAsksPresentation.label(primary),
-                secondaryTitle: ask.secondaryAction.map(TodayAsksPresentation.label),
+                primaryTitle: TodayAsksPresentation.label(primary, of: ask),
+                secondaryTitle: ask.secondaryAction.map { TodayAsksPresentation.label($0, of: ask) },
                 sharesWidth: sharesWidth,
                 isPending: isPending,
                 onPrimary: { onAction(primary) },

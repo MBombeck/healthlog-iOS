@@ -115,7 +115,7 @@ struct SleepNightOverlayMarks: ChartContent {
                 y: .value("Overlay", mark.y),
                 series: .value("Line", mark.series)
             )
-            .interpolationMethod(.monotone)
+            .interpolationMethod(HLChartStyle.seriesInterpolation)
             .lineStyle(SleepNightOverlayStyle.stroke(mark.slot))
             .foregroundStyle(HLChartTints.series)
         }

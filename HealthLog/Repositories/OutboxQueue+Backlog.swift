@@ -27,6 +27,10 @@ enum OutboxHoldReason: Hashable, Sendable {
     case refusalNotRecorded
     /// The retry budget ran out; the row waits for the age-gated sweep.
     case retryBudgetExhausted
+    /// The row waited past the server's key cache with its first send
+    /// unconfirmed. It is set aside so it cannot become a second record; only
+    /// the person can say that it should go out.
+    case unconfirmedTooLong
 
     /// Reads the `parked:` marker `HealthKitReplayParked` writes into
     /// `lastError`; `nil` for any other note.
@@ -100,30 +104,54 @@ extension OutboxQueue {
         for op in await snapshot where op.belongs(to: user) {
             if let reason = op.holdReason(maxAttempts: maxAttempts) { counts[reason, default: 0] += 1 }
         }
+        let setAside = await unconfirmedSetAside(for: user).count
+        if setAside > 0 { counts[.unconfirmedTooLong] = setAside }
         return counts.map { OutboxHeldGroup(reason: $0.key, count: $0.value) }
             .sorted { $0.count != $1.count ? $0.count > $1.count : "\($0.reason)" < "\($1.reason)" }
+    }
+
+    /// Rows set aside with their first send unconfirmed: up to 1.7.3 every record
+    /// written without a connection ended here after 23 hours. They go out only
+    /// on the person's word: that build left no trace of a reading deleted
+    /// meanwhile, and the server takes a deleted reading back when it comes again.
+    func unconfirmedSetAside(for user: String?) async -> [Operation] {
+        await deadLetteredOperations.filter {
+            $0.belongs(to: user) && OutboxReplayService.unconfirmedSince($0.lastError) != nil
+        }
     }
 
     /// "Erneut senden": every held row of the signed-in account gets its
     /// budget back and loses its park marker, so the next replay pass sends
     /// it. A row the server still refuses is parked again with its reason.
+    /// What was written on a record set aside comes along with it
+    /// (`OutboxReplayService+SetAside`).
     /// Returns the number of rows re-armed.
     @discardableResult
     func rearmHeld(maxAttempts: Int = OutboxReplayService.defaultMaxAttempts) async throws -> Int {
         let user = currentOwnerProvider()
         let held = await snapshot.filter { $0.belongs(to: user) && $0.holdReason(maxAttempts: maxAttempts) != nil }
-        guard !held.isEmpty else { return 0 }
-        let ids = held.map(\.id)
+        let setAside = await unconfirmedSetAside(for: user)
+        guard !held.isEmpty || !setAside.isEmpty else { return 0 }
+        // Doses, waiting or set aside, ask first and take a new header, as on
+        // the page of the entries.
+        let doses = (held + setAside).filter { Self.takeKinds.contains($0.kind) }.map(\.id)
+        if !doses.isEmpty { try await resendUnsent(doses, maxAttempts: maxAttempts) }
+        let ids = held.map(\.id).filter { !doses.contains($0) }
+        let again = setAside.map(\.id).filter { !doses.contains($0) }
         let rearmed = try await mutateStore(named: "outbox.rearmHeld") { store in
             var count = 0
             for id in ids {
                 let didRearm = try await store.rearm(id: id)
                 count += didRearm ? 1 : 0
             }
+            for id in again {
+                let didResubmit = try await store.resubmit(id: id)
+                count += didResubmit ? 1 : 0
+            }
             return count
         }
         await broadcast()
-        return rearmed
+        return rearmed + doses.count
     }
 
     /// The update path from 1.2.0, see

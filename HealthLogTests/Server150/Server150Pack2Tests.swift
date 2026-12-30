@@ -279,10 +279,10 @@ struct Server150Pack2Tests {
         let slot = base.addingTimeInterval(-1200)
         let med = medication(nextDueAt: slot, overdue: false)
         // The slot itself is shown, not the local rule's next one.
-        let local = MedicationCard.computeNextDose(medication: med, timeZone: berlin, now: base)
+        let local = MedicationNextDose.next(medication: med, timeZone: berlin, now: base, serverNamesDose: false)
         #expect(local != slot)
-        #expect(Hero.nextDose(medication: med, currentDose: nil, timeZone: berlin, now: base, serverNamesDose: true) == slot)
-        #expect(Hero.nextDose(
+        #expect(MedicationNextDose.next(medication: med, currentDose: nil, timeZone: berlin, now: base, serverNamesDose: true) == slot)
+        #expect(MedicationNextDose.next(
             medication: med, currentDose: dose("due", slot: slot), timeZone: berlin, now: base, serverNamesDose: true
         ) == slot)
         // The resolved dose is the fresher read: once it names another slot
@@ -290,7 +290,7 @@ struct Server150Pack2Tests {
         // and it is not worded from the stale row.
         let later = base.addingTimeInterval(11 * 3600)
         let moved = dose("upcoming", slot: later)
-        #expect(Hero.nextDose(medication: med, currentDose: moved, timeZone: berlin, now: base, serverNamesDose: true) == later)
+        #expect(MedicationNextDose.next(medication: med, currentDose: moved, timeZone: berlin, now: base, serverNamesDose: true) == later)
         #expect(Hero.nextWording(slot: later, medication: med, currentDose: moved, now: base) == .plain)
     }
 
@@ -327,7 +327,7 @@ struct Server150Pack2Tests {
     func heroFuture() {
         let slot = base.addingTimeInterval(5 * 3600)
         let med = medication(nextDueAt: slot, overdue: false)
-        #expect(Hero.nextDose(medication: med, currentDose: nil, timeZone: berlin, now: base, serverNamesDose: true) == slot)
+        #expect(MedicationNextDose.next(medication: med, currentDose: nil, timeZone: berlin, now: base, serverNamesDose: true) == slot)
         #expect(Hero.nextWording(slot: slot, medication: med, currentDose: dose("upcoming", slot: slot), now: base) == .plain)
         #expect(Hero.nextWording(slot: slot, medication: med, currentDose: nil, now: base) == .plain)
         #expect(Hero.nextLine(slot, wording: .plain, now: base) == MedicationCard.relativeDateTime(slot, now: base))

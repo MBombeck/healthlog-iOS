@@ -66,7 +66,9 @@ struct MedicationCompositionEditor: View {
                 await onSaved()
                 return true
             },
-            identifier: "medications.composition.edit.save"
+            identifier: "medications.composition.edit.save",
+            isDirty: model.hasChanges,
+            isBusy: model.isSaving
         )
     }
 
@@ -175,8 +177,7 @@ struct MedicationCompositionRowEditor: View {
             if dynamicTypeSize.isAccessibilitySize { removeButton(showsTitle: true) }
             if row.needsCheck {
                 Text("medications.composition.label.lowConfidence")
-                    .font(.hlCaption)
-                    .foregroundStyle(HLColor.statusWarn)
+                    .hlText(.rowStatus, status: HLColor.statusWarn)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let allowed = row.allowedUnits {

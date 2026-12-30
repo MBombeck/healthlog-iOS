@@ -70,7 +70,7 @@ extension QASweepScreenshotsTest {
     /// settle, and the keyboard would cover everything below it. Submitting
     /// walks the editor's own chain (name, dose, done) without changing a
     /// value; the reminder's field only ends editing.
-    private func dropKeyboard() {
+    func dropKeyboard() {
         for _ in 0 ..< 2 where app.keyboards.firstMatch.exists {
             app.typeText("\n")
             settle(0.8)

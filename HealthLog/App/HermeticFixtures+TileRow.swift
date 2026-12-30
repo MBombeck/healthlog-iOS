@@ -17,6 +17,10 @@ enum TileRowFixtures {
     static let noTopCardArgument = "-uitest-tilerow-notop"
     /// With it, the row leads with steps, sleep and resting pulse.
     static let storeOrderArgument = "-uitest-tilerow-store"
+    /// With it, Home stands with three tiles and no chart: the account that
+    /// only has what the server knows, the usual case on an iPad (#350).
+    static let thinArgument = "-uitest-tilerow-thin"
+    static let thinWidgets: Set = [DashboardWidgetId.weight, DashboardWidgetId.sleep, DashboardWidgetId.steps]
 
     static func response(forPath path: String, method: String) -> (status: Int, body: Data)? {
         let arguments = FixtureSwitches.arguments
@@ -32,6 +36,13 @@ enum TileRowFixtures {
                 )
                 : snapshotJSON
             return (200, Data(json.utf8))
+        case "/api/dashboard/widgets" where arguments.contains(thinArgument):
+            let widgets = DashboardWidgetLayout.default.widgets.map { widget in
+                DashboardWidgetConfig(
+                    id: widget.id, visible: false, tileVisible: thinWidgets.contains(widget.id), order: widget.order
+                )
+            }
+            return (try? JSONEncoder().encode(DashboardWidgetLayout(widgets: widgets))).map { (200, $0) }
         case "/api/dashboard/widgets" where arguments.contains(openArgument) || arguments.contains(noTopCardArgument):
             return layout(open: arguments.contains(openArgument), topCard: !arguments.contains(noTopCardArgument))
         default: return nil

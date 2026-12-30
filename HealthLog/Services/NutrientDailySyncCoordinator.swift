@@ -18,6 +18,12 @@ public protocol NutrientDailySyncing: AnyObject, Sendable {
 /// real ``APIClient`` + `MockURLProtocol`). ``HealthKitStatisticsService``
 /// conforms via its `dailyRows(forNutrientIdentifier:wireUnit:from:to:)` method.
 public protocol NutrientDailyRowsProviding: Sendable {
+    /// The calendar this reader cuts its days on. The sweep takes every day key
+    /// it compares with a read from here: worked out in another zone, the
+    /// window and the rows disagree on where a day ends, and a finished day the
+    /// read never covered looks deleted.
+    func dayCalendar() async -> Calendar
+
     func dailyRows(
         forNutrientIdentifier identifier: String,
         wireUnit: String,
@@ -68,7 +74,8 @@ public extension NutrientDailyRowsProviding {
 /// of asserting a cause it cannot verify.
 ///
 /// **Upsert contract:** upsert key is `(day, nutrient)`; a re-post REPLACES the
-/// stored total and reports `updated` (never `duplicate`).
+/// stored total and reports `updated` (never `duplicate`). From server 1.51.0 a
+/// lower total has to name the one it `replaces` (``NutrientDayTotals``).
 ///
 /// **Per-entry skips, classified against the server route**
 /// (`src/app/api/nutrients/batch/route.ts` at v1.39.0):
@@ -85,6 +92,9 @@ public extension NutrientDailyRowsProviding {
 ///   the rows go into the register and the sweep moves on — a server that
 ///   never recovers must not pin the window until the day ages out of the
 ///   30-day catch-up bound unseen.
+/// * `stale` and `lower_than_stored` (server 1.51.0) say the server knows the
+///   day better: a newer sum, or a higher one this device did not send. Settled:
+///   not registered, not sent again, not remembered as sent.
 /// * A reason this build does not know holds like `upsert_failed` (fail-closed,
 ///   the same rule as `MeasurementBatchAcceptance`).
 ///
@@ -98,12 +108,15 @@ public actor NutrientDailySyncCoordinator {
     /// Injected as a closure so the actor stays free of the `@MainActor`
     /// `ModuleGate` reference while still honouring the live toggle.
     private let isModuleEnabled: @Sendable () async -> Bool
-    private let calendar: Calendar
     private let clock: @Sendable () -> Date
     /// `UserDefaults` is not `Sendable` — injected behind a provider closure
     /// (same pattern as ``HealthKitHRBucketSyncCoordinator``) so the actor's
     /// stored state stays Sendable and tests can pin an isolated suite.
     private let defaultsProvider: @Sendable () -> UserDefaults
+    private let dayTotals: DayTotalLedger
+    /// Totals the server answered `lower_than_stored`, by account and day. The
+    /// same amount is not sent again while the app runs; a changed one is.
+    private var refusedLower: [String: Double] = [:]
 
     private var defaults: UserDefaults {
         defaultsProvider()
@@ -123,7 +136,11 @@ public actor NutrientDailySyncCoordinator {
     static let maxHeldSweeps = 5
     /// Server skip reasons that are a verdict on the entry itself (see the type
     /// doc). Everything else — `upsert_failed`, an unknown word — is transient.
-    static let terminalSkipReasons: Set<String> = ["unit_mismatch", "value_out_of_range", "day_invalid"]
+    static let terminalSkipReasons: Set<String> = [
+        "unit_mismatch", "value_out_of_range", "day_invalid", MeasurementBatchAcceptance.Reason.unwritable
+    ]
+    /// The server knows the day better than this device (see the type doc).
+    static let settledSkipReasons = MeasurementBatchAcceptance.anotherTotalStands
     static let maxCatchUpDays = 30
 
     /// The sweep's `from`: never narrower than the lookback, and — once a sweep
@@ -156,17 +173,17 @@ public actor NutrientDailySyncCoordinator {
         api: APIClientProtocol,
         keychain: KeychainStoring,
         isModuleEnabled: @escaping @Sendable () async -> Bool,
-        calendar: Calendar = .current,
         clock: @escaping @Sendable () -> Date = { Date() },
-        defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard }
+        defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard },
+        dayTotals: DayTotalLedger = .shared
     ) {
         self.statisticsService = statisticsService
         self.api = api
         self.keychain = keychain
         self.isModuleEnabled = isModuleEnabled
-        self.calendar = calendar
         self.clock = clock
         self.defaultsProvider = defaultsProvider
+        self.dayTotals = dayTotals
     }
 
     /// Runs one sync. Returns a summary of the per-entry outcomes tallied across
@@ -189,25 +206,44 @@ public actor NutrientDailySyncCoordinator {
         let userID = keychain.getString(forKey: KeychainKey.userID)
         let partition = HealthKitBackfillWindowStore.partitionToken(for: userID)
         await NutrientRefusalRegister(defaultsProvider: defaultsProvider, userID: userID).migrate(userID: userID)
+        let totals = NutrientDayTotals(defaults: defaults, ledger: dayTotals, ownerID: userID)
+        NutrientDayTotals.dropOldList(partition: partition, defaults: defaults)
+        if let reset = HealthDataResetResync.owed(by: .nutrientDailyTotals, ownerID: userID, defaults: defaults) {
+            for prefix in [Self.backfillDoneKeyPrefix, Self.lastSweepEndKeyPrefix, Self.heldSweepsKeyPrefix] {
+                defaults.removeObject(forKey: prefix + partition)
+            }
+            totals.forget()
+            reset.settle()
+        }
         let backfillKey = Self.backfillDoneKeyPrefix + partition
-        let firstEnable = !defaults.bool(forKey: backfillKey)
-        let lookback = firstEnable ? Self.backfillLookbackDays : Self.incrementalLookbackDays
+        // An update never re-arms the wide sweep. A server before 1.51.0 replaces
+        // a day with whatever is posted last, and a phone set up from a backup
+        // may still show part of an older day.
+        let wide = !defaults.bool(forKey: backfillKey)
 
+        // Taken before the read, so it can serve as `computedAt`: a sum never
+        // claims samples that came after it.
         let now = clock()
+        let calendar = await statisticsService.dayCalendar()
         let lastSweepKey = Self.lastSweepEndKeyPrefix + partition
-        let from = Self.sweepWindowStart(
-            now: now,
-            lookbackDays: lookback,
-            lastCompletedSweepEnd: defaults.object(forKey: lastSweepKey) as? Date,
-            calendar: calendar
-        )
+        let lastSweepEnd = defaults.object(forKey: lastSweepKey) as? Date
+        let windowStart = { (days: Int) in
+            Self.sweepWindowStart(now: now, lookbackDays: days, lastCompletedSweepEnd: lastSweepEnd, calendar: calendar)
+        }
+        // A wide sweep brings totals back, it never takes one away. On a phone
+        // set up from a backup Apple Health fills up day by day: a day it does
+        // not show yet is not an emptied one.
+        let from = windowStart(wide ? Self.backfillLookbackDays : Self.incrementalLookbackDays)
+        let correctionsFrom = windowStart(Self.incrementalLookbackDays)
 
         let (read, queryFailed) = await collectEntries(from: from, to: now)
-        let ledger = NutrientMacroDayLedger(defaults: defaults, partition: partition)
         var entries = read
-        if !queryFailed {
+        // The account zone changed under the read: its rows and this window name
+        // different days, so nothing is called deleted in this sweep.
+        let zoneHeld = await statisticsService.dayCalendar().timeZone == calendar.timeZone
+        if !queryFailed, zoneHeld {
             let floors = await readFloors(from: from)
-            entries = ledger.correcting(read, from: from, to: now, calendar: calendar, readFrom: floors)
+            entries = totals.correcting(read, from: correctionsFrom, to: now, calendar: calendar, readFrom: floors)
         }
         guard !entries.isEmpty else {
             // No dietary day-rows in the window. HealthKit does NOT tell us
@@ -226,7 +262,7 @@ public actor NutrientDailySyncCoordinator {
             return .zero
         }
 
-        let run = await upload(entries)
+        let run = await upload(totals.stamped(unrefused(entries, ownerID: userID), computedAt: now), totals: totals, now: now)
         // Terminal refusals go into the ONE skip register (per account,
         // listed in Sync Diagnostics, wiped at sign-out). A write that does not
         // verify holds the sweep: the next one posts the day again.
@@ -243,7 +279,6 @@ public actor NutrientDailySyncCoordinator {
             return run.summary.holding(run.held.count)
         }
         markBackfillDone(key: backfillKey)
-        ledger.remember(entries, now: now, calendar: calendar)
         defaults.set(now, forKey: lastSweepKey)
         return run.summary
     }
@@ -309,12 +344,38 @@ public actor NutrientDailySyncCoordinator {
         var held: [NutrientRefusal] = []
     }
 
-    private func upload(_ entries: [NutrientIntakeEntryDTO]) async -> UploadRun {
+    /// `entries` without those the server already refused as lower.
+    private func unrefused(_ entries: [NutrientIntakeEntryDTO], ownerID: String?) -> [NutrientIntakeEntryDTO] {
+        guard !refusedLower.isEmpty else { return entries }
+        return entries.filter { refusedLower[Self.refusalKey($0, ownerID: ownerID)] != $0.amount }
+    }
+
+    private static func refusalKey(_ entry: NutrientIntakeEntryDTO, ownerID: String?) -> String {
+        [ownerID ?? "", entry.nutrient.rawValue, entry.day].joined(separator: "|")
+    }
+
+    /// Keeps what one answer said about the day totals, for the account they
+    /// were sent for only.
+    private func settle(_ posted: [NutrientIntakeEntryDTO], answer: NutrientBatchResponseDTO, totals: NutrientDayTotals, now: Date) {
+        guard keychain.getString(forKey: KeychainKey.userID) == totals.ownerID else { return }
+        totals.remember(posted, answer: answer, now: now)
+        for entry in posted {
+            refusedLower[Self.refusalKey(entry, ownerID: totals.ownerID)] = nil
+        }
+        for skip in answer.skipped where posted.indices.contains(skip.index) {
+            guard skip.reason == MeasurementBatchAcceptance.Reason.lowerThanStored else { continue }
+            refusedLower[Self.refusalKey(posted[skip.index], ownerID: totals.ownerID)] = posted[skip.index].amount
+        }
+    }
+
+    private func upload(_ entries: [NutrientIntakeEntryDTO], totals: NutrientDayTotals, now: Date) async -> UploadRun {
         var run = UploadRun()
         for chunk in entries.chunked(into: Self.maxEntriesPerBatch) {
             do {
+                if keychain.getString(forKey: KeychainKey.userID) == totals.ownerID { totals.open(chunk, now: now) }
                 let response = try await postBatch(chunk)
                 run.summary = run.summary.adding(response)
+                settle(chunk, answer: response, totals: totals, now: now)
                 let split = Self.classifySkips(response, posted: chunk)
                 run.refused += split.terminal
                 run.held += split.transient
@@ -391,7 +452,7 @@ public actor NutrientDailySyncCoordinator {
         var transient: [NutrientRefusal] = []
         var seen = Set<Int>()
         for skip in response.skipped where posted.indices.contains(skip.index) {
-            guard seen.insert(skip.index).inserted else { continue }
+            guard seen.insert(skip.index).inserted, !settledSkipReasons.contains(skip.reason) else { continue }
             let row = NutrientRefusal(entry: posted[skip.index], reason: skip.reason)
             if terminalSkipReasons.contains(skip.reason) {
                 terminal.append(row)

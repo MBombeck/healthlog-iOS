@@ -122,8 +122,9 @@ public extension OutboxReplayService {
     /// the resolved-dose ledger, given up removes it ("open again"). A dose
     /// that was never saved must not stay resolved on any surface.
     internal func settleOwnDose(_ op: OutboxQueue.Operation, landed: Bool) async {
-        guard op.kind == .takeMedication else { return }
-        await medicationsRepo.settleOwnDose(writeKey: op.idempotencyKey, landed: landed)
+        noteDoseSettled(op)
+        guard Self.doseKinds.contains(op.kind) else { return }
+        await medicationsRepo.settleOwnDose(writeKey: op.idempotencyKey, landed: landed, replacedTake: replacedTake(op))
     }
 
     /// Reports what the store had to delete unread, typically every queued

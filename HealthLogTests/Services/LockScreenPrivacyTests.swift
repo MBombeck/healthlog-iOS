@@ -121,9 +121,30 @@ struct LockScreenPrivacyTests {
             var steps: [String] = []
             await AppContainer.applyLockScreenPrivacyChange(
                 endMedicationLiveActivities: { steps.append("end") },
-                replan: { steps.append("replan") }
+                replan: { steps.append("replan") },
+                redrawWidgets: { steps.append("widgets") }
             )
-            #expect(steps == ["end", "replan"])
+            // A widget waits for nothing: it reads the switch as it draws.
+            #expect(steps == ["widgets", "end", "replan"])
+            #expect(AppContainer.medicationNamingWidgets == [WidgetKind.nextDose, WidgetKind.overview])
+        }
+
+        /// The name is baked into the Activity planned for the next dose, so
+        /// the content switch has to take it back as the name switch does.
+        @Test("both switches of the card build the named surfaces again")
+        func bothSwitchesApply() throws {
+            let root = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            let source = try String(
+                contentsOf: root.appendingPathComponent("HealthLog/Screens/Notifications/NotificationsScreen+Cards.swift"),
+                encoding: .utf8
+            )
+            for setter in ["LockScreenPrivacy.setHideMedicationName(newValue)", "NotificationContentPrivacy.set(newValue)"] {
+                let after = try #require(source.components(separatedBy: setter).dropFirst().first)
+                let next = after.split(separator: "\n", omittingEmptySubsequences: true).first ?? ""
+                #expect(next.trimmingCharacters(in: .whitespaces) == "applyLockScreenPrivacy()", "\(setter) leaves planned names standing")
+            }
+            #expect(source.contains("await container?.applyLockScreenPrivacyChange()"))
         }
     }
 #endif

@@ -109,6 +109,19 @@ final class HomeDShotsTest: XCTestCase {
         shot("nachher-hell-nicht-von-heute")
     }
 
+    /// The morning (#361): the sleep score and readiness stand before the
+    /// health score, for the other hours behind it.
+    func test_after_morning() {
+        boot(features: Self.after, extra: HermeticAppearance.lightArguments + ["-uitest-morning"])
+        expectHomeD()
+        expectRings(["sleep", "readiness", "health"])
+        shot("nachher-hell-morgens")
+        boot(features: Self.after, extra: HermeticAppearance.lightArguments)
+        expectHomeD()
+        expectRings(["health", "sleep", "readiness"])
+        shot("nachher-hell-tagsueber")
+    }
+
     /// The tile row with a blood pressure above its range (`tiles.attention`).
     func test_attention_light() {
         boot(
@@ -143,6 +156,13 @@ final class HomeDShotsTest: XCTestCase {
         XCTAssertTrue(element("dashboard.scores").exists, "no score row with daily.asks")
         XCTAssertFalse(element("dashboard.morning.lead").exists, "the morning sentence still stands")
         XCTAssertFalse(element("dashboard.morning.toDo").exists, "\"To do today\" still stands")
+    }
+
+    /// The rings from the leading edge on, by the place they stand in.
+    private func expectRings(_ names: [String]) {
+        let places = names.map { element("dashboard.scores.\($0)").frame.minX }
+        XCTAssertEqual(places, places.sorted(), "the rings do not stand as \(names)")
+        XCTAssertEqual(Set(places).count, names.count, "the rings do not stand side by side")
     }
 
     private func expectNoHomeD() {

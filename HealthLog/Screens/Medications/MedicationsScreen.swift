@@ -47,7 +47,9 @@ struct MedicationsScreen: View {
     var body: some View {
         @Bindable var router = router
         return NavigationStack(path: $router.medsPath) {
-            HLPage {
+            // A page of cards: on a wide window they stand two or three
+            // beside each other.
+            HLPage(width: .surface) {
                 // The tab's own header: the title and its actions (layout,
                 // then add), beside the title on a phone and in the system
                 // bar in a regular width.
@@ -139,6 +141,11 @@ struct MedicationsScreen: View {
                                     timeZone: store.profileTimeZone,
                                     daySlots: daySlots
                                 )
+                                // The card had no dose to name: one that is not
+                                // due yet is asked about.
+                                guard scheduledFor.timeIntervalSince(.now) <= DoseTakeRule.dueLead else {
+                                    return ask(medication, status, about: scheduledFor)
+                                }
                                 let placeholderID = MedicationIntake.synthesizedPlaceholderID(
                                     medicationId: medication.id,
                                     scheduledAt: scheduledFor
@@ -146,6 +153,7 @@ struct MedicationsScreen: View {
                                 dispatchQuickMark(intakeId: placeholderID, status: status, medication: medication)
                             }
                         },
+                        onAsk: { dose, medication, status in ask(medication, status, about: dose.slotAt) },
                         onHistory: { medication in historyPushTarget = medication },
                         // Compliance-bar tap opens the detail at the TOP
                         // (focus `.compliance`, pre-expands Verlauf but does
@@ -161,6 +169,10 @@ struct MedicationsScreen: View {
                         onDeviatingDose: { target in siteCaptureTarget = .deviatingDose(target) },
                         landing: landing
                     )
+
+                    MedicationsDaySection(medications: store.visibleActiveMedications(hiding: hiddenIDs)) { row in
+                        dispatchQuickMark(intakeId: row.intake.id, status: .taken, medication: row.medication)
+                    }
 
                     let hidden = store.hiddenActiveMedications(hiding: hiddenIDs)
                     if !hidden.isEmpty {
@@ -281,6 +293,8 @@ struct MedicationsScreen: View {
                     MedicationIntakeForm(
                         preselectedMedicationID: target.medicationID,
                         presentation: .sheet,
+                        startsWithSkip: target.isSkip,
+                        openedSlot: target.slot,
                         onDone: { _ in }
                     )
                 }
@@ -446,6 +460,14 @@ struct MedicationsScreen: View {
             && store.error == nil
     }
 
+    /// Only a dose hours ahead is open: the form says which dose it would
+    /// count for, and records nothing on its own.
+    private func ask(_ medication: Medication, _ status: IntakeStatus, about slot: Date) {
+        siteCaptureTarget = .deviatingDose(
+            .init(medicationID: medication.id, takenAt: .now, isSkip: status == .skipped, slot: slot)
+        )
+    }
+
     /// Single decision point for every quick "Genommen" /
     /// "Übersprungen" tap on this screen (card CTA + list ✓/swipe).
     ///
@@ -455,8 +477,8 @@ struct MedicationsScreen: View {
     /// Every other case — a SKIPPED write, or an oral / non-tracked med — fires
     /// the undoable mark immediately with no popup, so Lisinopril is unchanged.
     private func dispatchQuickMark(intakeId: String, status: IntakeStatus, medication: Medication) {
-        if status == .taken, medication.injectionSiteCaptureEnabled {
-            siteCaptureTarget = .injectionSite(QuickSiteCapture(intakeId: intakeId, medication: medication))
+        if let site = MedicationQuickInterstitial.site(before: status, intakeId: intakeId, medication: medication) {
+            siteCaptureTarget = site
             return
         }
         Task { await store.markIntakeQuickUndoable(intakeId: intakeId, status: status) }
@@ -481,8 +503,27 @@ enum MedicationQuickInterstitial: Identifiable {
     var id: String {
         switch self {
         case let .injectionSite(capture): "site:" + capture.id
-        case let .deviatingDose(target): "dose:" + target.medicationID
+        case let .deviatingDose(target): (target.isSkip ? "skip:" : "dose:") + target.medicationID
         }
+    }
+
+    /// The site question before a take of a tracked injection; `nil` for a
+    /// skip and for every other medication.
+    static func site(before status: IntakeStatus, intakeId: String, medication: Medication) -> Self? {
+        guard status == .taken, medication.injectionSiteCaptureEnabled else { return nil }
+        return .injectionSite(QuickSiteCapture(intakeId: intakeId, medication: medication))
+    }
+
+    /// What a tap on a named dose asks before anything is recorded: the
+    /// intake form for one hours ahead or right after a take, so it says which
+    /// dose it would count for, else the site; `nil` records at once.
+    static func before(
+        _ status: IntakeStatus, of dose: MedicationIntake, medication: Medication, lastTakenAt: Date? = nil, now: Date
+    ) -> Self? {
+        if MedicationTapDose.asks(about: dose, status, lastTakenAt: lastTakenAt, now: now) {
+            return .deviatingDose(.init(medicationID: medication.id, takenAt: now, isSkip: status == .skipped, slot: dose.slotAt))
+        }
+        return site(before: status, intakeId: dose.id, medication: medication)
     }
 }
 

@@ -9,9 +9,12 @@ One engine behind three entry points:
                            above the stored one fails; a lower one rewrites the
                            file (never with --check). With --base <ref> no count
                            and no limit may exceed the file at that commit.
-                           The E3 action-form rules (E3_RULES plus two counters
+                           The E3 action-form rules (E3_RULES plus three counters
                            without a SwiftLint rule) are held per file in
-                           scripts/design-ratchets/E3.json the same way.
+                           scripts/design-ratchets/E3.json the same way. C5.json
+                           holds all of these rules per file for HealthLog/App
+                           and HealthLog/Components, which no rule reaches
+                           through its `included` list (#250).
   check-sheet-scaffold.sh  every `struct ...Sheet...: View` under Screens uses
                            HLSheetScaffold( or is listed, with a reason, in
                            check-sheet-scaffold-exceptions.json.
@@ -48,7 +51,7 @@ PACKAGES = {
     "C2": ["Medications", "GLP1", "Measure", "Measurements", "Capture",
            "Notifications", "Records", "CustomMetrics"],
     "C3": ["Insights", "Dashboard", "Charts", "Coach", "PersonalRecords",
-           "Achievements", "Workouts", "Environment", "Nutrition", "Shared",
+           "Achievements", "Workouts", "Environment", "Nutrition", "Shared", "Search",
            "Onboarding", "LifeCircumstances", "Timeline"],
     "C4": ["Mood", "Cycle", "Illness", "Seizures", "Labs", "Imaging", "Visits", "Vaccinations", "Documents", "MentalHealth",
            "Sharing", "DoctorReport"],
@@ -111,7 +114,16 @@ E3_RULES = [
 E3_COUNTERS = {
     "hl_no_form_label_button": re.compile(r"\bButton\s*\{[^{}]*\}\s*label:\s*\{\s*Label\("),
     "hl_tile_action_button_direct": re.compile(r"\bHLTileActionButton\s*\("),
+    # #252: a block loads as HLBlockLoading, a part of it as
+    # HLInlineProgress, a button with isLoading.
+    "hl_no_raw_progress": re.compile(r"\bProgressView\s*\(\s*\)"),
 }
+# #250: App and Components sit outside HealthLog/Screens, so none of the
+# rules above ran there. C5 holds every one of them per file.
+C5_PACKAGE = "C5"
+C5_AREAS = ["HealthLog/App", "HealthLog/Components"]
+C5_SKIPPED = ("HermeticFixtures", "HermeticUITestSupport")
+PER_FILE = [E3_PACKAGE, C5_PACKAGE]
 
 SHEET_KEY = "sheet_without_scaffold"
 DELETE_KEY = "delete_without_ladder"
@@ -337,6 +349,9 @@ class Repo:
         if problems:
             raise SetupError("\n".join(problems))
         self.sources = [Source(self.root, path) for path in sorted(self.screens.rglob("*.swift"))]
+        self.outside = [Source(self.root, path) for area in C5_AREAS
+                        for path in sorted((self.root / area).rglob("*.swift"))
+                        if not path.name.startswith(C5_SKIPPED)]
         self.scripts = self.root / "scripts"
 
     def package(self, source):
@@ -420,13 +435,14 @@ def load_exceptions(path, fields):
 # Analyses
 # ---------------------------------------------------------------------------
 
-def lint_hits(repo, rules):
+def lint_hits(repo, rules, sources=None):
     """(rule id, source, line) for every counted match, the way SwiftLint
-    reports them."""
+    reports them. With `sources` of its own a caller also takes files the
+    rule's `included` list leaves out."""
     hits = []
-    for source in repo.sources:
+    for source in repo.sources if sources is None else sources:
         for rule in rules:
-            if rule["included"] and not any(p.search(source.rel) for p in rule["included"]):
+            if sources is None and rule["included"] and not any(p.search(source.rel) for p in rule["included"]):
                 continue
             if any(p.search(source.rel) for p in rule["excluded"]):
                 continue
@@ -713,9 +729,8 @@ def command_ratchet(repo, args):
                          and repo.package(h["source"]) == package] for package in PACKAGES}
 
     existing = [p for p in PACKAGES if (repo.root / ratchet_rel(p)).is_file()]
-    if (repo.root / e3_rel()).is_file():
-        existing.append(E3_PACKAGE)
-    if args.init and len(existing) == len(PACKAGES) + 1:
+    existing += [p for p in PER_FILE if (repo.root / ratchet_rel(p)).is_file()]
+    if args.init and len(existing) == len(PACKAGES) + len(PER_FILE):
         print("design-ratchet: FAIL --init only creates missing files; %s exist (--force-init "
               "rewrites them)" % ", ".join(existing))
         return 1
@@ -811,11 +826,13 @@ def command_ratchet(repo, args):
             failed = grew_any = True
 
     print_summary(rules, current, markers)
-    e3_failed, e3_grew, e3_text = e3_ratchet(repo, args)
-    if e3_failed:
-        failed = True
-    if e3_grew:
-        grew_any = True
+    per_file_texts = {}
+    for package in PER_FILE:
+        file_failed, file_grew, text = per_file_ratchet(repo, args, package)
+        failed = failed or file_failed
+        grew_any = grew_any or file_grew
+        if text is not None:
+            per_file_texts[package] = text
     if failed:
         if grew_any:
             print("design-ratchet: FAIL (a count or limit grew; fix the code, nothing was written)")
@@ -830,36 +847,44 @@ def command_ratchet(repo, args):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(render(package, counts, limits), encoding="utf-8")
         print("design-ratchet: wrote %s" % ratchet_rel(package))
-    if e3_text is not None:
-        path = repo.root / e3_rel()
+    for package, text in per_file_texts.items():
+        path = repo.root / ratchet_rel(package)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(e3_text, encoding="utf-8")
-        print("design-ratchet: wrote %s" % e3_rel())
+        path.write_text(text, encoding="utf-8")
+        print("design-ratchet: wrote %s" % ratchet_rel(package))
     print("design-ratchet: PASS")
     return 0
 
 
 # ---------------------------------------------------------------------------
-# E3: action forms, per file
+# Per file: E3 (action forms in Screens) and C5 (App and Components)
 # ---------------------------------------------------------------------------
 
-def e3_rel():
-    return "%s/%s.json" % (RATCHET_DIR, E3_PACKAGE)
+def per_file_rules(package):
+    """(lint rules, counters) a per-file package holds."""
+    if package == E3_PACKAGE:
+        return [("E3", identifier) for identifier in E3_RULES], E3_COUNTERS
+    counters = dict(E3_COUNTERS)
+    counters.update({key: pattern for _, key, pattern in F9_COUNTERS})
+    return LINT_RULES + [("E3", identifier) for identifier in E3_RULES], counters
 
 
-def e3_keys():
-    return sorted(E3_RULES + list(E3_COUNTERS))
+def per_file_keys(package):
+    rules, counters = per_file_rules(package)
+    return sorted([identifier for _, identifier in rules] + list(counters))
 
 
-def e3_counts(repo):
+def per_file_counts(repo, package):
     """{key: {file: count}} with only the files that have a finding."""
-    rules = repo.lint_rules([("E3", identifier) for identifier in E3_RULES])
-    counts = {key: {} for key in e3_keys()}
-    for identifier, source, _ in lint_hits(repo, rules):
+    numbered, counters = per_file_rules(package)
+    rules = repo.lint_rules(numbered)
+    sources = repo.sources if package == E3_PACKAGE else repo.outside
+    counts = {key: {} for key in per_file_keys(package)}
+    for identifier, source, _ in lint_hits(repo, rules, None if package == E3_PACKAGE else sources):
         counts[identifier][source.rel] = counts[identifier].get(source.rel, 0) + 1
-    for key, pattern in E3_COUNTERS.items():
-        for source in repo.sources:
-            found = [m for m in pattern.finditer(source.code) if e3_counts_match(key, source, m)]
+    for key, pattern in counters.items():
+        for source in sources:
+            found = [m for m in pattern.finditer(source.code) if per_file_match(key, source, m)]
             if found:
                 counts[key][source.rel] = len(found)
     return {key: dict(sorted(files.items())) for key, files in counts.items()}
@@ -871,7 +896,7 @@ E3_MENU_OPEN = re.compile(r"(?:\bMenu\s*|\.contextMenu\s*|\.swipeActions\s*(?:\(
                           r"\.toolbar\s*|\bmenu:\s*)\{")
 
 
-def e3_counts_match(key, source, match):
+def per_file_match(key, source, match):
     if key != "hl_no_form_label_button":
         return True
     for menu in E3_MENU_OPEN.finditer(source.bare):
@@ -880,18 +905,19 @@ def e3_counts_match(key, source, match):
     return True
 
 
-def e3_render(counts):
-    document = {"schema": 1, "package": E3_PACKAGE, "rules": e3_keys(),
-                "counts": {key: dict(sorted(counts.get(key, {}).items())) for key in e3_keys()}}
+def per_file_render(package, counts):
+    keys = per_file_keys(package)
+    document = {"schema": 1, "package": package, "rules": keys,
+                "counts": {key: dict(sorted(counts.get(key, {}).items())) for key in keys}}
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
-def e3_parse(text, where):
+def per_file_parse(package, text, where):
     try:
         document = json.loads(text)
     except json.JSONDecodeError as error:
         raise SetupError("%s is not valid JSON: %s" % (where, error)) from error
-    if document.get("schema") != 1 or document.get("package") != E3_PACKAGE:
+    if document.get("schema") != 1 or document.get("package") != package:
         raise SetupError("%s has the wrong schema or package" % where)
     counts = document.get("counts")
     if not isinstance(counts, dict) or not all(isinstance(v, dict) for v in counts.values()):
@@ -899,63 +925,65 @@ def e3_parse(text, where):
     return document, counts
 
 
-def e3_ratchet(repo, args):
-    """(failed, grew, text to write or None) for E3.json."""
-    current = e3_counts(repo)
-    path = repo.root / e3_rel()
-    for key in e3_keys():
+def per_file_ratchet(repo, args, package):
+    """(failed, grew, text to write or None) for a per-file package."""
+    current = per_file_counts(repo, package)
+    keys = per_file_keys(package)
+    path = repo.root / ratchet_rel(package)
+    for key in keys:
         total = sum(current[key].values())
-        print("design-ratchet: E3 %-32s %4d in %d files" % (key, total, len(current[key])))
+        print("design-ratchet: %s %-32s %4d in %d files" % (package, key, total, len(current[key])))
     if args.init or args.force_init:
         if path.is_file() and not args.force_init:
             return False, False, None
-        return False, False, e3_render(current)
+        return False, False, per_file_render(package, current)
     if not path.is_file():
         print("design-ratchet: FAIL %s is missing (create it with --init)" % path.name)
         return True, False, None
     try:
-        document, stored = e3_parse(path.read_text(encoding="utf-8"), path.name)
+        document, stored = per_file_parse(package, path.read_text(encoding="utf-8"), path.name)
     except SetupError as error:
         print("design-ratchet: FAIL %s" % error)
         return True, False, None
     failed = grew = lowered = False
-    if document.get("rules") != e3_keys() or sorted(stored) != e3_keys():
+    if document.get("rules") != keys or sorted(stored) != keys:
         print("design-ratchet: FAIL %s lists other rules than scripts/design-ratchet.py" % path.name)
         return True, False, None
-    for key in e3_keys():
+    for key in keys:
         for rel in sorted(set(stored[key]) | set(current[key])):
             before, now = stored[key].get(rel, 0), current[key].get(rel, 0)
             if now > before:
-                print("design-ratchet: FAIL E3 %s %s %d -> %d GREW" % (key, rel, before, now))
+                print("design-ratchet: FAIL %s %s %s %d -> %d GREW" % (package, key, rel, before, now))
                 grew = True
             elif now < before:
-                print("design-ratchet: E3 %s %s %d -> %d %s"
-                      % (key, rel, before, now, "STALE" if args.check else "lowered"))
+                print("design-ratchet: %s %s %s %d -> %d %s"
+                      % (package, key, rel, before, now, "STALE" if args.check else "lowered"))
                 lowered = True
     if args.base:
-        text = repo.git_show(args.base, e3_rel())
+        text = repo.git_show(args.base, ratchet_rel(package))
         if text is None:
-            print("design-ratchet: E3.json is not at base %s; the checked-in file applies" % args.base)
+            print("design-ratchet: %s.json is not at base %s; the checked-in file applies"
+                  % (package, args.base))
         else:
-            _, base = e3_parse(text, "E3 at %s" % args.base)
+            _, base = per_file_parse(package, text, "%s at %s" % (package, args.base))
             for key, files in current.items():
                 if key not in base:
                     continue
                 for rel, now in files.items():
                     allowed = base[key].get(rel, 0)
                     if now > allowed:
-                        print("design-ratchet: FAIL E3 %s %s is %d, above %d at base %s"
-                              % (key, rel, now, allowed, args.base))
+                        print("design-ratchet: FAIL %s %s %s is %d, above %d at base %s"
+                              % (package, key, rel, now, allowed, args.base))
                         grew = True
     if grew:
         return True, True, None
     if lowered:
-        return (True, False, None) if args.check else (False, False, e3_render(current))
-    if path.read_text(encoding="utf-8") != e3_render(current):
+        return (True, False, None) if args.check else (False, False, per_file_render(package, current))
+    if path.read_text(encoding="utf-8") != per_file_render(package, current):
         if args.check:
             print("design-ratchet: FAIL %s is not in canonical form; run scripts/design-ratchet.sh" % path.name)
             return True, False, None
-        return False, False, e3_render(current)
+        return False, False, per_file_render(package, current)
     return failed, False, None
 
 

@@ -41,6 +41,8 @@ struct ActiveMedicationsSection: View {
     /// row (PRN / off-day weekly). Receives the medication +
     /// status; the parent translates to a synth-placeholder POST.
     let onMarkAdHoc: (_ medication: Medication, _ status: IntakeStatus) -> Void
+    /// Only a dose hours ahead is open: the parent opens the intake form.
+    let onAsk: (_ dose: MedicationIntake, _ medication: Medication, _ status: IntakeStatus) -> Void
     /// History tap target — pushes the detail screen scrolled to the
     /// Verlauf section. Parent forwards through the navigation stack.
     let onHistory: (Medication) -> Void
@@ -62,6 +64,13 @@ struct ActiveMedicationsSection: View {
     @Environment(MedicationsStore.self) private var store
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The grid of the cards, and of their skeleton: one column on a phone,
+    /// two and three text cards beside each other on a wide page.
+    nonisolated static func grid(_ typeSize: DynamicTypeSize) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(role: .text, dynamicTypeSize: typeSize)
+    }
 
     /// What the section shows for the visible and hidden active medications.
     enum Content: Equatable {
@@ -90,8 +99,11 @@ struct ActiveMedicationsSection: View {
         case .cards:
             HLSectionHeader("medications.section.active.title")
             let marked = markedIDs
-            LazyVStack(spacing: HLLayout.cardGap) {
-                ForEach(medications, id: \.id) { med in
+            let settled = store.settledDoses()
+            Self.grid(dynamicTypeSize).callAsFunction {
+                ForEach(store.settlingNextDose(of: medications), id: \.id) { med in
+                    // What the buttons name is what they record.
+                    let tap = store.tapDose(for: med)
                     MedicationCard(
                         medication: med,
                         displayState: .from(medication: med),
@@ -102,16 +114,22 @@ struct ActiveMedicationsSection: View {
                         // "unknown" when the fetch failed.
                         compliance: store.cardComplianceSnapshot(for: med),
                         lastTakenAt: Self.lastTakenAt(medication: med, todayIntakes: todayIntakes),
+                        settledDoses: settled,
                         onHistory: { onHistory(med) },
                         onComplianceTap: { onComplianceTap(med) },
                         onEdit: { onEdit(med) },
-                        onMarkTaken: { dispatchMark(med: med, status: .taken) },
-                        onMarkSkipped: { dispatchMark(med: med, status: .skipped) },
+                        onMarkTaken: { dispatchMark(tap, med: med, status: .taken) },
+                        onMarkSkipped: { dispatchMark(tap, med: med, status: .skipped) },
                         onArchive: { onArchive(med) },
                         onHide: { onHide(med) },
-                        onDeviatingDose: onDeviatingDose,
-                        isMarking: isMarking(med: med),
+                        onDeviatingDose: { target in
+                            var target = target
+                            target.slot = tap.named?.slotAt
+                            onDeviatingDose(target)
+                        },
+                        isMarking: tap.recorded.map { store.isMarking(intakeId: $0.id) } ?? false,
                         takenToday: isTakenToday(med: med),
+                        tapSlot: tap.named?.slotAt,
                         snoozedUntil: Self.snoozedUntil(medicationId: med.id, todayIntakes: todayIntakes),
                         serverWindowStatus: Self.serverWindowStatus(
                             medicationId: med.id,
@@ -124,7 +142,8 @@ struct ActiveMedicationsSection: View {
                         // v0.14.1 INV-med-cadence-phantom (BUG 1) — anchor the
                         // card's next-dose projection on the server-profile
                         // zone so it matches the detail screen + reminders.
-                        profileTimeZone: store.profileTimeZone
+                        profileTimeZone: store.profileTimeZone,
+                        fillsHeight: true
                     )
                     // Subtle skid-in on mount /
                     // insert so the card-stack reads as "settling
@@ -139,7 +158,7 @@ struct ActiveMedicationsSection: View {
                     .hlCardMark(marked.contains(med.id))
                 }
             }
-            // Bind the LazyVStack to the medication-id list so the
+            // Bind the grid to the medication-id list so the
             // ForEach diff drives the transition cleanly on insertion
             // (new med added) and reorder (archive removes a card).
             .hlAnimation(.smooth(duration: 0.3), value: medications.map(\.id))
@@ -154,7 +173,8 @@ struct ActiveMedicationsSection: View {
         guard let landing else { return [] }
         return MedicationReminderLanding.markedIDs(
             medicationId: landing.medicationId,
-            slot: landing.slot,
+            slot: landing.slot ?? medications.first { $0.id == landing.medicationId }
+                .flatMap { store.tapDose(for: $0).named?.slotAt },
             todayIntakes: todayIntakes,
             visibleOrder: medications.map(\.id),
             now: .now
@@ -223,49 +243,12 @@ struct ActiveMedicationsSection: View {
         return .some(nil)
     }
 
-    private func isMarking(med: Medication) -> Bool {
-        guard let pending = todayIntakes
-            .filter({ $0.medicationId == med.id && $0.status == .pending })
-            .min(by: { $0.scheduledAt < $1.scheduledAt }) else { return false }
-        return store.isMarking(intakeId: pending.id)
-    }
-
-    private func dispatchMark(med: Medication, status: IntakeStatus) {
-        if let pending = Self.resolveDispatchDose(
-            medicationId: med.id,
-            todayIntakes: todayIntakes,
-            now: .now
-        ) {
-            onMark(pending.id, status, med)
-        } else {
-            onMarkAdHoc(med, status)
+    private func dispatchMark(_ tap: MedicationTapDose, med: Medication, status: IntakeStatus) {
+        switch tap {
+        case let .dose(row): onMark(row.id, status, med)
+        case let .ask(row): onAsk(row, med, status)
+        case .none: onMarkAdHoc(med, status)
         }
-    }
-
-    /// Pick which pending today-dose a Genommen /
-    /// Übersprungen tap records. Weekly meds have one pending slot (Trulicity
-    /// logged fine); a daily multi-dose med (Lisinopril) has several, and the
-    /// old rule marked the *earliest* slot — so an evening tap recorded the
-    /// long-past morning `scheduledFor` the operator never recognised in
-    /// Verlauf. New rule: prefer the most-recent already-due slot
-    /// (`scheduledAt <= now`), else the soonest upcoming slot.
-    nonisolated static func resolveDispatchDose(
-        medicationId: String,
-        todayIntakes: [MedicationIntake],
-        now: Date
-    ) -> MedicationIntake? {
-        let pending = todayIntakes
-            .filter { $0.medicationId == medicationId && $0.status == .pending }
-        guard !pending.isEmpty else { return nil }
-        // Most-recent due-or-overdue slot (latest scheduledAt <= now).
-        if let due = pending
-            .filter({ $0.scheduledAt <= now })
-            .max(by: { $0.scheduledAt < $1.scheduledAt })
-        {
-            return due
-        }
-        // No slot due yet — take the soonest upcoming one.
-        return pending.min(by: { $0.scheduledAt < $1.scheduledAt })
     }
 
     /// Joins each scheduled time in the device's clock format.

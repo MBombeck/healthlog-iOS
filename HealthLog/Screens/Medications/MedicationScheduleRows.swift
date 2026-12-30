@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 
 /// **The schedule rows the one-cadence editor cannot express (H3).**
 ///
@@ -12,8 +12,9 @@ import SwiftUI
 /// - per dose time, the row's `label` and `dose` travel back on every rebuild
 ///   (``slotEchoes(from:)``), exactly like `doseWindows` and `unitsPerDose`;
 /// - rows the editor cannot hold as one cadence are not edited at all
-///   (``isEditableAsOne(_:)``): the editor shows them read-only and the PUT
-///   omits `schedules`, so the server keeps them byte for byte.
+///   (``isEditableAsOne(_:)``): the PUT of the form omits `schedules`, so the
+///   server keeps them byte for byte. Each such row has a page of its own
+///   (``MedicationPlanRowPage``), which writes over the stored rows.
 enum MedicationScheduleRows {
     /// The per-row text a rebuilt row has to carry for one dose time.
     struct SlotEcho: Hashable {
@@ -39,25 +40,26 @@ enum MedicationScheduleRows {
     /// two rows. Only then can the editor's single cadence and its one row per
     /// time stand for what the server stores; otherwise a save would flatten
     /// a weekend row into the weekday plan or drop one of two rows that share
-    /// a time.
+    /// a time. A rule read only in part is no single cadence either: a new
+    /// time would write "the 1st and the 15th" back as "the 1st".
     static func isEditableAsOne(_ entries: [ScheduleEntry]) -> Bool {
         guard let first = entries.first else { return true }
-        guard entries.allSatisfy({ $0.cadence == first.cadence }) else { return false }
+        guard entries.allSatisfy({ $0.cadence == first.cadence && $0.unreadRule == nil }) else { return false }
         let times = entries.flatMap { $0.effectiveTimes.map(MedicationFormLogic.formatTime) }
         return Set(times).count == times.count
     }
 
-    /// One read-only line per server row for the locked editor: the row's
-    /// label (or "Schedule N", the web's fallback), its plan and its dose.
-    static func readOnlyLines(_ entries: [ScheduleEntry]) -> [String] {
-        entries.enumerated().map { index, entry in
-            let title = entry.label ?? String(
-                format: String(localized: "med.schedule.row.fallbackLabel"),
-                index + 1
-            )
-            let plan = MedicationPlanText.line(MedicationSchedule(entries: [entry]))
-            return [title, plan, entry.dose].compactMap { $0 }.joined(separator: ", ")
-        }
+    /// The row's name, or "Schedule N", the web's fallback.
+    static func title(_ entry: ScheduleEntry, index: Int) -> String {
+        entry.label ?? String(format: String(localized: "med.schedule.row.fallbackLabel"), index + 1)
+    }
+
+    /// The row's rhythm with its times, and its own dose where it has one.
+    static func detail(_ entry: ScheduleEntry) -> String? {
+        HLRowDetail.joined([
+            entry.cadence == .asNeeded ? String(localized: "med.schedule.cadence.kind.asNeeded") : MedicationRhythmText.line(entry),
+            entry.dose.map { MedicationDoseText.shown($0) }
+        ])
     }
 }
 
@@ -81,26 +83,5 @@ extension MedicationScheduleDTO {
             scheduleType: scheduleType,
             doseWindows: doseWindows
         )
-    }
-}
-
-/// The schedule as served, one line per row, with the note that the rows stay
-/// unchanged and are edited on the web. Shown instead of the cadence picker
-/// and the times when ``MedicationScheduleRows/isEditableAsOne(_:)`` is false.
-struct MedicationLockedScheduleSection: View {
-    let entries: [ScheduleEntry]
-
-    var body: some View {
-        Section {
-            ForEach(Array(MedicationScheduleRows.readOnlyLines(entries).enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .hlText(.rowSubtitle)
-            }
-        } header: {
-            HLSectionHeader("med.schedule.cadence.section")
-        } footer: {
-            Text("med.schedule.locked.note")
-        }
-        .hlFormRowSurface()
     }
 }

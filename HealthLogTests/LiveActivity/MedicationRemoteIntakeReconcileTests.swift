@@ -245,13 +245,11 @@
             // Act — a forced load pulls the server-canonical (TAKEN) intake. This
             // is exactly what the b181 scenePhase / BGTask path now triggers.
             await store.load(force: true)
-            // The reconcile dispatches an async MainActor task per intake emit;
-            // drain so the .cached(pending) → .fresh(taken) sequence completes.
-            await Task.yield()
-            try await Task.sleep(nanoseconds: 80_000_000)
+            // The reconcile dispatches an async MainActor task per intake emit,
+            // so its last word is waited for below.
 
             // Assert the store actually saw the remote flip.
-            #expect(store.todayIntakes.first?.status == .taken, "Store must pull the remote-taken intake")
+            #expect(await eventually { store.todayIntakes.first?.status == .taken }, "Store must pull the remote-taken intake")
 
             // (a) Live Activity resolved — the TERMINAL reconcile action is an
             // end, not a lingering "start" (the double-dose bug = the banner
@@ -259,11 +257,15 @@
             // legitimately start the banner first; the .fresh(taken) emit must
             // then clear it. We assert the FINAL state, which is what the user
             // sees on the Lock Screen.
-            #expect(spy.didEndDose, "A remote-taken dose must end its Live Activity (double-dose guard)")
-            let terminal = spy.lastEvent
             #expect(
-                terminal == .endAll || terminal == .end("med-1"),
-                "Terminal reconcile action for a remote-taken dose must be an end, was \(String(describing: terminal))"
+                await eventually { spy.lastEvent == .endAll || spy.lastEvent == .end("med-1") },
+                "A remote-taken dose must end its Live Activity (double-dose guard)"
+            )
+            // And stays one: a start that follows it would bring back the
+            // banner asking for a dose already taken.
+            #expect(
+                await stays { spy.lastEvent == .endAll || spy.lastEvent == .end("med-1") },
+                "Nothing may start the Live Activity of a taken dose again, last was \(String(describing: spy.lastEvent))"
             )
 
             // (b) Widget reload triggered — proxy: the snapshot was (re)written
@@ -319,7 +321,7 @@
 
             await store.load(force: true)
 
-            #expect(spy.startCalls.isEmpty, "An already-taken dose must never start a Live Activity")
+            #expect(await stays { spy.startCalls.isEmpty }, "An already-taken dose must never start a Live Activity")
         }
 
         // MARK: - Reconcile decision unit (no store) — taken dose clears all
@@ -343,11 +345,7 @@
                 intakes: [taken],
                 now: now
             )
-            // The reconcile dispatches an async MainActor task; yield so it runs.
-            await Task.yield()
-            try await Task.sleep(nanoseconds: 50_000_000)
-
-            #expect(spy.endAllCount >= 1, "A taken-only dose set leaves nothing in-window → endAll clears the banner")
+            #expect(await eventually { spy.endAllCount >= 1 }, "A taken-only dose set leaves nothing in-window → endAll clears the banner")
             #expect(spy.startCalls.isEmpty, "No Live Activity may be started for a taken dose")
         }
     }

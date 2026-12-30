@@ -29,7 +29,8 @@
             uploader: MeasurementBatchUploader,
             skipRegister: HealthKitSkippedRowRegister = .shared,
             deliveryFollowUp: (@Sendable () async -> Void)? = nil,
-            serverFreshness: (@Sendable () async -> [MetricFreshness]?)? = nil
+            serverFreshness: (@Sendable () async -> [MetricFreshness]?)? = nil,
+            directSources: (@Sendable () async -> HealthKitDirectSourceList?)? = nil
         ) {
             let admission: @Sendable () throws -> HealthSyncAuthenticatedLease = {
                 let owner = keychain.getString(forKey: KeychainKey.userID) ?? ""
@@ -73,7 +74,8 @@
                 admission: admission,
                 cutoff: cutoff,
                 reoffer: Self.skippedRowReoffer(uploader: uploader, register: skipRegister),
-                serverFreshness: serverFreshness
+                serverFreshness: serverFreshness,
+                directSources: directSources
             )
             // Synchronously, so the launch registers the observers before it
             // ends. The same set the first pass observes.
@@ -82,14 +84,13 @@
                 prepare: { await coordinator.armAtLaunch() }
             )
             Task { @MainActor in
-                AppOwnedHealthCollection.installSampleCollection { trigger in
-                    await coordinator.run(trigger)
-                }
+                AppOwnedHealthCollection.installSampleCollection { await coordinator.run($0) }
                 // The history state and "Sync
                 // everything now", under the collection's own admission.
                 AppOwnedHealthCollection.installHistory(
                     overview: { await coordinator.historyOverview() },
-                    catchUp: { progress in await coordinator.runFullCatchUp(progress: progress) }
+                    catchUp: { progress in await coordinator.runFullCatchUp(progress: progress) },
+                    pauseReason: { start in await uploader.pauseReason(since: start) }
                 )
                 // Sync Diagnostics reads and resends the register only
                 // under the same admission the collection uses.

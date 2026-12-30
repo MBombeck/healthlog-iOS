@@ -64,7 +64,7 @@ struct VorsorgeReminderDetailSheet: View {
     var body: some View {
         // The title is the reminder's own label, shown as it is.
         HLSheetScaffold(
-            verbatim: headerTitle,
+            verbatim: VorsorgeCard.title(for: row),
             size: Self.size,
             action: .done(),
             showsCloseButton: Self.showsCloseButton
@@ -78,23 +78,20 @@ struct VorsorgeReminderDetailSheet: View {
                         detailBody(model: model)
                     }
                     VorsorgeReminderLedgerSection(row: currentRow, store: store)
-                        // Loads here, not inside the section: the section is
-                        // absent while the ledger is empty.
-                        .task { await store.loadHistory(id: row.id) }
                 }
                 .padding(HLLayout.cardInset)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .task { await onAppear() }
+            // On the page, not on the section: an empty ledger draws none, so
+            // a reminder done since the last visit would never show its
+            // first row. From the start each time, the held rows stay
+            // meanwhile.
+            .task { await store.loadHistory(id: row.id, reset: true) }
         }
     }
 
     // MARK: - Header / Next-Last
-
-    private var headerTitle: String {
-        if let resolved = VorsorgeCard.resolvedLabel(for: row) { return resolved }
-        return MeasurementReminderType.label(for: row.measurementType, fallback: "")
-    }
 
     private var nextLastBlock: some View {
         HLFactGroup {
@@ -352,8 +349,8 @@ private struct VorsorgeReminderLedgerSection: View {
     }
 
     /// An empty ledger and one not offered for this reminder show no
-    /// section: no heading over a sentence about app versions. The host starts
-    /// the load (`.task` at the call site), because an absent section cannot.
+    /// section: no heading over a sentence about app versions. The sheet's
+    /// page starts the load, because an absent section cannot.
     var body: some View {
         switch state {
         case .empty, .unsupported:

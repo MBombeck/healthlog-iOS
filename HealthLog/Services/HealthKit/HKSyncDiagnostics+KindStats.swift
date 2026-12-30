@@ -21,6 +21,9 @@ public extension HKSyncDiagnostics {
         public var samplesParkedTotal: Int = 0
         /// Rows the daily-statistics or HR-bucket path owns instead.
         public var samplesHandedOffTotal: Int = 0
+        /// The part of ``samplesHandedOffTotal`` whose app the account has
+        /// connected directly (#300).
+        public var samplesDirectTotal: Int = 0
         /// HK-STATS aggregator counters — only populated for the 5 cumulative
         /// kinds that flow over `HealthKitStatisticsSyncCoordinator`.
         public var statsPostedTotal: Int = 0
@@ -50,6 +53,7 @@ public extension HKSyncDiagnostics {
             merged.samplesSkippedTotal += other.samplesSkippedTotal
             merged.samplesParkedTotal += other.samplesParkedTotal
             merged.samplesHandedOffTotal += other.samplesHandedOffTotal
+            merged.samplesDirectTotal += other.samplesDirectTotal
             merged.statsPostedTotal += other.statsPostedTotal
             merged.statsRepostedTotal += other.statsRepostedTotal
             merged.lastObservationAt = Self.latest(lastObservationAt, other.lastObservationAt)

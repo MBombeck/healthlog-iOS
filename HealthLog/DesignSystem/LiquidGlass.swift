@@ -94,6 +94,20 @@ public extension View {
                 .padding(.vertical, HLBottomBarMetrics.verticalInset)
         }
     }
+
+    /// The bottom bar of a page that stands in a centred column at most
+    /// `columnWidth` wide (``HLOnboardingPage``): the bar and its margins
+    /// stand in the same column, so its buttons keep the edges of the
+    /// content above them. Up to `columnWidth` it is ``hlBottomBar(_:)``.
+    func hlBottomBar(columnWidth: CGFloat, @ViewBuilder _ bar: () -> some View) -> some View {
+        safeAreaBar(edge: .bottom, spacing: 0) {
+            bar()
+                .padding(.horizontal, HLBottomBarMetrics.horizontalInset)
+                .padding(.vertical, HLBottomBarMetrics.verticalInset)
+                .frame(maxWidth: columnWidth)
+                .frame(maxWidth: .infinity)
+        }
+    }
 }
 
 // MARK: - Reduce-Transparency-aware plumbing

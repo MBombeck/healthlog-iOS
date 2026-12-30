@@ -52,6 +52,17 @@ public enum NutrientCode: String, Codable, Sendable, CaseIterable, Equatable {
     case cholesterol
     case sodium
     case potassium
+    /// What a Health Connect meal or an access token brings beside the codes
+    /// above (server 1.51.0, #219; `alcohol` since 1.48). Responses only:
+    /// the app reads none of them from Apple Health, so the batch never sends
+    /// them (``isSyncable``). Named here so a row reads as a word instead of
+    /// the server's code.
+    case alcohol
+    case chloride
+    case folicAcid = "folic_acid"
+    case transFat = "trans_fat"
+    case unsaturatedFat = "unsaturated_fat"
+    case energyFromFat = "energy_from_fat"
     /// Decode-only sentinel for a catalogue code this build cannot
     /// name. The server catalogue grows (this list matched it exactly at the
     /// time of writing, which is a snapshot, not a guarantee); before the
@@ -79,25 +90,36 @@ public struct NutrientIntakeEntryDTO: Codable, Sendable, Equatable {
     public let unit: String
     public let amount: Double
     public let externalSourceVersion: String?
+    /// When this device summed the day, before the read started (server
+    /// 1.51.0). Omitted while the server does not list `nutrients.computed-at`.
+    public var computedAt: Date?
+    /// The totals this device sent for the day (server 1.51.0). Omitted
+    /// while the server does not list `nutrients.replaces`.
+    public var replaces: DayTotalReplaces?
 
     public init(
         day: String,
         nutrient: NutrientCode,
         unit: String,
         amount: Double,
-        externalSourceVersion: String? = nil
+        externalSourceVersion: String? = nil,
+        computedAt: Date? = nil,
+        replaces: DayTotalReplaces? = nil
     ) {
         self.day = day
         self.nutrient = nutrient
         self.unit = unit
         self.amount = amount
         self.externalSourceVersion = externalSourceVersion
+        self.computedAt = computedAt
+        self.replaces = replaces
     }
 }
 
 /// Body envelope for `POST /api/nutrients/batch` (`NutrientBatchRequest`).
 /// Bulk day-total upsert, max 500 entries; upsert key is `(day, nutrient)` and a
-/// re-post REPLACES the stored total (last-writer-wins, reported `updated`).
+/// re-post REPLACES the stored total (reported `updated`), unless the entry was
+/// computed earlier or lowers a total it does not name (server 1.51.0).
 /// Codable (not just Encodable) so tests can round-trip the sent body.
 public struct NutrientBatchRequestDTO: Codable, Sendable, Equatable {
     public let entries: [NutrientIntakeEntryDTO]
@@ -126,8 +148,8 @@ public enum NutrientEntryStatus: String, Codable, Sendable, Equatable, TolerantS
 /// `data` payload of `POST /api/nutrients/batch` (`NutrientBatchResponse`).
 ///
 /// Per-entry failures surface as `skipped` rows (reasons `unit_mismatch` |
-/// `value_out_of_range` | `day_invalid` | `upsert_failed`) — the caller LOGS +
-/// DROPS them and never retries. A re-post of an existing `(day, nutrient)`
+/// `value_out_of_range` | `day_invalid` | `stale` | `lower_than_stored` |
+/// `upsert_failed`); only the last one is sent again. A re-post of an existing `(day, nutrient)`
 /// reports `updated` (never `duplicate`).
 public struct NutrientBatchResponseDTO: Codable, Sendable, Equatable {
     public let processed: Int

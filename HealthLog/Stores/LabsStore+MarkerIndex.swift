@@ -247,6 +247,56 @@ public enum LabMarkerSections {
     }
 }
 
+/// Which marker of the list a single reading belongs to, so the chronological
+/// list selects the same history beside it as the list by type. Pure; built
+/// once per pass over the list, then a lookup per row.
+public struct LabReadingMarkers: Sendable {
+    private let byBiomarker: [String: String]
+    private let byUnlinkedAnalyte: [String: String]
+    private let byAnalyte: [String: String]
+
+    public init(entries: [LabsStore.MarkerIndexEntry]) {
+        var byBiomarker: [String: String] = [:]
+        var byUnlinkedAnalyte: [String: String] = [:]
+        var byAnalyte: [String: String] = [:]
+        for entry in entries {
+            let analyte = entry.analyte.lowercased()
+            if let biomarkerId = entry.biomarkerId {
+                byBiomarker[biomarkerId] = byBiomarker[biomarkerId] ?? entry.id
+            } else {
+                byUnlinkedAnalyte[analyte] = byUnlinkedAnalyte[analyte] ?? entry.id
+            }
+            byAnalyte[analyte] = byAnalyte[analyte] ?? entry.id
+        }
+        self.byBiomarker = byBiomarker
+        self.byUnlinkedAnalyte = byUnlinkedAnalyte
+        self.byAnalyte = byAnalyte
+    }
+
+    /// The marker of `reading`: its catalog marker, else the unlinked marker
+    /// of the same analyte, else any marker of that analyte (the list without
+    /// the server's overview buckets by analyte alone). `nil` for a reading
+    /// without an analyte or of a marker the list does not hold.
+    public func entryID(for reading: LabResultDTO) -> String? {
+        if let biomarkerId = reading.biomarkerId, let id = byBiomarker[biomarkerId] { return id }
+        let analyte = reading.analyte.lowercased()
+        guard !analyte.isEmpty else { return nil }
+        return byUnlinkedAnalyte[analyte] ?? byAnalyte[analyte]
+    }
+
+    /// The reading the chronological list marks beside the history of
+    /// `markerID`: the reading tapped while it still belongs to that marker,
+    /// else the newest reading of it (`rows` are newest first). Switching
+    /// between the two lists keeps the history, so the mark follows it.
+    public func highlightedReading(tapped: String?, markerID: String?, rows: [LabResultDTO]) -> String? {
+        guard let markerID else { return nil }
+        if let tapped, let row = rows.first(where: { $0.id == tapped }), entryID(for: row) == markerID {
+            return tapped
+        }
+        return rows.first { entryID(for: $0) == markerID }?.id
+    }
+}
+
 /// Which categories of the labs list are open. Pure.
 public enum LabGroupsOpen {
     /// A category opened or closed by hand stays so; otherwise the person's

@@ -48,8 +48,8 @@ struct KontoConnectionsTests {
         }
     }
 
-    private static func fitbitCore() -> OAuthIntegrationCore {
-        OAuthIntegrationCore(repo: OAuthIntegrationRepository(api: makeAPI(), provider: .fitbit), provider: .fitbit)
+    private static func fitbitCore() -> ConnectionStore {
+        ConnectionStore(repo: ConnectionRepository(api: makeAPI(), provider: .fitbit))
     }
 
     // MARK: - Fitbit turndown
@@ -102,7 +102,7 @@ struct KontoConnectionsTests {
         #expect(core.retirement?.notice == String(localized: "integration.fitbit.retired.endedNoDate"))
 
         // Another provider's 410 is not a Fitbit turndown.
-        let oura = OAuthIntegrationCore(repo: OAuthIntegrationRepository(api: Self.makeAPI(), provider: .oura), provider: .oura)
+        let oura = ConnectionStore(repo: ConnectionRepository(api: Self.makeAPI(), provider: .oura))
         await oura.testConnection()
         #expect(!oura.isRetired)
         #expect(oura.error != nil)

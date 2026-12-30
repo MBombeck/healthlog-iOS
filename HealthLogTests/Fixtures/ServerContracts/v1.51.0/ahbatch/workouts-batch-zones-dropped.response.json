@@ -1,0 +1,45 @@
+{
+  "data": {
+    "processed": 7,
+    "inserted": 7,
+    "duplicates": 0,
+    "skipped": [],
+    "entries": [
+      {
+        "index": 0,
+        "status": "inserted",
+        "reason": "invalid_heart_rate_zones"
+      },
+      {
+        "index": 1,
+        "status": "inserted",
+        "reason": "invalid_heart_rate_zones"
+      },
+      {
+        "index": 2,
+        "status": "inserted",
+        "reason": "invalid_heart_rate_zones"
+      },
+      {
+        "index": 3,
+        "status": "inserted",
+        "reason": "invalid_heart_rate_zones"
+      },
+      {
+        "index": 4,
+        "status": "inserted",
+        "reason": "invalid_heart_rate_zones"
+      },
+      {
+        "index": 5,
+        "status": "inserted",
+        "reason": "invalid_heart_rate_zones"
+      },
+      {
+        "index": 6,
+        "status": "inserted"
+      }
+    ]
+  },
+  "error": null
+}

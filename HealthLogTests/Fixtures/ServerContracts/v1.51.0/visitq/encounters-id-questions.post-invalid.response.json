@@ -1,0 +1,23 @@
+{
+  "data": null,
+  "error": "Validation failed",
+  "details": {
+    "issues": [
+      {
+        "path": "text",
+        "code": "too_small",
+        "message": "Too small: expected string to have >=1 characters",
+        "minimum": 1,
+        "inclusive": true,
+        "origin": "string",
+        "maximum": 500,
+        "minimumInclusive": true,
+        "maximumInclusive": true
+      }
+    ]
+  },
+  "meta": {
+    "errorCode": "encounter.invalid",
+    "requestId": "example"
+  }
+}

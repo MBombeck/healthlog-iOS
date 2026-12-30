@@ -3,11 +3,13 @@ import SwiftUI
 /// The chosen period under the board: its name ("Woche vom 16. November
 /// 2026"), what happened in it and the mean of every line in it. Before a
 /// day is picked, one line says how to pick one. VoiceOver steps from period
-/// to period on the heading (swipe up or down).
+/// to period on the heading (swipe up or down). A life event's chip opens it.
 struct TimelineSummaryCard: View {
     let store: TimelineStore
     let read: TimelineRead
     let wording: TimelineWording
+    /// Opens a life event; `nil` where the person may not edit them.
+    var openLifeEvent: ((String) -> Void)?
 
     var body: some View {
         if let day = store.summaryDay {
@@ -39,7 +41,7 @@ struct TimelineSummaryCard: View {
             if !summary.entries.isEmpty {
                 HLFlowLayout(spacing: HLSpace.sm, lineSpacing: HLSpace.sm) {
                     ForEach(summary.entries) { entry in
-                        TimelineEntryChip(entry: entry, wording: wording, today: store.today)
+                        chip(entry)
                     }
                 }
             }
@@ -49,6 +51,20 @@ struct TimelineSummaryCard: View {
                 .frame(maxWidth: HLLayout.readableWidth, alignment: .leading)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func chip(_ entry: TimelineSummary.Entry) -> some View {
+        if entry.item.kind == .lifeEvent, let openLifeEvent {
+            Button { openLifeEvent(entry.item.id) } label: {
+                TimelineEntryChip(entry: entry, wording: wording, today: store.today, isEditable: true)
+            }
+            .hlPressable()
+            .accessibilityHint(Text("lifeEvents.edit"))
+            .accessibilityIdentifier("timeline.summary.lifeEvent")
+        } else {
+            TimelineEntryChip(entry: entry, wording: wording, today: store.today)
+        }
     }
 
     private func heading(_ summary: TimelineSummary) -> some View {
@@ -149,6 +165,8 @@ struct TimelineEntryChip: View {
     let entry: TimelineSummary.Entry
     let wording: TimelineWording
     let today: Int
+    /// Shows that a tap opens it.
+    var isEditable = false
 
     var body: some View {
         HStack(spacing: HLSpace.chip) {
@@ -159,6 +177,11 @@ struct TimelineEntryChip: View {
             Text(text)
                 .hlText(.note)
                 .lineLimit(2)
+            if isEditable {
+                Image(systemName: HLRowEdit.symbol)
+                    .hlText(.note)
+                    .accessibilityHidden(true)
+            }
         }
         .padding(.horizontal, HLSpace.md)
         .padding(.vertical, HLSpace.chip)
@@ -171,15 +194,13 @@ struct TimelineEntryChip: View {
         let name = item.kind == .pause
             ? String(localized: "timeline.selection.paused \(item.label)")
             : wording.words(item)
-        let start = TimelineDay.number(item.start).map(TimelineAccessibility.day) ?? item.start
-        let when: String
-        if item.open {
-            when = String(localized: "timeline.selection.since \(start)")
+        let start = item.precision.text(item.start)
+        let when: String = if item.open {
+            String(localized: "timeline.selection.since \(start)")
         } else if let end = item.end, end != item.start {
-            let last = TimelineDay.number(end).map(TimelineAccessibility.day) ?? end
-            when = String(localized: "timeline.selection.range \(start) \(last)")
+            String(localized: "timeline.selection.range \(start) \(item.precision.text(end))")
         } else {
-            when = start
+            start
         }
         return "\(name), \(when)"
     }

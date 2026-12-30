@@ -5,26 +5,22 @@ import SwiftUI
 // 600-line file-length budget after the show/hide additions (project
 // file-length discipline).
 
-/// **The wellness-score RING CARDS on the Insights overview.**
-///
-/// Replaced the plain-text "More from your data" rendering for the wellness
-/// scores with monochrome `HLScoreRing` cards (the centrepiece of the Insights
-/// redesign). Layout, top→bottom:
+/// **The derived values under "Your health scores" on the Insights overview.**
 ///
 /// Every 0 to 100 score stands in the score row at the head of the page as
 /// the same compact tile (``InsightsScoreHead``): Bereitschaft, Schlafscore
 /// and Gesundheitsscore since server 1.50, and with them Erholung, Stress
-/// and Belastung. This grid holds what is no 0 to 100 score:
+/// and Belastung. This block holds what is no 0 to 100 score:
 ///
-/// - **Cardio-Fitness** — an open-bottom gauge card (VO₂max is a spectrum
-///   position, not a 0–100 quality score).
+/// - **Cardio fitness, vascular age, HRV balance** as metric tiles
+///   (``InsightsDerivedValueTile``, #334): a years delta or a band word
+///   is a value, not a score, so it takes the metric tile's anatomy and the
+///   metric role's grid instead of a second family of ring cards.
 /// - **Signale des Tages** — an HONEST deviation-COUNT card (text/count, never a
 ///   ring, never AI).
 ///
-/// Since v0.14.9 the re-frame metrics (Vascular age, HRV balance) render as
-/// ring tiles here too, so every derived score has exactly one surface (the old
-/// text lane was deleted in 1.4 B4). Monochrome, no glass (glass lives only on
-/// the detail-sheet hero), reduce-motion-gated.
+/// Every derived value has exactly one surface (the old text lane was deleted
+/// in 1.4 B4). Monochrome, no glass, reduce-motion-gated.
 ///
 /// **Confidence gate (honest).** A core score whose server envelope is
 /// `insufficient` renders a calm "noch nicht genug Daten" card, NOT a fake
@@ -46,11 +42,8 @@ struct InsightsScoreCardsBlock: View {
     var showsSignals: Bool = true
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// The tile grid is two-up at standard text sizes and ONE column at
-    /// an accessibility size, where a half-width tile is narrower than the
-    /// number it has to print. Read here (not from a width heuristic) so the
-    /// decision follows the setting the user actually changed, and so it agrees
-    /// with `HLSettingsRow`, which switches on the same predicate.
+    /// The metric role's grid caps its columns at the accessibility sizes
+    /// (two from AX1, one from AX3), as every metric tile grid does.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Per-card hide state (local UI-pref). A card the operator hid
     /// (e.g. Recovery / Cardio-fitness with no Apple Watch) is dropped from the
@@ -77,11 +70,6 @@ struct InsightsScoreCardsBlock: View {
     /// changed a surface the user could not see it change.
     @State private var showRingPicker = false
 
-    /// The one shipped tile surface.
-    private var tileStyle: InsightsTileStyle {
-        .shippingDefault
-    }
-
     /// The 0 to 100 score ring the hide catalogue leads with. The tile
     /// itself stands at the head of the page (``InsightsScoreHead``); the id
     /// stays in ``hideableCardOrder`` so the ring selection and the hide
@@ -92,14 +80,11 @@ struct InsightsScoreCardsBlock: View {
     /// (`estimates-section.tsx`): stress, then strain.
     nonisolated static let estimateIDs = ["STRESS_SCORE", "STRAIN_SCORE"]
 
-    /// The Cardio-Fitness gauge ID — rendered as the open-bottom gauge card.
+    /// The Cardio-Fitness id: a fitness-age years delta, a metric tile.
     nonisolated static let gaugeID = "FITNESS_AGE"
-    /// The vascular-age years-delta ID, promoted from the "More from
-    /// your data" text lane into a years-delta ring tile (the SAME shape as
-    /// Cardio-Fitness — a delta, not a 0–100 score).
+    /// The vascular-age years-delta id, a metric tile like Cardio-Fitness.
     nonisolated static let vascularID = "VASCULAR_AGE_DELTA"
-    /// The HRV-balance band ID, promoted from the text lane into a
-    /// band ring tile (no 0–100 score — the server band is positioned on the arc).
+    /// The HRV-balance band id: the server's band word, a metric tile.
     nonisolated static let hrvBalanceID = "HRV_BALANCE"
     /// The "Signale des Tages" deviation-count ID — rendered as the count card.
     nonisolated static let deviationID = "COINCIDENT_DEVIATION"
@@ -134,38 +119,11 @@ struct InsightsScoreCardsBlock: View {
         !tiles.isEmpty || (showsSignals && byMetric[Self.deviationID]?.value != nil)
     }
 
-    /// The most score tiles in one row at standard text sizes. Four on a
-    /// wide page; with even columns three never happens, so on the open Duo
-    /// no tile lies across the fold. Five only where the page holds five
-    /// tiles in one row and that row takes every tile, so five scores never
-    /// leave one alone under four. On the phone the 132 pt minimum keeps the
-    /// two-up grid it has always had.
-    static let maximumTileColumns = 5
-
-    /// The columns the grid may use: ``maximumTileColumns`` at standard text
-    /// sizes, one at an accessibility size, where a narrow tile would cut its
-    /// own number.
-    private var maximumColumns: Int {
-        InsightsTileGrid.columnCount(
-            standard: Self.maximumTileColumns,
-            isAccessibilitySize: dynamicTypeSize.isAccessibilitySize
-        )
-    }
-
-    /// One tile in the grid. An enum so the heterogeneous cards share
-    /// ONE ordered list: each gets a stable grid index for the phase-offset glow
-    /// breath (Task C), and the cycle ring (Task B) slots in last.
-    private enum Tile: Identifiable {
-        case fitness(DerivedMetricDTO)
-        case vascular(DerivedMetricDTO), hrv(DerivedMetricDTO)
-
-        var id: String {
-            switch self {
-            case let .fitness(dto): "fitness.\(dto.metric)"
-            case let .vascular(dto): "vascular.\(dto.metric)"
-            case let .hrv(dto): "hrv.\(dto.metric)"
-            }
-        }
+    /// The grid of the derived values: the metric role's (``HLTileRole/metric``),
+    /// even where the readable page spans the open Duo (637 pt), so no tile
+    /// lies on the fold; three share one row from 700 pt on.
+    static func grid(_ size: DynamicTypeSize) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(role: .metric, dynamicTypeSize: size, evenColumns: true)
     }
 
     /// The ordered, visible card ids. Each id has exactly
@@ -189,25 +147,12 @@ struct InsightsScoreCardsBlock: View {
     }
 
     /// Ordered renderable tiles, following ``orderedCardIDs``. The 0 to 100
-    /// scores of the catalogue stand at the head of the page.
-    private var tiles: [Tile] {
-        // Each id resolves to its own tile SHAPE (score ring / delta ring /
-        // band ring); the data gates below are unchanged — a card with no
-        // presentable value never renders regardless of visibility.
+    /// scores of the catalogue stand at the head of the page; a value with
+    /// nothing honest to show has no tile, whatever its visibility.
+    private var tiles: [InsightsDerivedValueTileModel] {
         orderedCardIDs.compactMap { id in
             guard !InsightsScoreHead.optionalIDs.contains(id), let dto = byMetric[id] else { return nil }
-            switch id {
-            case Self.gaugeID:
-                return dto.value != nil ? .fitness(dto) : nil
-            case Self.vascularID:
-                return Self.isRenderableScore(dto) ? .vascular(dto) : nil
-            case Self.hrvBalanceID:
-                guard Self.isRenderableScore(dto),
-                      WellnessScorePresentation.hrvBalanceValueText(dto) != nil else { return nil }
-                return .hrv(dto)
-            default:
-                return nil
-            }
+            return InsightsDerivedValueTileModel.make(dto)
         }
     }
 
@@ -226,33 +171,19 @@ struct InsightsScoreCardsBlock: View {
         return governed.contains(id) ? nil : id
     }
 
-    private func metricID(of tile: Tile) -> String {
-        switch tile {
-        case let .fitness(dto), let .vascular(dto), let .hrv(dto): dto.metric
-        }
-    }
-
-    @ViewBuilder
-    private func tileView(_ tile: Tile, index: Int) -> some View {
-        switch tile {
-        case let .fitness(dto):
-            FitnessDeltaRingCard(
-                dto: dto,
-                style: tileStyle,
-                glowPhaseIndex: index
-            ) { detail = .derived(dto) }
-        case let .vascular(dto):
-            VascularDeltaRingCard(
-                dto: dto,
-                style: tileStyle,
-                glowPhaseIndex: index
-            ) { detail = .derived(dto) }
-        case let .hrv(dto):
-            HrvBalanceRingCard(
-                dto: dto,
-                style: tileStyle,
-                glowPhaseIndex: index
-            ) { detail = .derived(dto) }
+    private var ringPicker: some View {
+        // The SAME sheet the Appearance
+        // settings row opens (one editor, two entry points), now also
+        // carrying the hero ring ORDER incl. the health-score anchor.
+        ScoreRingSelectionSheet(
+            initialSelection: dashboardLayoutStore?.selectedScoreRings ?? ScoreRingID.defaultSelection,
+            initialOrder: dashboardLayoutStore?.heroRingOrder ?? [],
+            heroRings: dashboardLayoutStore.flatMap {
+                HeroRingsEdit.current(layoutStore: $0, digestStore: digestStore)
+            }
+        ) { chosen, order in
+            guard let store = dashboardLayoutStore else { return }
+            Task { await store.setScoreRings(selected: chosen, heroOrder: order) }
         }
     }
 
@@ -270,30 +201,24 @@ struct InsightsScoreCardsBlock: View {
                         showRingPicker = true
                     }
                     .accessibilityIdentifier("insights.scoreCards.edit")
+                    .hlAnchored(isPresented: $showRingPicker) { ringPicker }
                 }
-                // Half-width tiles, two per row: bigger ring +
-                // number + short label below, NO right-hand text block.
-                // Driven off an ORDERED `tiles` list so each tile gets
-                // a STABLE grid index for the phase-offset "living light" breath.
-                // The tile gap is the dashboard's, so both tabs read as one
-                // grid; the column count comes from the width the grid gets.
-                HLTileGrid(
-                    minimumTileWidth: HLTileGrid.ringTileMinimumWidth,
-                    maximumColumns: maximumColumns,
-                    evenColumns: true,
-                    avoidsLoneTile: true,
-                    spansLoneTile: true
-                ) {
-                    ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
-                        tileView(tile, index: index)
-                            // Long-press a score card to hide it (the
-                            // direct "this card is useless to me" affordance; the
-                            // customisation screen's "Score cards" toggles bring
-                            // it back). Not offered on the cycle tile.
-                            .modifier(HideScoreCardMenu(
-                                id: hideableID(for: metricID(of: tile)),
-                                store: cardVisibility
-                            ))
+                // The metric role's grid (``HLTileRole/metric``), as the row
+                // of metric tiles on Today: few tiles share the row, a last
+                // row is closed where one column fewer closes it, and no
+                // tile stretches across a row.
+                Self.grid(dynamicTypeSize).callAsFunction {
+                    ForEach(tiles) { tile in
+                        InsightsDerivedValueTile(model: tile) {
+                            if let dto = byMetric[tile.id] { detail = .derived(dto) }
+                        }
+                        // Long-press a card to hide it (the direct "this card
+                        // is useless to me" affordance; the customisation
+                        // screen's "Score cards" toggles bring it back).
+                        .modifier(HideScoreCardMenu(
+                            id: hideableID(for: tile.id),
+                            store: cardVisibility
+                        ))
                     }
                 }
                 if showsSignals,
@@ -316,21 +241,6 @@ struct InsightsScoreCardsBlock: View {
             .accessibilityIdentifier("insights.scoreCards")
             .sheet(item: $detail) { detail in
                 InsightsScoreDetailRoute(detail: detail, onSelectMetric: onSelectMetric, onSelectMood: onSelectMood)
-            }
-            .sheet(isPresented: $showRingPicker) {
-                // The SAME sheet the Appearance
-                // settings row opens (one editor, two entry points), now also
-                // carrying the hero ring ORDER incl. the health-score anchor.
-                ScoreRingSelectionSheet(
-                    initialSelection: dashboardLayoutStore?.selectedScoreRings ?? ScoreRingID.defaultSelection,
-                    initialOrder: dashboardLayoutStore?.heroRingOrder ?? [],
-                    heroRings: dashboardLayoutStore.flatMap {
-                        HeroRingsEdit.current(layoutStore: $0, digestStore: digestStore)
-                    }
-                ) { chosen, order in
-                    guard let store = dashboardLayoutStore else { return }
-                    Task { await store.setScoreRings(selected: chosen, heroOrder: order) }
-                }
             }
         }
     }
@@ -414,7 +324,7 @@ private struct SignalsOfTheDayCard: View {
                     .hlText(.factLabel)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                if !summary.contributing.isEmpty {
+                if !summary.contributing.isEmpty, let factorsText {
                     Text(factorsText)
                         .hlText(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
@@ -422,7 +332,7 @@ private struct SignalsOfTheDayCard: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("\(bodyText). \(factorsText)"))
+        .accessibilityLabel(Text([bodyText, factorsText].compactMap(\.self).joined(separator: " ")))
         .accessibilityIdentifier("insights.scoreCard.COINCIDENT_DEVIATION")
     }
 
@@ -437,7 +347,7 @@ private struct SignalsOfTheDayCard: View {
 
     /// Lists the contributing vitals as POSSIBLE factors — never a named cause,
     /// never a diagnosis (Apple Vitals pattern).
-    private var factorsText: String {
+    private var factorsText: String? {
         WellnessScorePresentation.factorsText(summary)
     }
 }
@@ -445,12 +355,18 @@ private struct SignalsOfTheDayCard: View {
 extension WellnessScorePresentation {
     /// The factor line under "Signals of the day". N8 (bughunt 6): with an
     /// active illness the web says what the shifts likely reflect instead of
-    /// leaving "possible factors" open.
-    static func factorsText(_ summary: DeviationSummary) -> String {
+    /// leaving "possible factors" open. A vital the app has no name for is
+    /// left out, and with none left there is no line.
+    static func factorsText(_ summary: DeviationSummary) -> String? {
         if summary.illnessExplained {
             return String(localized: "insights.derived.coincident.illnessExplained")
         }
-        let names = summary.contributing.map(WellnessScorePresentation.vitalLabel).joined(separator: ", ")
+        var named: [String] = []
+        for name in summary.contributing.compactMap(ServerName.measurement) where !named.contains(name) {
+            named.append(name)
+        }
+        guard !named.isEmpty else { return nil }
+        let names = named.joined(separator: ", ")
         return String(localized: "Possible factors: \(names)")
     }
 }

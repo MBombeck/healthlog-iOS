@@ -61,17 +61,17 @@ final class K1LayoutUITests: XCTestCase {
         XCTAssertLessThanOrEqual(
             taken.frame.maxY,
             skipped.frame.minY + 1,
-            "AX-XXL: „Genommen\" \(taken.frame) and „Übersprungen\" \(skipped.frame) still share a row"
+            "AX-XXL: take \(taken.frame) and skip \(skipped.frame) still share a row"
         )
     }
 
     // MARK: - Helpers
 
     private func firstActionPair(_ app: XCUIApplication) -> (XCUIElement, XCUIElement) {
-        let taken = app.buttons.matching(NSPredicate(format: "label == %@", "Genommen")).firstMatch
-        let skipped = app.buttons.matching(NSPredicate(format: "label == %@", "Übersprungen")).firstMatch
-        XCTAssertTrue(taken.waitForExistence(timeout: 20), "no „Genommen\" action on the medication list")
-        XCTAssertTrue(skipped.waitForExistence(timeout: 5), "no „Übersprungen\" action on the medication list")
+        let taken = app.buttons.matching(identifier: "medications.action.take").firstMatch
+        let skipped = app.buttons.matching(identifier: "medications.action.skip").firstMatch
+        XCTAssertTrue(taken.waitForExistence(timeout: 20), "no action to take a dose on the medication list")
+        XCTAssertTrue(skipped.waitForExistence(timeout: 5), "no action to skip a dose on the medication list")
         return (taken, skipped)
     }
 

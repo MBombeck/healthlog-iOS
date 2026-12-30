@@ -54,6 +54,17 @@ extension OutboxReplayService {
 /// (`inserted`, `updated`, `duplicate`) and terminal skips count; a `failed`
 /// or missing index does not.
 enum AppleHealthSymptomAcceptance {
+    /// The skips the server really refuses with (`classifySymptomEntry`,
+    /// 1.49.0 to 1.51.0). A reason this build does not know is a symptom that
+    /// was not written, and it goes out again.
+    static let finalSkipReasons = MeasurementBatchAcceptance.droppedSkipReasons.union([
+        "unsupported_source", "unknown_code",
+        MeasurementBatchAcceptance.Reason.unstableExternalId,
+        MeasurementBatchAcceptance.Reason.valueOutOfRange,
+        MeasurementBatchAcceptance.Reason.implausibleTimestamp,
+        MeasurementBatchAcceptance.Reason.unwritable
+    ])
+
     /// `nil` when every posted index has a terminal answer, otherwise how
     /// many do not.
     static func unproven(postedCount: Int, response: HealthKitBatchResponseDTO) -> Int? {
@@ -83,14 +94,16 @@ enum AppleHealthSymptomAcceptance {
 
     static func nonterminalIndexes(postedCount: Int, response: HealthKitBatchResponseDTO) -> Set<Int> {
         var terminal = Set<Int>()
+        // The reason can stand in either list, or in both.
+        for skipped in response.skipped where finalSkipReasons.contains(skipped.reason) {
+            terminal.insert(skipped.index)
+        }
         for entry in response.entries where (0 ..< postedCount).contains(entry.index) {
             switch entry.status {
-            case .inserted, .updated, .duplicate, .skipped: terminal.insert(entry.index)
+            case .inserted, .updated, .duplicate: terminal.insert(entry.index)
+            case .skipped where entry.reason.map(finalSkipReasons.contains) ?? false: terminal.insert(entry.index)
             default: continue
             }
-        }
-        for skipped in response.skipped where (0 ..< postedCount).contains(skipped.index) {
-            terminal.insert(skipped.index)
         }
         return Set(0 ..< postedCount).subtracting(terminal)
     }

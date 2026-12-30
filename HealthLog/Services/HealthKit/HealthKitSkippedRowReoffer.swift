@@ -44,7 +44,9 @@ struct HealthKitSkippedRowReoffer: Sendable {
         do {
             // Rows refused under a name the server never mapped
             // (the noise event before REG) are offered under its name.
-            outcomes = try await upload(due.compactMap(\.entry).map { HealthKitStatsComputedAt.gated($0.withServerWireName()) })
+            outcomes = try await upload(due.compactMap(\.entry).map {
+                StatsDayTotalReplaces.withoutClaim(HealthKitStatsComputedAt.gated($0.withServerWireName()))
+            })
         } catch {
             // No verdict: unanswered rows wait longer before the next offer.
             let unanswered = Set(due.filter(\.awaitsVerdict).map(\.id))

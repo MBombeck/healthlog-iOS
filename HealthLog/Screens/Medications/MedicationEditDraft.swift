@@ -30,6 +30,9 @@ struct MedicationEditDraft: Equatable {
     /// `nil` = the stored category is one this build has no row for.
     var category: MedicationCategoryOption?
     var categoryBaseline: MedicationCategoryOption?
+    /// The chosen value when it is none of the app's own list: one of the
+    /// person's categories, or the stored one this build cannot name.
+    var unlistedCategory: String?
     var treatmentClass: MedicationTreatmentClassOption
     var treatmentClassBaseline: MedicationTreatmentClassOption
     var dosesPerUnitText: String
@@ -131,6 +134,13 @@ struct MedicationEditDraft: Equatable {
         )
     }
 
+    /// The category the PUT names, `nil` when the row was left alone.
+    private func categoryWrite(stored: String?) -> String? {
+        if let category { return category != categoryBaseline ? category.wireValue : nil }
+        guard let unlistedCategory, !unlistedCategory.isEmpty, unlistedCategory != stored else { return nil }
+        return unlistedCategory
+    }
+
     /// The `PUT /api/medications/{id}` body for this draft.
     func patch(for medication: Medication) -> MedicationsRepository.MedicationPatch {
         let value = MedicationCadenceLogic.encode(cadenceKind, cadenceSub)
@@ -159,7 +169,7 @@ struct MedicationEditDraft: Equatable {
             treatmentClass: treatmentClass != treatmentClassBaseline ? treatmentClass.wireValue : nil,
             dosesPerUnit: MedicationFormLogic.parseDosesPerUnit(dosesPerUnitText),
             unitsPerDose: unitsPerDose != unitsPerDoseBaseline ? unitsPerDose.decimalValue : nil,
-            category: category != categoryBaseline ? category?.wireValue : nil,
+            category: categoryWrite(stored: medication.category),
             active: medication.active,
             notificationsEnabled: notificationsEnabled,
             schedules: write?.schedules,

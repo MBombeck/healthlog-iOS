@@ -23,12 +23,8 @@ struct EnergyBalanceSection: View {
             }
         case .failed:
             Section {
-                VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    HLEmptyNote("nutrients.energyBalance.loadError")
-                    HLButton(HLControlWord.retry.key, variant: .secondary) {
-                        Task { await model.reload() }
-                    }
-                    .accessibilityIdentifier("nutrients.energyBalance.retry")
+                HLBlockFailure("nutrients.energyBalance.loadError", retryIdentifier: "nutrients.energyBalance.retry") {
+                    await model.reload()
                 }
                 .padding(.vertical, HLSpace.xs)
             } header: {
@@ -51,6 +47,11 @@ struct EnergyBalanceScreen: View {
 
     var body: some View {
         HLPage {
+            HLTabHeader(
+                "nutrients.energyBalance.title",
+                titleIdentifier: "insights.page.header.title.energyBalance",
+                actions: .none
+            )
             if case let .loaded(balance) = model.state {
                 headline(balance)
                 daysSection(balance)
@@ -58,28 +59,33 @@ struct EnergyBalanceScreen: View {
                 HLEmptyState(icon: "scalemass", title: "nutrients.energyBalance.title")
             }
         }
-        .navigationTitle(Text("nutrients.energyBalance.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .hlPushedPageHead("nutrients.energyBalance.title")
         .hlRefresh(in: .scrollView) {
             await model.reload()
         }
     }
 
+    @ViewBuilder
     private func headline(_ balance: EnergyBalanceDTO) -> some View {
-        HLCard {
-            if let value = balance.headlineKcal {
-                VStack(alignment: .leading, spacing: HLSpace.xs) {
-                    Text("nutrients.energyBalance.perDay \(EnergyBalanceFormat.signedKcal(value))")
-                        .hlText(.heroValue)
-                        .accessibilityIdentifier("nutrients.energyBalance.headline")
+        if let value = balance.headlineKcal {
+            HLSectionHeader("nutrients.energyBalance.section.average", rank: .area)
+            HLReadingHero(
+                number: EnergyBalanceFormat.signedNumber(value),
+                unit: EnergyBalanceFormat.unit,
+                identifier: "nutrients.energyBalance.headline",
+                details: {
                     Text(verbatim: EnergyBalanceFormat.headlineMeta(balance))
                         .hlText(.note)
+                        .fixedSize(horizontal: false, vertical: true)
                     if let means = EnergyBalanceFormat.means(balance) {
                         Text(verbatim: means)
                             .hlText(.note)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-            } else if let reason = balance.missingReason {
+            )
+        } else if let reason = balance.missingReason {
+            HLCard {
                 HLEmptyNote(verbatim: EnergyBalanceFormat.missing(reason))
                     .accessibilityIdentifier("nutrients.energyBalance.missing")
             }

@@ -229,7 +229,7 @@ struct SupplementCompositionTests {
         #expect(decoded.map(\.nutrient) == [.dha, .epa])
         #expect(NutrientDisplay.nameKey(for: .dha) == "nutrients.names.dha")
         #expect(NutrientDisplay.name(for: .dha) != "nutrients.names.dha", "the catalog carries the name")
-        #expect(NutrientDisplay.name(for: .epa, rawCode: "epa") == NutrientDisplay.name(for: .epa))
+        #expect(NutrientDisplay.name(for: .epa, label: "x") == NutrientDisplay.name(for: .epa))
     }
 
     @Test("dha and epa never land in the nutrient batch")

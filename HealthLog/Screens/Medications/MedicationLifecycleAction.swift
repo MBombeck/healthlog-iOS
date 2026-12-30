@@ -91,6 +91,12 @@ struct MedicationEndQuestion {
             : Text("med.lifecycle.end.confirm.message")
     }
 
+    /// Asked from a form with unsaved input, the one question also says that
+    /// the input goes.
+    func message(discardingInput: Bool) -> Text {
+        discardingInput ? Text("\(message)\n\n\(Text("form.discard.confirm.message"))") : message
+    }
+
     var confirm: Text {
         Text(String(localized: "med.lifecycle.end.confirm.cta"))
     }

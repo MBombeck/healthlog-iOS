@@ -143,7 +143,7 @@ struct ScoreDetailPage<Extras: View>: View {
 
     /// The course line's height on the page.
     nonisolated static var courseHeight: CGFloat {
-        64
+        HLChartStyle.height(.course)
     }
 
     /// The score's course over its window with the window named under it,

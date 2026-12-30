@@ -19,6 +19,14 @@ extension E2BuildingBlockTests {
         #expect(bar.height >= 2 * factLine(at: typeSize), "label and rate stand on two lines")
     }
 
+    @Test("the bar without a rate is as tall as the finished one", arguments: [DynamicTypeSize.large, .accessibility3])
+    func complianceBarPlaceholderKeepsTheHeight(typeSize: DynamicTypeSize) throws {
+        let label = "30-Tage-Therapietreue"
+        let waiting = try DesignContractMeasure.size(of: HLComplianceBar(label: label, rate: nil), typeSize: typeSize)
+        let finished = try DesignContractMeasure.size(of: HLComplianceBar(label: label, rate: 92), typeSize: typeSize)
+        #expect(waiting.height == finished.height)
+    }
+
     @Test("the in-range rail keeps its whole title at the accessibility sizes")
     func rangeBandStacks() throws {
         #expect(RangeBandRow.stacks(at: .accessibility1))

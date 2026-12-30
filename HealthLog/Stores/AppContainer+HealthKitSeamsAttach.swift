@@ -19,6 +19,7 @@ extension AppContainer {
         authenticatedSessionRegistry: AuthenticatedSessionLeaseRegistry,
         aggregates: (hrBuckets: (any HealthKitHRBucketSyncing)?, dailyStats: (any HealthKitDailyStatsSyncing)?) = (nil, nil),
         serverFreshness: (@Sendable () async -> [MetricFreshness]?)? = nil,
+        directSources: (@Sendable () async -> HealthKitDirectSourceList?)? = nil,
         installsAppOwnedCollection: Bool = true,
         ingestModuleProbe: (@Sendable (ModuleKey) async -> Bool)? = nil
     ) {
@@ -79,12 +80,14 @@ extension AppContainer {
                     registry: authenticatedSessionRegistry,
                     uploader: uploader,
                     deliveryFollowUp: Self.deliveryFollowUp(aggregates),
-                    serverFreshness: serverFreshness
+                    serverFreshness: serverFreshness,
+                    directSources: directSources
                 )
             }
         #else
             _ = aggregates
             _ = serverFreshness
+            _ = directSources
         #endif
     }
 

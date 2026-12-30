@@ -284,6 +284,27 @@ struct VorsorgeCardModelTests {
         #expect(VorsorgeCard.resolvedLabel(for: Self.labelRow("", origin: .coach)) == nil)
     }
 
+    /// The strip vanished on every return to the page and stayed away when the
+    /// read got no answer: the card shrank and sprang back.
+    @MainActor
+    @Test("A read without an answer keeps this metric's bars, never another metric's")
+    func trendOutlivesAFailedRead() async {
+        let first = await VorsorgeTrend.read("WEIGHT", holding: nil) { [60, 70, 80] }
+        #expect(first.arrived)
+        #expect(first.trend?.heights.count == 3)
+
+        let offline = await VorsorgeTrend.read("WEIGHT", holding: first.trend) { throw HLError.offline }
+        #expect(offline.trend == first.trend)
+        #expect(!offline.arrived, "so the next appearance asks again")
+
+        let other = await VorsorgeTrend.read("PULSE", holding: first.trend) { throw HLError.offline }
+        #expect(other.trend == nil)
+
+        let emptied = await VorsorgeTrend.read("WEIGHT", holding: first.trend) { [80] }
+        #expect(emptied.trend == nil)
+        #expect(emptied.arrived)
+    }
+
     // MARK: - Empty-state suppression
 
     @Test("Empty reminder list ⇒ show empty state")

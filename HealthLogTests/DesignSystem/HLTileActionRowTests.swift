@@ -42,5 +42,21 @@
         func roundingSlack() {
             #expect(HLTileActionRow.arrangement(idealWidths: [100, 151.8], spacing: 8, available: 311) == .row)
         }
+
+        @Test("Without a limit the row takes the whole width, as on the phone")
+        func unlimitedRow() {
+            #expect(HLTileActionRow.rowWidth(available: 376, count: 1, spacing: 8, maximumItemWidth: nil) == 376)
+            #expect(HLTileActionRow.rowWidth(available: 376, count: 2, spacing: 8, maximumItemWidth: nil) == 376)
+            #expect(HLTileActionRow.columnWidth(available: 376, maximumItemWidth: nil) == 376)
+        }
+
+        @Test("With a limit no action is wider than it, and a narrow card is still filled")
+        func limitedRow() {
+            #expect(HLTileActionRow.rowWidth(available: 648, count: 1, spacing: 8, maximumItemWidth: 320) == 320)
+            #expect(HLTileActionRow.rowWidth(available: 992, count: 2, spacing: 8, maximumItemWidth: 320) == 648)
+            #expect(HLTileActionRow.rowWidth(available: 300, count: 2, spacing: 8, maximumItemWidth: 320) == 300)
+            #expect(HLTileActionRow.columnWidth(available: 648, maximumItemWidth: 320) == 320)
+            #expect(HLTileActionRow.columnWidth(available: 300, maximumItemWidth: 320) == 300)
+        }
     }
 #endif

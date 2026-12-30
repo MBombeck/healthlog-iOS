@@ -197,12 +197,29 @@ extension View {
     ///   - selectedDate: the selection binding (also drives the overlay marks).
     ///   - announcement: optional VoiceOver string for the newly-snapped point;
     ///     return `nil` to skip (e.g. when nothing is under the cursor).
+    ///   - onPick: what a tap on the plot chooses, for a chart whose page
+    ///     shows more about one of its points (the day of a score). Scrubbing
+    ///     and hovering only read; `nil` leaves the tap to the card
+    ///     (``SwiftUI/EnvironmentValues/hlChartTap``).
     func hlChartScrub(
         _ selectedDate: Binding<Date?>,
-        announcement: @escaping (Date) -> String? = { _ in nil }
+        announcement: @escaping (Date) -> String? = { _ in nil },
+        onPick: ((Date) -> Void)? = nil
     ) -> some View {
-        modifier(HLChartScrubModifier(selectedDate: selectedDate, announcement: announcement))
+        modifier(HLChartScrubModifier(selectedDate: selectedDate, announcement: announcement, onPick: onPick))
     }
+}
+
+/// What a tap on a chart does for the card around it.
+struct HLChartTap {
+    let action: @MainActor () -> Void
+}
+
+extension EnvironmentValues {
+    /// Set by a card that opens its chart on the whole screen. The scrub
+    /// gesture takes every touch on the plot, so the tap has to come from the
+    /// chart itself; a chart whose own tap picks a point leaves it alone.
+    @Entry var hlChartTap: HLChartTap?
 }
 
 /// The scrub interaction behind ``SwiftUI/View/hlChartScrub(_:announcement:)``.
@@ -211,13 +228,25 @@ extension View {
 private struct HLChartScrubModifier: ViewModifier {
     let selectedDate: Binding<Date?>
     let announcement: (Date) -> String?
+    let onPick: ((Date) -> Void)?
 
+    @Environment(\.hlChartTap) private var cardTap
+    /// Where a tap landed, until the overlay has read its date.
+    @State private var tapLocation: CGPoint?
     /// Where the pointer stands over the chart, `nil` when it is elsewhere.
     @State private var hoverLocation: CGPoint?
 
     func body(content: Content) -> some View {
         content
             .chartXSelection(value: selectedDate)
+            // Beside the scrub, never in its place: the tap picks a point, or
+            // opens the chart where it has nothing to pick.
+            .simultaneousGesture(
+                SpatialTapGesture().onEnded { tap in
+                    if onPick != nil { tapLocation = tap.location } else { cardTap?.action() }
+                },
+                including: onPick != nil || cardTap != nil ? .all : .subviews
+            )
             .onContinuousHover { phase in
                 switch phase {
                 case let .active(location): hoverLocation = location
@@ -235,6 +264,15 @@ private struct HLChartScrubModifier: ViewModifier {
                                 at: location,
                                 plotFrame: proxy.plotFrame.map { geometry[$0] }
                             ) { proxy.value(atX: $0, as: Date.self) }
+                        }
+                        .onChange(of: tapLocation) { _, location in
+                            guard location != nil else { return }
+                            tapLocation = nil
+                            let date = HLChartScrubber.hoverDate(
+                                at: location,
+                                plotFrame: proxy.plotFrame.map { geometry[$0] }
+                            ) { proxy.value(atX: $0, as: Date.self) }
+                            if let date { onPick?(date) }
                         }
                 }
             }

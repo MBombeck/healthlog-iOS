@@ -17,6 +17,8 @@ import SwiftUI
 /// it: equal widths, one spacing between.
 struct HLTileActionRow: Layout {
     var spacing: CGFloat = HLSpace.sm
+    /// The widest one action grows; `nil` shares the whole width.
+    var maximumItemWidth: CGFloat?
 
     enum Arrangement: Equatable {
         case row
@@ -36,19 +38,38 @@ struct HLTileActionRow: Layout {
         return widest <= share + 0.5 ? .row : .column
     }
 
+    /// Pure: the part of `available` the row of `count` actions takes, from
+    /// the leading edge: all of it, or as much as the actions fill at their
+    /// widest.
+    static func rowWidth(available: CGFloat, count: Int, spacing: CGFloat, maximumItemWidth: CGFloat?) -> CGFloat {
+        guard let maximumItemWidth, count > 0 else { return available }
+        return min(available, CGFloat(count) * maximumItemWidth + CGFloat(count - 1) * spacing)
+    }
+
+    /// Pure: the width of one action where they stand stacked.
+    static func columnWidth(available: CGFloat, maximumItemWidth: CGFloat?) -> CGFloat {
+        min(available, maximumItemWidth ?? available)
+    }
+
+    private func rowWidth(_ available: CGFloat, count: Int) -> CGFloat {
+        Self.rowWidth(available: available, count: count, spacing: spacing, maximumItemWidth: maximumItemWidth)
+    }
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
         let ideals = subviews.map { $0.sizeThatFits(.unspecified) }
         let count = CGFloat(subviews.count)
         guard !subviews.isEmpty else { return .zero }
-        switch Self.arrangement(idealWidths: ideals.map(\.width), spacing: spacing, available: proposal.width) {
+        let available = proposal.width.map { rowWidth($0, count: subviews.count) }
+        switch Self.arrangement(idealWidths: ideals.map(\.width), spacing: spacing, available: available) {
         case .row:
             let width = proposal.width ?? ((ideals.map(\.width).max() ?? 0) * count + spacing * (count - 1))
-            let share = (width - spacing * (count - 1)) / count
+            let share = (rowWidth(width, count: subviews.count) - spacing * (count - 1)) / count
             let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: share, height: nil)).height }.max() ?? 0
             return CGSize(width: width, height: height)
         case .column:
             let width = proposal.width ?? (ideals.map(\.width).max() ?? 0)
-            let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }
+            let item = Self.columnWidth(available: width, maximumItemWidth: maximumItemWidth)
+            let heights = subviews.map { $0.sizeThatFits(ProposedViewSize(width: item, height: nil)).height }
             return CGSize(width: width, height: heights.reduce(0, +) + spacing * (count - 1))
         }
     }
@@ -57,9 +78,10 @@ struct HLTileActionRow: Layout {
         guard !subviews.isEmpty else { return }
         let ideals = subviews.map { $0.sizeThatFits(.unspecified).width }
         let count = CGFloat(subviews.count)
-        switch Self.arrangement(idealWidths: ideals, spacing: spacing, available: bounds.width) {
+        let used = rowWidth(bounds.width, count: subviews.count)
+        switch Self.arrangement(idealWidths: ideals, spacing: spacing, available: used) {
         case .row:
-            let share = (bounds.width - spacing * (count - 1)) / count
+            let share = (used - spacing * (count - 1)) / count
             let height = bounds.height
             for (index, subview) in subviews.enumerated() {
                 let x = bounds.minX + CGFloat(index) * (share + spacing)
@@ -70,13 +92,14 @@ struct HLTileActionRow: Layout {
                 )
             }
         case .column:
+            let item = Self.columnWidth(available: bounds.width, maximumItemWidth: maximumItemWidth)
             var y = bounds.minY
             for subview in subviews {
-                let size = subview.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+                let size = subview.sizeThatFits(ProposedViewSize(width: item, height: nil))
                 subview.place(
                     at: CGPoint(x: bounds.minX, y: y),
                     anchor: .topLeading,
-                    proposal: ProposedViewSize(width: bounds.width, height: size.height)
+                    proposal: ProposedViewSize(width: item, height: size.height)
                 )
                 y += size.height + spacing
             }

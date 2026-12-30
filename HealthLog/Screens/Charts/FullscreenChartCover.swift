@@ -22,7 +22,7 @@ struct FullscreenChartCover: View {
     /// Lets the phone turn while the cover is up and brings it back upright
     /// when it goes. The scene's orientation policy in the app; a test hands
     /// in a recorder.
-    var allowsLandscape: @MainActor (Bool) -> Void = FullscreenChartCover.applyOrientationPolicy
+    var allowsLandscape: @MainActor (Bool) -> Void = { FullscreenChartOrientation.apply($0) }
     /// The context marks of the card it zoomed from (#200), drawn the
     /// same way behind the line; the rail under the card opens them.
     var context: ChartContext?
@@ -37,47 +37,19 @@ struct FullscreenChartCover: View {
     }
 
     var body: some View {
-        // The sheet scaffold gives the cover its bar: the title, the X on the
-        // leading edge and nothing to confirm, like every view that only shows.
-        HLSheetScaffold(
-            verbatim: kind.displayName,
-            size: .cover,
-            closeIdentifier: "chartDetail.fullscreen.dismiss"
+        // Same points as the chart card it zoomed from (`chartCardPoints`):
+        // kinds without a server series (skin temperature, walking speed)
+        // draw from the raw readings there, so reading only
+        // `chartCardSeries` here showed "no measurements" over a drawn card.
+        FullscreenChartFrame(
+            title: kind.displayName,
+            period: $store.range,
+            hasCourse: store.chartCardPoints.count >= 2,
+            age: store.chartAgeCaption(),
+            allowsLandscape: allowsLandscape
         ) {
-            VStack(spacing: HLSpace.md) {
-                Group {
-                    // Same points as the chart card it zoomed from (`chartCardPoints`):
-                    // kinds without a server series (skin temperature, walking
-                    // speed) draw from the raw readings there, so reading only
-                    // `chartCardSeries` here showed "no measurements" over a
-                    // drawn card.
-                    if store.chartCardPoints.count >= 2 {
-                        chart(for: store.chartCardPoints)
-                            .padding(.horizontal, HLSpace.md)
-                            .padding(.bottom, HLLayout.cardInset)
-                    } else {
-                        emptyState
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .padding(.top, HLSpace.sm)
-            // The same floating period bar as the metric page it zoomed from,
-            // so the two read as one control.
-            .hlPeriodBar(selection: $store.range, label: "Time range")
+            chart(for: store.chartCardPoints)
         }
-        // The one place the phone may turn: across, the chart takes the
-        // whole width (the plot has only side padding and two date labels, so
-        // the time axis widens instead of crowding). Leaving the cover turns
-        // the app upright again.
-        .onAppear { allowsLandscape(true) }
-        .onDisappear { allowsLandscape(false) }
-    }
-
-    /// The scene policy behind ``allowsLandscape``. The scene asks for its
-    /// orientations only from iOS 27 on; before that the plist holds.
-    static func applyOrientationPolicy(_ allowed: Bool) {
-        if #available(iOS 27.0, *) { OrientationPolicy.allowLandscape(allowed) }
     }
 
     private func chart(for points: [SeriesPoint]) -> some View {
@@ -138,7 +110,8 @@ struct FullscreenChartCover: View {
                 descriptor: ChartsAccessibility.makeDescriptor(
                     for: store.chartCardAccessibilitySeries(units: units),
                     kind: kind,
-                    unit: store.displayUnit(units: units)
+                    unit: store.displayUnit(units: units),
+                    fractionDigits: units.detailFractionDigits(for: kind)
                 )
             )
         )
@@ -168,15 +141,6 @@ struct FullscreenChartCover: View {
             unit: store.displayUnit(units: units),
             useLog: store.useLogScale
         )
-    }
-
-    /// Fullscreen-chart empty surface — the canonical `HLEmptyState` lockup
-    /// (audit-01 C1); the host `Group` already centers it full-bleed. The cover
-    /// opens only on a drawn chart, so it is empty only after a range change
-    /// inside it: the title names the range, not a missing history.
-    private var emptyState: some View {
-        HLEmptyState(icon: "chart.line.flattrend.xyaxis", title: "No measurements in the selected range")
-            .accessibilityIdentifier("chart.fullscreen.empty")
     }
 }
 

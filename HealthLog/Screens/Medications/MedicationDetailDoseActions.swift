@@ -25,15 +25,20 @@ struct MedicationDetailDoseActions: View {
     @Environment(MedicationsStore.self) private var store
     @State private var takePulse = 0
     @State private var isWorking = false
+    /// What a tap asks first, as on the card: the injection site, or the
+    /// intake form for a dose hours ahead.
+    @State private var asked: MedicationQuickInterstitial?
 
     var body: some View {
         if Self.offersActions(medication) {
-            let today = store.derivedTodayIntakes
+            // Last evening's dose stands here while it can be taken.
+            let today = store.openDosesOverMidnight() + store.derivedTodayIntakes
             let rows = Self.todayDoses(medicationId: medication.id, todayIntakes: today)
             let dose = Self.currentOpenDose(
                 medicationId: medication.id,
-                todayIntakes: today,
+                todayIntakes: store.openDosesOverMidnight(isMeant: true) + store.derivedTodayIntakes,
                 complianceDisplay: complianceDisplay,
+                tap: store.tapDose(for: medication),
                 now: .now
             )
             // 1.7: until the store confirms today's doses the rows name the
@@ -44,6 +49,7 @@ struct MedicationDetailDoseActions: View {
             let asOf = store.doseStateAsOfLabel
             HLCard("med.detail.today.title") {
                 VStack(alignment: .leading, spacing: HLSpace.md) {
+                    HLZoneNote()
                     if !rows.isEmpty {
                         HLFactGroup {
                             ForEach(rows) { row in
@@ -62,6 +68,24 @@ struct MedicationDetailDoseActions: View {
                 }
             }
             .accessibilityIdentifier("MedicationDetail.today")
+            .sheet(item: $asked) { target in
+                switch target {
+                case let .injectionSite(capture):
+                    IntakeSiteCaptureSheet(
+                        medication: capture.medication,
+                        onConfirm: { site in
+                            asked = nil
+                            record(capture.intakeId, .taken, site: site)
+                        },
+                        onCancel: { asked = nil }
+                    )
+                case let .deviatingDose(dose):
+                    MedicationIntakeForm(
+                        preselectedMedicationID: dose.medicationID, presentation: .sheet, startsWithSkip: dose.isSkip,
+                        openedSlot: dose.slot, onDone: { _ in }
+                    )
+                }
+            }
         }
     }
 
@@ -71,7 +95,7 @@ struct MedicationDetailDoseActions: View {
         let look = Self.look(for: dose, now: .now)
         let ages = asOf != nil && look.phase.isOpen
         return HLFactRow(
-            label: Text(verbatim: HLTimeFormat.time(Self.slot(of: dose))),
+            label: Text(verbatim: Self.slotLabel(dose, now: .now)),
             value: Text(verbatim: unconfirmed ? "" : (ages ? asOf : nil) ?? Self.stateText(for: dose, look: look))
                 .foregroundStyle(ages ? HLText.secondary : Self.color(look.tone))
         )
@@ -81,6 +105,10 @@ struct MedicationDetailDoseActions: View {
     @ViewBuilder
     private func actions(for dose: MedicationIntake, unconfirmed: Bool, asOf: String?) -> some View {
         let look = Self.look(for: dose, now: .now)
+        // What the two buttons below are about.
+        Text(verbatim: MedicationTapDose.words(for: Self.slot(of: dose), now: .now))
+            .hlText(.note)
+            .accessibilityIdentifier("MedicationDetail.dose.named")
         if !unconfirmed, asOf == nil, let note = Self.note(for: dose, look: look, now: .now) {
             Text(verbatim: note)
                 .hlText(.note)
@@ -89,16 +117,15 @@ struct MedicationDetailDoseActions: View {
         // Take and Skip share the row in equal halves (`HLTileActions`).
         HLTileActions([
             HLTileAction.Item("med.dose.action.take", icon: "checkmark", identifier: "MedicationDetail.dose.take") {
-                takePulse &+= 1
                 run(dose, .taken)
             },
             HLTileAction.Item("med.dose.action.skip", icon: "forward.end", identifier: "MedicationDetail.dose.skip") {
                 run(dose, .skipped)
             }
-        ])
-        .sensoryFeedback(.success, trigger: takePulse)
-        .disabled(isWorking || unconfirmed)
-        .opacity(unconfirmed ? 0.5 : 1)
+        ], subject: MedicationTapDose.words(for: Self.slot(of: dose), now: .now))
+            .sensoryFeedback(.success, trigger: takePulse)
+            .disabled(isWorking || unconfirmed)
+            .opacity(unconfirmed ? 0.5 : 1)
         if Self.canSnooze(dose) {
             HLLinkButton(Text(verbatim: MedicationDoseWords.snooze(minutes: MedicationSnooze.minutes))) {
                 run(dose, .snoozed)
@@ -110,12 +137,24 @@ struct MedicationDetailDoseActions: View {
 
     private func run(_ dose: MedicationIntake, _ status: IntakeStatus) {
         guard !isWorking else { return }
+        if let first = MedicationQuickInterstitial.before(
+            status, of: dose, medication: medication, lastTakenAt: store.lastTake(of: medication.id), now: .now
+        ) {
+            asked = first
+        } else {
+            record(dose.id, status)
+        }
+    }
+
+    private func record(_ intakeId: String, _ status: IntakeStatus, site: InjectionSite? = nil) {
+        guard !isWorking else { return }
+        if status == .taken { takePulse &+= 1 }
         isWorking = true
         Task {
             if status == .snoozed {
-                _ = await store.markIntakeQuick(intakeId: dose.id, status: .snoozed)
+                _ = await store.markIntakeQuick(intakeId: intakeId, status: .snoozed)
             } else {
-                _ = await store.markIntakeQuickUndoable(intakeId: dose.id, status: status)
+                _ = await store.markIntakeQuickUndoable(intakeId: intakeId, status: status, injectionSite: site)
             }
             isWorking = false
         }
@@ -145,6 +184,12 @@ struct MedicationDetailDoseActions: View {
         dose.doseState?.slotInstant ?? dose.scheduledAt
     }
 
+    /// The time of a dose, with the day for one of last evening.
+    nonisolated static func slotLabel(_ dose: MedicationIntake, now: Date) -> String {
+        let slot = slot(of: dose)
+        return Calendar.person.isDate(slot, inSameDayAs: now) ? HLTimeFormat.time(slot) : MedicationCard.relativeDateTime(slot, now: now)
+    }
+
     /// The word beside a row's time; a taken dose adds when it was taken.
     nonisolated static func stateText(for dose: MedicationIntake, look: MedicationDoseLook) -> String {
         guard look.phase == .taken || look.phase == .takenLate, let takenAt = dose.takenAt else { return look.title }
@@ -172,35 +217,36 @@ struct MedicationDetailDoseActions: View {
         medicationId: String,
         todayIntakes: [MedicationIntake],
         complianceDisplay: ComplianceDisplay?,
+        tap: MedicationTapDose? = nil,
         now: Date,
         serverNamesDose: Bool = MedicationCapabilities.isOpen(.currentDoseOpenSlot)
     ) -> MedicationIntake? {
+        // The card's own choice first: past midnight the block may already
+        // speak of tonight.
+        if let recorded = tap?.recorded { return recorded }
         guard serverNamesDose, let complianceDisplay else {
             return openDose(medicationId: medicationId, todayIntakes: todayIntakes, now: now)
         }
         guard let target = complianceDisplay.currentDose?.targetAt else { return nil }
-        return todayIntakes.first {
-            $0.medicationId == medicationId && ($0.status == .pending || $0.status == .snoozed)
-                && abs(($0.doseState?.slotInstant ?? $0.scheduledAt).timeIntervalSince(target)) < 60
+        let named = todayIntakes.filter {
+            $0.medicationId == medicationId && abs(($0.doseState?.slotInstant ?? $0.scheduledAt).timeIntervalSince(target)) < 60
         }
+        // Taken or skipped since the block was read: the next open one.
+        if named.contains(where: { $0.status == .taken || $0.status == .skipped }) {
+            return openDose(medicationId: medicationId, todayIntakes: todayIntakes, now: now)
+        }
+        return named.first { $0.status == .pending || $0.status == .snoozed }
     }
 
-    /// The dose the actions act on: the latest of today's open doses that is
-    /// due already, else the next one (the card's rule, with a snoozed dose
-    /// counted as open: the snooze only moved its reminder).
+    /// The dose the actions act on without a word of the server
+    /// (``MedicationTapDose``, a snoozed dose counted as open: the snooze only
+    /// moved its reminder).
     nonisolated static func openDose(
         medicationId: String,
         todayIntakes: [MedicationIntake],
         now: Date
     ) -> MedicationIntake? {
-        let open = todayIntakes.filter {
-            $0.medicationId == medicationId && ($0.status == .pending || $0.status == .snoozed)
-                && ($0.doseState.flatMap { MedicationDosePhase(wire: $0.state) }?.isOpen ?? true)
-        }
-        if let due = open.filter({ $0.scheduledAt <= now }).max(by: { $0.scheduledAt < $1.scheduledAt }) {
-            return due
-        }
-        return open.min(by: { $0.scheduledAt < $1.scheduledAt })
+        MedicationTapDose.resolve(medicationId: medicationId, rows: todayIntakes, now: now).named
     }
 
     /// The state beside the dose: the server's when it resolved one, else

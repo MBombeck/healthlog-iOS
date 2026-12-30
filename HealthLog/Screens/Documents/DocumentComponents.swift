@@ -187,7 +187,7 @@ struct DocumentRowContent: Equatable {
 
 // MARK: - DocumentCardRow
 
-/// One document as a list row: kind symbol, title and one detail line, at
+/// One document as a list row: preview picture or kind symbol, title and one detail line, at
 /// most one status as text on the right. In selection mode a leading
 /// checkmark column reflects the bulk selection.
 struct DocumentCardRow: View {
@@ -216,8 +216,10 @@ struct DocumentCardRow: View {
     }
 
     /// The recessed surface of the row shown beside the list, the soft tint of
-    /// a row the screen points at, else the section's own.
-    private var rowBackground: Color? {
+    /// a row the screen points at, else the section's own. A list reads it
+    /// from the row, never from a button's label, so a row that is a button
+    /// sets it outside as well.
+    var rowBackground: Color? {
         if isPaneSelected { return HLSurface.tertiary }
         return isHighlighted ? HLAccent.userBrandTint.opacity(0.12) : nil
     }
@@ -235,7 +237,7 @@ struct DocumentCardRow: View {
                 if selectionMode, let mark = HLChoiceRow.symbol(mode: .multiple, isSelected: isSelected) {
                     HLRowGlyph(symbol: mark, tint: isSelected ? HLText.primary : HLText.tertiary)
                 }
-                HLRowGlyph(symbol: DocumentKindMeta.icon(document.kind))
+                DocumentRowSymbol(document: document)
             }
         }
         .listRowBackground(rowBackground)

@@ -104,20 +104,20 @@ enum MedicationReminderDeliveryPolicy {
         notificationsAuthorized: Bool,
         medications: [Medication],
         now: Date = .now,
-        timeZone: TimeZone = .current
+        clock: MedicationReminderClock = .current
     ) -> Bool {
         guard notificationsAuthorized else { return false }
         let plansAny = medications.contains { medication in
             plansLocalReminder(for: medication) && !medication.asNeeded && !medication.schedule.entries.isEmpty
         }
         guard plansAny else { return false }
-        return coversMinimum(medications: medications, now: now, timeZone: timeZone)
+        return coversMinimum(medications: medications, now: now, clock: clock)
     }
 
     /// Whether the local plan reaches ``MedicationReminderRunway/minimumClaimCoverage``
     /// ahead for every medication whose runway was cut short.
-    static func coversMinimum(medications: [Medication], now: Date, timeZone: TimeZone = .current) -> Bool {
-        let plan = MedicationReminderRunway.plan(for: medications, now: now, timeZone: timeZone)
+    static func coversMinimum(medications: [Medication], now: Date, clock: MedicationReminderClock = .current) -> Bool {
+        let plan = MedicationReminderRunway.plan(for: medications, now: now, clock: clock)
         guard let end = plan.coverageEnd else { return true }
         return end.timeIntervalSince(now) >= MedicationReminderRunway.minimumClaimCoverage
     }

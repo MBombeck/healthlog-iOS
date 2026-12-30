@@ -64,6 +64,8 @@ extension MedicationsStore {
     @discardableResult
     func topUpRemindersFromCache() async -> Bool {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
+        await readWaitingDoses(sessionLease: sessionLease)
+        guard authenticatedEffectIsCurrent(sessionLease) else { return false }
         if hasLoadedMedications || !medications.isEmpty {
             await primeTodayIntakesFromCache(sessionLease)
             reconcileForWake()
@@ -97,8 +99,9 @@ extension MedicationsStore {
         let cachedAt = cached.updatedAt.addingTimeInterval(-1)
         contract.todayListAsOf = nil
         todayIntakes = Self.foldingResolvedDoses(
-            resolvedDoseLedger.read(), into: cached.value, asOf: cachedAt, reopenings: resolvedDoseLedger.reopenings()
+            ledgerDoses, into: cached.value, asOf: cachedAt, reopenings: resolvedDoseLedger.reopenings()
         )
+        contract.todayListDay = accountDayKey
         doseConfirmation.asOf = cachedAt
     }
 
@@ -127,20 +130,28 @@ extension MedicationsStore {
         contract.wakeRemovesOnly
     }
 
-    /// Ledger entries no today row carries: a process without today's rows
+    /// Ledger entries no settled today row carries: a process without today's rows
     /// (a cold wake, no cache) still knows these doses as resolved. Entries
-    /// the last server answer supersedes are left out, like in the fold.
+    /// the last server answer supersedes are left out, like in the fold; one
+    /// still in the queue the server has not heard of, so it counts. Held
+    /// against the rows of today alone: the mark of tomorrow's dose stands in
+    /// ``todayIntakes`` as well, but no reader of today's list sees it.
     var ledgerOnlyResolvedDoses: [ResolvedDose] {
         let asOf = doseConfirmation.asOf
         let listAsOf = contract.todayListAsOf
-        let rows = todayIntakes
-        return resolvedDoseLedger.read().filter { dose in
-            guard dose.isNewer(than: asOf, listAsOf: listAsOf) else { return false }
-            return !rows.contains { intake in
-                intake.medicationId == dose.medicationId
-                    && (intake.id == dose.intakeId
-                        || abs(dose.slotAt.timeIntervalSince(intake.doseState?.slotInstant ?? intake.scheduledAt))
-                        <= ResolvedReminderPlan.driftTolerance)
+        return Self.notSettled(in: derivedTodayIntakes, ledgerDoses.filter { $0.speaks(after: asOf, listAsOf: listAsOf) })
+    }
+
+    /// The ledger's doses no settled row stands for. An open row says nothing
+    /// against the ledger, it was read before; and an extra dose stands for
+    /// itself alone, to the minute, not for the dose minutes beside it.
+    nonisolated static func notSettled(in rows: [MedicationIntake], _ ledger: [ResolvedDose]) -> [ResolvedDose] {
+        let settled = rows.filter { $0.status == .taken || $0.status == .skipped }
+        return ledger.filter { dose in
+            !settled.contains { row in
+                let gap = abs(dose.slotAt.timeIntervalSince(row.doseState?.slotInstant ?? row.scheduledAt))
+                return row.medicationId == dose.medicationId
+                    && (row.id == dose.intakeId || (row.namesNoSlot ? gap < 60 : gap <= ResolvedReminderPlan.driftTolerance))
             }
         }
     }
@@ -148,7 +159,8 @@ extension MedicationsStore {
     /// What the planners (critical alarms, Spezi reminders) treat as
     /// resolved: the store's slots plus the ledger's own.
     var plannerResolvedSlots: [MedicationReminderCompletion.ResolvedSlot] {
-        allResolvedSlots + ledgerOnlyResolvedDoses.map { .init(medicationId: $0.medicationId, scheduledAt: $0.slotAt) }
+        allResolvedSlots + ledgerOnlyResolvedDoses
+            .map { .init(medicationId: $0.medicationId, scheduledAt: $0.slotAt, wasTaken: $0.wasTaken) }
     }
 }
 
@@ -215,6 +227,7 @@ extension MedicationsStore {
     func finishIntakeTakenBack(_ takenBack: IntakeTakenBack, landed: Bool, sessionLease: AuthenticatedSessionLease) async {
         guard authenticatedEffectIsCurrent(sessionLease) else { return }
         let slotAt = Self.slot(of: takenBack, in: todayIntakes)
+        contract.lastTakeAtUndo[takenBack.medicationId] = medications.first { $0.id == takenBack.medicationId }?.lastTakenAt
         forgetTake(takenBack, slotAt: slotAt)
         let gone = Self.rowsSettled(by: takenBack, slotAt: slotAt, in: todayIntakes)
         if !gone.isEmpty {
@@ -225,8 +238,10 @@ extension MedicationsStore {
         onIntakesDidChange?()
         if let swr {
             // Written through, not invalidated: an invalidated today key
-            // flashes empty on the next observe.
-            if !gone.isEmpty { await swr.writeThrough(todayIntakesKey, value: todayIntakes) }
+            // flashes empty on the next observe. Also when no row went: one
+            // that is open again stood on disk as taken, and a reload without
+            // a connection brought the take back.
+            await writeTodayThrough(swr)
             guard authenticatedEffectIsCurrent(sessionLease) else { return }
             await swr.invalidate(intakeSiblingKeys)
             guard authenticatedEffectIsCurrent(sessionLease) else { return }
@@ -235,10 +250,33 @@ extension MedicationsStore {
     }
 
     /// Beta 328 (dose truth): after a landed delete the server's today counts
-    /// at once, not only after the next foreground or pull. `load` captures
-    /// its own lease.
+    /// at once, not only after the next foreground or pull. A changed plan
+    /// deletes open doses as well. `load` captures its own lease.
     func readTodayAfterDelete() {
         _Concurrency.Task { @MainActor [weak self] in await self?.load(force: true) }
+    }
+
+    /// Queued dose writes are settled, as asked or not: the server's today
+    /// replaces what the surfaces showed meanwhile. A tap during the read makes
+    /// `load` drop the answer, so it reads again.
+    func readTodayAfterOutbox() async {
+        dosesSettledByOutbox += 1
+        for _ in 0 ..< 3 {
+            let generation = mutationGeneration
+            await load(force: true)
+            if generation == mutationGeneration { return }
+        }
+    }
+
+    /// The server refused to take a mark back: its row replaces the mark put
+    /// back on screen. A read that works clears the notice, so it is set again.
+    func readTodayKeepingNotice() async {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { return }
+        let notice = error
+        await load(force: true)
+        guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        // Why nothing was undone matters more than a read that failed after it.
+        error = notice ?? error
     }
 
     /// **1.7 (R1 #8)** — a mark the server refused. Without a take there the
@@ -252,5 +290,16 @@ extension MedicationsStore {
         onIntakesDidChange?()
         guard already != nil else { return }
         _Concurrency.Task { @MainActor [weak self] in await self?.load(force: true) }
+    }
+
+    /// The deletes that wait, read from the queue with every load: a note of
+    /// this process is gone after a restart, and a list read meanwhile still
+    /// counts the take. The takes no dose stands for come from there as well.
+    func readWaitingDoses(sessionLease: AuthenticatedSessionLease) async {
+        let deletes = await repo.dosesOfWaitingDeletes()
+        let takes = await repo.takesWithoutSlot()
+        guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        contract.waitingDeletes = deletes
+        contract.takesWithoutSlot = takes
     }
 }

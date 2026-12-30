@@ -33,15 +33,27 @@ struct MedicationCoursesSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var model = MedicationCoursesModel()
     @State private var isExpanded = false
+    /// #283: the plans before the one in force; `nil` until read, and with
+    /// a server or a record that does not answer.
+    @State private var planHistory: MedicationPlanHistory?
 
     var body: some View {
         if let container, medication.offersCourseHistory {
             VStack(spacing: HLSpace.sm) {
                 advancedLink
                 if isExpanded {
-                    content
-                        .task(id: medication.id) { await load(container) }
-                        .transition(.opacity)
+                    VStack(spacing: HLLayout.cardGap) {
+                        content
+                            .task(id: medication.id) { await load(container) }
+                            .task(id: medication.displaySchedule) {
+                                planHistory = await (try? container.medicationsRepo.planHistory(id: medication.id)) ?? planHistory
+                            }
+                            .transition(.opacity)
+                        if case .loaded = model.state, let planHistory {
+                            MedicationPlanHistoryCard(history: planHistory, oneShot: medication.oneShot == true)
+                                .transition(.opacity)
+                        }
+                    }
                 }
             }
         }
@@ -79,8 +91,7 @@ struct MedicationCoursesSection: View {
         switch model.state {
         case .idle:
             // A real view, so the `.task` above runs (it never does on `EmptyView`).
-            HLInlineProgress()
-                .frame(maxWidth: .infinity, minHeight: HLHitTarget.minimum)
+            HLCard { HLBlockLoading(rows: 2) }
                 .accessibilityLabel(Text("med.courses.loading"))
         case let .loaded(list):
             MedicationCoursesCard(
@@ -96,13 +107,9 @@ struct MedicationCoursesSection: View {
             HLCard {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
                     HLCardLabel("med.courses.title")
-                    Text("med.courses.loadFailed")
-                        .hlText(.factLabel)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HLButton(HLControlWord.retry.key, variant: .secondary) {
-                        Task { await model.reload() }
+                    HLBlockFailure("med.courses.loadFailed", retryIdentifier: "med.courses.retry") {
+                        await model.reload()
                     }
-                    .accessibilityIdentifier("med.courses.retry")
                 }
             }
         }
@@ -135,7 +142,7 @@ struct MedicationCoursesCard: View {
                         .accessibilityIdentifier(MedicationChangeDose.identifier)
                 }
                 if MedicationCoursesModel.offersStart(list: list, medication: medication) {
-                    HLButton("med.lifecycle.start", variant: .secondary) {
+                    HLButton("med.lifecycle.start", variant: .secondary, width: .fitted) {
                         Task { await model.start() }
                     }
                     .disabled(model.isWorking)

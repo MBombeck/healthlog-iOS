@@ -25,6 +25,9 @@ enum MedicationLiveActivityPlan {
         /// from the SAME truth the in-app card uses, not its own
         /// `Date.now > countdownTarget`. Defaults `false` for back-compat callers.
         var isOverdue: Bool = false
+        /// Until when the dose counts as open (`graceUntil` of its slot).
+        /// After it the plan names the next one.
+        var openUntil: Date?
     }
 
     /// Window (seconds) **before** the scheduled fire time at which the
@@ -97,7 +100,7 @@ enum MedicationLiveActivityPlan {
             let activity = DoseActivity(
                 medicationId: medication.id,
                 medicationName: medication.name,
-                doseText: medication.dose,
+                doseText: medication.shownDose,
                 scheduledFireDate: fire,
                 // #191: the server's verdict for this slot when it sent one,
                 // the local window grading otherwise.
@@ -107,7 +110,8 @@ enum MedicationLiveActivityPlan {
                     intakes: intakes,
                     now: now,
                     enabled: serverDoseState
-                ) ?? isOverdue(medication: medication, now: now, calendar: calendar)
+                ) ?? isOverdue(medication: medication, now: now, calendar: calendar),
+                openUntil: occurrence.graceUntil
             )
             if let current = best {
                 if fire < current.date { best = (fire, activity) }
@@ -164,6 +168,7 @@ enum MedicationLiveActivityPlan {
     /// an Activity. Each entry now walks its occurrences from the lookback
     /// to the lead window and offers the earliest one that is inside its
     /// own `graceUntil` (driven by the schedule's `reminderGraceMinutes`),
+    /// can still be taken (``takeableUntil(_:entry:medication:intakes:context:calendar:)``),
     /// owed, and not yet taken or skipped; across entries the one nearest
     /// to `now` wins, as in ``nextOrCurrentOccurrence(medication:now:calendar:)``.
     static func openOccurrence(
@@ -190,9 +195,10 @@ enum MedicationLiveActivityPlan {
                 let resolved = isResolved(
                     medicationId: medication.id, scheduledFor: occurrence.at, intakes: intakes, calendar: calendar
                 )
-                guard now <= occurrence.graceUntil, isOwed(fire: occurrence.at, medication: medication), !resolved else {
-                    continue
-                }
+                guard now <= occurrence.graceUntil, isOwed(fire: occurrence.at, medication: medication), !resolved,
+                      now <= takeableUntil(
+                          occurrence, entry: entry, medication: medication, intakes: intakes, context: context, calendar: calendar
+                      ) else { continue }
                 if let current = best {
                     if closer(to: now, between: current.at, and: occurrence.at) == occurrence.at {
                         best = occurrence
@@ -320,6 +326,111 @@ enum MedicationLiveActivityPlan {
         case .inWindow, nil:
             return false
         }
+    }
+}
+
+// MARK: - How long a dose can be taken
+
+extension MedicationLiveActivityPlan {
+    /// **The last moment a take of this dose still counts.** After it the
+    /// server calls the dose missed.
+    ///
+    /// The server's own instant when today's row carries it. Else its default
+    /// (`dose-window-defaults.ts`): four hours, four days for a dose that comes
+    /// weekly or less often, and never into the time of the medication's next
+    /// dose. A grace the person set for the reminder is kept if it is longer.
+    ///
+    /// The reminder's grace alone is no such end. It is too short for a dose
+    /// that is overdue but still to be taken, and for a medication set up on
+    /// the web with several times a day it spans the whole day: at 20:00 it
+    /// still held the 13:00 dose open.
+    static func takeableUntil(
+        _ occurrence: MedicationRecurrenceEngine.Occurrence,
+        entry: ScheduleEntry,
+        medication: Medication,
+        intakes: [MedicationIntake],
+        context: MedicationRecurrenceEngine.Context,
+        calendar: Calendar
+    ) -> Date {
+        let end = missedAfter(occurrence, entry: entry, medication: medication, intakes: intakes, context: context, calendar: calendar)
+        let chosen = entry.reminderGraceMinutes.map { min(occurrence.at.addingTimeInterval(TimeInterval($0) * 60), end.limit) }
+        return max(end.at, chosen ?? .distantPast)
+    }
+
+    /// **When the dose of `row` counts as missed**, for the choice of the dose
+    /// a tap or the form means: the server's instant, else its default. A
+    /// longer grace set for the reminder keeps the dose on show, but does not
+    /// make a take mean it: with 07:00 and 23:00 and eight hours of grace, a
+    /// tap at five in the morning is for seven, here as on the server. Four
+    /// hours for a dose no schedule entry has.
+    static func missedAfter(_ row: MedicationIntake, medication: Medication, now: Date, timeZone: TimeZone) -> Date {
+        let slot = row.doseState?.slotInstant ?? row.scheduledAt
+        if let named = row.doseState?.missedAfter { return named }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: timeZone, now: now)
+        return medication.schedule.entries.compactMap { entry -> Date? in
+            guard let occurrence = MedicationRecurrenceEngine.nextOccurrence(
+                after: slot.addingTimeInterval(-60), entry: entry, context: context
+            ), calendar.isDate(slot, equalTo: occurrence.at, toGranularity: .minute) else { return nil }
+            return missedAfter(
+                occurrence, entry: entry, medication: medication, intakes: [], context: context, calendar: calendar
+            ).at
+        }.max() ?? slot.addingTimeInterval(4 * 60 * 60)
+    }
+
+    /// The end of the dose without the person's own grace, and the time before
+    /// the next dose that no grace passes.
+    private static func missedAfter(
+        _ occurrence: MedicationRecurrenceEngine.Occurrence,
+        entry: ScheduleEntry,
+        medication: Medication,
+        intakes: [MedicationIntake],
+        context: MedicationRecurrenceEngine.Context,
+        calendar: Calendar
+    ) -> (at: Date, limit: Date) {
+        let hour: TimeInterval = 60 * 60
+        let at = occurrence.at
+        let isSparse = isSparse(entry.cadence)
+        let onTimeEnd = at.addingTimeInterval(onTimeSpan(occurrence.timeOfDay, entry: entry))
+        // One more than five days on limits nothing.
+        let ahead = at.addingTimeInterval(60) ... at.addingTimeInterval(5 * 24 * hour)
+        let next = medication.schedule.entries.compactMap {
+            MedicationRecurrenceEngine.occurrences(in: ahead, entry: $0, context: context.withoutServerNextDue).first?.at
+        }.min()
+        let limit = next.map { next in
+            let beforeNext = next.addingTimeInterval(-hour)
+            guard isSparse else { return max(beforeNext, onTimeEnd) }
+            return max(next.addingTimeInterval(-24 * hour), min(beforeNext, at.addingTimeInterval(4 * hour)))
+        } ?? .distantFuture
+        let usual = isSparse ? at.addingTimeInterval(4 * 24 * hour) : onTimeEnd.addingTimeInterval(3 * hour)
+        let named = intakes.first {
+            $0.medicationId == medication.id && $0.doseState?.missedAfter != nil
+                && calendar.isDate($0.doseState?.slotInstant ?? $0.scheduledAt, equalTo: at, toGranularity: .minute)
+        }?.doseState?.missedAfter
+        return (named ?? min(usual, limit), limit)
+    }
+
+    /// Whether the server grants a dose of this cadence days instead of hours
+    /// (`doseCadenceFamily`).
+    private static func isSparse(_ cadence: Cadence) -> Bool {
+        switch cadence {
+        case .weekdays, .everyNWeeks, .monthly, .everyNMonths, .yearly: true
+        case let .rolling(days): days >= 2
+        case .daily, .legacy, .cyclic, .oneShot, .asNeeded: false
+        }
+    }
+
+    /// From the dose's time to the end of its on-time window: the one set for
+    /// it, else an hour.
+    private static func onTimeSpan(_ time: TimeOfDay, entry: ScheduleEntry) -> TimeInterval {
+        let key = String(format: "%02d:%02d", time.hour, time.minute)
+        guard let window = entry.doseWindows?.first(where: { $0.timeOfDay == key }),
+              let start = TimeOfDay.parse(window.start), let end = TimeOfDay.parse(window.end) else { return 60 * 60 }
+        let past = (end.hour - time.hour) * 60 + end.minute - time.minute
+        // A window that ends before it starts runs past midnight.
+        let runsOver = end.hour * 60 + end.minute < start.hour * 60 + start.minute
+        return TimeInterval(max(0, runsOver ? past + 24 * 60 : past) * 60)
     }
 }
 

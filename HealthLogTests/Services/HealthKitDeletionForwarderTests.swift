@@ -13,32 +13,28 @@
         /// (`apple-health-mapping.ts`), `DENSE_INTRADAY_RETENTION_TYPES`
         /// (`dense-intraday-retention.ts`) and `HIGH_FREQUENCY_MEAN_TYPES`
         /// (`apple-health-mapping.ts`).
-        static let serverFoldedOrSummed: Set<String> = Set(Self.foldedOrSummed.map(\.rawValue))
+        static let neverUnderItsOwnID: Set<String> = Set(Self.withoutOwnID.map(\.rawValue))
             .union(["HKQuantityTypeIdentifierTimeInDaylight"])
 
-        private static let foldedOrSummed: [HKQuantityTypeIdentifier] = [
+        private static let withoutOwnID: [HKQuantityTypeIdentifier] = [
             // Summed: day and hour totals.
             .stepCount, .activeEnergyBurned, .flightsClimbed, .distanceWalkingRunning,
-            // Dense: hourly after 90 days.
-            .heartRate, .heartRateVariabilitySDNN, .oxygenSaturation,
-            // Means: daily after 36 hours.
-            .respiratoryRate, .environmentalAudioExposure, .headphoneAudioExposure, .walkingSpeed, .walkingStepLength,
-            .walkingAsymmetryPercentage, .walkingDoubleSupportPercentage, .appleWalkingSteadiness,
-            .walkingHeartRateAverage, .stairAscentSpeed, .stairDescentSpeed
+            // Pulse: ten-minute windows, taken back by the bucket sweep.
+            .heartRate
         ]
 
-        @Test("every collected type the server keeps raw is forwarded, none it sums or folds")
+        @Test("every collected type the server keeps raw is forwarded, none it only holds as a sum or a window")
         func forwardedTypesAreRawOnTheServer() {
             let forwarded = HealthSampleDeletionForwarder.forwardedTypes
-            #expect(forwarded.isDisjoint(with: Self.serverFoldedOrSummed))
+            #expect(forwarded.isDisjoint(with: Self.neverUnderItsOwnID))
             #expect(forwarded.isDisjoint(with: HealthKitCumulativeTypeConfig.cumulativeIdentifiers))
             #expect(forwarded.isSubset(of: HealthLogSampleTypeRegistry.knownIdentifiers))
             // #3 — derived from the registry, not counted: a type added there
-            // is forwarded unless the server sums or folds it.
+            // is forwarded unless the server never holds it by its own id.
             #expect(
                 forwarded == HealthLogSampleTypeRegistry.knownIdentifiers
                     .subtracting(HealthKitCumulativeTypeConfig.cumulativeIdentifiers)
-                    .subtracting(Self.serverFoldedOrSummed)
+                    .subtracting(Self.neverUnderItsOwnID)
             )
             #expect(forwarded.contains(HKQuantityTypeIdentifier.waistCircumference.rawValue))
             #expect(forwarded.contains(HKCategoryTypeIdentifier.sleepAnalysis.rawValue))
@@ -214,7 +210,7 @@
             let server = RecordingDeletionServer()
             let forwarder = HealthSampleDeletionForwarder(server: server, queue: nil)
 
-            for type in Self.serverFoldedOrSummed.sorted() {
+            for type in Self.neverUnderItsOwnID.sorted() {
                 #expect(await forwarder.forward(["F-\(type)"], ofType: type, requiring: lease) == nil)
             }
             #expect(await forwarder.forward(["W-ok"], ofType: DeletionFixture.weight, requiring: lease) == nil)

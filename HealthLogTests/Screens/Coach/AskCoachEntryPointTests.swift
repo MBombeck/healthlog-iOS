@@ -48,6 +48,14 @@ struct AskCoachEntryPointTests {
 
     // MARK: - AppRouter coach-deep-link contract
 
+    @Test("a coach link leaves an open coach alone and opens a closed one")
+    func linkKeepsTheOpenCoach() {
+        let open = CoachLaunch(seed: "Why?")
+        #expect(CoachLaunch.fromLink(open: open).id == open.id)
+        #expect(CoachLaunch.fromLink(open: open).seed == "Why?")
+        #expect(CoachLaunch.fromLink(open: nil).seed == nil)
+    }
+
     @Test(".coach deep-link increments askCoachRequestCount")
     func coachDeepLinkPulsesAskCoachCounter() {
         let router = AppRouter()
@@ -86,7 +94,7 @@ struct AskCoachEntryPointTests {
     @Test("AskCoachSheet composes and lays out in a window")
     func askCoachSheetRenders() throws {
         let host = UIHostingController(rootView:
-            AskCoachSheet()
+            AskCoachSheet(launch: CoachLaunch())
                 .environment(BackendAvailability(authStore: nil))
                 .environment(makeAuthStore())
                 // The "set up a provider" step routes to Settings → Assistant
@@ -131,7 +139,7 @@ struct AskCoachEntryPointTests {
         guard let dir = ProcessInfo.processInfo.environment["POLISH_COACH_SCREENSHOT_DIR"],
               !dir.isEmpty else { return }
         let renderer = ImageRenderer(content:
-            AskCoachSheet()
+            AskCoachSheet(launch: CoachLaunch())
                 .frame(width: 393, height: 852)
                 .environment(BackendAvailability(authStore: nil))
                 .environment(makeAuthStore())

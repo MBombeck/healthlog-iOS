@@ -24,7 +24,7 @@ struct MoodHistoryScreen: View {
     }
 
     private var buckets: [MonthBucket] {
-        let calendar = Calendar.current
+        let calendar = Calendar.person
         let sorted = Self.visible(historyEntries).sorted { $0.recordedAt > $1.recordedAt }
         let grouped = Dictionary(grouping: sorted) { entry -> Date in
             let components = calendar.dateComponents([.year, .month], from: entry.recordedAt)
@@ -123,14 +123,12 @@ struct MoodHistoryScreen: View {
                 Text(Self.periodLabel($0))
             }
             if draftFilter.period == .custom {
-                DatePicker(selection: customFromBinding, displayedComponents: .date) {
+                HLDatePicker(day: customFromBinding) {
                     HLRowTitle("From")
                 }
-                .environment(\.timeZone, ProfileDay.timeZone)
-                DatePicker(selection: customToBinding, displayedComponents: .date) {
+                HLDatePicker(day: customToBinding) {
                     HLRowTitle("To")
                 }
-                .environment(\.timeZone, ProfileDay.timeZone)
             }
             // `serverCases`: the sentinel is not a level a person can
             // filter FOR, and the server would reject it.
@@ -201,22 +199,18 @@ struct MoodHistoryScreen: View {
 
     /// The pickers run in the profile zone (see `filterSection`), so a day key
     /// and the picker's instant convert through ``ProfileDay`` both ways.
-    private var customFromBinding: Binding<Date> {
+    private var customFromBinding: Binding<CalendarDay> {
         Binding(
-            get: { Self.pickerDate(draftFilter.customFrom ?? MoodHistoryFilter.defaultCustomRange().from) },
-            set: { draftFilter.customFrom = ProfileDay.key(for: $0) }
+            get: { CalendarDay(draftFilter.customFrom ?? MoodHistoryFilter.defaultCustomRange().from) ?? CalendarDay() },
+            set: { draftFilter.customFrom = $0.key }
         )
     }
 
-    private var customToBinding: Binding<Date> {
+    private var customToBinding: Binding<CalendarDay> {
         Binding(
-            get: { Self.pickerDate(draftFilter.customTo ?? MoodHistoryFilter.defaultCustomRange().to) },
-            set: { draftFilter.customTo = ProfileDay.key(for: $0) }
+            get: { CalendarDay(draftFilter.customTo ?? MoodHistoryFilter.defaultCustomRange().to) ?? CalendarDay() },
+            set: { draftFilter.customTo = $0.key }
         )
-    }
-
-    private static func pickerDate(_ key: String) -> Date {
-        ProfileDay.startOfDay(forKey: key) ?? .now
     }
 
     private static func periodLabel(_ period: MoodHistoryPeriod) -> LocalizedStringKey {

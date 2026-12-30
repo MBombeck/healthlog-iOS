@@ -1,0 +1,23 @@
+{
+  "data": {
+    "processed": 1,
+    "inserted": 0,
+    "updated": 0,
+    "duplicates": 0,
+    "failed": 0,
+    "skipped": [
+      {
+        "index": 0,
+        "reason": "stale"
+      }
+    ],
+    "entries": [
+      {
+        "index": 0,
+        "status": "skipped",
+        "reason": "stale"
+      }
+    ]
+  },
+  "error": null
+}

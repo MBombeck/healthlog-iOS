@@ -42,7 +42,7 @@ struct MoodTrendChart: View {
 
     /// Back-compat: derives the series once, here, not in every body pass.
     init(entries: [Entry]) {
-        series = MoodTrendSeries(entries: entries, calendar: .current)
+        series = MoodTrendSeries(entries: entries, calendar: .person)
     }
 
     private var daily: [DailyPoint] {
@@ -63,7 +63,7 @@ struct MoodTrendChart: View {
             sparseState
         } else {
             chart
-                .frame(height: HLChartStyle.heightRegular)
+                .frame(height: HLChartStyle.height(.side))
                 .accessibilityChartDescriptor(self)
         }
     }
@@ -82,8 +82,8 @@ struct MoodTrendChart: View {
                     series: .value("s", "raw")
                 )
                 .foregroundStyle(HLChartTints.seriesLow)
-                .lineStyle(StrokeStyle(lineWidth: 1))
-                .interpolationMethod(.monotone)
+                .lineStyle(StrokeStyle(lineWidth: HLChartStyle.secondaryLineWidth))
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
             }
             // 2. 7-day moving average — the signal (promoted).
             ForEach(ma) { point in
@@ -93,8 +93,8 @@ struct MoodTrendChart: View {
                     series: .value("s", "ma")
                 )
                 .foregroundStyle(HLChartTints.series)
-                .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
-                .interpolationMethod(.monotone)
+                .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineCap: .round, lineJoin: .round))
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
             }
             // 3. Mean baseline: the app's one reference line, labelled on the
             // line itself. Drawn after the lines, so its label stands on its
@@ -161,7 +161,7 @@ struct MoodTrendChart: View {
         // stack used a raw `.system(.title)` glyph + its own type recipe).
         // The title says it; no sentence asks for more entries.
         HLEmptyState(icon: "chart.line.uptrend.xyaxis", title: "Not enough entries for a trend")
-            .frame(height: HLChartStyle.heightRegular)
+            .frame(height: HLChartStyle.height(.side))
     }
 
     private typealias DailyPoint = MoodTrendSeries.Point

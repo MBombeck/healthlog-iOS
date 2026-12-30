@@ -37,8 +37,7 @@ struct SettingsModulesScreen: View {
         HLPage {
             toggleableCard
         }
-        .navigationTitle("Modules")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Modules")
         .hlAcknowledgeAlert("Could not update modules. Please try again.", isPresented: $showError)
     }
 

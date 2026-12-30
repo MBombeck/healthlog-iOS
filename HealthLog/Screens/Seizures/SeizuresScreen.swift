@@ -4,7 +4,8 @@ import SwiftUI
 /// `/seizures`). The quick log on top, then the server's summary of the last
 /// 90 days, then the recorded seizures; the types and the cluster rule from
 /// the page's menu. Built like the illness journal: one `List` root from the
-/// first frame, two-line rows, the detail page a push.
+/// first frame, two-line rows; the seizure stands beside the list on a wide
+/// window and is pushed on a phone.
 ///
 /// Offered only while the server's module map names `seizures` and says on
 /// (``SeizuresModule``); a `403 seizures.disabled` mid-flight shows the
@@ -15,6 +16,9 @@ struct SeizuresScreen: View {
 
     @State private var sheet: SeizureSheet?
     @State private var showTypes = false
+    /// The seizure beside the list on a wide window.
+    @State private var selection = HLPaneSelection<String>()
+    @State private var showsDetailBeside = false
 
     private var store: SeizuresStore? {
         container?.seizuresStore
@@ -27,22 +31,13 @@ struct SeizuresScreen: View {
                     .padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
-                HLAsyncListScreen(
-                    phase: phase,
-                    refresh: { await store?.load() },
-                    loading: {
-                        SectionRootHeader("seizures.title", inList: true)
-                        HLAsyncListSkeletonRows()
-                    },
-                    empty: {
-                        SectionRootHeader("seizures.title", inList: true)
-                    },
-                    content: {
-                        SectionRootHeader("seizures.title", inList: true)
-                        if let store { loadedRows(store: store) }
-                    }
-                )
-                .hlPageMargins()
+                HLListDetail(kind: .rows, detailAvailable: phase == .loaded && !eventIDs.isEmpty) { layout in
+                    listRoot(layout)
+                        .hlHoldsPane($selection, in: eventIDs, while: layout.showsDetail)
+                        .onChange(of: layout.isSideBySide, initial: true) { _, beside in showsDetailBeside = beside }
+                } detail: {
+                    detailPane
+                }
             }
         }
         .hlSectionRootTitle(Text("seizures.title"), headsItself: store?.isDisabled != true && !phase.isError)
@@ -60,16 +55,57 @@ struct SeizuresScreen: View {
         }
     }
 
-    private var pageActions: HLTabHeaderActions {
-        [
-            .more(identifier: "seizures.toolbar.more") {
-                Button("seizures.types.manage", systemImage: "list.bullet") { showTypes = true }
-                    .accessibilityIdentifier("seizures.toolbar.types")
-                Button("seizures.rule.title", systemImage: "clock.arrow.2.circlepath") { sheet = .rule }
-                    .accessibilityIdentifier("seizures.toolbar.rule")
+    private var eventIDs: [String] {
+        store?.events.map(\.id) ?? []
+    }
+
+    private func listRoot(_ layout: HLListDetailLayout.Resolution) -> some View {
+        HLAsyncListScreen(
+            phase: phase,
+            refresh: { await store?.load() },
+            loading: {
+                SectionRootHeader("seizures.title", inList: true)
+                HLAsyncListSkeletonRows()
             },
-            .add(label: "seizures.sheet.newTitle", identifier: "seizures.toolbar.add") { sheet = .new }
-        ]
+            empty: {
+                SectionRootHeader("seizures.title", inList: true)
+            },
+            content: {
+                SectionRootHeader("seizures.title", inList: true)
+                if let store { loadedRows(store: store, layout: layout) }
+            }
+        )
+        .hlPageMargins()
+    }
+
+    /// The chosen seizure beside the list, the latest until one is chosen.
+    @ViewBuilder
+    private var detailPane: some View {
+        if let store, let id = selection.resolvedOrFirst(in: eventIDs) {
+            SeizureEventDetailScreen(store: store, eventID: id, listMenu: AnyView(menuItems))
+                .id(id)
+        } else {
+            Color.clear.background(HLSurface.primary)
+        }
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("seizures.types.manage", systemImage: "list.bullet") { showTypes = true }
+            .accessibilityIdentifier("seizures.toolbar.types")
+        Button("seizures.rule.title", systemImage: "clock.arrow.2.circlepath") { sheet = .rule }
+            .accessibilityIdentifier("seizures.toolbar.rule")
+    }
+
+    /// Beside the list the seizure's own menu carries the diary's entries,
+    /// so the bar never holds two menus.
+    private var pageActions: HLTabHeaderActions {
+        var items: [HLTabHeaderAction] = []
+        if !showsDetailBeside {
+            items.append(.more(identifier: "seizures.toolbar.more") { menuItems })
+        }
+        items.append(.add(label: "seizures.sheet.newTitle", identifier: "seizures.toolbar.add") { sheet = .new })
+        return HLTabHeaderActions(items)
     }
 
     private var phase: HLAsyncListPhase {
@@ -91,7 +127,7 @@ struct SeizuresScreen: View {
     }
 
     @ViewBuilder
-    private func loadedRows(store: SeizuresStore) -> some View {
+    private func loadedRows(store: SeizuresStore, layout: HLListDetailLayout.Resolution) -> some View {
         Section {
             SeizureQuickLogCard(
                 store: store,
@@ -111,7 +147,7 @@ struct SeizuresScreen: View {
         if let diary = store.diary, let summary = diary.summary {
             SeizureSummarySection(summary: summary, rule: diary.settings.rule)
         }
-        eventsSection(store: store)
+        eventsSection(store: store, layout: layout)
         // Older seizures on a tap, 90 days at a time up to three years, as
         // the measurement list does: never pulled in by scrolling.
         if store.canLoadOlder {
@@ -131,10 +167,11 @@ struct SeizuresScreen: View {
     }
 
     @ViewBuilder
-    private func eventsSection(store: SeizuresStore) -> some View {
+    private func eventsSection(store: SeizuresStore, layout: HLListDetailLayout.Resolution) -> some View {
         let diary = store.diary
         let events = store.events
         let clustered = diary?.summary?.clusteredEventIDs ?? []
+        let selectedID = layout.isSideBySide ? selection.resolvedOrFirst(in: eventIDs) : nil
         Section {
             if events.isEmpty {
                 Text("seizures.list.empty")
@@ -143,16 +180,21 @@ struct SeizuresScreen: View {
                     .accessibilityIdentifier("seizures.list.empty")
             }
             ForEach(events) { event in
-                SeizureEventRow(event: event, diary: diary, clustered: clustered.contains(event.id))
-                    .hlRowLink(inList: true) {
-                        SeizureEventDetailScreen(store: store, eventID: event.id)
+                let content = SeizureEventRow(event: event, diary: diary, clustered: clustered.contains(event.id))
+                Group {
+                    if layout.isSideBySide {
+                        HLRowButton { selection.select(event.id) } label: { content }
+                            .hlPaneRow(isSelected: event.id == selectedID)
+                    } else {
+                        content.hlRowLink(inList: true, value: SeizureEventRoute(id: event.id))
                     }
-                    .hlSwipeDelete(.confirmed(title: "seizures.sheet.deleteTitle", message: "seizures.sheet.deleteBody") {
+                }
+                .hlRowActions(
+                    delete: .confirmed(title: "seizures.sheet.deleteTitle", message: "seizures.sheet.deleteBody") {
                         await store.delete(event)
-                    }) {
-                        Button("seizures.detail.edit", systemImage: "pencil") { sheet = .edit(event) }
-                            .tint(HLAccent.userBrandTint)
-                    }
+                    },
+                    edit: HLRowEdit("seizures.detail.edit") { sheet = .edit(event) }
+                )
             }
         } header: {
             HLSectionHeader("seizures.list.title")

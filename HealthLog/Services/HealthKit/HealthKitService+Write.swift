@@ -53,6 +53,34 @@ import Foundation
             try await performWrite(measurement)
         }
 
+        /// The copy of a reading a device took, not the person: a monitor
+        /// reading that still waited when the Bluetooth pairing was removed
+        /// (`RetiredCuffHandover`). Under the same direction rule and the same
+        /// probes; with the direction not known it stays in HealthLog only.
+        func writeMeasuredCopy(_ measurement: Measurement) async throws {
+            guard let policy = await Self.resolveWriteBackPolicy(writeBackPolicyProvider),
+                  policy.allowsWrite(measurement.kind) else { return }
+            try await performWrite(measurement, userEntered: false)
+        }
+
+        /// What the pairing saved after a confirmation, two samples a reading.
+        /// Apple Health shows an app its own samples without a permission to
+        /// read; what it does not answer, HealthLog's own record does.
+        func pairedMonitorReadings(in span: ClosedRange<Date>) async -> [Measurement] {
+            var rows: [RetiredCuffHandover.SavedRow] = []
+            for identifier in [HKQuantityTypeIdentifier.bloodPressureSystolic, .bloodPressureDiastolic] {
+                for sample in await ownSamples(of: HKQuantityType(identifier), in: span, limit: HKObjectQueryNoLimit) {
+                    guard let id = sample.metadata?[HKMetadataKeyExternalUUID] as? String else { continue }
+                    rows.append(.init(
+                        id: id,
+                        value: sample.quantity.doubleValue(for: .millimeterOfMercury()),
+                        date: sample.startDate
+                    ))
+                }
+            }
+            return RetiredCuffHandover.readings(fromRows: rows)
+        }
+
         private func performWrite(
             _ measurement: Measurement,
             syncVersion: Int? = nil,
@@ -101,7 +129,10 @@ import Foundation
         /// higher sync version, under the mirror's own admission rule; where it
         /// may not, the copy goes only when its value, unit or time changed.
         func replaceOwnCopy(of old: Measurement, with new: Measurement) async {
-            let edit = Self.copyEdit(replacing: old, with: new)
+            await replaceOwnCopy(Self.copyEdit(replacing: old, with: new), with: new)
+        }
+
+        private func replaceOwnCopy(_ edit: HealthKitPendingCopyEdit, with new: Measurement) async {
             let writeAllowed = await replacementWriteAllowed(for: edit)
             let version = Self.replacementSyncVersion()
             var write: (@Sendable () async throws -> Void)?
@@ -141,6 +172,64 @@ import Foundation
             let edit = Self.copyEdit(removing: measurement)
             guard await ownCopyEditor.remove(edit) else { return }
             serverMirrorClaims.subtract(edit.serverIDs)
+        }
+
+        /// Removes this app's copies of readings deleted on the web or another
+        /// device. The server names only their ids, so every type HealthLog
+        /// writes is looked through.
+        func removeOwnCopies(serverIDs: [String]) async {
+            let edit = HealthKitPendingCopyEdit(kind: .remove, serverIDs: serverIDs, typeIdentifiers: Self.everyCopyType)
+            guard await ownCopyEditor.remove(edit) else { return }
+            serverMirrorClaims.subtract(serverIDs)
+        }
+
+        /// Every HealthKit type a copy can have.
+        internal static let everyCopyType: [String] = MetricKind.serverMirrorWritableKinds
+            .sorted { $0.rawValue < $1.rawValue }
+            .flatMap { copyScope(for: [sampleReading(of: $0)]).types }
+
+        /// A reading of `kind` that only names its HealthKit types.
+        internal static func sampleReading(of kind: MetricKind) -> Measurement {
+            Measurement(
+                id: "",
+                kind: kind,
+                recordedAt: Date(timeIntervalSince1970: 0),
+                value: kind == .bloodPressure ? .bloodPressure(systolic: 1, diastolic: 1) : .scalar(1),
+                source: .manual
+            )
+        }
+
+        /// The kinds HealthLog may write right now: iOS allows every type of
+        /// the kind, and the person's direction does too. Empty while the
+        /// direction is not known. Same probe and policy as the planner.
+        func writableKinds(among kinds: Set<MetricKind>) async -> Set<MetricKind> {
+            let probe = serverMirrorProbe()
+            guard let policy = await probe.writeBackPolicy() else { return [] }
+            return kinds.filter { kind in
+                let samples = Self.quantitySamples(for: Self.sampleReading(of: kind), metadata: [:])
+                return policy.allowsWrite(kind) && !samples.isEmpty && samples.allSatisfy(probe.isShareAuthorized)
+            }
+        }
+
+        /// Replaces the copies a change made elsewhere left behind. In line
+        /// with the local edits, and looked at once more when its turn comes:
+        /// an edit made here meanwhile has written the newer value.
+        private func correct(_ stale: [Measurement], isExpired: @escaping @Sendable () -> Bool) {
+            for measurement in stale {
+                HealthKitCopyEditQueue.shared.enqueue { [weak self] in
+                    guard !isExpired() else { return }
+                    await self?.correctCopy(of: measurement)
+                }
+            }
+        }
+
+        private func correctCopy(of measurement: Measurement) async {
+            let types = Self.quantitySamples(for: measurement, metadata: [:]).map(\.quantityType)
+            let copies = await ownCopies(withExternalIDs: measurement.serverMirrorLinkageIDs, of: Set(types))
+            guard HealthKitServerMirrorPlanner.isStale(measurement, copies: copies, now: .now) else { return }
+            var edit = Self.copyEdit(replacing: measurement, with: measurement)
+            edit.contentChanged = true
+            await replaceOwnCopy(edit, with: measurement)
         }
 
         /// Edits that could not finish, before a mirror pass plans.
@@ -229,13 +318,19 @@ import Foundation
             metadata: [String: Any]
         ) -> [HKQuantitySample] {
             let at = measurement.recordedAt
-            func scalar(_ type: HKQuantityTypeIdentifier, _ unit: HKUnit, _ value: Double) -> HKQuantitySample {
+            func scalar(
+                _ type: HKQuantityTypeIdentifier,
+                _ unit: HKUnit,
+                _ value: Double,
+                extra: [String: Any] = [:]
+            ) -> HKQuantitySample {
                 HKQuantitySample(
                     type: HKQuantityType(type),
                     quantity: HKQuantity(unit: unit, doubleValue: value),
                     start: at,
                     end: at,
                     metadata: copyMetadata(metadata, of: measurement, typeIdentifier: type.rawValue)
+                        .merging(extra) { _, extra in extra }
                 )
             }
             let bpm = HKUnit.count().unitDivided(by: .minute())
@@ -253,10 +348,12 @@ import Foundation
 
             case let (.glucose, .scalar(mgdl)):
                 let unit = HKUnit.gramUnit(with: .milli).unitDivided(by: .literUnit(with: .deci))
-                return [scalar(.bloodGlucose, unit, mgdl)]
+                // #296: the context goes along in Apple Health's own word.
+                let mealTime = HealthKitSampleDetails.mealTimeMetadata(for: measurement.glucoseContext)
+                return [scalar(.bloodGlucose, unit, mgdl, extra: mealTime)]
 
-            case let (.pulse, .scalar(value)):
-                return [scalar(.heartRate, bpm, value)]
+            case let (.pulse, .scalar(value)), let (.restingHeartRate, .scalar(value)):
+                return [scalar(measurement.kind == .pulse ? .heartRate : .restingHeartRate, bpm, value)]
 
             case let (.bodyFat, .scalar(percent)):
                 return [scalar(.bodyFatPercentage, .percent(), percent / 100.0)]
@@ -266,9 +363,6 @@ import Foundation
 
             case let (.spo2, .scalar(percent)):
                 return [scalar(.oxygenSaturation, .percent(), percent / 100.0)]
-
-            case let (.restingHeartRate, .scalar(value)):
-                return [scalar(.restingHeartRate, bpm, value)]
 
             case let (.hrv, .scalar(milliseconds)):
                 return [scalar(.heartRateVariabilitySDNN, .secondUnit(with: .milli), milliseconds)]
@@ -281,6 +375,10 @@ import Foundation
             case let (.bmi, .scalar(value)):
                 // HK BMI is dimensionless `count` — server wire unit kg/m^2.
                 return [scalar(.bodyMassIndex, .count(), value)]
+
+            case let (.waistCircumference, .scalar(centimetres)):
+                // The app keeps centimetres, Apple Health a length in metres.
+                return [scalar(.waistCircumference, .meter(), centimetres / 100)]
 
             default:
                 return []
@@ -377,10 +475,11 @@ import Foundation
         ///
         /// And only kinds the person lets HealthLog write
         /// (``HealthKitWriteBackPolicy``). Returns `false` when the direction
-        /// was not known and the pass wrote nothing for that reason.
+        /// was not known or HealthKit refused the save: the rows are still owed.
         @discardableResult
         func mirrorServerMeasurements(_ measurements: [Measurement]) async -> Bool {
-            await mirrorServerMeasurements(measurements, rowLimit: .max, isExpired: { false }).decided
+            let outcome = await mirrorServerMeasurements(measurements, rowLimit: .max, isExpired: { false })
+            return outcome.decided && !outcome.saveFailed
         }
 
         /// The same mirror, bounded: at most
@@ -397,6 +496,8 @@ import Foundation
             // Removals that failed earlier go first: the plan below skips any
             // row whose old copy still exists.
             await retryPendingCopyEdits()
+            let hold = HealthMirrorDeviceHold(keychain: keychain)
+            let measurements = measurements.filter(hold.releases)
             let plan = await HealthKitServerMirrorPlanner.plan(
                 measurements,
                 excluding: serverMirrorExclusions(),
@@ -404,21 +505,24 @@ import Foundation
                 rowLimit: rowLimit,
                 shouldStop: isExpired
             )
-            guard !plan.samples.isEmpty else { return HealthKitServerMirrorPlanner.outcome(of: plan) }
             // A create-time write that reached the actor while the plan was
             // probing may have claimed one of these rows; it owns that row.
             guard serverMirrorClaims.isDisjoint(with: plan.linkageIDs) else {
                 return await mirrorServerMeasurements(measurements, rowLimit: rowLimit, isExpired: isExpired)
             }
+            correct(plan.stale, isExpired: isExpired)
+            guard !plan.samples.isEmpty else { return HealthKitServerMirrorPlanner.outcome(of: plan) }
             serverMirrorClaims.formUnion(plan.linkageIDs)
             let store = store
             let outcome = await HealthKitServerMirrorPlanner.commit(plan, isExpired: isExpired) { objects in
                 // The demonstration never writes to Apple Health.
                 if !DemoMode.isActive { try await store.save(objects) }
             }
-            // Nothing saved (window closed, or HealthKit refused): release the
-            // claims so the next pass may write these rows.
-            if outcome.written == 0 { serverMirrorClaims.subtract(plan.linkageIDs) }
+            // Not everything decided (window closed, or the save failed): release
+            // the claims, the next pass finds what is there. Rows HealthKit
+            // refuses one by one stay claimed and are not tried again until the
+            // next launch.
+            if outcome.saveFailed || outcome.stopped { serverMirrorClaims.subtract(plan.linkageIDs) }
             return outcome
         }
 
@@ -437,6 +541,9 @@ import Foundation
                 isShareAuthorized: { store.authorizationStatus(for: $0.sampleType) == .sharingAuthorized },
                 existsWithExternalIDs: { [weak self] ids, type in
                     await self?.existsInHealth(externalUUIDs: ids, sampleType: type) ?? true
+                },
+                ownCopies: { [weak self] ids, types in
+                    await self?.ownCopies(withExternalIDs: ids, of: types) ?? []
                 },
                 ownSamplesNear: { [weak self] type, instant in
                     await self?.ownSamples(of: type, near: instant) ?? []
@@ -508,28 +615,56 @@ import Foundation
             }
         }
 
-        /// Samples this app authored of `type` that start within a second of
-        /// `instant` — the metadata-free fallback of the mirror dedup.
-        private func ownSamples(of type: HKQuantityType, near instant: Date) async -> [HKQuantitySample] {
-            let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
-                HKQuery.predicateForSamples(
-                    withStart: instant.addingTimeInterval(-1),
-                    end: instant.addingTimeInterval(1),
-                    options: []
-                ),
-                HKQuery.predicateForObjects(from: HKSource.default())
-            ])
-            return await withCheckedContinuation { continuation in
+        /// The copies this app wrote for any of `ids`: one question per type,
+        /// however long the page is.
+        private func ownCopies(withExternalIDs ids: [String], of types: Set<HKQuantityType>) async -> [HKQuantitySample] {
+            var found: [HKQuantitySample] = []
+            let step = 500
+            for start in stride(from: 0, to: ids.count, by: step) {
+                let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                    HKQuery.predicateForObjects(
+                        withMetadataKey: HKMetadataKeyExternalUUID,
+                        allowedValues: Array(ids[start ..< min(start + step, ids.count)])
+                    ),
+                    HKQuery.predicateForObjects(from: HKSource.default())
+                ])
+                for type in types {
+                    found += await quantitySamples(of: type, matching: predicate, limit: HKObjectQueryNoLimit)
+                }
+            }
+            return found
+        }
+
+        private func quantitySamples(of type: HKQuantityType, matching predicate: NSPredicate, limit: Int) async -> [HKQuantitySample] {
+            await withCheckedContinuation { continuation in
                 let query = HKSampleQuery(
                     sampleType: type,
                     predicate: predicate,
-                    limit: 16,
+                    limit: limit,
                     sortDescriptors: nil
                 ) { _, result, _ in
                     continuation.resume(returning: (result ?? []).compactMap { $0 as? HKQuantitySample })
                 }
                 store.execute(query)
             }
+        }
+
+        /// Samples this app authored of `type` that start within a second of
+        /// `instant` — the metadata-free fallback of the mirror dedup.
+        private func ownSamples(of type: HKQuantityType, near instant: Date) async -> [HKQuantitySample] {
+            await ownSamples(of: type, in: instant.addingTimeInterval(-1) ... instant.addingTimeInterval(1), limit: 16)
+        }
+
+        private func ownSamples(
+            of type: HKQuantityType,
+            in span: ClosedRange<Date>,
+            limit: Int
+        ) async -> [HKQuantitySample] {
+            let predicate = NSCompoundPredicate(andPredicateWithSubpredicates: [
+                HKQuery.predicateForSamples(withStart: span.lowerBound, end: span.upperBound, options: []),
+                HKQuery.predicateForObjects(from: HKSource.default())
+            ])
+            return await quantitySamples(of: type, matching: predicate, limit: limit)
         }
 
         /// **Delete the HKStateOfMind sample mirrored for a
@@ -568,5 +703,7 @@ import Foundation
 
     /// MIRROR (1.5) — the background pass writes through the bounded mirror.
     extension HealthKitService: BoundedServerMirrorWriting {}
+
+    extension HealthKitService: ServerDeletionMirroring {}
 
 #endif

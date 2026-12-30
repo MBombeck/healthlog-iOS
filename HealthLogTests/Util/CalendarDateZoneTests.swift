@@ -148,9 +148,9 @@ struct CalendarDateZoneTests {
     func allergyOnsetPicker(zone: String) throws {
         let calendar = Self.calendar(zone)
         for stored in ["2026-11-28T12:00:00.000Z", "2026-11-28T00:00:00.000Z"] {
-            let shown = try #require(RecordsDateFormat.pickerDay(forStoredOnset: stored, calendar: calendar))
-            #expect(calendar.dateComponents([.year, .month, .day], from: shown) == DateComponents(year: 2026, month: 11, day: 28))
-            #expect(RecordsDateFormat.isSameOnsetDay(storedInstant: stored, asPickedDay: shown, calendar: calendar))
+            let shown = try #require(CalendarDay(stored))
+            #expect(shown.key == "2026-11-28")
+            #expect(calendar.component(.day, from: shown.noon(calendar: calendar)) == 28)
         }
     }
 
@@ -208,8 +208,8 @@ struct CalendarDateZoneTests {
 
     @Test("A picked date of birth is sent as its day key")
     func dateOfBirthWire() throws {
-        let noon = try #require(Calendar.current.date(from: DateComponents(year: 1990, month: 5, day: 14, hour: 12)))
-        let data = try JSONEncoder().encode(ProfilePatch(dateOfBirth: .some(noon)))
+        let day = try #require(CalendarDay("1990-05-14"))
+        let data = try JSONEncoder().encode(ProfilePatch(dateOfBirth: .some(day)))
         let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(json["dateOfBirth"] as? String == "1990-05-14")
         let cleared = try JSONEncoder().encode(ProfilePatch(dateOfBirth: .some(nil)))
@@ -233,8 +233,8 @@ struct CalendarDateZoneTests {
     @Test("A treatment series day and a timeline day read their day", arguments: zones)
     func seriesAndTimelineDays(zone: String) throws {
         let calendar = Self.calendar(zone)
-        let series = try #require(TreatmentSeriesDraft.date("2026-11-28", calendar: calendar))
-        #expect(TreatmentSeriesDraft.dayKey(series, calendar: calendar) == "2026-11-28")
+        let series = try #require(CalendarDay("2026-11-28"))
+        #expect(CalendarDay(of: series.noon(calendar: calendar), calendar: calendar) == series)
         let number = try #require(TimelineDay.number("2026-11-28"))
         #expect(calendar.dateComponents([.year, .month, .day], from: TimelineDay.date(number, calendar: calendar))
             == DateComponents(year: 2026, month: 11, day: 28))

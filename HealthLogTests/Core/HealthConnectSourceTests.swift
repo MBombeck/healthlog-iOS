@@ -66,7 +66,7 @@ struct HealthConnectSourceTests {
         #expect(SourcePriorityRow.iconName(forSource: "HEALTH_CONNECT") != SourcePriorityRow.iconName(forSource: "SOMETHING_NEW"))
         // Workouts carry `source` as a raw string; the detail reads the same table.
         #expect(WorkoutDetailView.sourceLabel("HEALTH_CONNECT") == "Health Connect")
-        #expect(SourceFilterChips.label(for: .healthConnect) == String(localized: "Health Connect"))
+        #expect(MeasurementSource.healthConnect.measurementRowLabel == String(localized: "Health Connect"))
     }
 
     @Test("the measurement list offers a Health Connect filter chip once such a row is loaded")

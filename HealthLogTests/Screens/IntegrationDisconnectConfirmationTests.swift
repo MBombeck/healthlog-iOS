@@ -46,10 +46,8 @@ struct IntegrationDisconnectConfirmationTests {
         let names = Self.viewSources().map(\.name)
         #expect(names.contains(Self.buttonFile))
         for page in [
-            "WithingsIntegrationScreen.swift",
             "WhoopIntegrationScreen.swift",
-            "OAuthIntegrationScreen.swift",
-            "NightscoutIntegrationScreen.swift"
+            "ConnectionScreen.swift"
         ] {
             #expect(names.contains(page), "\(page) not found")
         }
@@ -77,8 +75,8 @@ struct IntegrationDisconnectConfirmationTests {
                 }
             }
         }
-        // Withings, WHOOP, Nightscout, OAuth (connected) and OAuth (retired Fitbit).
-        #expect(guarded == 5)
+        // WHOOP, and the shared connection page: connected and retired (Fitbit).
+        #expect(guarded == 3)
     }
 
     @Test("The shared button is the delete ladder's, with a confirmed step")

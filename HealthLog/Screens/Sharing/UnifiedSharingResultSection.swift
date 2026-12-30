@@ -46,8 +46,7 @@ struct UnifiedSharingResultSection: View {
     private var outcomeBody: some View {
         if case let .failed(message) = store.outcome {
             Text(verbatim: message)
-                .font(.hlFootnote)
-                .foregroundStyle(HLColor.statusBad)
+                .hlText(.note, status: HLColor.statusBad)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("sharing.unified.error")
         }

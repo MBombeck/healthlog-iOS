@@ -67,9 +67,9 @@ struct ServerKeyMismatchTests {
         #expect(HLError.server(status: 503, code: nil, message: "x").isRetriable)
     }
 
-    @Test("the manual sync button shows the same sentence")
+    @Test("for the manual sync button it is a failure like any other, said on the connection's error line")
     func manualSync() {
-        #expect(ManualSyncState.classify(Self.mismatch) == .failed(String(localized: "error.server.keyMismatch")))
+        #expect(ManualSyncState.classify(Self.mismatch) == nil)
     }
 
     // MARK: - APIClient

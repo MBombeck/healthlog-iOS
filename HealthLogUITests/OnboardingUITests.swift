@@ -73,4 +73,25 @@ final class OnboardingUITests: XCTestCase {
         unfolded.lifetime = .keepAlways
         add(unfolded)
     }
+
+    /// #314: the address can be pasted or scanned. One text link unfolds
+    /// the choice; the paste button is there on every device, the scanner only
+    /// where the camera can read codes.
+    @MainActor
+    func testLinkIntakeUnfoldsOnServerStep() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-uitest-skip-bootstrap"]
+        app.launch()
+
+        let cta = app.buttons["onboarding.welcome.cta"]
+        XCTAssertTrue(cta.waitForExistence(timeout: 5), "Welcome CTA missing")
+        cta.tap()
+
+        let link = app.buttons["onboarding.serverurl.link"]
+        XCTAssertTrue(link.waitForExistence(timeout: 6), "Paste or scan link missing on the server step")
+        let paste = app.descendants(matching: .any)["onboarding.serverurl.link.paste"]
+        XCTAssertFalse(paste.exists, "Paste must stay folded until asked for")
+        link.tap()
+        XCTAssertTrue(paste.waitForExistence(timeout: 5), "Paste button did not unfold")
+    }
 }

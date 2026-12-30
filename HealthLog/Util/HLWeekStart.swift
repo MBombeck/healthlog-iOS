@@ -119,7 +119,7 @@ public enum HLWeekStart: String, CaseIterable, Sendable {
     /// `base` with its weeks folded on the server's `weekStartDay`; `base`
     /// unchanged when the server never sent one.
     public static func bucketCalendar(
-        _ base: Calendar = .current,
+        _ base: Calendar = .person,
         defaults: UserDefaults = .standard
     ) -> Calendar {
         guard let first = bucketFirstWeekday(defaults: defaults) else { return base }
@@ -135,7 +135,7 @@ public enum HLWeekStart: String, CaseIterable, Sendable {
     /// (the caller keeps its own start).
     public static func displayFirstWeekday(
         stored: HLWeekStart?,
-        device: Int = Calendar.current.firstWeekday
+        device: Int = Calendar.person.firstWeekday
     ) -> Int? {
         guard let stored else { return nil }
         return stored.calendarWeekday ?? device

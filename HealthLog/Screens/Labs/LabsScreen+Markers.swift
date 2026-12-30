@@ -67,12 +67,11 @@ extension LabsScreen {
         columns: [LabsTableLayout.Column],
         selectedID: String?
     ) -> some View {
-        let isSelected = layout.isSideBySide && entry.id == selectedID
+        let isSelected = layout.showsDetail && entry.id == selectedID
         let content = markerRowContent(entry, store: store, columns: columns, isSelected: isSelected)
-        if layout.isSideBySide {
+        if layout.showsDetail {
             HLRowButton { selection.select(entry.id) } label: { content }
-                .listRowBackground(isSelected ? HLSurface.tertiary : HLSurface.secondary)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .hlPaneRow(isSelected: isSelected)
                 .accessibilityIdentifier("labs.byType.item")
         } else {
             content

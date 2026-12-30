@@ -284,13 +284,27 @@ struct InsightsScoreRowTests {
     /// page margins.
     private static let columns: [CGFloat] = [288, 370, 408, 434, 508, 637, 712, 802, 1000, 1101, 1344]
 
-    @Test("every tile of a row has the same width, at least the minimum, at most the cap")
+    @Test("every tile of a row has the same width, at least the ring, at most the cap")
     func rowWidths() {
         for width in Self.columns {
             for count in 1 ... 7 {
                 let row = InsightsScoreRowLayout.row(width: width, count: count)
-                #expect(row.tileWidth >= InsightsScoreRowLayout.minimumTileWidth, "\(width) x \(count)")
+                #expect(row.tileWidth >= InsightsScoreTile.ringDiameter, "\(width) x \(count)")
                 #expect(row.tileWidth <= InsightsScoreRowLayout.maximumTileWidth, "\(width) x \(count)")
+                // A tile that scrolls has the minimum of the band where the
+                // width gives it three in view; otherwise three stand anyway.
+                if !row.scrolls, count > 3 {
+                    #expect(row.tileWidth >= HLTileRole.ring.minimumWidth - 0.001, "\(width) x \(count)")
+                }
+            }
+        }
+    }
+
+    @Test("up to three tiles always share the row, whatever the width")
+    func threeShareTheRow() {
+        for width in Self.columns {
+            for count in 1 ... 3 {
+                #expect(!InsightsScoreRowLayout.row(width: width, count: count).scrolls, "\(width) x \(count)")
             }
         }
     }
@@ -301,14 +315,15 @@ struct InsightsScoreRowTests {
         let phone = InsightsScoreRowLayout.row(width: 370, count: 3)
         #expect(!phone.scrolls)
         #expect(abs(phone.tileWidth * 3 + InsightsScoreRowLayout.gap * 2 - 370) < 0.01)
-        // Seven tiles on an iPad column: all of them, none cut.
-        for width: CGFloat in [802, 1000, 1344] {
+        // Seven tiles on a wide iPad column: all of them, none cut.
+        for width: CGFloat in [1000, 1344] {
             let row = InsightsScoreRowLayout.row(width: width, count: 7)
             #expect(!row.scrolls, "\(width)")
             #expect(row.tileWidth * 7 + InsightsScoreRowLayout.gap * 6 <= width + 0.01, "\(width)")
         }
-        // Few scores on a wide window: the tiles stop growing at the cap.
-        #expect(InsightsScoreRowLayout.row(width: 1000, count: 3).tileWidth == InsightsScoreRowLayout.maximumTileWidth)
+        // Few scores on a wide window: the tiles stop growing at the ring
+        // role's cap and the short row stands centred.
+        #expect(InsightsScoreRowLayout.row(width: 1000, count: 3).tileWidth == HLLayout.tileMaxWidth)
     }
 
     @Test("a row that scrolls shows whole tiles and a part of the next one at the edge")
@@ -322,7 +337,7 @@ struct InsightsScoreRowTests {
                 let pitch = row.tileWidth + InsightsScoreRowLayout.gap
                 let whole = (visible / pitch).rounded(.down)
                 let part = (visible - whole * pitch) / row.tileWidth
-                #expect(whole >= 2, "\(width) x \(count): only \(whole) whole tiles")
+                #expect(whole >= 3, "\(width) x \(count): only \(whole) whole tiles")
                 #expect(part > 0.15 && part < 0.9, "\(width) x \(count): the next tile shows \(part)")
             }
         }
@@ -332,12 +347,16 @@ struct InsightsScoreRowTests {
         #expect(((370 + HLLayout.pageMargin) / (phone.tileWidth + InsightsScoreRowLayout.gap)).rounded(.down) == 3)
     }
 
-    @Test("a larger text size widens the tiles: the minimum is the caller's scaled one")
+    @Test("a larger text size widens the minimum; three tiles stay in view")
     func rowAtLargerText() {
-        let row = InsightsScoreRowLayout.row(width: 370, count: 6, minimum: 133)
-        #expect(row.scrolls && row.tileWidth >= 133)
-        // Nothing to lay out: no division by nothing.
-        #expect(InsightsScoreRowLayout.row(width: 0, count: 6) == .init(tileWidth: InsightsScoreRowLayout.minimumTileWidth, scrolls: false))
+        #expect(InsightsScoreRowLayout.bandMinimum(InsightsScoreRowLayout.minimumTileWidth) == HLTileRole.ring.minimumWidth)
+        #expect(InsightsScoreRowLayout.bandMinimum(150) == 150)
+        let row = InsightsScoreRowLayout.row(width: 1000, count: 7, minimum: 150)
+        #expect(row.scrolls && row.tileWidth >= 150)
+        // Nothing to lay out: no division by nothing; unmeasured, more than
+        // three scroll with three in view.
+        #expect(!InsightsScoreRowLayout.row(width: 0, count: 3).scrolls)
+        #expect(InsightsScoreRowLayout.row(width: 0, count: 6).scrolls)
         #expect(!InsightsScoreRowLayout.row(width: 370, count: 0).scrolls)
     }
 

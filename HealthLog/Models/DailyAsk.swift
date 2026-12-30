@@ -95,6 +95,11 @@ public struct DailyAsk: Codable, Sendable, Equatable, Identifiable {
         /// is in and unrated. "Rate" (`sleep.rate`, no `href`) opens the five
         /// faces in a sheet; "Later" is the day's `ask.later`.
         case sleepRating = "sleep_rating"
+        /// The blood pressure week, offered once after a hypertension notice
+        /// of the watch (#308, contract in draft: only the key prefix
+        /// `bp_week_offer:` is settled). A consent: "Yes" opens the start
+        /// sheet, "No" is the server's to keep.
+        case bloodPressureWeekOffer = "bp_week_offer"
     }
 
     public var kindToken: Kind? {
@@ -164,8 +169,9 @@ public extension DailyMorning {
     struct Score: Decodable, Sendable, Equatable {
         public let ring: Ring
         /// One short line (the time asleep, the heaviest pull on readiness,
-        /// when the last value was). Home does not draw it: the score's own
-        /// page says all of that.
+        /// when the last value was). Home draws it under the ring's name
+        /// only from the second stage of the module grid (#333); on the
+        /// phone the score's own page says it.
         public let line: String?
         /// The score's name for a one-line slot, worded by the server.
         /// Additive: `nil` leaves the full glossary name in place.

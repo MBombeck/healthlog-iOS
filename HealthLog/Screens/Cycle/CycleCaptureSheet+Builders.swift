@@ -14,7 +14,7 @@ extension CycleCaptureSheet {
     /// `sexualActivity` is set; empty symptoms / note are omitted (never sent
     /// as a `null` that the server would read as "clear this field").
     static func buildWrite(
-        date: Date,
+        day: CalendarDay,
         flow: CycleFlowLevel,
         selectedSymptoms: Set<String>,
         symptomSeverity: [String: Int],
@@ -34,13 +34,12 @@ extension CycleCaptureSheet {
         protectedSex: Bool,
         note: String
     ) -> CycleDayLogWrite {
-        let key = dayKey(date)
         let symptoms: [CycleSymptomDTO] = selectedSymptoms.sorted().map { symptomKey in
             CycleSymptomDTO(key: symptomKey, severity: symptomSeverity[symptomKey])
         }
         let trimmedNote = note.trimmingCharacters(in: .whitespacesAndNewlines)
         return CycleDayLogWrite(
-            date: key,
+            date: day.key,
             flow: flow,
             intermenstrualBleeding: intermenstrualBleeding,
             basalBodyTempC: hasBBT ? (bbt * 100).rounded() / 100 : nil,
@@ -59,22 +58,13 @@ extension CycleCaptureSheet {
             contraceptive: contraceptive,
             symptoms: symptoms.isEmpty ? nil : symptoms,
             note: trimmedNote.isEmpty ? nil : trimmedNote,
-            loggedAt: iso(date),
+            loggedAt: iso(day.moment()),
             source: "MANUAL",
-            externalId: "cycle-manual:\(key)"
+            externalId: "cycle-manual:\(day.key)"
         )
     }
 
-    // MARK: - Date helpers (profile zone, POSIX)
-
-    /// The day `date` names in the ACCOUNT zone. The sheet's date
-    /// picker runs in the same zone (`.environment(\.timeZone, …)` on the
-    /// sheet), and "today" is the account's today, so the key the server
-    /// upserts on is the day the person saw. It used to be cut with a
-    /// formatter that froze the device zone at first use.
-    static func dayKey(_ date: Date, timeZone: TimeZone = ProfileDay.timeZone) -> String {
-        ProfileDay.key(for: date, timeZone: timeZone)
-    }
+    // MARK: - Date helpers
 
     static func iso(_ date: Date) -> String {
         isoFormatter.string(from: date)

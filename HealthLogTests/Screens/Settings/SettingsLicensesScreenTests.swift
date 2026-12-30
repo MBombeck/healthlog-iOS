@@ -59,9 +59,9 @@
 
         @Test("Apache packages that ship a NOTICE carry it")
         func noticesTravel() throws {
-            let nio = try #require(ThirdPartyLicenseCatalog.all.first { $0.identity == "swift-nio" })
-            #expect(nio.license == "Apache-2.0")
-            #expect(nio.notice?.contains("SwiftNIO") == true)
+            let log = try #require(ThirdPartyLicenseCatalog.all.first { $0.identity == "swift-log" })
+            #expect(log.license == "Apache-2.0")
+            #expect(log.notice?.contains("SwiftLog") == true)
         }
 
         @Test("hard-wrapped paragraphs run on, structure keeps its lines")
@@ -127,7 +127,7 @@
 
         @Test("a detail page renders its text")
         func detailRenders() throws {
-            let package = try #require(ThirdPartyLicenseCatalog.all.first { $0.identity == "swift-nio" })
+            let package = try #require(ThirdPartyLicenseCatalog.all.first { $0.identity == "swift-log" })
             let image = try render(NavigationStack { SettingsLicenseDetailScreen(package: package) })
             #expect(Self.hasInk(image), "the license detail painted nothing")
         }

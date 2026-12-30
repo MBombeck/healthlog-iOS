@@ -6,11 +6,15 @@ import SwiftUI
 /// From ``filterThreshold`` + 1 symptoms on (the server admits 30 of one's
 /// own since 1.48.4, plus the built-in ones Apple Health created) a filter
 /// field stands above the chips; the picked chips stay while the filter
-/// hides the others, so a choice never disappears.
+/// hides the others, so a choice never disappears. The last chip adds an own
+/// symptom (#285).
 struct SymptomChipPicker: View {
     let definitions: [SymptomDefinition]
     let picked: [String]
     let onToggle: (String) -> Void
+    /// Opens the sheet for an own symptom; `nil` where the person may only
+    /// pick (a shared record without the right to change its list).
+    var onAdd: (() -> Void)?
     @State private var filter = ""
 
     /// The web's `SYMPTOM_FILTER_THRESHOLD`: up to this many chips fit a
@@ -47,7 +51,8 @@ struct SymptomChipPicker: View {
             let shown = Self.filtered(definitions, filter: filter, picked: picked)
             if shown.isEmpty {
                 HLEmptyNote("symptoms.filter.empty")
-            } else {
+            }
+            if !shown.isEmpty || onAdd != nil {
                 HLFlowLayout {
                     ForEach(shown) { definition in
                         HLChip(
@@ -57,6 +62,10 @@ struct SymptomChipPicker: View {
                             onToggle(definition.id)
                         }
                         .accessibilityIdentifier("symptoms.chip.\(definition.id)")
+                    }
+                    if let onAdd {
+                        HLChip("symptoms.manage.own", systemImage: "plus", isSelected: false, action: onAdd)
+                            .accessibilityIdentifier("symptoms.chip.add")
                     }
                 }
             }

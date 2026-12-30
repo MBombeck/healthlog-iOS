@@ -126,7 +126,7 @@ struct ScoreTimelineTests {
             #expect(source.contains("ServerFeatureKeys.isOpen(.scoreDetailV2"), "\(file) does not read the key")
             #expect(source.contains("ScoreDetailPage("), "\(file) lost the page without the key")
             #expect(source.contains("ScoreTimelineHost("), "\(file) does not open the page Verlauf")
-            #expect(source.contains("size: showsTimeline ? .wide : .standard"), "\(file) changed the old sheet size")
+            #expect(source.contains("size: showsTimeline ? .wide(height: pageHeight) : .standard"), "\(file) changed the old sheet size")
         }
     }
 
@@ -141,8 +141,12 @@ struct ScoreTimelineTests {
 
     @Test("the page opens full height on the phone and as a page sheet in a wide window, for its two columns")
     func wideSheet() {
-        #expect(HLSheetSizing.resolve(.wide, sizeClass: .compact) == .detents([.large]))
-        #expect(HLSheetSizing.resolve(.wide, sizeClass: .regular) == .page)
+        #expect(HLSheetSizing.resolve(.wide(height: 610), sizeClass: .compact) == .detents([.large]))
+        #expect(HLSheetSizing.resolve(.wide(height: nil), sizeClass: .regular) == .page)
+        // Once the page has measured itself the sheet is as tall as it.
+        let measured = HLSheetSizing.resolve(.wide(height: 610), sizeClass: .regular)
+        #expect(measured == .pageHeight(610))
+        #expect(measured.detents(for: .wide(height: 610)) == [.height(610)])
         #expect(HLSheetSizing.resolve(.standard, sizeClass: .regular) == .formFitted)
     }
 
@@ -260,6 +264,13 @@ struct ScoreTimelineTests {
         #expect(line(62, "score", key: "mood") == String(localized: "insights.scoreDetail.stabilityValue \("62")"))
         #expect(line(8432, "steps/day", key: "ACTIVITY", metric: "HEALTH_SCORE")
             == String(localized: "insights.scoreDetail.stepsPerDay \(HLValueFormat.number(8432, fractionDigits: 0 ... 0))"))
+        // HbA1c keeps its decimal: 5.7 and 6.5 are the cut-offs, "6 %" is not
+        // the reading. A share of time stays a whole percent (94 above).
+        for value in [5.4, 5.7, 6.0, 6.5] {
+            #expect(line(value, "%", key: "GLYCAEMIA", metric: "HEALTH_SCORE")
+                == "HbA1c " + HLNumberFormat.percent(value, fractionDigits: 1))
+        }
+        #expect(line(5.7, "%", key: "GLYCAEMIA", metric: "HEALTH_SCORE") != line(6.0, "%", key: "GLYCAEMIA", metric: "HEALTH_SCORE"))
         // The server's label stands as sent; no reading, no line.
         let pair = ScoreTimelineModel.readingLine(
             metric: "HEALTH_SCORE", key: "BLOOD_PRESSURE", observed: .init(value: 128, unit: "mmHg", label: "128/82 mmHg"), usual: nil
@@ -321,8 +332,24 @@ struct ScoreTimelineTests {
         #expect(model.selectedDay == bar.day)
         #expect(ScoreTimelineBars.day(nearest: bar.date.addingTimeInterval(3600 * 5), in: model.bars) == "2026-11-15")
         #expect(ScoreTimelineBars.day(nearest: bar.date.addingTimeInterval(-3600 * 20), in: model.bars) == "2026-11-14")
-        #expect(ScoreTimelineBars.floor([75, 88]) == 40)
+        #expect(ScoreTimelineBars.domain == 0 ... 100, "a bar's length is the score, so it starts at 0")
         #expect(ScoreTimelineBars.ticks == [50, 70, 100])
+    }
+
+    @Test("the period bar speaks the letters of every chart page, three months only on Alle Werte (#254)")
+    func periodWords() {
+        #expect(ScoreTimelineModel.Window.allCases.map(\.label) == [HLTimeRange.week.label, HLTimeRange.month.label])
+        #expect(ScoreTimelineModel.Window.allCases.map(\.rangeAccessibilityLabel)
+            == [HLTimeRange.week.rangeAccessibilityLabel, HLTimeRange.month.rangeAccessibilityLabel])
+        #expect(ScoreTimelineValuesPage.Range.allCases.map(\.label) == [HLTimeRange.month.label, "3M", HLTimeRange.all.label])
+    }
+
+    @Test("the bars scrub at the middle of their day, where they stand")
+    func scrubsAtMidday() throws {
+        let model = try Self.model(.loading)
+        let bar = try #require(model.bars.last)
+        #expect(bar.midday.timeIntervalSince(bar.date) == 12 * 3600)
+        #expect(HLChartScrubber.nearest(to: bar.midday, in: model.bars, date: \.midday) == bar)
     }
 
     @Test("Alle Werte: a day of the window is picked on the page, an older one is not; the ranges ask 30, 90, 3650 days")

@@ -271,7 +271,7 @@ struct TimelineValueChart: View, Equatable {
                 // two readings, so a bound never borrows them.
                 RuleMark(y: .value(row.title, bound))
                     .foregroundStyle(row.color.opacity(0.22))
-                    .lineStyle(StrokeStyle(lineWidth: 0.5))
+                    .lineStyle(StrokeStyle(lineWidth: HLChartGrid.lineWidth))
             }
             ForEach(lines) { line in
                 LineMark(
@@ -281,9 +281,9 @@ struct TimelineValueChart: View, Equatable {
                 )
                 .foregroundStyle(row.color)
                 .lineStyle(line.series.hasPrefix("bridge")
-                    ? StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 3])
-                    : StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
-                .interpolationMethod(.linear)
+                    ? StrokeStyle(lineWidth: HLChartStyle.secondaryLineWidth, lineCap: .round, dash: HLChartGrid.contextDash)
+                    : StrokeStyle(lineWidth: HLChartStyle.denseLineWidth, lineCap: .round, lineJoin: .round))
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
             }
             ForEach(track.points) { point in
                 PointMark(x: .value("timeline.chart.day", point.day), y: .value(row.title, point.value))

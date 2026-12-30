@@ -139,7 +139,7 @@ struct InsightsPillFrameKey: PreferenceKey {
 
 // MARK: - The label of a pill
 
-/// The words of a pill (and the chevron of a category), in one colour. The
+/// The words of a pill (and the menu sign of a category), in one colour. The
 /// pill draws it in the quiet ink; the indicator draws it again in the
 /// inverted ink where it covers the pill, so the two always line up.
 struct InsightsPillLabel: View {
@@ -166,8 +166,7 @@ struct InsightsPillLabel: View {
                     trailing: showsChevron ? HLSpace.xl : 0
                 )))
             if showsChevron {
-                Image(systemName: "chevron.down")
-                    .font(.hlCaption.weight(.semibold))
+                HLMenuSign(ink: color)
             }
         }
         .font(.hlSubhead.weight(.semibold))

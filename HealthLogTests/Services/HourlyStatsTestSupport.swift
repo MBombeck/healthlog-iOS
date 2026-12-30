@@ -16,6 +16,8 @@ import Testing
             let startDates: [String]
             let endDates: [String]
             let units: [String]
+            /// Per id the value and `replaces`: a number, `null` or `absent`.
+            var hours: [String: String] = [:]
         }
 
         private let lock = NSLock()
@@ -44,7 +46,11 @@ import Testing
                     externalIds: entries.compactMap { $0["externalId"] as? String },
                     startDates: entries.compactMap { $0["startDate"] as? String },
                     endDates: entries.compactMap { $0["endDate"] as? String },
-                    units: entries.compactMap { $0["unit"] as? String }
+                    units: entries.compactMap { $0["unit"] as? String },
+                    hours: Dictionary(entries.map { entry in
+                        let claim = entry["replaces"].map { $0 is NSNull ? "null" : "\($0)" } ?? "absent"
+                        return (entry["externalId"] as? String ?? "", "\(entry["value"] ?? "?") replaces \(claim)")
+                    }, uniquingKeysWith: { _, last in last })
                 ))
             }
             let response = HealthKitBatchResponseDTO(
@@ -97,6 +103,7 @@ import Testing
         private var hourlyCalls: [(from: Date, through: Date)] = []
         private var zoneValue: TimeZone
         private var failHourly = false
+        private var hidden: Set<Int> = []
         private let days: StatsFakeReader
 
         init(zone: TimeZone) {
@@ -124,6 +131,12 @@ import Testing
             set { lock.withLock { failHourly = newValue } }
         }
 
+        /// Local hours Apple Health does not show, on any day.
+        var hiddenHours: Set<Int> {
+            get { lock.withLock { hidden } }
+            set { lock.withLock { hidden = newValue } }
+        }
+
         func bumpHours() {
             lock.withLock { generation += 1 }
         }
@@ -145,6 +158,7 @@ import Testing
             let generation = lock.withLock { self.generation }
             let readZone = zone
             let failing = failingHourly
+            let hidden = hiddenHours
             let calendar = Self.calendar(readZone)
             if failing {
                 return HealthKitHourlyStatsRead(rows: [], failedTypes: 4, timeZoneIdentifier: readZone.identifier)
@@ -155,7 +169,7 @@ import Testing
             var cursor = anchor
             while cursor < end {
                 let hour = calendar.component(.hour, from: cursor)
-                buckets.append((cursor, (8 ... 20).contains(hour) ? Double(100 + generation) : nil))
+                buckets.append((cursor, (8 ... 20).contains(hour) && !hidden.contains(hour) ? Double(100 + generation) : nil))
                 cursor = cursor.addingTimeInterval(HealthKitHourlyStatRow.hourSeconds)
             }
             let rows = HealthKitHourlyStatRow.configs.flatMap { config in
@@ -184,6 +198,7 @@ import Testing
         let defaults: UserDefaults
         let context: SyncTriggerContext
         let registry: AuthenticatedSessionLeaseRegistry
+        let sentHere = DayTotalLedger.onDevice()
 
         static var utc: Calendar {
             HourlyFakeReader.calendar(TimeZone(identifier: "UTC") ?? .gmt)
@@ -220,7 +235,8 @@ import Testing
                 calendar: HourlyFakeReader.calendar(zone),
                 clock: { Self.now },
                 admission: { lease },
-                defaultsProvider: { unsafeDefaults }
+                defaultsProvider: { unsafeDefaults },
+                dayTotals: sentHere
             )
             self.api = api
             self.reader = reader

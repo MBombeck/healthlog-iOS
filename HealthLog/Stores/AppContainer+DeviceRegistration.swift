@@ -8,7 +8,7 @@ import Foundation
         /// from the same plan the reminders are armed by.
         func wireDeviceLocalRunway() {
             notifications.localRunwayCoverageEnd = { [weak medicationsStore] now in
-                MedicationReminderRunway.plan(for: medicationsStore?.medications ?? [], now: now).coverageEnd
+                MedicationReminderRunway.plan(for: medicationsStore?.dueMedications ?? [], now: now).coverageEnd
             }
         }
     }

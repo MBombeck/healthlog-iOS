@@ -39,7 +39,7 @@ extension OutboxReplayService {
             )
         case .createCustomMetricEntry:
             let p = try decoder.decode(OutboxQueue.Payloads.CreateCustomMetricEntry.self, from: op.payload)
-            try await customMetricsRepo.replayCreateEntry(
+            return try await customMetricsRepo.replayCreateEntry(
                 metricID: resolveEntityId(p.metricID, op: op), p.body, idempotencyKey: key
             )
         case .updateCustomMetricEntry:

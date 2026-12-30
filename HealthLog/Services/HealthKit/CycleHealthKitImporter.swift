@@ -76,6 +76,10 @@ import Foundation
         /// earliest temperature of a day and the rebuild of a day after a
         /// deletion. `nil` reads HealthKit; tests hand samples in.
         let rangeSamples: (@Sendable (HKSampleType, Date, Date) async throws -> [HKSample])?
+        /// Which samples this very device sent.
+        let sentHere: DayTotalLedger
+        /// ``HealthKitAnchorDeviceBinding/isSettled(defaults:keychain:now:)``.
+        let isSettledPhone: @Sendable () -> Bool
         /// The one-time local seed of ``sampleDays`` in flight, so two
         /// interleaved sweeps read HealthKit for it only once.
         var sampleDaySeed: Task<Bool, Never>?
@@ -115,7 +119,9 @@ import Foundation
             profileTimeZone: @escaping @Sendable () -> TimeZone = { ProfileDay.timeZone },
             sampleDays: CycleSampleDayStore = .standard,
             retryQueue: (@Sendable () async -> (any HealthSyncBatchRetryEnqueuing)?)? = nil,
-            rangeSamples: (@Sendable (HKSampleType, Date, Date) async throws -> [HKSample])? = nil
+            rangeSamples: (@Sendable (HKSampleType, Date, Date) async throws -> [HKSample])? = nil,
+            sentHere: DayTotalLedger = .shared,
+            isSettledPhone: @escaping @Sendable () -> Bool = { HealthKitAnchorDeviceBinding.isSettled() }
         ) {
             self.store = store
             self.repo = repo
@@ -126,6 +132,8 @@ import Foundation
             self.sampleDays = sampleDays
             self.retryQueue = retryQueue
             self.rangeSamples = rangeSamples
+            self.sentHere = sentHere
+            self.isSettledPhone = isSettledPhone
             partitionToken = HealthKitService.partitionToken(for: userID)
             anchorPrefix = "hl.cycle.hk.anchor." + partitionToken + "."
         }

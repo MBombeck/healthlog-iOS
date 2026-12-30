@@ -5,14 +5,8 @@ import Observation
 /// Insights **Recovery** page and carries the HRV measure decision the HRV
 /// page reads.
 ///
-/// **Server-authoritative.** The family is the server's summaries, the trend
-/// lines are the server's readings; nothing here recomputes a value.
-///
-/// **Trend lines.** After the family, the store loads the readings
-/// for each trend card through `MeasurementsRepository.recent(kind:limit:)`,
-/// the very read the metric screen behind the card makes (same query, same
-/// SWR row), so opening the card's detail is instant and both show the same
-/// readings.
+/// **Server-authoritative.** The family is the server's summaries; nothing
+/// here recomputes a value.
 @MainActor
 @Observable
 public final class RecoveryInsightsStore {
@@ -26,21 +20,11 @@ public final class RecoveryInsightsStore {
     /// `true` when the last load failed and there is no family to show. The
     /// page then offers a retry instead of claiming there is no data.
     public private(set) var loadFailed: Bool = false
-    /// Each trend card's readings, the same page the metric screen reads; the
-    /// card draws the last 30 days of it (``RecoveryPageLayout/trendPoints``).
-    /// A kind is absent until its read returned.
-    public private(set) var trendReadings: [MetricKind: [Measurement]] = [:]
-
-    /// The page read for one trend kind. `nil` in tests that only exercise the
-    /// family.
-    public typealias ReadingsLoader = @Sendable (MetricKind) async throws -> [Measurement]
 
     private let repo: RecoveryInsightsRepository
-    private let readings: ReadingsLoader?
 
-    public init(repo: RecoveryInsightsRepository, readings: ReadingsLoader? = nil) {
+    public init(repo: RecoveryInsightsRepository) {
         self.repo = repo
-        self.readings = readings
     }
 
     /// `true` when at least one family type has a current reading.
@@ -88,39 +72,27 @@ public final class RecoveryInsightsStore {
 
     public func clearOnLogout() {
         family = nil
-        trendReadings = [:]
         loadFailed = false
         hasSettledOnce = false
     }
 
     private func load(forceRevalidate: Bool) async {
         isLoading = true
-        defer {
-            isLoading = false
-            hasSettledOnce = true
-        }
+        defer { isLoading = false }
         do {
-            family = try await repo.fetch(forceRevalidate: forceRevalidate)
+            let answer = try await repo.fetch(forceRevalidate: forceRevalidate)
+            // A load the sign-out cancelled leaves the cleared store alone.
+            guard !Task.isCancelled else { return }
+            family = answer
             loadFailed = false
-        } catch is CancellationError {
-            return
         } catch {
+            // Cut off (the view left, the account signed out) settles nothing:
+            // the next account must find the store as `clearOnLogout()` left it.
+            if Task.isCancelled || error is CancellationError || (error as? HLError) == .canceled { return }
             // Keep a family already on screen; only an empty page turns into
             // the retry face.
             loadFailed = family == nil
-            if family == nil { return }
         }
-        await loadTrendReadings()
-    }
-
-    private func loadTrendReadings() async {
-        guard let readings else { return }
-        for kind in layout.trendKinds {
-            // A failed line keeps the card (its numbers are the family's) and
-            // only loses the line; the next refresh retries.
-            if let rows = try? await readings(kind) {
-                trendReadings[kind] = rows
-            }
-        }
+        hasSettledOnce = true
     }
 }

@@ -51,6 +51,12 @@ public final class IllnessStore {
     public private(set) var insightsError: HLError?
     /// Counts insights requests, so an older answer cannot overwrite a newer one.
     private var insightsRequest = 0
+    /// The same for the two reads of the selected episode. Beside the list a
+    /// tap on another row starts them again while the first ones still run,
+    /// and the end of an old one, its cancellation included, says nothing
+    /// about the episode on screen.
+    private var dayLogsRequest = 0
+    private var correlationRequest = 0
     public private(set) var dayLogTimelineState: IllnessDayLogTimelineState = .empty
 
     public private(set) var isLoading = false
@@ -87,6 +93,18 @@ public final class IllnessStore {
     /// Resolved episodes, newest-first by onset (server order).
     public var resolvedEpisodes: [IllnessEpisodeDTO] {
         episodes.filter { !$0.isActive }
+    }
+
+    /// Whether an illness that is not chronic is open, from a fresh read that
+    /// leaves the store's own state alone. `nil` when the list could not be
+    /// read; `false` while the module is off.
+    func hasOpenNonChronicEpisode() async -> Bool? {
+        do {
+            return try await repository.episodes(includeResolved: false)
+                .contains { $0.isActive && $0.lifecycle != .chronicOngoing }
+        } catch {
+            return IllnessRepository.isIllnessDisabled(error) ? false : nil
+        }
     }
 
     // MARK: - Load
@@ -166,16 +184,25 @@ public final class IllnessStore {
         // v1.18.3 list endpoint (replacing the previous partial/empty timeline).
         dayLogsByDate = [:]
         await loadDayLogs(episodeId: episode.id)
+        guard selectedEpisode?.id == episode.id else { return }
         await loadCorrelation(episodeId: episode.id)
     }
 
     /// Load the episode's full day-log history and preserve honest presentation
     /// states: a request failure must never masquerade as an empty timeline.
     public func loadDayLogs(episodeId: String) async {
+        // An episode still waiting to go out has no history on the server.
+        guard !OutboxQueue.isProvisionalEntityID(episodeId) else {
+            dayLogTimelineState = dayLogsByDate.isEmpty ? .empty : .loaded(dayLogsByDate.values.sorted { $0.date > $1.date })
+            return
+        }
         dayLogsByDate = [:]
         dayLogTimelineState = .loading
+        dayLogsRequest += 1
+        let request = dayLogsRequest
         do {
             let list = try await repository.dayLogs(episodeId: episodeId)
+            guard request == dayLogsRequest else { return }
             var map: [String: IllnessDayLogDTO] = [:]
             for log in list.dayLogs {
                 map[log.date] = log
@@ -184,6 +211,7 @@ public final class IllnessStore {
             let sorted = map.values.sorted { $0.date > $1.date }
             dayLogTimelineState = sorted.isEmpty ? .empty : .loaded(sorted)
         } catch {
+            guard request == dayLogsRequest, !ChartLabOverlayModel.isCancellation(error) else { return }
             if IllnessRepository.isIllnessDisabled(error) {
                 applyError(error)
             } else {
@@ -195,11 +223,17 @@ public final class IllnessStore {
     /// Load the per-episode `Derived<T>` correlation. Tolerates empty / 404 /
     /// not-yet-deployed (leaves `correlation == nil` → "not enough data yet").
     public func loadCorrelation(episodeId: String) async {
+        guard !OutboxQueue.isProvisionalEntityID(episodeId) else { return }
         isLoadingCorrelation = true
-        defer { isLoadingCorrelation = false }
+        correlationRequest += 1
+        let request = correlationRequest
+        defer { if request == correlationRequest { isLoadingCorrelation = false } }
         do {
-            correlation = try await repository.correlation(episodeId: episodeId)
+            let answer = try await repository.correlation(episodeId: episodeId)
+            guard request == correlationRequest else { return }
+            correlation = answer
         } catch {
+            guard request == correlationRequest, !ChartLabOverlayModel.isCancellation(error) else { return }
             if IllnessRepository.isIllnessDisabled(error) {
                 applyError(error)
             } else {
@@ -211,19 +245,29 @@ public final class IllnessStore {
     /// Fetch the day-log for a date (pre-fills the log-day sheet). Returns `nil`
     /// when nothing is logged that day. Throws so the sheet can degrade.
     public func dayLog(episodeId: String, date: String) async throws -> IllnessDayLogDTO? {
-        try await repository.dayLog(episodeId: episodeId, date: date)
+        guard !OutboxQueue.isProvisionalEntityID(episodeId) else { return dayLogsByDate[date] }
+        return try await repository.dayLog(episodeId: episodeId, date: date)
     }
 
     // MARK: - Episode writes
 
-    /// Create an episode, then reload. Returns the created episode on success.
+    /// Create an episode, then reload. Returns the created episode. One that
+    /// waits for a connection is created too: it stands in the list and takes
+    /// days, edits and a delete until the server's row replaces it.
     @discardableResult
     public func createEpisode(_ body: IllnessEpisodeCreate) async -> IllnessEpisodeDTO? {
         lastError = nil
+        let id = OutboxQueue.makeProvisionalEntityID()
         do {
-            let created = try await repository.createEpisode(body)
-            await load()
-            return created
+            switch try await WriteDelivery.of({ try await repository.createEpisode(body, clientEntityId: id) }) {
+            case let .sent(created):
+                await load()
+                return created
+            case .queued:
+                let waiting = IllnessEpisodeDTO(queued: body, id: id)
+                episodes.insert(waiting, at: episodes.firstIndex { $0.onsetAt <= waiting.onsetAt } ?? episodes.endIndex)
+                return waiting
+            }
         } catch {
             applyError(error)
             return nil
@@ -235,9 +279,13 @@ public final class IllnessStore {
     public func updateEpisode(id: String, _ patch: IllnessEpisodePatch) async -> Bool {
         lastError = nil
         do {
-            let updated = try await repository.updateEpisode(id: id, patch)
-            if selectedEpisode?.id == id { selectedEpisode = updated }
-            await load()
+            switch try await WriteDelivery.of({ try await repository.updateEpisode(id: id, patch) }) {
+            case let .sent(updated):
+                if selectedEpisode?.id == id { selectedEpisode = updated }
+                await load()
+            case .queued:
+                showQueued(id) { $0.applying(patch) }
+            }
             return true
         } catch {
             applyError(error)
@@ -252,9 +300,13 @@ public final class IllnessStore {
         lastError = nil
         lastErrorWasChronicNoResolve = false
         do {
-            let resolved = try await repository.resolveEpisode(id: id, resolvedAt: resolvedAt)
-            if selectedEpisode?.id == id { selectedEpisode = resolved }
-            await load()
+            switch try await WriteDelivery.of({ try await repository.resolveEpisode(id: id, resolvedAt: resolvedAt) }) {
+            case let .sent(resolved):
+                if selectedEpisode?.id == id { selectedEpisode = resolved }
+                await load()
+            case .queued:
+                showQueued(id) { $0.resolved(at: resolvedAt ?? Date.now.ISO8601Format()) }
+            }
             return true
         } catch {
             applyError(error)
@@ -277,15 +329,11 @@ public final class IllnessStore {
         }
 
         do {
-            _ = try await repository.deleteEpisode(id: episode.id)
+            // A delete that waits stands like one that landed: brought back into
+            // the list, the episode would take more days and then vanish with
+            // them once the delete goes out. Undo queues the restore behind it.
+            _ = try await WriteDelivery.of { try await repository.deleteEpisode(id: episode.id) }
         } catch {
-            // v0150 arch-L3 — the delete IS Outbox-backed: on a retriable failure
-            // `IllnessRepository` durably enqueues the delete (it replays at
-            // reachability) before re-throwing the typed error (the stale "no
-            // Outbox path yet" note is gone). This store still rolls the
-            // in-session optimistic removal back + drops the undo toast so the
-            // user sees an honest "couldn't delete now" state; the queued replay
-            // reconciles on reconnect (the soft-delete is tombstone-idempotent).
             if episodes.firstIndex(where: { $0.id == removed.id }) == nil {
                 episodes.insert(removed, at: min(index, episodes.count))
             }
@@ -301,8 +349,13 @@ public final class IllnessStore {
     private func restore(_ episode: IllnessEpisodeDTO) async {
         lastError = nil
         do {
-            _ = try await repository.restore(id: episode.id)
-            await load()
+            switch try await WriteDelivery.of({ try await repository.restore(id: episode.id) }) {
+            case .sent:
+                await load()
+            case .queued:
+                guard !episodes.contains(where: { $0.id == episode.id }) else { return }
+                episodes.insert(episode, at: episodes.firstIndex { $0.onsetAt <= episode.onsetAt } ?? episodes.endIndex)
+            }
         } catch {
             applyError(error)
         }
@@ -316,7 +369,12 @@ public final class IllnessStore {
     public func upsertDayLog(episodeId: String, _ body: IllnessDayLogUpsert) async -> Bool {
         lastError = nil
         do {
-            let stored = try await repository.upsertDayLog(episodeId: episodeId, body)
+            let stored: IllnessDayLogDTO = switch try await WriteDelivery.of({
+                try await repository.upsertDayLog(episodeId: episodeId, body)
+            }) {
+            case let .sent(answer): answer
+            case .queued: IllnessDayLogDTO(queued: body, episodeId: episodeId, replacing: dayLogsByDate[body.date])
+            }
             dayLogsByDate[stored.date] = stored
             let sorted = dayLogsByDate.values.sorted { $0.date > $1.date }
             dayLogTimelineState = .loaded(sorted)
@@ -332,6 +390,8 @@ public final class IllnessStore {
     /// Drop every in-memory snapshot on logout so the next user never inherits
     /// the previous user's episodes.
     public func clearOnLogout() {
+        dayLogsRequest += 1
+        correlationRequest += 1
         episodes = []
         selectedEpisode = nil
         dayLogsByDate = [:]
@@ -363,6 +423,12 @@ public final class IllnessStore {
     }
 
     // MARK: - Private
+
+    /// Shows an edit that waits for a connection.
+    private func showQueued(_ id: String, _ edit: (IllnessEpisodeDTO) -> IllnessEpisodeDTO) {
+        if let index = episodes.firstIndex(where: { $0.id == id }) { episodes[index] = edit(episodes[index]) }
+        if let selected = selectedEpisode, selected.id == id { selectedEpisode = edit(selected) }
+    }
 
     /// The visible error is localized copy, not a Swift description.
     /// `String(describing:)` printed the enum case (`notPersisted("…")`) onto a

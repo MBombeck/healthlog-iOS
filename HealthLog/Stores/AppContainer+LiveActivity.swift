@@ -48,11 +48,15 @@
             let previousIntakes = medicationsStore.onIntakesDidChange
             medicationsStore.onIntakesDidChange = { [weak controller, weak medicationsStore, weak deliveryPreferences] in
                 previousIntakes?()
-                guard let controller, let medicationsStore, let deliveryPreferences else { return }
+                // On a cold start today's doses can land before the list they
+                // belong to; an empty list then would take back every planned
+                // Activity. The list's own arrival reconciles, a sign-out too.
+                guard let controller, let medicationsStore, medicationsStore.hasMedicationList, let deliveryPreferences else { return }
                 Self.reconcileMedicationLiveActivity(
                     controller: controller,
-                    medications: medicationsStore.medications,
+                    medications: medicationsStore.dueMedications,
                     intakes: medicationsStore.liveActivityIntakes(),
+                    resolvedSlots: medicationsStore.plannerResolvedSlots,
                     timeZone: medicationsStore.profileTimeZone,
                     isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
                 )
@@ -79,21 +83,29 @@
                 // ends what is resolved; it starts and confirms nothing.
                 if medicationsStore.wakeReconcileRemovesOnly {
                     let removal = Self.liveActivityRemoval(
-                        medications: medicationsStore.medications,
+                        medications: medicationsStore.dueMedications,
                         intakes: medicationsStore.liveActivityIntakes(),
                         now: .now,
                         timeZone: medicationsStore.profileTimeZone,
                         isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
                     )
+                    let ahead = Self.liveActivityAheadForRemoval(
+                        medicationsStore: medicationsStore,
+                        pass: controller.beginAheadPass(),
+                        now: .now,
+                        isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
+                    )
                     _Concurrency.Task { @MainActor in
                         await Self.applyLiveActivityRemoval(removal, controller: controller)
+                        await controller.planAhead(ahead)
                     }
                     return
                 }
                 Self.reconcileMedicationLiveActivity(
                     controller: controller,
-                    medications: medicationsStore.medications,
+                    medications: medicationsStore.dueMedications,
                     intakes: medicationsStore.liveActivityIntakes(),
+                    resolvedSlots: medicationsStore.plannerResolvedSlots,
                     timeZone: medicationsStore.profileTimeZone,
                     isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
                 )
@@ -113,8 +125,10 @@
             controller: any MedicationLiveActivityReconciling,
             medications: [Medication],
             intakes: [MedicationIntake],
+            resolvedSlots: [MedicationReminderCompletion.ResolvedSlot] = [],
             now: Date = .now,
             timeZone: TimeZone = .current,
+            deviceTimeZone: TimeZone = .current,
             isLiveActivityEnabled: (String) -> Bool = { _ in true }
         ) {
             guard controller.areActivitiesEnabled else { return }
@@ -145,6 +159,18 @@
                 )
             }
 
+            let ahead = liveActivityAhead(
+                pass: controller.beginAheadPass(),
+                medications: medications,
+                intakes: intakes,
+                resolvedSlots: resolvedSlots,
+                surfaced: resolved == true ? nil : dose,
+                now: now,
+                calendar: calendar,
+                deviceTimeZone: deviceTimeZone,
+                isLiveActivityEnabled: isLiveActivityEnabled
+            )
+
             _Concurrency.Task { @MainActor in
                 await applyLiveActivityDecision(
                     controller: controller,
@@ -152,6 +178,7 @@
                     isResolved: resolved ?? false,
                     now: now
                 )
+                await controller.planAhead(ahead)
             }
         }
 
@@ -170,8 +197,10 @@
             controller: any MedicationLiveActivityReconciling,
             medications: [Medication],
             intakes: [MedicationIntake],
+            resolvedSlots: [MedicationReminderCompletion.ResolvedSlot] = [],
             now: Date = .now,
             timeZone: TimeZone = .current,
+            deviceTimeZone: TimeZone = .current,
             isLiveActivityEnabled: (String) -> Bool = { _ in true }
         ) async {
             guard controller.areActivitiesEnabled else { return }
@@ -192,11 +221,78 @@
                     calendar: calendar
                 )
             }
+            let ahead = liveActivityAhead(
+                pass: controller.beginAheadPass(),
+                medications: medications,
+                intakes: intakes,
+                resolvedSlots: resolvedSlots,
+                surfaced: resolved == true ? nil : dose,
+                now: now,
+                calendar: calendar,
+                deviceTimeZone: deviceTimeZone,
+                isLiveActivityEnabled: isLiveActivityEnabled
+            )
             await applyLiveActivityDecision(
                 controller: controller,
                 dose: dose,
                 isResolved: resolved ?? false,
                 now: now
+            )
+            await controller.planAhead(ahead)
+        }
+
+        /// #321: the plan for the dose after the surfaced one, which iOS
+        /// starts by itself. `mayPlan: false` on a wake without a confirmed
+        /// dose state, which only takes back. `pass` is numbered where the
+        /// store is read, before anything waits for ActivityKit.
+        private static func liveActivityAhead(
+            pass: UInt64,
+            medications: [Medication],
+            intakes: [MedicationIntake],
+            resolvedSlots: [MedicationReminderCompletion.ResolvedSlot],
+            surfaced: MedicationLiveActivityPlan.DoseActivity?,
+            now: Date,
+            calendar: Calendar,
+            deviceTimeZone: TimeZone,
+            isLiveActivityEnabled: (String) -> Bool,
+            mayPlan: Bool = true
+        ) -> MedicationLiveActivityPlan.Ahead {
+            var ahead = MedicationLiveActivityPlan.ahead(
+                open: MedicationLiveActivityPlan.openDosesAhead(
+                    medications: medications,
+                    intakes: intakes,
+                    resolvedSlots: resolvedSlots,
+                    now: now,
+                    calendar: calendar,
+                    deviceTimeZone: deviceTimeZone,
+                    isLiveActivityEnabled: isLiveActivityEnabled
+                ),
+                surfaced: surfaced,
+                mayPlan: mayPlan
+            )
+            ahead.pass = pass
+            return ahead
+        }
+
+        /// The same for the wake that may only remove, read from the store.
+        @MainActor
+        private static func liveActivityAheadForRemoval(
+            medicationsStore: MedicationsStore,
+            pass: UInt64,
+            now: Date,
+            isLiveActivityEnabled: (String) -> Bool
+        ) -> MedicationLiveActivityPlan.Ahead {
+            liveActivityAhead(
+                pass: pass,
+                medications: medicationsStore.dueMedications,
+                intakes: medicationsStore.liveActivityIntakes(),
+                resolvedSlots: medicationsStore.plannerResolvedSlots,
+                surfaced: nil,
+                now: now,
+                calendar: MedicationLiveActivityPlan.calendar(in: medicationsStore.profileTimeZone),
+                deviceTimeZone: .current,
+                isLiveActivityEnabled: isLiveActivityEnabled,
+                mayPlan: false
             )
         }
 
@@ -267,19 +363,27 @@
             let intakes = medicationsStore.liveActivityIntakes()
             guard medicationsStore.isDoseStateConfirmed(now: now) else {
                 let removal = liveActivityRemoval(
-                    medications: medicationsStore.medications,
+                    medications: medicationsStore.dueMedications,
                     intakes: intakes,
                     now: now,
                     timeZone: medicationsStore.profileTimeZone,
                     isLiveActivityEnabled: isLiveActivityEnabled
                 )
+                let ahead = liveActivityAheadForRemoval(
+                    medicationsStore: medicationsStore,
+                    pass: controller.beginAheadPass(),
+                    now: now,
+                    isLiveActivityEnabled: isLiveActivityEnabled
+                )
                 await applyLiveActivityRemoval(removal, controller: controller, now: now)
+                await controller.planAhead(ahead)
                 return
             }
             await reconcileMedicationLiveActivityAwaiting(
                 controller: controller,
-                medications: medicationsStore.medications,
+                medications: medicationsStore.dueMedications,
                 intakes: intakes,
+                resolvedSlots: medicationsStore.plannerResolvedSlots,
                 now: now,
                 timeZone: medicationsStore.profileTimeZone,
                 isLiveActivityEnabled: isLiveActivityEnabled

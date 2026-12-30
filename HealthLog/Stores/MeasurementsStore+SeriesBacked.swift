@@ -1,23 +1,24 @@
 import Foundation
 
-// MARK: - W1 Fix 2 — series-backed list-row source for cumulative/stats kinds
-
+/// The steps of the widgets (#378). The app's own pages read their series
+/// themselves, so this one is read only while a widget that shows steps is
+/// placed: Insights and a launch ask for nothing nobody sees (#204).
 extension MeasurementsStore {
-    func hydrateSeriesBackedKinds() async {
-        guard let lease = captureAuthenticatedSessionLease() else { return }
-        await hydrateSeriesBackedKinds(lease: lease)
+    /// Starts the read beside the recent page and does not hold it up. A read
+    /// still under way is cancelled and awaited inside the new task, so the
+    /// teardown that awaits the new one has both.
+    func refreshSeriesBackedKinds(lease: AuthenticatedSessionLease) {
+        let previous = seriesHydrationTask
+        previous?.cancel()
+        seriesHydrationTask = Task { [weak self, showsSeriesBacked] in
+            await previous?.value
+            guard await showsSeriesBacked(), !Task.isCancelled else { return }
+            await self?.hydrateSeriesBackedKinds(lease: lease)
+        }
     }
 
-    /// Refreshes the series-backed per-kind cache for every kind whose
-    /// `prefersSeriesForRecent` is `true` (today `.steps`). Routes through
-    /// `repo.recent(kind:)`, which for these kinds hits
-    /// `/api/measurements/series` (the SAME source the chart-detail screen
-    /// uses) and synthesizes per-day `Measurement` rows — so the Trends/Charts
-    /// list-row sparkline projects the dense per-day frame instead of slicing
-    /// the global page (which can hold zero step rows for HK-power-users). A
-    /// per-kind fetch failure is logged + skipped; it never clears an
-    /// already-populated slice so a transient network blip doesn't blank a row
-    /// that was rendering.
+    /// Reads every kind whose `prefersSeriesForRecent` is true through
+    /// `/api/measurements/series`. A failed read keeps the last series.
     func hydrateSeriesBackedKinds(lease: AuthenticatedSessionLease) async {
         for kind in MetricKind.allCases where kind.prefersSeriesForRecent {
             do {
@@ -32,19 +33,5 @@ extension MeasurementsStore {
                 )
             }
         }
-    }
-
-    /// Canonical per-kind sample source for list-row projections (Trends/Charts
-    /// sparkline + latest-value caption). For `prefersSeriesForRecent` kinds
-    /// returns the series-routed slice (matching the chart-detail source); for
-    /// every other kind returns the per-kind filter of the global `recent`
-    /// page (unchanged behaviour). Returns an empty array for a series-backed
-    /// kind whose cache hasn't hydrated yet — callers already render the
-    /// "No data yet" affordance in that case.
-    public func samples(forKind kind: MetricKind) -> [Measurement] {
-        if kind.prefersSeriesForRecent {
-            return seriesBackedByKind[kind] ?? []
-        }
-        return recent.filter { $0.kind == kind }
     }
 }

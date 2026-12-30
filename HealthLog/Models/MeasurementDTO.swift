@@ -35,6 +35,8 @@ public struct MeasurementWireDTO: Codable, Sendable, Identifiable {
     public internal(set) var appleHealthMirror: Bool?
     /// #181 — the reading's own IANA zone (`MeasurementDTO+ReadingZone.swift`).
     public internal(set) var timeZone: String?
+    /// #294 — app, device and way of recording (`ReadingOrigin.swift`).
+    public internal(set) var origin: ReadingOrigin?
 
     public init(
         id: String,
@@ -98,6 +100,7 @@ public struct MeasurementWireDTO: Codable, Sendable, Identifiable {
         sleepSplit = type == .sleepDuration ? SleepNightSplit(sleepRowFrom: decoder) : nil
         appleHealthMirror = Self.decodeAppleHealthMirror(from: decoder)
         timeZone = Self.decodeReadingZone(from: decoder)
+        origin = Self.decodeOrigin(from: decoder, source: source)
     }
 
     /// Reads `glucoseContext` as a raw string and maps it onto the closed enum.
@@ -637,6 +640,7 @@ public extension MeasurementWireDTO {
         } else {
             .scalar(value)
         }
+        // swiftlint:disable:next hl_no_rebuilt_measurement - the one translation of a row from the wire
         var measurement = Measurement(
             id: id,
             kind: kind,
@@ -659,6 +663,7 @@ public extension MeasurementWireDTO {
         measurement.sleepSplit = sleepSplit
         measurement.appleHealthMirror = appleHealthMirror
         measurement.timeZone = timeZone
+        measurement.origin = origin
         return measurement
     }
 
@@ -789,23 +794,7 @@ public enum MeasurementAggregator {
         var bps: [Measurement] = []
         for (_, pair) in byDate {
             if let sys = pair.sys, let dia = pair.dia {
-                var reading = Measurement(
-                    id: sys.id, // primary id is systolic
-                    kind: .bloodPressure,
-                    recordedAt: sys.measuredAt,
-                    value: .bloodPressure(systolic: sys.value, diastolic: dia.value),
-                    note: sys.notes ?? dia.notes,
-                    source: sys.source?.toDomain() ?? .manual,
-                    externalUUID: sys.externalId,
-                    // Carry both peer ids so edit-paths can fan-out a
-                    // paired PATCH that updates BOTH server rows. Without
-                    // this the diastolic peer silently keeps its old value
-                    // on every BP edit (per AC10 audit finding).
-                    bloodPressureDiastolicId: dia.id
-                )
-                reading.appleHealthMirror = MeasurementWireDTO.pairedAppleHealthMirror(sys, dia)
-                reading.timeZone = sys.timeZone ?? dia.timeZone
-                bps.append(reading)
+                bps.append(MeasurementWireDTO.pairedBloodPressure(systolic: sys, diastolic: dia))
             } else if let only = pair.sys ?? pair.dia, let measurement = only.toDomain() {
                 // `only` is always a BP wire row, whose `metricKind` is non-nil,
                 // so `toDomain()` never returns nil here — the `if let` is just

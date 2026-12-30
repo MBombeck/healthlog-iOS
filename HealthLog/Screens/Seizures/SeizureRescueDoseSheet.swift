@@ -10,7 +10,7 @@ struct SeizureRescueDoseSheet: View {
 
     @State private var draft: SeizureRescueDoseDraft
     @State private var saveError: String?
-    @State private var idempotencyKey = IdempotencyKey()
+    @State private var filing = RescueDoseFiling()
 
     init(store: SeizuresStore, event: SeizureEventDTO) {
         self.store = store
@@ -49,10 +49,10 @@ struct SeizureRescueDoseSheet: View {
                         if draft.usesPlan { Text("seizures.rescue.fromPlan") }
                     }
                     Section {
-                        DatePicker(
+                        HLDatePicker(
                             selection: $draft.givenAt,
-                            in: ...Date.now.addingTimeInterval(300),
-                            displayedComponents: [.date, .hourAndMinute]
+                            max: Date.now.addingTimeInterval(300),
+                            kind: .moment(stored: event.onsetDate)
                         ) {
                             HLRowTitle("seizures.rescue.givenAt")
                         }
@@ -76,9 +76,46 @@ struct SeizureRescueDoseSheet: View {
 
     private func save() async -> Bool {
         saveError = nil
-        if await store.addRescueDose(eventId: event.id, draft.body, idempotencyKey: idempotencyKey) != nil { return true }
+        let saved = await filing.save(draft.body) {
+            await store.addRescueDose(eventId: event.id, $0, attempt: $1)
+        } remove: {
+            await store.deleteRescueDose($0)
+        }
+        if saved { return true }
         saveError = store.lastError ?? String(localized: "seizures.saveError")
         return false
+    }
+}
+
+/// The save of a rescue dose. A dose given takes no new drug, amount or time, so
+/// one an earlier try had filed with other text is replaced: the dose the form
+/// shows is recorded first and only then the outdated one goes. The other way
+/// round, a connection lost in between left no dose at all.
+@MainActor
+final class RescueDoseFiling {
+    private var filing = RecordFiling<SeizureRescueDoseCreate, SeizureRescueDoseDTO>()
+    private var current: SeizureRescueDoseDTO?
+    private var outdated: [SeizureRescueDoseDTO] = []
+
+    /// `true` once the server has the dose of `body` and no older try of it.
+    func save(
+        _ body: SeizureRescueDoseCreate,
+        add: (SeizureRescueDoseCreate, CreateAttempt<SeizureRescueDoseCreate>) async -> SeizureRescueDoseDTO?,
+        remove: (SeizureRescueDoseDTO) async -> Bool
+    ) async -> Bool {
+        let saved = await filing.save(body, create: add) { landed in
+            outdated.append(landed)
+            filing = RecordFiling()
+            return await filing.save(body, create: add) { $0 }
+        }
+        guard let saved else { return false }
+        if let current, current.id != saved.id { outdated.append(current) }
+        current = saved
+        while let old = outdated.last {
+            guard await remove(old) else { return false }
+            outdated.removeLast()
+        }
+        return true
     }
 }
 
@@ -97,7 +134,7 @@ struct SeizureRescueDoseDraft: Equatable {
         planMedicationId = plan?.rescueMedicationId
         planMedicationName = plan?.rescueMedicationName ?? ""
         medicationName = plan?.rescueMedicationName ?? ""
-        amount = plan?.rescueDoseAmount.map { HLNumberFormat.decimal($0, maximumFractionDigits: 2) } ?? ""
+        amount = RecordedNumber.entryText(plan?.rescueDoseAmount)
         unit = plan?.rescueDoseUnit ?? ""
         route = plan?.rescueRoute
         self.givenAt = givenAt

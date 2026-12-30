@@ -1,0 +1,8 @@
+{
+  "data": null,
+  "error": "Request body exceeds 4194304 bytes",
+  "meta": {
+    "errorCode": "measurement.batch.payload_too_large",
+    "requestId": "19a545d4-e07f-48f7-81c7-70c99fb8b202"
+  }
+}

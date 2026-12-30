@@ -275,7 +275,7 @@ enum MetricChartContent {
                     series: .value("series", "sys")
                 )
                 .foregroundStyle(primaryTint)
-                .interpolationMethod(showsPoints ? .linear : .monotone)
+                .interpolationMethod(showsPoints ? HLChartStyle.measuredInterpolation : HLChartStyle.seriesInterpolation)
                 .hlTileSymbol(showsPoints)
                 .hlSeriesLineWidth(lineWidth)
 
@@ -289,7 +289,7 @@ enum MetricChartContent {
                     // same ink (`seriesLow`, 40%). At `seriesMid` (70%) it read
                     // as the same colour as systolic; the palette keeps one hue.
                     .foregroundStyle(HLChartTints.seriesLow)
-                    .interpolationMethod(showsPoints ? .linear : .monotone)
+                    .interpolationMethod(showsPoints ? HLChartStyle.measuredInterpolation : HLChartStyle.seriesInterpolation)
                     .hlTileSymbol(showsPoints, shape: .diamond)
                     .hlSeriesLineWidth(lineWidth)
                 }
@@ -313,7 +313,7 @@ enum MetricChartContent {
                     y: .value("Weight", point.value)
                 )
                 .foregroundStyle(primaryTint)
-                .interpolationMethod(.monotone)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .hlSeriesLineWidth(lineWidth)
             }
             // Personal baseline: median of last 90 daily points (≥5 readings required),
@@ -362,7 +362,7 @@ enum MetricChartContent {
                     y: .value("Pulse", point.value)
                 )
                 .foregroundStyle(primaryTint)
-                .interpolationMethod(.monotone)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .hlSeriesLineWidth(lineWidth)
             }
         }
@@ -419,7 +419,7 @@ enum MetricChartContent {
                     y: .value("Blood glucose", point.value)
                 )
                 .foregroundStyle(primaryTint)
-                .interpolationMethod(showsPoints ? .linear : .monotone)
+                .interpolationMethod(showsPoints ? HLChartStyle.measuredInterpolation : HLChartStyle.seriesInterpolation)
                 .hlSeriesLineWidth(lineWidth)
 
                 if showsPoints {
@@ -428,7 +428,7 @@ enum MetricChartContent {
                         y: .value("Blood glucose", point.value)
                     )
                     .foregroundStyle(primaryTint)
-                    .symbolSize(20)
+                    .symbolSize(HLChartStyle.pointSymbolSize)
                 }
             }
         }
@@ -452,7 +452,7 @@ enum MetricChartContent {
                     y: .value("Body temperature", point.value)
                 )
                 .foregroundStyle(primaryTint)
-                .interpolationMethod(.monotone)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .hlSeriesLineWidth(lineWidth)
             }
             // Fever rule routes through `HLChartTints.thresholdHigh`
@@ -487,7 +487,7 @@ enum MetricChartContent {
                     y: .value("SpO2", point.value)
                 )
                 .foregroundStyle(primaryTint)
-                .interpolationMethod(.monotone)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .hlSeriesLineWidth(lineWidth)
             }
             // SpO2 95% is a lower-bound clinical threshold — routes
@@ -537,7 +537,7 @@ enum MetricChartContent {
                     y: .value("Value", point.value)
                 )
                 .foregroundStyle(tint)
-                .interpolationMethod(.monotone)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .hlSeriesLineWidth(lineWidth)
             }
         }
@@ -550,7 +550,7 @@ private extension ChartContent {
     /// Conditionally attaches the per-measurement circle symbol.
     ///
     /// **§A1.** The Insights detail charts show a `.symbol(.circle)` /
-    /// `.symbolSize(20)` dot on every measurement (BP sys + dia). On the Home
+    /// ``HLChartStyle/pointSymbolSize`` dot on every measurement (BP sys + dia). On the Home
     /// tile (`HLTileMetricChart`, `showsPoints == false`) those dots read "too
     /// intense", so the tile renders the **series line only** — when `shows`
     /// is `false` the symbol is omitted entirely. `@ChartContentBuilder`
@@ -558,7 +558,7 @@ private extension ChartContent {
     @ChartContentBuilder
     func hlTileSymbol(_ shows: Bool, shape: BasicChartSymbolShape = .circle) -> some ChartContent {
         if shows {
-            symbol(shape).symbolSize(20)
+            symbol(shape).symbolSize(HLChartStyle.pointSymbolSize)
         } else {
             self
         }

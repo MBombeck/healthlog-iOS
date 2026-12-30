@@ -16,8 +16,9 @@ struct EmergencyWalletCard: View {
     @Environment(\.openURL) private var openURL
 
     var body: some View {
+        // The read is not here: a card that is still away starts none
+        // (``EmergencyWalletLoad``).
         content
-            .task { await store.refresh() }
             // R13-A1: the shared destructive carrier. Both of its buttons
             // answer, so the dismissal itself records nothing (SwiftUI may
             // clear the binding before the destructive action runs).
@@ -168,6 +169,26 @@ struct EmergencyWalletCard: View {
         switch notice {
         case .downloadFailed: "emergencyCard.page.downloadError"
         case .signerUnavailable: "emergencyCard.appleWallet.signerBusy"
+        }
+    }
+}
+
+/// Reads the Wallet card's state from the page, which is always there: the
+/// card draws nothing until the answer is in, and SwiftUI starts no read on
+/// an empty view. Asks again when the server's capability keys arrive after
+/// the page did (the first foreground reads both at once) and when another
+/// record comes on screen.
+struct EmergencyWalletLoad: ViewModifier {
+    @Environment(\.appContainer) private var container
+
+    private struct Key: Equatable {
+        let featureKeys: String?
+        let recordID: String?
+    }
+
+    func body(content: Content) -> some View {
+        content.task(id: Key(featureKeys: ServerFeatureKeys.observed.value, recordID: container?.activeRecordID)) {
+            await container?.emergencyWalletStore.refresh()
         }
     }
 }

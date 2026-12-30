@@ -5,11 +5,17 @@ import SwiftUI
 /// menu, like an illness episode.
 struct SeizureEventDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
+    /// Beside the list the next seizure takes this page's place after a
+    /// delete; going back would leave the list.
+    @Environment(\.hlIsDetailColumn) private var isDetailColumn
 
     let store: SeizuresStore
     let eventID: String
     /// The seizure's day when the link knows it.
     var day: Date?
+    /// The entries of the diary's own menu: beside the list both share the
+    /// one menu in the bar.
+    var listMenu: AnyView?
 
     @State private var showEdit = false
     @State private var showAddDose = false
@@ -81,9 +87,8 @@ struct SeizureEventDetailScreen: View {
                 }
             }
         }
-        .navigationTitle(Text(verbatim: event.map { SeizurePresentation.typeName(of: $0, in: store.diary) }
-                ?? String(localized: "seizures.detail.title")))
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle(verbatim: event.map { SeizurePresentation.typeName(of: $0, in: store.diary) }
+            ?? String(localized: "seizures.detail.title"))
         .hlPageActions(pageActions)
         .hlDeleteConfirmation()
         .accessibilityIdentifier("seizures.detail")
@@ -106,8 +111,12 @@ struct SeizureEventDetailScreen: View {
             .more(identifier: "seizures.detail.menu") {
                 Button("seizures.detail.edit", systemImage: "pencil") { showEdit = true }
                 HLDeleteMenuItem(.confirmed(title: "seizures.sheet.deleteTitle", message: "seizures.sheet.deleteBody") {
-                    if await store.delete(event) { dismiss() }
+                    if await store.delete(event), !isDetailColumn { dismiss() }
                 })
+                if let listMenu {
+                    Divider()
+                    listMenu
+                }
             }
         ]
     }
@@ -246,12 +255,7 @@ struct SeizureRescueDoseRow: View {
                         Text("seizures.rescue.effect")
                     }
                 } label: {
-                    Label {
-                        Text(verbatim: "\(String(localized: "seizures.rescue.effect")): \(dose.effect.label)")
-                    } icon: {
-                        Image(systemName: "chevron.up.chevron.down")
-                    }
-                    .hlText(.rowSubtitle)
+                    HLMenuLabel(Text(verbatim: "\(String(localized: "seizures.rescue.effect")): \(dose.effect.label)"))
                 }
                 .accessibilityIdentifier("seizures.rescue.effect")
                 Spacer(minLength: HLSpace.sm)

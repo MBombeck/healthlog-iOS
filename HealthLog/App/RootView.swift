@@ -129,18 +129,30 @@ struct RootView: View {
             // The stacks live in the container's router; a sign-out
             // starts the next session at the root, not on the last page.
             if case .unauthenticated = authStore.phase { router.resetNavigationForSignOut() }
-            await performInitialAuthIfNeeded()
-            await loadProfileOnAuthenticationIfNeeded()
-            scheduleBackgroundWakesIfSignedIn()
-            await activateHealthKitBackgroundIfReady()
-            await refreshLaunchGatesIfReady()
-            consumePendingDeepLinkIfAuthenticated()
-            consumePendingCaptureRequestIfAuthenticated()
-            // The dose and State-of-Mind observers are no longer
-            // armed here: `AppContainer.armOptInHealthObserversAtLaunch()`.
-            await activateWorkoutHealthSyncIfReady()
-            await activateEcgHealthSyncIfReady()
+            await RootLaunchSequence.run(
+                unlock: { await performInitialAuthIfNeeded() },
+                openRequested: {
+                    consumePendingDeepLinkIfAuthenticated()
+                    consumePendingCaptureRequestIfAuthenticated()
+                },
+                load: { await loadAfterAuthentication() }
+            )
         }
+    }
+
+    /// Everything the app loads and arms for a signed-in account, after what
+    /// the person asked for (``RootLaunchSequence``).
+    private func loadAfterAuthentication() async {
+        await loadProfileOnAuthenticationIfNeeded()
+        scheduleBackgroundWakesIfSignedIn()
+        await activateHealthKitBackgroundIfReady()
+        await refreshLaunchGatesIfReady()
+        // The dose and State-of-Mind observers are no longer
+        // armed here: `AppContainer.armOptInHealthObserversAtLaunch()`.
+        await activateWorkoutHealthSyncIfReady()
+        await activateEcgHealthSyncIfReady()
+        // #316: last, so its one read holds nothing back.
+        if case .authenticated = authStore.phase { await container?.reviewRetiredCuffReadings() }
     }
 
     private var unprotectedRootBody: some View {
@@ -351,13 +363,10 @@ struct RootView: View {
     /// into the shared App Group; here, on every foreground / launch tick, we
     /// pick it up and ask the router to surface the capture picker. One-shot +
     /// stale-guarded inside ``CaptureRequestStore`` so it fires once per tap
-    /// and never on an unrelated later launch. Authenticated-only — capture
-    /// is an in-app surface that needs a signed-in shell; an unauth marker is
-    /// dropped (the consume still clears the file).
+    /// and never on an unrelated later launch. Authenticated-only
+    /// (``RootLaunchSequence/captureRequest(phase:store:now:)``).
     private func consumePendingCaptureRequestIfAuthenticated() {
-        let request = CaptureRequestStore().consume()
-        guard let request else { return }
-        guard case .authenticated = authStore.phase else { return }
+        guard let request = RootLaunchSequence.captureRequest(phase: authStore.phase) else { return }
         // The marker now carries the target surface so the
         // shared one-shot hand-off routes a capture tap to the capture picker
         // and a mood-control tap to the mood quick-entry sheet.
@@ -481,8 +490,12 @@ struct RootView: View {
         guard lockClock.authPhaseChanged(
             to: authStore.phase,
             lockEnabled: settings.biometricLockEnabled
-        ) else { return }
+        ) else {
+            holdRequestsUntilLockDecided()
+            return
+        }
         locked = true
+        holdRequestsUntilLockDecided()
         await tryUnlock()
     }
 
@@ -536,6 +549,7 @@ struct RootView: View {
                 lockEnabled: settings.biometricLockEnabled,
                 lockBusy: locked || unlockInFlight
             )
+            holdRequestsUntilLockDecided()
         case .active:
             // A tap on the "Erfassen" control foregrounds
             // the app (scenePhase → .active) rather than changing phaseKey, so
@@ -560,6 +574,7 @@ struct RootView: View {
                 _ = lockClock.scenePhaseChanged(
                     to: newPhase, now: .now, eligible: false, lockEnabled: false, lockBusy: false
                 )
+                holdRequestsUntilLockDecided()
                 return
             }
             // Re-Auth nur, wenn die App tatsächlich im Hintergrund war UND die
@@ -572,12 +587,23 @@ struct RootView: View {
                 eligible: true,
                 lockEnabled: true,
                 lockBusy: locked || unlockInFlight
-            ) else { return }
+            ) else {
+                holdRequestsUntilLockDecided()
+                return
+            }
             locked = true
+            holdRequestsUntilLockDecided()
             Task { await tryUnlock() }
         @unknown default:
             break
         }
+    }
+
+    /// Keeps the router's one-shot requests parked while a lock is up or
+    /// could still come, and lets them out in the same step that decides it.
+    /// Called after every change of `locked` or of the lock clock.
+    private func holdRequestsUntilLockDecided() {
+        router.holdsRequests = lockClock.holdsRequests(locked: locked)
     }
 
     private func tryUnlock() async {
@@ -590,6 +616,7 @@ struct RootView: View {
         case .success:
             locked = false
             lockClock.didUnlock()
+            holdRequestsUntilLockDecided()
         case .unavailable:
             // Gerät hat kein Biometric / kein Passcode → Schutz nicht durchsetzbar.
             // Bewusst NICHT auto-unlocken: User muss explizit weiter.

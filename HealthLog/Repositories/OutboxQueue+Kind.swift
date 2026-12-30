@@ -13,7 +13,7 @@ public extension OutboxQueue.Operation {
     /// compatible with new kinds without a SwiftData migration. Each kind carries
     /// a dedicated `Codable` payload (the domain model itself for the original
     /// three, otherwise a `Payloads.*` struct).
-    enum Kind: String, Codable, Sendable {
+    enum Kind: String, Codable, Sendable, CaseIterable {
         case createMeasurement
         case takeMedication
         case logMood
@@ -38,6 +38,10 @@ public extension OutboxQueue.Operation {
         /// duplicate-safe (server `withIdempotency` + the `intake_events`
         /// UNIQUE-key both dedup). Replay drains via `dispatchMedications`.
         case logMedicationIntake
+        /// The undo of a take or skip that got no answer. Reads the medication's
+        /// intakes and deletes the one this device wrote, if there is one.
+        /// Payload ``UnansweredIntake``; see `MedicationsRepository+TakeBack.swift`.
+        case undoUnansweredIntake
         /// Per-user target-range override write.
         /// Server route `PUT /api/user/thresholds` (upsert-merge). Payload
         /// is `Payloads.UpdateThresholds`.
@@ -174,6 +178,14 @@ public extension OutboxQueue.Operation {
         /// payload `Payloads.DeleteAppleHealthRecords`. Each route touches a row
         /// once, so a replay is a no-op.
         case deleteAppleHealthRecords
+        /// A question for a visit, `POST /api/encounters/{id}/questions`,
+        /// payload `Payloads.AddVisitQuestion`. A create the server folds only
+        /// through its idempotency cache. Refused, it is set aside with its
+        /// text (``OutboxQueue/typedTextKinds``).
+        case addVisitQuestion
+        /// A question ticked off, `PATCH …/questions/{questionId}`, payload
+        /// `Payloads.TickVisitQuestion`.
+        case tickVisitQuestion
         /// **The forward-compatibility sentinel.** A `kindRaw` this
         /// build cannot name decodes to this case so the dispatcher's switch
         /// stays exhaustive and fail-closed.

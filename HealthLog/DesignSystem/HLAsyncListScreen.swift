@@ -155,18 +155,25 @@ struct HLAsyncListSkeletonRows: View {
     var body: some View {
         Section {
             ForEach(0 ..< rowCount, id: \.self) { _ in
-                HStack(spacing: HLSpace.md) {
-                    VStack(alignment: .leading, spacing: HLSpace.xs) {
-                        HLSkeleton(.capsule, width: 160, height: 16)
-                        HLSkeleton(.capsule, width: 100, height: 12)
-                    }
-                    Spacer(minLength: HLSpace.sm)
-                    HLSkeleton(.capsule, width: 56, height: 16)
-                }
-                .padding(.vertical, HLSpace.xxs)
+                HLSkeletonRow()
+                    .padding(.vertical, HLSpace.xxs)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("Loading"))
+    }
+}
+
+/// The silhouette of one row: a title over a line, a value at the end.
+struct HLSkeletonRow: View {
+    var body: some View {
+        HStack(spacing: HLSpace.md) {
+            VStack(alignment: .leading, spacing: HLSpace.xs) {
+                HLSkeleton(.capsule, width: 160, height: 16)
+                HLSkeleton(.capsule, width: 100, height: 12)
+            }
+            Spacer(minLength: HLSpace.sm)
+            HLSkeleton(.capsule, width: 56, height: 16)
+        }
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// Pins the coordinator between the stores, the stored state, and the shell.
+/// Pins what the coordinator counts, stores, and asks the shell to look at.
 @MainActor
 @Suite("Review prompt coordinator")
 struct ReviewPromptCoordinatorTests {
@@ -10,11 +10,8 @@ struct ReviewPromptCoordinatorTests {
         var now = Date(timeIntervalSince1970: 1_800_000_000)
     }
 
+    private static let day: TimeInterval = 86400
     private let calm = ReviewPromptMoment(isForegroundActive: true, isAtTabRoot: true)
-
-    private func weight(_ kilograms: Double) -> HealthLog.Measurement {
-        HealthLog.Measurement(id: "w", kind: .weight, recordedAt: Date(), value: .scalar(kilograms))
-    }
 
     /// Lets the coordinator's own tasks run to their end.
     private func settle() async {
@@ -27,30 +24,21 @@ struct ReviewPromptCoordinatorTests {
     @MainActor
     private final class FakeRanges: ReviewPromptRangeSource {
         private(set) var hasLoadedRanges: Bool
-        private var release: CheckedContinuation<Void, Never>?
-        private var started: CheckedContinuation<Void, Never>?
-        private var loadStarted = false
+        private var waiting: [CheckedContinuation<Bool, Never>] = []
 
         init(loaded: Bool) {
             hasLoadedRanges = loaded
         }
 
         func loadRanges() async {
-            loadStarted = true
-            started?.resume()
-            started = nil
-            await withCheckedContinuation { release = $0 }
-            hasLoadedRanges = true
+            hasLoadedRanges = await withCheckedContinuation { waiting.append($0) }
         }
 
-        func waitUntilLoadStarted() async {
-            guard !loadStarted else { return }
-            await withCheckedContinuation { started = $0 }
-        }
-
-        func finishLoad() {
-            release?.resume()
-            release = nil
+        func finishLoad(succeeds: Bool = true) {
+            for continuation in waiting {
+                continuation.resume(returning: succeeds)
+            }
+            waiting = []
         }
 
         func band(for metric: ThresholdMetric) -> ThresholdRange? {
@@ -58,271 +46,393 @@ struct ReviewPromptCoordinatorTests {
         }
     }
 
-    private func makeCoordinator(clock: Clock, version: String = "1.6") -> (ReviewPromptCoordinator, UserDefaults) {
+    private func makeDefaults() -> UserDefaults {
         let suite = "review-prompt-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite) ?? .standard
         defaults.removePersistentDomain(forName: suite)
-        let coordinator = ReviewPromptCoordinator(
-            store: ReviewPromptStateStore(defaults: defaults),
-            version: version,
+        return defaults
+    }
+
+    private func makeCoordinator(clock: Clock, defaults: UserDefaults? = nil) -> ReviewPromptCoordinator {
+        ReviewPromptCoordinator(
+            store: ReviewPromptStateStore(defaults: defaults ?? makeDefaults()),
             clock: { clock.now }
         )
-        return (coordinator, defaults)
     }
 
-    @Test("Creating the coordinator records the first launch once")
-    func firstLaunch() {
+    /// Fourteen days of use behind it, the app open since this instant.
+    private func makeDue(clock: Clock) -> ReviewPromptCoordinator {
+        let coordinator = makeCoordinator(clock: clock)
+        for index in 0 ..< 14 {
+            if index > 0 { clock.now += Self.day }
+            coordinator.noteAppInBackground()
+            coordinator.noteAppActive()
+        }
+        return coordinator
+    }
+
+    private func note(
+        _ kilograms: Double,
+        on coordinator: ReviewPromptCoordinator,
+        outcome: MedicationsStore.WriteOutcome = .success
+    ) {
+        coordinator.noteMeasurement(kind: .weight, value: .scalar(kilograms), glucoseContext: nil, outcome: outcome)
+    }
+
+    // MARK: Days and occasions
+
+    @Test("A day counts when the app becomes active, once")
+    func countsDays() {
         let clock = Clock()
-        let (coordinator, defaults) = makeCoordinator(clock: clock)
-        #expect(coordinator.state.firstSeenAt == clock.now)
-
-        clock.now = clock.now.addingTimeInterval(86400)
-        let again = ReviewPromptCoordinator(store: ReviewPromptStateStore(defaults: defaults), version: "1.6") {
-            clock.now
-        }
-        #expect(again.state.firstSeenAt == Date(timeIntervalSince1970: 1_800_000_000))
+        let coordinator = makeCoordinator(clock: clock)
+        #expect(coordinator.state == ReviewPromptState(), "nothing is stored before the app was open")
+        coordinator.noteAppActive()
+        coordinator.noteAppActive()
+        #expect(coordinator.state.usedDays == 1)
+        clock.now += Self.day
+        coordinator.noteAppActive()
+        #expect(coordinator.state.usedDays == 2)
     }
 
-    @Test("Only a clean, server-confirmed tenth value asks the shell to look")
-    func requestOnlyAfterCleanSave() {
-        let (coordinator, _) = makeCoordinator(clock: Clock())
-        for _ in 0 ..< 9 {
-            coordinator.recordCapture(flagged: false, savedOnServer: true)
-        }
-        #expect(coordinator.promptRequest == 0)
-        coordinator.recordCapture(flagged: false, savedOnServer: false)
-        #expect(coordinator.promptRequest == 0)
-        coordinator.recordCapture(flagged: true, savedOnServer: true)
-        #expect(coordinator.promptRequest == 0)
-        coordinator.recordCapture(flagged: false, savedOnServer: true)
-        #expect(coordinator.promptRequest == 1)
-        #expect(coordinator.state.capturedValues == 12)
-    }
-
-    @Test("Completing the seventh adherent day asks the shell to look")
-    func adherenceRequest() {
-        let (coordinator, _) = makeCoordinator(clock: Clock())
-        for dayOfMonth in 1 ... 6 {
-            coordinator.recordDay("2027-03-0\(dayOfMonth)", statuses: [.taken])
-        }
-        #expect(coordinator.promptRequest == 0)
-        coordinator.recordDay("2027-03-07", statuses: [.taken, .pending])
-        #expect(coordinator.promptRequest == 0)
-        coordinator.recordDay("2027-03-07", statuses: [.taken, .taken])
-        #expect(coordinator.promptRequest == 1)
-        // The same list reported again changes nothing.
-        coordinator.recordDay("2027-03-07", statuses: [.taken, .taken])
-        #expect(coordinator.promptRequest == 1)
-    }
-
-    @Test("A measurement without known ranges counts but stays quiet, and so does a kind without a range")
-    func measurementCheck() async {
+    @Test("A clean, server-confirmed value asks the shell to look, but not before the fourteenth day")
+    func cleanValueAsks() {
         let clock = Clock()
-        let (coordinator, _) = makeCoordinator(clock: clock)
-        let weight = HealthLog.Measurement(id: "w", kind: .weight, recordedAt: clock.now, value: .scalar(80))
-        await coordinator.recordMeasurement(weight, savedOnServer: true)
-        #expect(coordinator.state.capturedValues == 1)
-        #expect(coordinator.state.lastFlaggedCaptureAt == clock.now)
+        let early = makeCoordinator(clock: clock)
+        early.noteAppActive()
+        early.recordCapture(flagged: false, outcome: .success)
+        #expect(!early.hasPendingRequest)
 
-        clock.now = clock.now.addingTimeInterval(2 * 86400)
-        let temperature = HealthLog.Measurement(id: "t", kind: .bodyTemperature, recordedAt: clock.now, value: .scalar(39.4))
-        await coordinator.recordMeasurement(temperature, savedOnServer: true)
-        #expect(coordinator.state.capturedValues == 2)
-        #expect(coordinator.state.lastFlaggedCaptureAt == clock.now)
+        let coordinator = makeDue(clock: clock)
+        coordinator.recordCapture(flagged: false, outcome: .queued)
+        #expect(!coordinator.hasPendingRequest, "a queued save is no occasion")
+        #expect(coordinator.state.quietUntil == nil, "and no reason to be quiet")
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        #expect(coordinator.hasPendingRequest)
+        #expect(coordinator.promptRequest == 1)
     }
 
-    @Test("On the measure path a saved value can ask, a queued one counts quietly, a failed one not at all")
-    func measurePathOutcomes() async {
-        let (coordinator, _) = makeCoordinator(clock: Clock())
-        let ranges = FakeRanges(loaded: true)
-        coordinator.ranges = ranges
-        for _ in 0 ..< 9 {
-            await coordinator.recordMeasurement(weight(75), savedOnServer: true)
-        }
-        coordinator.noteMeasurement(kind: .weight, value: .scalar(75), glucoseContext: nil, outcome: .failed(.offline))
-        await settle()
-        #expect(coordinator.state.capturedValues == 9)
-
-        coordinator.noteMeasurement(kind: .weight, value: .scalar(75), glucoseContext: nil, outcome: .queued)
-        await settle()
-        #expect(coordinator.state.capturedValues == 10)
+    @Test("Back from Insights asks after 60 seconds in the app, so Apple Health alone is enough")
+    func returnFromInsights() {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        clock.now += 59
+        coordinator.noteReturnFromInsights()
         #expect(!coordinator.hasPendingRequest)
-
-        coordinator.noteMeasurement(kind: .weight, value: .scalar(75), glucoseContext: nil, outcome: .success)
-        await settle()
-        #expect(coordinator.state.capturedValues == 11)
+        clock.now += 1
+        coordinator.noteReturnFromInsights()
         #expect(coordinator.hasPendingRequest)
-        #expect(coordinator.state.lastFlaggedCaptureAt == nil)
+        #expect(coordinator.promptNow(moment: calm))
     }
 
-    @Test("While the ranges load, the value is already flagged; a passed check takes the mark back")
-    func provisionalMarkInRange() async {
+    @Test("The 60 seconds start over after the background, not after an interruption")
+    func sessionStart() {
         let clock = Clock()
-        let (coordinator, _) = makeCoordinator(clock: clock)
-        let ranges = FakeRanges(loaded: false)
-        coordinator.ranges = ranges
-        coordinator.noteMeasurement(kind: .weight, value: .scalar(75), glucoseContext: nil, outcome: .success)
-        #expect(coordinator.state.lastFlaggedCaptureAt == clock.now, "marked before the load")
-        await ranges.waitUntilLoadStarted()
-        #expect(coordinator.state.lastFlaggedCaptureAt == clock.now, "still marked during the load")
-        ranges.finishLoad()
-        await settle()
-        #expect(coordinator.state.lastFlaggedCaptureAt == nil)
-        #expect(coordinator.state.capturedValues == 1)
+        let coordinator = makeDue(clock: clock)
+        clock.now += 45
+        coordinator.noteAppActive()
+        clock.now += 15
+        coordinator.noteReturnFromInsights()
+        #expect(coordinator.hasPendingRequest, "Control Center does not end the session")
+
+        coordinator.noteAppInBackground()
+        coordinator.noteAppActive()
+        clock.now += 30
+        coordinator.noteReturnFromInsights()
+        #expect(!coordinator.hasPendingRequest)
     }
 
-    @Test("A value out of range keeps the mark after the load")
-    func provisionalMarkOutOfRange() async {
-        let clock = Clock()
-        let (coordinator, _) = makeCoordinator(clock: clock)
-        let ranges = FakeRanges(loaded: false)
-        coordinator.ranges = ranges
-        coordinator.noteMeasurement(kind: .weight, value: .scalar(120), glucoseContext: nil, outcome: .success)
-        await ranges.waitUntilLoadStarted()
-        ranges.finishLoad()
-        await settle()
-        #expect(coordinator.state.lastFlaggedCaptureAt == clock.now)
-    }
+    // MARK: Ending a request
 
-    @Test("A request stays pending until the dialog is shown or the wait gives it up")
-    func pendingRequest() {
+    @Test("The background ends a waiting request, and a value recorded there leaves none")
+    func background() {
         let clock = Clock()
-        let (coordinator, _) = makeCoordinator(clock: clock)
-        for _ in 0 ..< 10 {
-            coordinator.recordCapture(flagged: false, savedOnServer: true)
-        }
+        let coordinator = makeDue(clock: clock)
+        coordinator.recordCapture(flagged: false, outcome: .success)
         #expect(coordinator.hasPendingRequest)
+        coordinator.noteAppInBackground()
+        #expect(!coordinator.hasPendingRequest)
+        // A clean value from the watch wakes the app in the background.
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        coordinator.noteAppActive()
+        #expect(!coordinator.hasPendingRequest, "nothing waits at the next opening")
+        #expect(coordinator.state.lastPromptAt == nil)
+    }
+
+    @Test("A wait that gave up can ask again at the next occasion")
+    func dropRequest() {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        coordinator.recordCapture(flagged: false, outcome: .success)
         coordinator.dropRequest()
         #expect(!coordinator.hasPendingRequest)
-        coordinator.recordCapture(flagged: false, savedOnServer: true)
+        #expect(coordinator.state.lastPromptAt == nil, "given up is not asked")
+        coordinator.recordCapture(flagged: false, outcome: .success)
         #expect(coordinator.hasPendingRequest)
-        clock.now = clock.now.addingTimeInterval(8 * 86400)
-        #expect(coordinator.promptNow(moment: calm) == .tenthValue)
-        #expect(!coordinator.hasPendingRequest)
     }
 
-    @Test("Signing out resets the counters, keeps the pacing, and drops a waiting request")
-    func signOut() {
+    @Test("A granted prompt is the last one, also two years later")
+    func promptIsSpent() {
         let clock = Clock()
-        let (coordinator, _) = makeCoordinator(clock: clock)
-        for _ in 0 ..< 10 {
-            coordinator.recordCapture(flagged: false, savedOnServer: true)
-        }
-        coordinator.recordDay("2027-03-01", statuses: [.taken])
-        let requestBefore = coordinator.promptRequest
-        #expect(coordinator.hasPendingRequest)
-
-        coordinator.resetForSignOut()
-        #expect(!coordinator.hasPendingRequest)
-        #expect(coordinator.promptRequest == requestBefore, "a rebuilt shell sees no new request")
-        #expect(coordinator.state.capturedValues == 0)
-        #expect(coordinator.state.streakDays == 0)
-        #expect(coordinator.state.firstSeenAt == Date(timeIntervalSince1970: 1_800_000_000))
-
-        // The old request cannot fire for the next account.
-        clock.now = clock.now.addingTimeInterval(8 * 86400)
-        #expect(coordinator.promptNow(moment: calm) == nil)
-    }
-
-    @Test("A state stored by the first version resets on sign-out without losing its pacing")
-    func signOutUpdatePath() throws {
-        let suite = "review-prompt-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.removePersistentDomain(forName: suite)
-        // The exact shape the first version wrote: dates as reference-date seconds.
-        let stored = """
-        {"firstSeenAt":800000000,"capturedValues":14,"tenthValueUsed":true,"streakDays":5,\
-        "lastAdherentDay":"2027-02-28","lastFlaggedCaptureAt":800100000,\
-        "lastPromptAt":800200000,"promptedVersion":"1.5.1"}
-        """
-        defaults.set(Data(stored.utf8), forKey: ReviewPromptStateStore.key)
-
-        let coordinator = ReviewPromptCoordinator(
-            store: ReviewPromptStateStore(defaults: defaults),
-            version: "1.6",
-            clock: { Date(timeIntervalSinceReferenceDate: 800_300_000) }
-        )
-        #expect(coordinator.state.capturedValues == 14, "the stored state is read, not replaced")
-        coordinator.resetForSignOut()
-        let state = coordinator.state
-        #expect(state.capturedValues == 0)
-        #expect(!state.tenthValueUsed)
-        #expect(state.streakDays == 0)
-        #expect(state.lastAdherentDay == nil)
-        #expect(state.lastFlaggedCaptureAt == nil)
-        #expect(state.firstSeenAt == Date(timeIntervalSinceReferenceDate: 800_000_000))
-        #expect(state.lastPromptAt == Date(timeIntervalSinceReferenceDate: 800_200_000))
-        #expect(state.promptedVersion == "1.5.1")
-    }
-
-    @Test("A granted prompt is recorded, so the next calm moment stays quiet")
-    func promptRecorded() {
-        let clock = Clock()
-        let (coordinator, _) = makeCoordinator(clock: clock)
-        for _ in 0 ..< 10 {
-            coordinator.recordCapture(flagged: false, savedOnServer: true)
-        }
-        #expect(coordinator.promptNow(moment: calm) == nil, "still in the first week")
-
-        clock.now = clock.now.addingTimeInterval(8 * 86400)
+        let coordinator = makeDue(clock: clock)
+        coordinator.recordCapture(flagged: false, outcome: .success)
         var busy = calm
         busy.isSheetPresented = true
-        #expect(coordinator.promptNow(moment: busy) == nil)
+        #expect(!coordinator.promptNow(moment: busy))
         #expect(coordinator.state.lastPromptAt == nil, "a refused moment records nothing")
-        #expect(coordinator.promptNow(moment: calm) == .tenthValue)
-        #expect(coordinator.state.promptedVersion == "1.6")
-        #expect(coordinator.promptNow(moment: calm) == nil)
+        #expect(coordinator.promptNow(moment: calm))
+        #expect(!coordinator.hasPendingRequest)
+        #expect(coordinator.state.lastPromptAt == clock.now)
+
+        clock.now += 730 * Self.day
+        coordinator.noteAppActive()
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        #expect(!coordinator.hasPendingRequest)
+        #expect(!coordinator.promptNow(moment: calm))
+    }
+
+    @Test("TestFlight spends nothing")
+    func nothingSpentInTestFlight() {
+        let coordinator = makeDue(clock: Clock())
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        var moment = calm
+        moment.isTestFlight = true
+        #expect(!coordinator.promptNow(moment: moment))
+        #expect(coordinator.state.lastPromptAt == nil)
+        #expect(coordinator.promptNow(moment: calm), "the store version may still ask")
+    }
+
+    @Test("Signing out ends a waiting request and keeps the days, the quiet period and the asked date")
+    func signOut() {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        coordinator.resetForSignOut()
+        #expect(!coordinator.hasPendingRequest)
+        #expect(coordinator.state.usedDays == 14)
+        #expect(coordinator.promptNow(moment: calm))
+        coordinator.noteHardMoment()
+        let before = coordinator.state
+        coordinator.resetForSignOut()
+        #expect(coordinator.state == before)
+    }
+
+    // MARK: Quiet
+
+    @Test("A flagged value or a low mood keeps it quiet for 24 hours")
+    func quietAfterFlagged() {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        coordinator.recordCapture(flagged: true, outcome: .success)
+        expectQuiet(coordinator, clock: clock, for: Self.day)
+    }
+
+    @Test("A flagged value that is only queued keeps it quiet too")
+    func quietAfterQueuedFlagged() {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        coordinator.recordCapture(flagged: true, outcome: .queued)
+        expectQuiet(coordinator, clock: clock, for: Self.day)
+    }
+
+    @Test("A failed save keeps it quiet for 24 hours")
+    func quietAfterFailedSave() {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        note(75, on: coordinator, outcome: .failed(.unauthorized))
+        expectQuiet(coordinator, clock: clock, for: Self.day)
+    }
+
+    @Test("A save that ended with its session is no failed save")
+    func canceledSave() {
+        let coordinator = makeDue(clock: Clock())
+        note(75, on: coordinator, outcome: .failed(.canceled))
+        #expect(coordinator.state.quietUntil == nil)
+        #expect(!coordinator.hasPendingRequest)
+    }
+
+    @Test("A hard moment keeps it quiet for seven days, and a flagged value does not shorten that")
+    func quietAfterHardMoment() {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        coordinator.noteHardMoment()
+        let end = coordinator.state.quietUntil
+        coordinator.recordCapture(flagged: true, outcome: .success)
+        #expect(coordinator.state.quietUntil == end)
+        expectQuiet(coordinator, clock: clock, for: 7 * Self.day)
+    }
+
+    @Test("A quiet period that begins during the wait refuses the prompt")
+    func quietDuringWait() {
+        let coordinator = makeDue(clock: Clock())
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        #expect(coordinator.hasPendingRequest)
+        coordinator.noteHardMoment()
+        #expect(!coordinator.promptNow(moment: calm))
+        #expect(coordinator.state.lastPromptAt == nil)
+    }
+
+    /// No request right before the end of the quiet period, one at its end.
+    private func expectQuiet(
+        _ coordinator: ReviewPromptCoordinator,
+        clock: Clock,
+        for duration: TimeInterval,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let start = clock.now
+        clock.now = start + duration - 1
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        #expect(!coordinator.hasPendingRequest, sourceLocation: sourceLocation)
+        #expect(!coordinator.promptNow(moment: calm), sourceLocation: sourceLocation)
+        clock.now = start + duration
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        #expect(coordinator.hasPendingRequest, sourceLocation: sourceLocation)
+        #expect(coordinator.promptNow(moment: calm), sourceLocation: sourceLocation)
     }
 }
 
-/// Pins who never sees the prompt.
-@Suite("Review prompt environment")
-struct ReviewPromptEnvironmentTests {
-    @Test("The public demo, UI tests, and unit tests count as demo")
-    func demo() {
-        let own = URL(string: "https://health.example.org")
-        #expect(ReviewPromptEnvironment.isDemo(baseURL: URL(string: "https://demo.healthlog.dev"), arguments: [], environment: [:]))
-        #expect(ReviewPromptEnvironment.isDemo(baseURL: own, arguments: ["-uitest-hermetic"], environment: [:]))
-        #expect(ReviewPromptEnvironment.isDemo(baseURL: own, arguments: [], environment: ["XCTestConfigurationFilePath": "x"]))
-        #expect(!ReviewPromptEnvironment.isDemo(baseURL: own, arguments: ["-AppleLanguages"], environment: [:]))
-        #expect(!ReviewPromptEnvironment.isDemo(baseURL: nil, arguments: [], environment: [:]))
+// MARK: - Values against the ranges, and the update
+
+extension ReviewPromptCoordinatorTests {
+    @Test("A value without known ranges and a kind without a range are both uneasy")
+    func uncheckedValues() async {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        note(80, on: coordinator)
+        await settle()
+        #expect(coordinator.state.quietUntil == clock.now + Self.day)
+        clock.now += 2 * Self.day
+        coordinator.noteMeasurement(kind: .bodyTemperature, value: .scalar(39.4), glucoseContext: nil, outcome: .success)
+        await settle()
+        #expect(coordinator.state.quietUntil == clock.now + Self.day)
+        #expect(!coordinator.hasPendingRequest)
     }
 
-    @Test("Tabs with a router path are at their root only with an empty path")
-    @MainActor
-    func routerRoot() {
-        let router = AppRouter()
-        #expect(ReviewPromptEnvironment.routerSaysRoot(tab: .home, router: router) == true)
-        #expect(ReviewPromptEnvironment.routerSaysRoot(tab: .meds, router: router) == true)
-        #expect(ReviewPromptEnvironment.routerSaysRoot(tab: .more, router: router) == true)
-        router.homePath.append("detail")
-        #expect(ReviewPromptEnvironment.routerSaysRoot(tab: .home, router: router) == false)
-        #expect(ReviewPromptEnvironment.routerSaysRoot(tab: .measure, router: router) == false)
-        #expect(ReviewPromptEnvironment.routerSaysRoot(tab: .insights, router: router) == nil)
+    @Test("While the ranges load it is already quiet; a passed check takes that back and asks")
+    func markTakenBack() async {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        let ranges = FakeRanges(loaded: false)
+        coordinator.ranges = ranges
+        note(75, on: coordinator)
+        #expect(coordinator.state.quietUntil == clock.now + Self.day, "quiet before the load")
+        await settle()
+        #expect(coordinator.state.quietUntil == clock.now + Self.day, "still quiet during the load")
+        ranges.finishLoad()
+        await settle()
+        #expect(coordinator.state.quietUntil == nil)
+        #expect(coordinator.hasPendingRequest)
     }
-}
 
-/// Pins that the mood store reports each recorded mood exactly once, and
-/// nothing that was rolled back.
-@MainActor
-@Suite("Review prompt mood hook")
-struct ReviewPromptMoodHookTests {
-    @Test("A queued mood reports once with its score, a rejected one not at all")
-    func moodHook() async throws {
-        let api = StubAPIClient()
-        let outbox = try OutboxQueue(inMemory: true)
-        let store = MoodStore(repo: MoodRepository(api: api, outbox: outbox))
-        var reported: [(Int, MedicationsStore.WriteOutcome)] = []
-        store.onLogged = { reported.append(($0, $1)) }
+    @Test("A value out of range keeps the quiet period after the load")
+    func markStands() async {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        let ranges = FakeRanges(loaded: false)
+        coordinator.ranges = ranges
+        note(120, on: coordinator)
+        await settle()
+        ranges.finishLoad()
+        await settle()
+        #expect(coordinator.state.quietUntil == clock.now + Self.day)
+        #expect(!coordinator.hasPendingRequest)
+    }
 
-        await api.setHandler { _ in throw HLError.server(status: 422, code: "BAD_REQUEST", message: "no") }
-        _ = await store.logReturningOutcome(score: 4, tags: [], note: nil)
-        #expect(reported.isEmpty)
+    @Test("Two clean values checked at once leave no quiet period behind")
+    func twoChecksPass() async {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        let ranges = FakeRanges(loaded: false)
+        coordinator.ranges = ranges
+        note(75, on: coordinator)
+        clock.now += 1
+        note(76, on: coordinator)
+        await settle()
+        ranges.finishLoad()
+        await settle()
+        #expect(coordinator.state.quietUntil == nil)
+        #expect(coordinator.hasPendingRequest)
+    }
 
-        await api.setHandler { _ in throw HLError.offline }
-        _ = await store.logReturningOutcome(score: 2, tags: [], note: nil)
-        #expect(reported.count == 1)
-        #expect(reported.first?.0 == 2)
-        #expect(reported.first?.1 == .queued)
+    @Test("Of two values checked at once, one out of range is enough, whichever came first", arguments: [
+        [120.0, 75.0], [75.0, 120.0]
+    ])
+    func twoChecksOneFlagged(_ values: [Double]) async {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        let ranges = FakeRanges(loaded: false)
+        coordinator.ranges = ranges
+        for value in values {
+            clock.now += 1
+            note(value, on: coordinator)
+        }
+        await settle()
+        ranges.finishLoad()
+        await settle()
+        #expect(coordinator.state.quietUntil == clock.now + Self.day)
+        #expect(!coordinator.hasPendingRequest)
+    }
+
+    @Test("Ranges that did not load leave the value uneasy, and the next check starts afresh")
+    func failedLoad() async {
+        let clock = Clock()
+        let coordinator = makeDue(clock: clock)
+        let ranges = FakeRanges(loaded: false)
+        coordinator.ranges = ranges
+        note(75, on: coordinator)
+        await settle()
+        ranges.finishLoad(succeeds: false)
+        await settle()
+        #expect(coordinator.state.quietUntil == clock.now + Self.day)
+
+        clock.now += 2 * Self.day
+        note(75, on: coordinator)
+        await settle()
+        ranges.finishLoad()
+        await settle()
+        #expect(coordinator.hasPendingRequest)
+        #expect(coordinator.promptNow(moment: calm))
+    }
+
+    @Test("A passed check takes back only its own mark, not a hard moment")
+    func markLeavesHardMoment() async {
+        for hardFirst in [true, false] {
+            let clock = Clock()
+            let coordinator = makeDue(clock: clock)
+            let ranges = FakeRanges(loaded: false)
+            coordinator.ranges = ranges
+            if hardFirst { coordinator.noteHardMoment() }
+            note(75, on: coordinator)
+            await settle()
+            if !hardFirst { coordinator.noteHardMoment() }
+            ranges.finishLoad()
+            await settle()
+            #expect(coordinator.state.quietUntil == clock.now + 7 * Self.day)
+            #expect(!coordinator.hasPendingRequest)
+        }
+    }
+
+    // MARK: Update
+
+    @Test("On an installation asked by 1.7.3 the new version never asks again")
+    func updatePath() {
+        let clock = Clock()
+        let defaults = makeDefaults()
+        let stored = """
+        {"firstSeenAt":800000000,"capturedValues":14,"tenthValueUsed":true,"streakDays":0,\
+        "lastPromptAt":820200000,"promptedVersion":"1.7.3"}
+        """
+        defaults.set(Data(stored.utf8), forKey: "dev.healthlog.reviewPrompt.state")
+        let coordinator = makeCoordinator(clock: clock, defaults: defaults)
+        for _ in 0 ..< 30 {
+            clock.now += Self.day
+            coordinator.noteAppActive()
+            coordinator.noteHardMoment()
+        }
+        clock.now += 300 * Self.day
+        coordinator.recordCapture(flagged: false, outcome: .success)
+        #expect(!coordinator.hasPendingRequest)
+        #expect(!coordinator.promptNow(moment: calm))
+        let reread = ReviewPromptStateStore(defaults: defaults).read()
+        #expect(reread.lastPromptAt == Date(timeIntervalSinceReferenceDate: 820_200_000), "kept through every write")
     }
 }

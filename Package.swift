@@ -18,6 +18,84 @@
 // `swift build` ab.
 import PackageDescription
 
+/// #354 — the suites that run against `HealthLogCore` on the Mac: arithmetic
+/// and decoding, no app bundle (translations), no keychain item, no URLProtocol
+/// stub. Everything else under `HealthLogTests/` needs the app target and runs in
+/// the simulator. A list rather than the whole folder, so a new app suite never
+/// breaks `swift build --build-tests`. Add a suite here when it only touches Core
+/// (`#if SWIFT_PACKAGE`, `@testable import HealthLogCore`).
+///
+/// The Android port cuts the target's source list out of this file with sed, from
+/// its opening bracket to the closing one. Keep that literal in the target and
+/// this list up here, or the port reads test files as Core sources.
+let coreTestSources: [String] = [
+    "Core/AIInsightResponseDecodingTests.swift",
+    "Core/APIClientSecurityFixesTests.swift",
+    "Core/BatchSyncThrottleTests.swift",
+    "Core/CertificatePinnerTests.swift",
+    "Core/ComprehensiveDigestDecodingTests.swift",
+    "Core/ComprehensiveDigestToleranceTests.swift",
+    "Core/CycleEngineServerConstantsTests.swift",
+    "Core/CycleGateResolverTests.swift",
+    "Core/CyclePredictionEngineTests.swift",
+    "Core/DashboardScoreRingsDecodingTests.swift",
+    "Core/DashboardSnapshotBriefingDecodingTests.swift",
+    "Core/GlucoseUnitGuardTests.swift",
+    "Core/HLErrorTests.swift",
+    "Core/HealthKitBackfillWindowTests.swift",
+    "Core/HealthKitBatchDTOTests.swift",
+    "Core/HealthKitSyncDecodingTests.swift",
+    "Core/HealthScoreDecodingTests.swift",
+    "Core/InsightProviderTests.swift",
+    "Core/JSONDecoderHLDefaultTests.swift",
+    "Core/KeychainStoreTests.swift",
+    "Core/LTTBTests.swift",
+    "Core/LogSanitizerTests.swift",
+    "Core/MeasurementBatchAcceptanceTests.swift",
+    "Core/MeasurementBatchUploaderBackoffTests.swift",
+    "Core/MeasurementBatchUploaderSlowServerTests.swift",
+    "Core/MeasurementBatchUploaderTests.swift",
+    "Core/MeasurementCodingTests.swift",
+    "Core/MeasurementListWireResponseTolerantTests.swift",
+    "Core/MeasurementTypeCAT1Tests.swift",
+    "Core/MeasurementTypeV125Tests.swift",
+    "Core/MedicationIntakeWireTests.swift",
+    "Core/MedicationRecurrenceCalendarDayTests.swift",
+    "Core/MedicationRecurrenceEngineTests.swift",
+    "Core/MedicationScheduleCadenceTests.swift",
+    "Core/MedicationWireTests.swift",
+    "Core/MetricStatusDTODecodingTests.swift",
+    "Core/MoodCustomTagLabelTests.swift",
+    "Core/RefreshCoordinatorGraceTests.swift",
+    "Core/RefreshOutcomeTests.swift",
+    "Core/SeriesDownsamplerTests.swift",
+    "Core/ServerAccessHeadersTests.swift",
+    "Daily/DailyDigestSignalLineTests.swift",
+    "Mocks/InMemoryKeychain.swift",
+    "Models/AuthNotificationPrefsPayloadTests.swift",
+    "Models/ComplianceDayRateTests.swift",
+    "Models/CustomMetricCorrelationTests.swift",
+    "Models/DashboardWidgetLayoutTests.swift",
+    "Models/HeroRingOrderTests.swift",
+    "Models/InjectionSiteTrackingTests.swift",
+    "Models/InsightsLayoutSectionsTests.swift",
+    "Models/MedicationNextDoseTests.swift",
+    "Models/ReadingOriginTests.swift",
+    "Models/ServerHealthMeasurementTypesM11Tests.swift",
+    "Models/UnknownIntakeStatusToleranceTests.swift",
+    "Repositories/GlucoseContextRoundTripTests.swift",
+    "Repositories/OptimisticWriteTokenTests.swift",
+    "Screens/ChartAXCoverageTests.swift",
+    "Server151/TodayTimeOfDayTests.swift",
+    "Services/AIConsentGrantRoundTripTests.swift",
+    "Services/AIConsentStoreObservationTests.swift",
+    "Services/AIConsentStoreTests.swift",
+    "Services/PDF/DoctorReportChartRendererTests.swift",
+    "Stores/CoachFocusFilterSuppressionTests.swift",
+    "Stores/MeasurementBatchUploaderNotifierTests.swift",
+    "Support/AICapabilityTestSupport.swift"
+]
+
 let package = Package(
     name: "HealthLogCore",
     platforms: [.iOS("26.0"), .macOS(.v15)],
@@ -33,15 +111,14 @@ let package = Package(
             exclude: [
                 "Models/CoachInsight.swift",
                 // Mirror der HealthLogWidgets-Repositories-Excludes
-                // (project.yml): diese Repos referenzieren app-only Model-Typen,
-                // die in Screen-Dateien definiert sind (`PasskeyEntry`,
-                // `WithingsStatus`) — also NICHT plattform-frei. Der `sources:`
+                // (project.yml): dieses Repo referenziert einen app-only
+                // Model-Typ, der in einer Screen-Datei definiert ist
+                // (`PasskeyEntry`), also NICHT plattform-frei. Der `sources:`
                 // globt `Repositories/`; ohne diese Excludes leaken die
                 // app-only Typen in Core und `swift build` bricht (H1). Note:
                 // `AuditLogRepository.swift` kompiliert plattform-frei und
                 // bleibt daher in Core (bewusst nicht mit-excludiert).
                 "Repositories/PasskeyRepository.swift",
-                "Repositories/WithingsRepository.swift",
                 // 09-15 — `HealthLog/Resources/` is the APP target's resource
                 // bundle (`Assets.xcassets`, `Localizable.xcstrings`, the
                 // xcodegen-generated `Info.plist`/entitlements and the
@@ -180,6 +257,9 @@ let package = Package(
                 // F2: the repository notes own takes in the resolved-dose ledger.
                 "WidgetShared/ResolvedDoseLedger.swift",
                 "WidgetShared/ResolvedDose.swift",
+                // The slot of a dose and the moment it rings; the reminder plan
+                // in `Models` and the ledger read it.
+                "WidgetShared/MedicationReminderClock.swift",
                 "WidgetShared/WidgetAppGroup.swift",
                 // SwiftData/Keychain caches — plattform-frei.
                 "Cache",
@@ -213,9 +293,8 @@ let package = Package(
         .testTarget(
             name: "HealthLogCoreTests",
             dependencies: ["HealthLogCore"],
-            // SPM picks up Core/ + Mocks/ + Stores/ — same set xcodebuild compiles
-            // for the iOS test target. Excludes are paths that don't apply outside Xcode.
-            path: "HealthLogTests"
+            path: "HealthLogTests",
+            sources: coreTestSources
         )
     ]
 )

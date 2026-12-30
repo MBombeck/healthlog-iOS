@@ -15,6 +15,12 @@ import Foundation
 /// ``components(ofStored:)`` and then works with the device calendar's own
 /// day (``localDay(_:calendar:)``), so pickers, formatters and comparisons all
 /// see the stated date.
+///
+/// The wire counts Gregorian years. A caller's calendar is used for its zone
+/// only (``Swift.Calendar.wireDays``): a phone set to the region Thailand runs
+/// on the Buddhist calendar, where today is a day of 2569, and one set to the
+/// Japanese calendar counts the years of an era. Every other place that turns
+/// a day into a key or a key into a day comes here or to ``ProfileDay``.
 public enum CalendarDate {
     /// Year, month and day a wire value names: a bare `YYYY-MM-DD` key as
     /// written, an ISO instant by its UTC date. `nil` for anything else.
@@ -23,8 +29,7 @@ public enum CalendarDate {
             guard let anchor = ProfileDay.anchor(forKey: raw) else { return nil }
             return components(ofStored: anchor)
         }
-        guard let instant = ISO8601DateFormatter.fractional.date(from: raw)
-            ?? ISO8601DateFormatter.plain.date(from: raw) else { return nil }
+        guard let instant = WireDate.instant(raw) else { return nil }
         return components(ofStored: instant)
     }
 
@@ -36,12 +41,12 @@ public enum CalendarDate {
 
     /// Noon of the stated day in `calendar`'s zone: the value a device-zone
     /// formatter, a `DatePicker` or a `Calendar` comparison reads as that day.
-    public static func localDay(_ raw: String, calendar: Calendar = .current) -> Date? {
+    public static func localDay(_ raw: String, calendar: Calendar = .person) -> Date? {
         components(raw).flatMap { localDay($0, calendar: calendar) }
     }
 
     /// Noon, in `calendar`'s zone, of the day a stored date-only instant names.
-    public static func localDay(ofStored stored: Date, calendar: Calendar = .current) -> Date {
+    public static func localDay(ofStored stored: Date, calendar: Calendar = .person) -> Date {
         localDay(components(ofStored: stored), calendar: calendar) ?? stored
     }
 
@@ -49,9 +54,24 @@ public enum CalendarDate {
     /// `DatePicker` running in the device zone). Sent as is, the server stores
     /// that day; an instant of local midnight was the day before in UTC
     /// everywhere east of it.
-    public static func key(forPicked picked: Date, calendar: Calendar = .current) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: picked)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    public static func key(forPicked picked: Date, calendar: Calendar = .person) -> String {
+        key(pickedParts(picked, calendar: calendar))
+    }
+
+    /// The `YYYY-MM-DD` of a year, month and day of the wire.
+    public static func key(_ parts: DateComponents) -> String {
+        String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+    }
+
+    /// Year, month and day of a picked day, in the terms the wire uses.
+    public static func pickedParts(_ picked: Date, calendar: Calendar = .person) -> DateComponents {
+        calendar.wireDays.dateComponents([.year, .month, .day], from: picked)
+    }
+
+    /// Midnight of the stated day in `calendar`'s zone, for a day whose start
+    /// matters (a window, a heatmap cell); ``localDay(_:calendar:)`` is noon.
+    public static func localMidnight(_ raw: String, calendar: Calendar = .person) -> Date? {
+        components(raw).flatMap { calendar.wireDays.date(from: $0) }
     }
 
     /// True when an instant sits exactly on 00:00:00.000 or 12:00:00.000 UTC,
@@ -64,27 +84,44 @@ public enum CalendarDate {
         return ofDay == 0 || ofDay == 43_200_000
     }
 
-    /// The calendar date of a stored date of birth, read the way the server
+    /// The `YYYY-MM-DD` of a stored date of birth, read the way the server
     /// reads it (`dateOfBirthKey`): an anchored value by its UTC date, the
     /// instant an older app build sent by its day in the account zone.
-    public static func birthDay(
-        ofStored stored: Date,
-        accountTimeZone: TimeZone = ProfileDay.timeZone,
-        calendar: Calendar = .current
-    ) -> Date {
+    public static func birthKey(ofStored stored: Date, accountTimeZone: TimeZone = ProfileDay.timeZone) -> String {
         let hourAnchored: Bool = {
             let parts = ProfileDay.utcCalendar.dateComponents([.hour, .minute, .second, .nanosecond], from: stored)
             return (parts.hour ?? 1) % 12 == 0 && parts.minute == 0 && parts.second == 0
                 && (parts.nanosecond ?? 0) < 1_000_000
         }()
-        if hourAnchored { return localDay(ofStored: stored, calendar: calendar) }
-        let parts = ProfileDay.calendar(in: accountTimeZone).dateComponents([.year, .month, .day], from: stored)
-        return localDay(DateComponents(year: parts.year, month: parts.month, day: parts.day), calendar: calendar) ?? stored
+        return hourAnchored ? key(components(ofStored: stored)) : ProfileDay.key(for: stored, timeZone: accountTimeZone)
+    }
+
+    /// Noon, in `calendar`'s zone, of a stored date of birth, for showing it
+    /// and for the age; a form holds the ``CalendarDay``.
+    public static func birthDay(
+        ofStored stored: Date,
+        accountTimeZone: TimeZone = ProfileDay.timeZone,
+        calendar: Calendar = .person
+    ) -> Date {
+        localDay(birthKey(ofStored: stored, accountTimeZone: accountTimeZone), calendar: calendar) ?? stored
     }
 
     private static func localDay(_ parts: DateComponents, calendar: Calendar) -> Date? {
         var noon = parts
         noon.hour = 12
-        return calendar.date(from: noon)
+        return calendar.wireDays.date(from: noon)
+    }
+}
+
+public extension Calendar {
+    /// The Gregorian calendar in this calendar's zone: the one the server's
+    /// years, months and days are counted in. Weekdays keep their first day.
+    var wireDays: Calendar {
+        guard identifier != .gregorian else { return self }
+        var wire = Calendar(identifier: .gregorian)
+        wire.timeZone = timeZone
+        wire.locale = locale
+        wire.firstWeekday = firstWeekday
+        return wire
     }
 }

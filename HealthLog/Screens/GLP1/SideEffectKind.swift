@@ -3,8 +3,8 @@ import Foundation
 /// **The side-effect taxonomy, one case per server entry (M10, Bughunt 3).**
 ///
 /// Mirrors `SIDE_EFFECT_CATEGORIES` in
-/// `src/lib/medications/side-effects/taxonomy.ts` (22 entries in five
-/// categories since server 1.50.0, which appended `HEADACHE`). The raw value
+/// `src/lib/medications/side-effects/taxonomy.ts` (24 entries in six
+/// categories since server 1.51.0; 1.50.0 appended `HEADACHE`). The raw value
 /// IS the server entry, so a write names exactly what was picked and a read
 /// shows exactly what was stored. The old closed set of eight sent "headache"
 /// as `DIZZINESS` (the server had no headache entry) and folded twelve entries
@@ -13,7 +13,8 @@ import Foundation
 /// ``headache`` is offered only while the server lists
 /// `medication.side-effect-headache` (``pickerCases(headacheOffered:)``); a
 /// server before 1.50 refuses the entry. Reading a stored `HEADACHE` row needs
-/// no key.
+/// no key. ``skinReaction`` and ``other`` (server 1.51.0) are in no built-in
+/// group: only the server's own list offers them (``SideEffectChoices``).
 ///
 /// Rows stored on the device before this change carry the old lowercase raw
 /// strings; ``init(storedRaw:)`` reads them as the entry they were sent as.
@@ -46,11 +47,16 @@ public enum SideEffectKind: String, CaseIterable, Sendable, Hashable {
     case gastroparesisLike = "GASTROPARESIS_LIKE"
     case dysgeusia = "DYSGEUSIA"
     case gallbladderDiscomfort = "GALLBLADDER_DISCOMFORT"
+    // General (server 1.51.0)
+    case skinReaction = "SKIN_REACTION"
+    /// Says nothing without its note.
+    case other = "OTHER"
     /// **Sentinel for a server entry this build cannot map.** Never offered,
     /// never written (``serverEntry`` is `nil`), never read as a symptom.
     case unknown = "__unknown__"
 
-    /// The server's five categories in the web's order, each with its entries.
+    /// The five categories of the built-in list in the web's order, each with
+    /// its entries, for a server that sends no list of its own.
     public enum Category: String, CaseIterable, Sendable {
         case gastrointestinal, metabolic, injectionSite, cognitive, glp1Specific
 
@@ -61,6 +67,21 @@ public enum SideEffectKind: String, CaseIterable, Sendable, Hashable {
             case .injectionSite: [.injectionRedness, .injectionSwelling, .injectionBruising, .injectionInduration]
             case .cognitive: [.brainFog, .dizziness, .headache, .lowMood, .lowEnergy]
             case .glp1Specific: [.earlySatiety, .gastroparesisLike, .dysgeusia, .gallbladderDiscomfort]
+            }
+        }
+
+        /// The groups the picker offers for one medication. The server takes
+        /// every entry for every medication; a tablet is just not asked about
+        /// its injection site, and only a GLP-1 medication about the entries
+        /// grouped under that class.
+        public static func offered(for medication: Medication) -> [Category] {
+            let isGLP1 = medication.treatmentClass?.uppercased() == "GLP1"
+            return allCases.filter { category in
+                switch category {
+                case .injectionSite: medication.isInjection
+                case .glp1Specific: isGLP1
+                case .gastrointestinal, .metabolic, .cognitive: true
+                }
             }
         }
 

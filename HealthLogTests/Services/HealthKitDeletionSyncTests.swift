@@ -264,8 +264,8 @@
 
         // MARK: - Folded and summed types
 
-        @Test("of a pass over folded, summed and hand-kept types only the weight's deletion is sent; every cursor moves")
-        func foldedAndSummedTypesAreNotSent() async throws {
+        @Test("of a pass over summed, windowed and single-row types only the single rows' deletions are sent; every cursor moves")
+        func summedAndWindowedTypesAreNotSent() async throws {
             let wire = DeletionWire()
             wire.install()
             let api = DeletionFixture.api()
@@ -286,7 +286,10 @@
 
             let (_, results) = await collect(ids, pages: pages, consumer: standard, cursors: cursors, lease: lease)
 
-            #expect(wire.deletedIDs == ["X-6"], "only the weight, the last type")
+            // Pulse goes up as windows, steps and energy as totals. HRV, SpO2 and
+            // breathing are rows of their own under the sample's id until the
+            // server folds them.
+            #expect(wire.deletedIDs == ["X-1", "X-2", "X-3", "X-6"])
             #expect(await outbox.snapshot.isEmpty)
             #expect(results.allSatisfy { $0.holdReason == nil })
             for (index, type) in ids.enumerated() {

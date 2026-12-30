@@ -98,9 +98,7 @@ struct SleepDebtCard: View {
                 // line instead: a balance off two thin nights would be a
                 // confident-looking guess.
                 Text(headline)
-                    .font(HLValueSize.compact.numberFont)
-                    .foregroundStyle(HLText.primary)
-                    .monospacedDigit()
+                    .hlText(.compactValue)
                 Text(caption)
                     .hlText(.rowSubtitle)
                     .fixedSize(horizontal: false, vertical: true)
@@ -152,9 +150,7 @@ private struct AverageSleepCard: View {
                 Text("sleep.average.title")
                     .hlText(.rowSubtitle)
                 Text(SleepDurationFormat.hoursMinutes(average.averageMinutes))
-                    .font(HLValueSize.compact.numberFont)
-                    .foregroundStyle(HLText.primary)
-                    .monospacedDigit()
+                    .hlText(.compactValue)
                 Text("sleep.average.caption \(average.nightsCounted)")
                     .hlText(.rowSubtitle)
                     .fixedSize(horizontal: false, vertical: true)
@@ -193,8 +189,7 @@ private struct ChronotypeCard: View {
     private var readyBody: some View {
         if let band = chronotype.band {
             Text(band.displayKey)
-                .font(HLValueSize.compact.numberFont)
-                .foregroundStyle(HLText.primary)
+                .hlText(.compactValue)
         }
         if let msf = chronotype.msfMinutes {
             Text("sleep.chronotype.midpointHeadline \(SleepDurationFormat.clockTime(minutesOfDay: msf))")

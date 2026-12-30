@@ -149,8 +149,12 @@ struct HLErrorUserFacingTests {
         // 5xx Server-message ist oft technisch ("Database connection lost").
         // Wir zeigen stattdessen eine ruhige Standard-Copy.
         let err: HLError = .server(status: 500, code: "INTERNAL", message: "Datenbank temporaer offline")
-        #expect(err.userFacingDescription != "Datenbank temporaer offline")
-        #expect(err.userFacingDescription.contains("Server"))
+        #expect(!err.userFacingDescription.contains("Datenbank"))
+        // One plain sentence without a code or a technical term (#358).
+        #expect(err.userFacingDescription == String(localized: "Server error. We're looking into it."))
+        for word in ["Server", "500", "INTERNAL"] {
+            #expect(!err.userFacingDescription.contains(word), "\(word)")
+        }
     }
 
     @Test("offline ist sprechbar fuer den User")

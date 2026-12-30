@@ -35,56 +35,15 @@ struct NotificationsPermissionStep: View {
     @State private var appeared = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HLSpace.lg) {
-            Spacer()
-
-            VStack(alignment: .leading, spacing: HLSpace.md) {
-                // Canonical onboarding hero glyph (36pt / .semibold, monochrome)
-                // — same spec as the HealthKit + AI-source steps so the header
-                // rhythm is identical step-to-step (v0.14.8 onboarding-polish).
-                Image(systemName: "bell.badge.fill")
-                    .font(.hlIcon(HLIconSize.display))
-                    .foregroundStyle(HLText.primary)
-                Text("Enable reminders")
-                    .font(.hlTitle1)
-                    .foregroundStyle(HLText.primary)
-                Text(
-                    "HealthLog can remind you of your medications and alert you when a value looks off. You can change this in Settings at any time."
-                )
-                .font(.hlBody)
-                .foregroundStyle(HLText.secondary)
+        // The step scrolls like every other: as a fixed stack with spacers it
+        // cut its buttons off on the Duo's outer screen at a large text size.
+        // The answers ride the bottom bar, as on the Apple Health step.
+        HLOnboardingPage {
+            VStack(alignment: .leading, spacing: HLSpace.lg) {
+                stepContent
             }
-            .padding(.horizontal, HLSpace.xl)
-            .opacity(appeared ? 1 : 0)
-            .offset(y: appeared ? 0 : entranceOffset)
-            .animation(entranceAnimation(index: 0), value: appeared)
-
-            HLCard {
-                VStack(alignment: .leading, spacing: HLSpace.md) {
-                    OnboardingExplainRow(
-                        symbol: "pills.fill",
-                        title: String(localized: "onboarding.notifications.medReminder.title"),
-                        subtitle: String(localized: "onboarding.notifications.medReminder.subtitle")
-                    )
-                    OnboardingExplainRow(
-                        symbol: "exclamationmark.triangle.fill",
-                        title: String(localized: "onboarding.notifications.outOfRange.title"),
-                        subtitle: String(localized: "onboarding.notifications.outOfRange.subtitle")
-                    )
-                    OnboardingExplainRow(
-                        symbol: "trophy.fill",
-                        title: String(localized: "onboarding.notifications.records.title"),
-                        subtitle: String(localized: "onboarding.notifications.records.subtitle")
-                    )
-                }
-            }
-            .padding(.horizontal, HLSpace.lg)
-            .opacity(appeared ? 1 : 0)
-            .offset(y: appeared ? 0 : entranceOffset)
-            .animation(entranceAnimation(index: 1), value: appeared)
-
-            Spacer()
-
+            .padding(.top, HLSpace.xxl)
+        } bar: {
             VStack(spacing: HLSpace.sm) {
                 OnboardingPermissionNotice(
                     outcome: permission.outcome,
@@ -96,8 +55,6 @@ struct NotificationsPermissionStep: View {
                 HLLinkButton("Later", action: onSkip)
                     .accessibilityIdentifier("onboarding.notifications.skip")
             }
-            .padding(.horizontal, HLSpace.xl)
-            .padding(.bottom, HLSpace.xxxl)
         }
         .onAppear {
             guard !appeared else { return }
@@ -112,6 +69,54 @@ struct NotificationsPermissionStep: View {
         // The step is leaving; nothing asked from it may publish onto
         // whatever replaced it.
         .onDisappear { permission.invalidate() }
+    }
+
+    /// The question and what the reminders are for.
+    @ViewBuilder
+    private var stepContent: some View {
+        VStack(alignment: .leading, spacing: HLSpace.md) {
+            // Canonical onboarding hero glyph (36pt / .semibold, monochrome)
+            // — same spec as the HealthKit + AI-source steps so the header
+            // rhythm is identical step-to-step (v0.14.8 onboarding-polish).
+            Image(systemName: "bell.badge.fill")
+                .font(.hlIcon(HLIconSize.display))
+                .foregroundStyle(HLText.primary)
+            Text("Enable reminders")
+                .hlOnboardingTitle()
+            Text(
+                "HealthLog can remind you of your medications and alert you when a value looks off. You can change this in Settings at any time."
+            )
+            .font(.hlBody)
+            .foregroundStyle(HLText.secondary)
+        }
+        .padding(.horizontal, HLSpace.xl)
+        .opacity(appeared ? 1 : 0)
+        .offset(y: appeared ? 0 : entranceOffset)
+        .animation(entranceAnimation(index: 0), value: appeared)
+
+        HLCard {
+            VStack(alignment: .leading, spacing: HLSpace.md) {
+                OnboardingExplainRow(
+                    symbol: "pills.fill",
+                    title: String(localized: "onboarding.notifications.medReminder.title"),
+                    subtitle: String(localized: "onboarding.notifications.medReminder.subtitle")
+                )
+                OnboardingExplainRow(
+                    symbol: "exclamationmark.triangle.fill",
+                    title: String(localized: "onboarding.notifications.outOfRange.title"),
+                    subtitle: String(localized: "onboarding.notifications.outOfRange.subtitle")
+                )
+                OnboardingExplainRow(
+                    symbol: "trophy.fill",
+                    title: String(localized: "onboarding.notifications.records.title"),
+                    subtitle: String(localized: "onboarding.notifications.records.subtitle")
+                )
+            }
+        }
+        .padding(.horizontal, HLSpace.lg)
+        .opacity(appeared ? 1 : 0)
+        .offset(y: appeared ? 0 : entranceOffset)
+        .animation(entranceAnimation(index: 1), value: appeared)
     }
 
     /// What the last answer earns.

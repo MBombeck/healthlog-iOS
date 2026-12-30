@@ -7,9 +7,11 @@ import Foundation
 /// - `GET /api/sleep/night`: last night slept in New York
 ///   (`main.timeZone`), with a measured hypnogram and one nap there too;
 /// - `GET /api/measurements?type=WEIGHT`: a week of weight, the two
-///   newest readings taken in New York (`timeZone`), the rest at home;
+///   newest readings taken in New York (`timeZone`), the rest at home, all
+///   from a scale that wrote into Apple Health (#294);
 /// - `GET /api/workouts` and `GET /api/workouts/{id}`: one run whose detail
-///   carries the `performance` object (one figure left `null`).
+///   carries the `performance` object (one figure left `null`) and the
+///   heart rate zones.
 /// Everything is invented; no value of any real person appears here. `nil`
 /// for every other route.
 enum CatchupAFixtures {
@@ -76,7 +78,8 @@ enum CatchupAFixtures {
             let value = 78.4 - Double(daysAgo) * 0.1
             return #"{"id":"catchup-w-\#(daysAgo)","userId":"hermetic-user","type":"WEIGHT","value":\#(value),"#
                 + #""unit":"kg","measuredAt":"\#(at)","notes":null,"source":"APPLE_HEALTH","glucoseContext":null,"#
-                + #""externalId":null,"createdAt":"\#(at)","updatedAt":"\#(at)","timeZone":\#(zone)}"#
+                + #""externalId":null,"createdAt":"\#(at)","updatedAt":"\#(at)","timeZone":\#(zone),"#
+                + #""externalSourceVersion":"com.withings.wiScaleNG|Body+","recordingMethod":"AUTOMATIC"}"#
         }
     }
 
@@ -88,11 +91,18 @@ enum CatchupAFixtures {
         let performance = detail
             ? #","performance":{"aerobicTrainingEffect":3.4,"anaerobicTrainingEffect":1.2,"trainingLoad":148,"#
             + #""recoveryTimeMin":1260,"sweatLossMl":720,"avgPowerW":284,"avgVerticalOscillationMm":86,"#
-            + #""avgGroundContactTimeMs":242,"avgGroundContactBalancePct":null}"#
+            + #""avgGroundContactTimeMs":242,"avgGroundContactBalancePct":null},"# + zonesJSON
             : ""
         return #"{"id":"\#(workoutID)","sportType":"running","startedAt":"\#(start)","endedAt":"\#(end)","#
             + #""durationSec":2880,"distanceM":9200,"activeEnergyKcal":610,"avgHr":151,"maxHr":176,"#
             + #""source":"GARMIN","externalId":"fit:catchup-1"\#(performance)}"#
+    }
+
+    /// Five zones of Apple Health's own making (#372).
+    private static var zonesJSON: String {
+        let bands = [(1, 96, 114, 310), (2, 115, 133, 690), (3, 134, 152, 980), (4, 153, 171, 720), (5, 172, 190, 180)]
+            .map { #"{"zone":\#($0),"lowBpm":\#($1),"highBpm":\#($2),"seconds":\#($3)}"# }
+        return #""heartRateZones":{"source":"system","zones":[\#(bands.joined(separator: ","))]}"#
     }
 
     // MARK: - Time

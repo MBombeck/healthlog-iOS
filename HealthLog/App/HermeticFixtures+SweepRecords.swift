@@ -20,6 +20,7 @@ enum SweepRecordFixtures {
         // for either route, so both screens showed their load error.
         if path == "/api/allergies" { return (200, Data(allergiesJSON.utf8)) }
         if path == "/api/family-history" { return (200, Data(familyHistoryJSON.utf8)) }
+        if path == EmergencyProfileRepository.path { return (200, Data(emergencyJSON.utf8)) }
         if path == "/api/measurements/series", query.first(where: { $0.name == "kind" })?.value == "steps" {
             return (200, Data(stepsSeriesJSON.utf8))
         }
@@ -67,6 +68,14 @@ enum SweepRecordFixtures {
         }
         return "{\"data\":[\(rows.joined(separator: ","))],\"error\":null}"
     }
+
+    /// The emergency profile (#280): facts, an empty text and one the
+    /// server cannot read.
+    private static let emergencyJSON = """
+    {"data":{"bloodType":"O_POS","organDonor":"YES","advanceDirective":null,\
+    "contacts":"Alex, 0151 0000000","contactsUnreadable":false,\
+    "implants":null,"implantsUnreadable":false,"note":null,"noteUnreadable":true},"error":null}
+    """
 
     /// The rows `toAllergyDTO` writes on the server, newest first.
     private static var allergiesJSON: String {

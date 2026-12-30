@@ -508,9 +508,10 @@ public struct PrivacyFirstPromptBuilder {
     }
 
     /// Render `Name dose` for an active medication. Trims trailing whitespace
-    /// when `dose` is empty so the prompt line stays clean.
+    /// when `dose` is empty so the prompt line stays clean. The dose as the
+    /// person reads it: the answer repeats what it was given.
     private nonisolated static func name(of medication: Medication) -> String {
-        let trimmedDose = medication.dose.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDose = medication.shownDose.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmedDose.isEmpty { return medication.name }
         return "\(medication.name) \(trimmedDose)"
     }

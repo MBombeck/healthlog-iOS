@@ -219,6 +219,7 @@ public actor MeasurementBatchUploader {
             do {
                 let delivered = try await deliver(chunk, requiring: authLease, asBackfill: asBackfill)
                 outcomes.append(contentsOf: delivered)
+                lastFailure = nil
                 // First success → Backoff komplett resetten.
                 resetBackoffOnSuccess()
                 // 2xx ist hier garantiert — `api.send` würde sonst geworfen haben.
@@ -232,6 +233,7 @@ public actor MeasurementBatchUploader {
                 }
             } catch {
                 try authLease?.validate()
+                lastFailure = (HealthUploadPauseReason(error), clock())
                 if case let .rateLimited(retryAfter)? = error as? HLError {
                     // Server 1.49.0 admits two bulk uploads per account and
                     // answers a third with 429 before it reads the body. The
@@ -299,6 +301,17 @@ public actor MeasurementBatchUploader {
         return response
     }
 
+    /// The last failed upload and when it last kept a page back. Cleared by
+    /// the next accepted chunk.
+    private var lastFailure: (reason: HealthUploadPauseReason?, at: Date)?
+
+    /// Why uploads have not got through since `start`; `nil` when they did, or
+    /// when the failure has no reason worth telling.
+    func pauseReason(since start: Date) -> HealthUploadPauseReason? {
+        guard let lastFailure, lastFailure.at >= start else { return nil }
+        return lastFailure.reason
+    }
+
     // MARK: - Slow server (HealthLog#2174)
 
     /// The pause before a chunk goes out again under the same key while the
@@ -321,8 +334,9 @@ public actor MeasurementBatchUploader {
     }
 
     /// One chunk until the server accepts it. A `502`/`504` that survives one
-    /// resend under the same key halves the chunk; each half goes out on its
-    /// own, under its own key, and passes the acceptance gate on its own.
+    /// resend under the same key halves the chunk, and so does a `413`: the
+    /// body is too large, packed or not. Each half goes out on its own, under
+    /// its own key, and passes the acceptance gate on its own.
     private func deliver(
         _ chunk: [HealthKitBatchEntryDTO],
         requiring authLease: MeasurementUploadAuthenticationLease?,
@@ -334,10 +348,10 @@ public actor MeasurementBatchUploader {
                 reducedChunkSize = nil
             }
             return [BatchUploadOutcome(chunk: chunk, response: response)]
-        } catch where Self.isGatewayFailure(error) && chunk.count / 2 >= Self.minEntriesPerBatch {
+        } catch where Self.asksForLess(error, than: chunk.count) {
             let half = (chunk.count + 1) / 2
             reducedChunkSize = (half, clock())
-            HLLog.api.warning("MeasurementBatchUploader: gateway timeout, chunk halved")
+            HLLog.api.warning("MeasurementBatchUploader: timeout or body too large, chunk halved")
             var outcomes: [BatchUploadOutcome] = []
             for part in [Array(chunk.prefix(half)), Array(chunk.dropFirst(half))] {
                 try await throttle.acquire()
@@ -404,6 +418,12 @@ public actor MeasurementBatchUploader {
         }
     }
 
+    /// Whether a smaller chunk can get through where this one did not.
+    nonisolated static func asksForLess(_ error: Error, than count: Int) -> Bool {
+        if case HLError.server(413, _, _) = error { return count > 1 }
+        return isGatewayFailure(error) && count / 2 >= minEntriesPerBatch
+    }
+
     nonisolated static func isGatewayFailure(_ error: Error) -> Bool {
         guard case let .server(status, _, _)? = error as? HLError else { return false }
         return status == 502 || status == 504
@@ -419,6 +439,8 @@ public actor MeasurementBatchUploader {
     /// noch in einem Backoff-Block steht.
     private func checkBackoff() throws {
         if let until = blockedUntil, clock() < until {
+            // Still the failure that started the block.
+            lastFailure?.at = clock()
             throw BatchBackoffError.throttled(retryAfter: until)
         }
         // Block ist abgelaufen → freischalten, naechster Aufruf darf wieder
@@ -565,9 +587,13 @@ public extension JSONEncoder {
     /// Encoder für `POST /api/measurements/batch`. Server erwartet ISO-8601 Timestamps
     /// **mit Offset** (`z.iso.datetime({ offset: true })`) — `.iso8601`-Strategy + die
     /// SDK-Default-FormatOptions decken das ab.
+    ///
+    /// Sorted keys: the same batch encodes to the same bytes every time, which
+    /// a compressed resend under one `Idempotency-Key` needs (#301).
     static let hlBatch: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.sortedKeys]
         return e
     }()
 }

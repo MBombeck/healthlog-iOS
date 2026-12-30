@@ -40,7 +40,7 @@ struct EP2AChartsTests {
             #expect(SameTimeBaselineBlock.hour(of: SameTimeBaselineBlock.date(forHour: hour)) == hour)
         }
         #expect(SameTimeBaseline.Point(hour: 9, today: 1, typical: 2).scrubDate == SameTimeBaselineBlock.date(forHour: 9))
-        #expect(SameTimeBaselineBlock.hourLabel(9) == IntradayPulseMath.minuteLabel(540))
+        #expect(SameTimeBaselineBlock.hourLabel(9) == HLTimeFormat.clock(minutesAfterMidnight: 540))
     }
 
     @Test("a whole figure keeps no decimals, a half step keeps one")

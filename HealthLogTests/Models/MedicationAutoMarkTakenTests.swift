@@ -168,7 +168,7 @@ struct MedicationAutoMarkTakenTests {
     func dstPlan(autoMarkOn: Bool) throws {
         let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
         let now = try #require(ISO8601DateFormatter().date(from: "2026-10-24T10:00:00Z"))
-        let plan = try MedicationReminderRunway.plan(for: [Self.dstCourse(autoMarkTaken: autoMarkOn)], now: now, timeZone: berlin)
+        let plan = try MedicationReminderRunway.plan(for: [Self.dstCourse(autoMarkTaken: autoMarkOn)], now: now, clock: .init(home: berlin))
         let armed = plan.runways.values.flatMap(\.occurrences)
         if autoMarkOn {
             #expect(plan.armedRequestCount == 0, "no phantom reminder while doses are recorded")

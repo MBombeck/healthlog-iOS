@@ -118,8 +118,8 @@
             #expect(foreground != background)
             #expect(foreground.contains("vor 5 Min."), "\(foreground)")
             if HKSyncDiagnosticsReadabilityTests.runsInGerman {
-                #expect(foreground == "Zuletzt synchronisiert vor 5 Min.")
-                #expect(background == "Zuletzt synchronisiert vor 5 Min., im Hintergrund")
+                #expect(foreground == "Zuletzt aktualisiert vor 5 Min.")
+                #expect(background == "Zuletzt aktualisiert vor 5 Min., im Hintergrund")
             }
         }
 
@@ -129,7 +129,7 @@
             let spoken = SyncActivityCopy.lastSyncAccessibility(activity, now: now, locale: german)
             #expect(spoken.contains("vor 5 Minuten"), "\(spoken)")
             if HKSyncDiagnosticsReadabilityTests.runsInGerman {
-                #expect(spoken == "Synchronisiert vor 5 Minuten")
+                #expect(spoken == "Aktualisiert vor 5 Minuten")
             }
         }
 
@@ -158,14 +158,14 @@
         @Test("Die Zustandssätze sind ganze, ruhige Sätze")
         func attentionSentencesArePlain() {
             guard HKSyncDiagnosticsReadabilityTests.runsInGerman else { return }
-            #expect(SyncActivityCopy.attention(.failed, now: now) == "Die letzte Synchronisierung ist fehlgeschlagen.")
+            #expect(SyncActivityCopy.attention(.failed, now: now) == "Die letzte Aktualisierung hat nicht geklappt.")
             #expect(SyncActivityCopy.attention(.queued(1), now: now) == "1 Eintrag wartet auf Verbindung.")
             #expect(SyncActivityCopy.attention(.queued(3), now: now) == "3 Einträge warten auf Verbindung.")
             #expect(SyncActivityCopy.attention(.failedWrites(1), now: now) == "1 Eintrag konnte nicht übertragen werden.")
             #expect(SyncActivityCopy.attention(.failedWrites(3), now: now) == "3 Einträge konnten nicht übertragen werden.")
             #expect(
                 SyncActivityCopy.attention(.stale(since: now.addingTimeInterval(-2 * 86400)), now: now)
-                    == "Seit mehr als einem Tag wurde nichts synchronisiert."
+                    == "Seit mehr als einem Tag kam nichts Neues an."
             )
         }
 
@@ -193,8 +193,8 @@
             let background = try #require(strings["sync.activity.lastSyncedBackground %@"] as? [String: Any])
             let encodedBackground = try JSONSerialization.data(withJSONObject: background)
             let blob = String(bytes: encodedBackground, encoding: .utf8) ?? ""
-            #expect(blob.contains("Zuletzt synchronisiert %@, im Hintergrund"))
-            #expect(blob.contains("Last synced %@, in the background"))
+            #expect(blob.contains("Zuletzt aktualisiert %@, im Hintergrund"))
+            #expect(blob.contains("Last updated %@, in the background"))
         }
     }
 #endif

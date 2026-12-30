@@ -7,7 +7,7 @@ import Testing
 ///
 /// SwiftUI bodies are opaque to introspection; this suite anchors on
 /// the pure presentation projections the card reads from its inputs —
-/// `MedicationCard.computeNextDose`, category resolver, relative date
+/// `MedicationNextDose.next`, category resolver, relative date
 /// formatter. A change to the card's body cannot regress the contract
 /// without one of these derivations also moving.
 @Suite("MedicationCard — layout contract")
@@ -19,7 +19,7 @@ struct MedicationCardLayoutTests {
     private static let tz = TimeZone.current
 
     /// Minimal medication fixture wrapping a schedule (+ optional server
-    /// `nextDueAt` / `lastTakenAt`) for the `computeNextDose` contract.
+    /// `nextDueAt` / `lastTakenAt`) for the `MedicationNextDose` contract.
     private static func med(
         schedule: MedicationSchedule,
         nextDueAt: Date? = nil,
@@ -53,7 +53,7 @@ struct MedicationCardLayoutTests {
             times: [TimeOfDay(hour: 8, minute: 0)],
             weekdays: [.wed]
         )
-        let next = MedicationCard.computeNextDose(
+        let next = MedicationNextDose.next(
             medication: Self.med(schedule: schedule),
             timeZone: Self.tz,
             now: now
@@ -86,7 +86,7 @@ struct MedicationCardLayoutTests {
                 TimeOfDay(hour: 20, minute: 0) // future today
             ]
         )
-        let next = MedicationCard.computeNextDose(
+        let next = MedicationNextDose.next(
             medication: Self.med(schedule: schedule),
             timeZone: Self.tz,
             now: now
@@ -114,7 +114,7 @@ struct MedicationCardLayoutTests {
         let schedule = MedicationSchedule(
             times: [TimeOfDay(hour: 8, minute: 0), TimeOfDay(hour: 20, minute: 0)]
         )
-        let next = MedicationCard.computeNextDose(
+        let next = MedicationNextDose.next(
             medication: Self.med(schedule: schedule),
             timeZone: Self.tz,
             now: now
@@ -128,7 +128,7 @@ struct MedicationCardLayoutTests {
     @Test("PRN medication (no times) returns nil")
     func prnReturnsNil() {
         let schedule = MedicationSchedule(times: [])
-        let next = MedicationCard.computeNextDose(
+        let next = MedicationNextDose.next(
             medication: Self.med(schedule: schedule),
             timeZone: Self.tz,
             now: Date()
@@ -158,7 +158,7 @@ struct MedicationCardLayoutTests {
             )
         ])
         let next = try #require(
-            MedicationCard.computeNextDose(
+            MedicationNextDose.next(
                 medication: Self.med(schedule: schedule, nextDueAt: serverNextDue),
                 timeZone: Self.tz,
                 now: now
@@ -177,7 +177,7 @@ struct MedicationCardLayoutTests {
         let now = Date()
         let serverNextDue = now.addingTimeInterval(3 * 24 * 60 * 60)
         let next = try #require(
-            MedicationCard.computeNextDose(
+            MedicationNextDose.next(
                 medication: Self.med(schedule: MedicationSchedule(times: []), nextDueAt: serverNextDue),
                 timeZone: Self.tz,
                 now: now
@@ -194,10 +194,11 @@ struct MedicationCardLayoutTests {
         #expect(label == "Blutdrucksenker")
     }
 
-    @Test("Unknown category falls back to a humanised raw form")
-    func unknownCategoryHumanises() {
+    @Test("A category nobody names stays readable and keeps its pill")
+    func unknownCategoryStaysReadable() {
         let label = MedicationCard.localizedCategory("BRAND_NEW_CLASS")
         #expect(label == "Brand New Class")
+        #expect(MedicationCard.categoryPillLabel(category: "BRAND_NEW_CLASS", label: nil) == label)
     }
 
     @Test("OTHER resolves to Sonstiges")

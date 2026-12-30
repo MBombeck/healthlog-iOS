@@ -180,8 +180,8 @@ struct SeizureQuickLogCard: View {
 }
 
 /// The plan once the timer has passed the threshold: why it shows, the
-/// type's own plan text (or that none is saved), the call button and where
-/// the plan is edited. It never says it is safe to wait.
+/// type's own plan text (or that none is saved) and the call button. It
+/// never says it is safe to wait.
 struct SeizureThresholdPanel: View {
     let type: SeizureTypeDTO?
 
@@ -220,14 +220,10 @@ struct SeizureThresholdPanel: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("seizures.quick.callLocal")
             }
-            Text("seizures.plan.webHint")
-                .hlText(.footnote)
-                .fixedSize(horizontal: false, vertical: true)
             HLSourcesLink(topic: .seizures)
         }
-        .padding(HLSpace.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(HLSurface.tertiary, in: .rect(cornerRadius: HLRadius.card))
+        .hlInsetPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("seizures.quick.threshold")
         .onAppear { focused = true }

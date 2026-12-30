@@ -90,6 +90,7 @@ struct LedgerHistorySection: View {
         let shown = visibleRows
         Group {
             HLSectionHeader("History", rank: .area)
+            HLZoneNote()
             if shown.isEmpty {
                 HLCard { HLEmptyNote(Text(emptyLabel)) }
             } else {
@@ -201,7 +202,7 @@ struct LedgerHistoryRow: View {
             let recorded = row.intake?.doseTaken?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let configured = scheduledDose.trimmingCharacters(in: .whitespacesAndNewlines)
             let dose = recorded.isEmpty ? configured : recorded
-            return dose.isEmpty ? nil : dose
+            return dose.isEmpty ? nil : MedicationDoseText.shown(dose)
         default:
             return nil
         }

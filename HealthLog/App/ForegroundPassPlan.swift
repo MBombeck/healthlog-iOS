@@ -209,7 +209,7 @@ enum ForegroundPassPlan {
             let legs = ForegroundPassPlan.shape.compactMap { members -> ForegroundLeg? in
                 let steps = members.compactMap { member -> ForegroundStep? in
                     guard admits(member), let work = adapters[member] else { return nil }
-                    return ForegroundStep(member, work)
+                    return ForegroundPassPlan.step(member, work)
                 }
                 guard !steps.isEmpty else { return nil }
                 return ForegroundLeg(steps, interval: ForegroundPassPlan.interval(for: members))
@@ -353,9 +353,14 @@ enum ForegroundPassPlan {
         /// reminder. Best-effort and fail-open: a failed read leaves the local
         /// mirror in place.
         private var moodReminderReconcile: ForegroundWork {
-            { [container, settings] _ in
+            { [container, settings] session in
                 let enabled = await MainActor.run { settings.profile?.moodReminderEnabled }
-                if enabled == true { await ForegroundPassPlan.hydrateMoodReminderHour(container: container) }
+                if enabled == true {
+                    await ForegroundPassPlan.hydrateMoodReminderHour(container: container, session: session)
+                }
+                // The answer may be late: the reminder of an account that
+                // left meanwhile is not armed again.
+                guard session.ownsAccount else { return }
                 await container.notifications.reconcileMoodReminder(
                     enabled: enabled,
                     hour: MoodReminderPrefStore.hour()
@@ -406,15 +411,10 @@ enum ForegroundPassPlan {
         /// and the truncated-pass half of it is D-09-06-A — Phase 14's, not
         /// this plan's.
         ///
-        /// **#188 (1):** like the medication load, the refresh runs in its own
-        /// task, so the deadline stops the wait, not the refresh; the store's
-        /// session lease still fences an account switch.
+        /// The store's session lease fences an account switch.
         private var dashboardSummary: ForegroundWork {
             { [container] session in
-                await session.publish {
-                    let refresh = _Concurrency.Task { @MainActor in await container.dashboardStore.refresh() }
-                    await OwnedReloadWait.untilDoneOrCancelled(refresh)
-                }
+                await session.publish { await container.dashboardStore.refresh() }
             }
         }
 
@@ -426,16 +426,13 @@ enum ForegroundPassPlan {
         ///
         /// M2 (bughunt 6): the daily hero and the daily briefing are re-read here
         /// too, throttled inside their stores (day change in the profile zone,
-        /// or an aged read). They run in their own task, so the deadline stops
-        /// the wait, not the read.
+        /// or an aged read), beside the warm rather than behind it.
         private var insightsWarm: ForegroundWork {
             { [container] _ in
-                let daily = _Concurrency.Task { @MainActor in
-                    await container.serverStatsStores.dailyDigest.refreshIfStale()
-                    await container.dailyBriefingStore.refreshIfStale()
-                }
-                await container.insightsPrefetch.warmAndAwait()
-                await OwnedReloadWait.untilDoneOrCancelled(daily)
+                async let warm: Void = container.insightsPrefetch.warmAndAwait()
+                await container.serverStatsStores.dailyDigest.refreshIfStale()
+                await container.dailyBriefingStore.refreshIfStale()
+                await warm
             }
         }
 
@@ -468,11 +465,11 @@ enum ForegroundPassPlan {
     /// the server-canonical `GET /api/auth/me/notification-prefs` hour. Only
     /// writes when the server actually surfaced a value; a drifted/older server
     /// (`nil`) leaves the existing mirror untouched.
-    private static func hydrateMoodReminderHour(container: AppContainer) async {
+    private static func hydrateMoodReminderHour(container: AppContainer, session: ForegroundSession) async {
         let repo = NotificationsRepository(api: container.api)
         do {
             let prefs = try await repo.authNotificationPrefs()
-            if let hour = prefs.moodReminderHour {
+            if let hour = prefs.moodReminderHour, session.ownsAccount {
                 MoodReminderPrefStore.setHour(hour)
             }
         } catch {

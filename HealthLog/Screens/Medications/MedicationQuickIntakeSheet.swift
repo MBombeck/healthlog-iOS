@@ -80,7 +80,8 @@ struct MedicationQuickIntakeSheet: View {
     private var options: MedicationQuickIntakeOptions {
         MedicationQuickIntakeOptions.resolve(
             medications: store.medications,
-            intakes: store.derivedTodayIntakes,
+            // Last evening's dose too while it can be taken.
+            intakes: store.openDosesOverMidnight() + store.derivedTodayIntakes,
             now: .now,
             // The account's zone, the one the card's "Jetzt fällig" reads.
             timeZone: store.profileTimeZone
@@ -304,7 +305,7 @@ struct MedicationQuickIntakeSheet: View {
         } label: {
             HLRow(
                 title: Text(verbatim: option.medication.name),
-                detail: HLRowDetail.text([option.medication.dose, option.scheduledTimeString])
+                detail: HLRowDetail.text([option.medication.shownDose, option.scheduledTimeString])
             ) {
                 HLSettingsIconChip(symbol: "pills.fill", tint: HLText.secondary)
             }
@@ -323,7 +324,7 @@ struct MedicationQuickIntakeSheet: View {
                 ForEach(later) { option in
                     HLRow(
                         title: Text(verbatim: option.medication.name),
-                        detail: HLRowDetail.text([option.medication.dose]),
+                        detail: HLRowDetail.text([option.medication.shownDose]),
                         value: Text(verbatim: option.scheduledTimeString)
                     )
                     .accessibilityIdentifier("meds.quick.later.row.\(option.medication.id)")
@@ -360,7 +361,7 @@ struct MedicationQuickIntakeSheet: View {
         } label: {
             HLRowLayout(
                 title: Text(verbatim: medication.name),
-                subtitle: HLRowDetail.text([medication.dose])
+                subtitle: HLRowDetail.text([medication.shownDose])
             ) {
                 if recordingAsNeededID == medication.id {
                     HLInlineProgress()
@@ -522,7 +523,7 @@ struct MedicationQuickIntakeConfirm: View {
                     VStack(alignment: .leading, spacing: HLSpace.xxs) {
                         Text(option.medication.name)
                             .hlText(.objectName)
-                        Text(option.medication.dose)
+                        Text(option.medication.shownDose)
                             .hlText(.factLabel)
                     }
                     Spacer(minLength: 0)

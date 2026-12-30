@@ -16,6 +16,19 @@ extension QASweepScreenshotsTest {
             guard openArea("visits") else { return }
             settle(2)
             shot("44-visits-list-\(look)")
+            // The form of a new visit and the address book under the list.
+            if tap(app.buttons["visits.toolbar.add"].firstMatch, "add a visit") {
+                settle(2)
+                shot("44-visits-form-\(look)")
+                app.buttons["hl.sheet.close"].firstMatch.tap()
+                settle(1.5)
+            }
+            if tap(app.descendants(matching: .any)["visits.practitioners"].firstMatch, "address book") {
+                settle(2)
+                shot("44-visits-practitioners-\(look)")
+                app.navigationBars.buttons.firstMatch.tap()
+                settle(1.5)
+            }
             for (name, titles) in practices {
                 guard let title = titles[language] ?? titles[.en] else { continue }
                 let row = app.descendants(matching: .any)

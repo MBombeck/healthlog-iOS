@@ -75,7 +75,7 @@ final class MedicationCompositionEditorModel {
         let rows = lines.map { line in
             Row(
                 nutrient: line.nutrient,
-                amountText: Self.amountText(line.enteredAmount ?? line.amountPerUnit, locale: locale),
+                amountText: RecordedNumber.entryText(line.enteredAmount ?? line.amountPerUnit, locale: locale),
                 unit: line.enteredUnit ?? line.unit
             )
         }
@@ -288,7 +288,7 @@ final class MedicationCompositionEditorModel {
             let offered = entry.offeredUnits.contains(line.unit)
             next.append(Row(
                 nutrient: line.nutrient,
-                amountText: Self.amountText(line.amount, locale: locale),
+                amountText: RecordedNumber.entryText(line.amount, locale: locale),
                 unit: offered ? line.unit : entry.unit,
                 needsCheck: line.isLowConfidence || !offered
             ))
@@ -316,17 +316,6 @@ final class MedicationCompositionEditorModel {
         guard normalized.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }),
               normalized.filter({ $0 == "." }).count <= 1 else { return nil }
         return Double(normalized)
-    }
-
-    /// An amount as the field shows it: up to three decimals, no grouping.
-    nonisolated static func amountText(_ amount: Double, locale: Locale) -> String {
-        let f = NumberFormatter()
-        f.locale = locale
-        f.numberStyle = .decimal
-        f.usesGroupingSeparator = false
-        f.minimumFractionDigits = 0
-        f.maximumFractionDigits = 3
-        return f.string(from: NSNumber(value: amount)) ?? "\(amount)"
     }
 }
 

@@ -74,7 +74,7 @@ public actor GLP1LocalStore {
         medicationID: String,
         sinceDays: Int
     ) throws -> [SideEffectEntrySnapshot] {
-        let cutoff = Calendar.current.date(
+        let cutoff = Calendar.person.date(
             byAdding: .day,
             value: -max(0, sinceDays),
             to: .now
@@ -344,67 +344,6 @@ public struct TitrationStepEntrySnapshot: Sendable, Hashable, Identifiable {
         self.medicationID = medicationID
         self.effectiveFrom = effectiveFrom
         self.doseMg = doseMg
-        self.note = note
-        self.createdAt = createdAt
-        self.serverID = serverID
-    }
-}
-
-public struct SideEffectEntrySnapshot: Sendable, Hashable, Identifiable {
-    public let id: String
-    public let medicationID: String
-    public let loggedAt: Date
-    public let kindRaw: String
-    public let severity: Int
-    public let note: String?
-    public let createdAt: Date
-    /// Server log id once this row has been mirrored to
-    /// `…/side-effects`; `nil` for not-yet-synced
-    /// rows and for server-origin rows hydrated by reconcile (where it equals
-    /// `id`).
-    public let serverID: String?
-
-    /// Convenience accessor — falls back to `nil` if the persisted raw
-    /// string is unknown (forward-compat: a future kind written by a
-    /// newer build then read by an older build degrades gracefully).
-    public var kind: SideEffectKind? {
-        SideEffectKind(storedRaw: kindRaw)
-    }
-
-    /// M10 — the severity on the server's 1 to 5 scale, whichever scale the
-    /// row was stored in.
-    public var likertSeverity: Int {
-        SideEffectKind.isLegacyRaw(kindRaw)
-            ? SideEffectSeverityBridge.toServer(severity)
-            : max(1, min(5, severity))
-    }
-
-    init(from model: SideEffectEntry) {
-        id = model.id
-        medicationID = model.medicationID
-        loggedAt = model.loggedAt
-        kindRaw = model.kindRaw
-        severity = model.severity
-        note = model.note
-        createdAt = model.createdAt
-        serverID = model.serverID
-    }
-
-    public init(
-        id: String,
-        medicationID: String,
-        loggedAt: Date,
-        kindRaw: String,
-        severity: Int,
-        note: String?,
-        createdAt: Date,
-        serverID: String? = nil
-    ) {
-        self.id = id
-        self.medicationID = medicationID
-        self.loggedAt = loggedAt
-        self.kindRaw = kindRaw
-        self.severity = severity
         self.note = note
         self.createdAt = createdAt
         self.serverID = serverID

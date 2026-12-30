@@ -199,7 +199,7 @@ enum MeasurementChronoModel {
     static func entries(
         _ measurements: [Measurement],
         filter selection: ChronoFilter,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> [ChronoEntry] {
         let sorted = rows(measurements, filter: selection)
         var result: [ChronoEntry] = []

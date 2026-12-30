@@ -46,7 +46,7 @@ enum RateLimitDelay {
     }
 
     private static func isoDate(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw)
+        WireDate.instant(raw)
     }
 
     private static func metaDelay(in body: Data?, now: Date) -> TimeInterval? {

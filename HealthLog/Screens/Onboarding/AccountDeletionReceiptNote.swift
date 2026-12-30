@@ -30,6 +30,7 @@ struct AccountDeletionReceiptNote: View {
                 }
             }
             .padding(.horizontal, HLLayout.pageMargin)
+            .hlOnboardingColumn()
         }
     }
 }

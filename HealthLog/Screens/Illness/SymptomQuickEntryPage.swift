@@ -12,6 +12,9 @@ import SwiftUI
 struct SymptomQuickEntryPage: View {
     @Environment(\.appContainer) private var container
     @State private var state: SymptomQuickEntryState = .loading
+    @State private var showAddSymptom = false
+    /// The symptom added from the empty page, picked when the form opens.
+    @State private var created: String?
 
     var body: some View {
         Group {
@@ -21,6 +24,7 @@ struct SymptomQuickEntryPage: View {
                     episode: nil,
                     episodes: episodes,
                     repository: container.map { SymptomEventsRepository(api: $0.api, outbox: $0.outbox) },
+                    picked: created,
                     onDone: {}
                 )
             } else {
@@ -30,6 +34,27 @@ struct SymptomQuickEntryPage: View {
             }
         }
         .task { await load() }
+        .sheet(isPresented: $showAddSymptom, onDismiss: showCreated) {
+            SymptomDefinitionSheet(target: .create) { label, icon in await addSymptom(label: label, icon: icon) }
+        }
+    }
+
+    /// The first symptom, added right here; the sentence of a refusal.
+    private func addSymptom(label: String, icon: String) async -> String? {
+        guard let container else { return nil }
+        do {
+            let body = SymptomDefinitionCreate(label: label, icon: icon)
+            created = try await SymptomEventsRepository(api: container.api).createDefinition(body).id
+            return nil
+        } catch {
+            return SymptomDefinitionsStore.sentence(for: error)
+        }
+    }
+
+    /// Once the sheet is gone the form opens with the new symptom picked.
+    private func showCreated() {
+        guard created != nil else { return }
+        Task { await load() }
     }
 
     @ViewBuilder
@@ -42,8 +67,21 @@ struct SymptomQuickEntryPage: View {
                 HLInlineProgress()
                     .frame(maxWidth: .infinity)
             } empty: {
-                HLEmptyState(icon: "heart.text.square", title: "symptoms.quick.none.title", message: "symptoms.quick.none.message")
-                    .accessibilityIdentifier("symptoms.quick.none")
+                HLEmptyState(
+                    icon: "heart.text.square",
+                    title: "symptoms.quick.none.title",
+                    message: "symptoms.quick.none.message"
+                ) {
+                    if container?.canManageSymptoms == true {
+                        HLButton("symptoms.manage.new", systemImage: "plus", variant: .secondary) {
+                            // Needs a real server: in the demo, a short notice.
+                            guard !DemoNotice.intercept() else { return }
+                            showAddSymptom = true
+                        }
+                        .accessibilityIdentifier("symptoms.quick.none.add")
+                    }
+                }
+                .accessibilityIdentifier("symptoms.quick.none")
             } content: {
                 EmptyView()
             }
@@ -72,7 +110,7 @@ struct SymptomQuickEntryPage: View {
 enum SymptomQuickEntryState: Equatable {
     case loading
     case ready(definitions: [SymptomDefinition], episodes: [IllnessEpisodeDTO])
-    /// No active symptom to log: they are defined on the web.
+    /// No active symptom to log: the first one is added from the page.
     case noSymptoms
     case disabled(String?)
     case failed

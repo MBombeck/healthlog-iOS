@@ -36,7 +36,7 @@ struct LabConversion: Equatable {
     /// "converted from 5.4 mmol/L", only for a reading the server converted.
     var convertedLine: String? {
         guard converted == true, let sourceValue else { return nil }
-        let value = HLValueFormat.number(sourceValue, fractionDigits: 0 ... 4)
+        let value = RecordedNumber.text(sourceValue)
         let printed = LabUnit.appending(sourceUnit, to: value)
         return String(localized: "labs.conversion.from \(printed)")
     }

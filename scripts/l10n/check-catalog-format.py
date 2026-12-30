@@ -23,6 +23,16 @@ and the Siri phrase catalog `AppShortcuts.xcstrings`):
     must equal the source, and no variant may use an argument the source lacks.
   * Plural categories follow CLDR for the language (de/en/nl: one, other);
     `zero` is allowed as an explicit extra, any other extra or gap fails.
+  * A number and its noun. In a language with more than one/other (Russian)
+    every value that puts a whole number before a word needs a plural set:
+    "2 дня", "5 дней". Splitting off "one" in Swift is enough for German and
+    English only. Words that never change behind a number (`из`, `мин`) and
+    keys whose number is fixed are named in plural-exemptions.json.
+  * `one` of such a language is 1, 21, 31 ..., so it says the number whenever
+    the other forms do; "Delete this measurement?" for 21 is wrong.
+  * A key with a plural set there has one in the one/other languages too, or
+    an entry in plural-exemptions.json that says why the single form is right.
+    Entries nothing needs any more fail.
   * No empty value anywhere.
   * App Shortcut phrases (`AppShortcuts.xcstrings`, keys with `${name}`
     tokens): every value carries exactly the tokens of its key, so Siri can
@@ -62,6 +72,8 @@ import l10n_common as common  # noqa: E402
 # checked against a guess.
 CLDR_PLURALS = common.CLDR_PLURALS
 ALWAYS_ALLOWED_PLURAL = common.ALWAYS_ALLOWED_PLURAL
+
+PLURAL_EXEMPTIONS_JSON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plural-exemptions.json")
 
 # `%%` and `%#@name@` first, then a printf conversion. The space flag is left
 # out on purpose: "66 % today" is prose, not `% t` + `o`.
@@ -192,6 +204,76 @@ def plural_problems(lang: str, block: dict) -> list[str]:
     return problems
 
 
+# A whole number, then a word. The hyphen of `5-го` is no gap on purpose.
+COUNTED = re.compile(r"%(?:\d+\$)?(?:hh|h|ll|l|q|z|t|j)?[dDiuU][ \u00a0\u202f]+([^\W\d_]+)")
+SHOWS_NUMBER = re.compile(r"%arg\b|%(?:\d+\$)?(?:hh|h|ll|l|q|z|t|j)?[dDiuU]")
+
+
+class PluralExemptions:
+    """plural-exemptions.json, and which of its entries something still needs."""
+
+    def __init__(self, path: str):
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+        self.unchanging = {lang: set(words) for lang, words in data.get("unchangingWords", {}).items()}
+        self.fixed = data.get("fixedNumber", {})
+        self.single_form = data.get("singleForm", {})
+        self.used: set[tuple[str, str]] = set()
+
+    def is_unchanging(self, lang: str, word: str) -> bool:
+        if word.lower() not in self.unchanging.get(lang, ()):
+            return False
+        self.used.add((f"unchangingWords.{lang}", word.lower()))
+        return True
+
+    def is_fixed(self, key: str) -> bool:
+        if key not in self.fixed:
+            return False
+        self.used.add(("fixedNumber", key))
+        return True
+
+    def allows_single_form(self, key: str, lang: str) -> bool:
+        if lang not in (self.single_form.get(key) or {}).get("languages", ()):
+            return False
+        self.used.add((f"singleForm.{key}", lang))
+        return True
+
+    def unused(self) -> list[str]:
+        entries = {(f"unchangingWords.{lang}", word) for lang, words in self.unchanging.items() for word in words}
+        entries |= {("fixedNumber", key) for key in self.fixed}
+        entries |= {(f"singleForm.{key}", lang) for key, entry in self.single_form.items() for lang in entry["languages"]}
+        return [f"{section}: {name}" for section, name in sorted(entries - self.used)]
+
+
+def counts_in_words(lang: str) -> bool:
+    """Whether a noun takes more forms behind a number than one/other."""
+    return "few" in CLDR_PLURALS.get(lang, ())
+
+
+def has_plural(block: dict) -> bool:
+    nodes = [block, *(block.get("substitutions") or {}).values()]
+    return any(True for node in nodes for _ in plural_sets(node, ""))
+
+
+def counted_noun_problems(key: str, lang: str, block: dict, exemptions: PluralExemptions) -> list[str]:
+    """Numbers before a word outside every plural variant, and a `one` that hides its number."""
+    problems = []
+    for path, unit in leaves(block, ""):
+        if "/plural." in path:
+            continue
+        for word in COUNTED.findall(unit.get("value") or ""):
+            if exemptions.is_unchanging(lang, word) or exemptions.is_fixed(key):
+                continue
+            problems.append(f"{path or '/'}: a number before \u201c{word}\u201d without a plural set")
+    for node in [block, *(block.get("substitutions") or {}).values()]:
+        cases = (node.get("variations") or {}).get("plural") or {}
+        shows = {case: bool(SHOWS_NUMBER.search((child.get("stringUnit") or {}).get("value") or ""))
+                 for case, child in cases.items()}
+        if shows.get("many") and not shows.get("one", True):
+            problems.append("plural `one` hides its number, but it also stands for 21, 31 ...")
+    return problems
+
+
 class Report:
     def __init__(self):
         self.errors: list[str] = []
@@ -224,7 +306,8 @@ def check_languages(langs: common.Languages, project_yml: str, report: Report):
 
 
 def check_catalog(name: str, catalog: dict, langs: common.Languages, medical, report: Report,
-                  exemptions: list[str] = (), exempt_gaps: set[str] | None = None):
+                  exemptions: list[str] = (), exempt_gaps: set[str] | None = None,
+                  plural_exemptions: PluralExemptions | None = None):
     if catalog.get("sourceLanguage") != langs.source:
         report.error(f"{name}: sourceLanguage {catalog.get('sourceLanguage')!r}, languages.json says {langs.source!r}")
     for key, entry in catalog.get("strings", {}).items():
@@ -235,6 +318,8 @@ def check_catalog(name: str, catalog: dict, langs: common.Languages, medical, re
         for lang in localizations:
             if lang not in langs.status:
                 report.error(f"{name}: {key!r} has `{lang}`, which languages.json does not list")
+        if plural_exemptions is not None:
+            check_counted_nouns(name, key, localizations, langs, plural_exemptions, report)
         source_block = localizations.get(langs.source)
         source_sig = language_signature(source_block)[0] if source_block else None
         for lang in langs.all:
@@ -283,6 +368,30 @@ def check_catalog(name: str, catalog: dict, langs: common.Languages, medical, re
                     report.error(f"{name}: {key!r} `{lang}` {path}: arguments {stray} not in the source")
 
 
+def check_counted_nouns(name: str, key: str, localizations: dict, langs: common.Languages,
+                        exemptions: PluralExemptions, report: Report):
+    source_block = localizations.get(langs.source)
+    counted = False
+    for lang in langs.all:
+        block = localizations.get(lang)
+        # An English placeholder is not that language yet.
+        if not counts_in_words(lang) or not common.has_text(block) or common.is_placeholder(block, source_block, lang):
+            continue
+        counted = counted or has_plural(block)
+        for problem in counted_noun_problems(key, lang, block, exemptions):
+            report.error(f"{name}: {key!r} `{lang}` {problem}")
+    if not counted:
+        return
+    for lang in langs.all:
+        block = localizations.get(lang)
+        if "one" not in CLDR_PLURALS.get(lang, ()) or counts_in_words(lang) or not common.has_text(block):
+            continue
+        if common.is_placeholder(block, source_block, lang) or has_plural(block):
+            continue
+        if not exemptions.allows_single_form(key, lang):
+            report.error(f"{name}: {key!r} `{lang}` has no plural set, though the number takes one elsewhere")
+
+
 PHRASE_TOKEN = re.compile(r"\$\{(\w+)\}")
 
 
@@ -312,12 +421,13 @@ def check_medical_list(medical, catalogs: list[dict], report: Report):
 
 
 def run(root: str, languages_path: str, medical_path: str, catalogs: list[str], release: bool,
-        exemptions_path: str | None = None) -> tuple[int, Report]:
+        exemptions_path: str | None = None, plural_path: str | None = None) -> tuple[int, Report]:
     report = Report()
     langs = common.load_languages(languages_path)
     medical = common.load_medical_keys(medical_path)
     exemptions = common.load_placeholder_exemptions(exemptions_path or common.PLACEHOLDER_EXEMPTIONS_JSON)
     exempt_gaps: set[str] = set()
+    plural_exemptions = PluralExemptions(plural_path or PLURAL_EXEMPTIONS_JSON)
     check_languages(langs, os.path.join(root, "project.yml"), report)
     loaded = {}
     for relative in catalogs:
@@ -327,7 +437,9 @@ def run(root: str, languages_path: str, medical_path: str, catalogs: list[str], 
             continue
         catalog, _ = common.read_catalog(path)
         loaded[relative] = catalog
-        check_catalog(relative, catalog, langs, medical, report, exemptions, exempt_gaps)
+        check_catalog(relative, catalog, langs, medical, report, exemptions, exempt_gaps, plural_exemptions)
+    for entry in plural_exemptions.unused():
+        report.error(f"plural-exemptions.json: {entry} is needed by no value any more, delete the entry")
     for prefix in exemptions:
         if not any(key.startswith(prefix) for key in exempt_gaps):
             report.error(f"placeholder-exemptions.json: {prefix!r} has no open gap any more, delete the entry")
@@ -399,8 +511,8 @@ def self_test() -> int:
     cases = []
 
     def case(name, expect_fail, mutate=None, languages=None, project_text=None, medical=None, release=False,
-             exemptions=(), second=None):
-        cases.append((name, expect_fail, mutate, languages, project_text, medical, release, exemptions, second))
+             exemptions=(), second=None, plurals=None):
+        cases.append((name, expect_fail, mutate, languages, project_text, medical, release, exemptions, second, plurals))
 
     loc = lambda c, key: c["strings"][key]["localizations"]  # noqa: E731
 
@@ -474,8 +586,48 @@ def self_test() -> int:
     case("a pending language without its value in a second catalog fails", True, with_placeholders,
          languages=pending_nl, second=report_table)
 
+    pending_ru = {"de": "required", "en": "required", "ru": "pending"}
+
+    def in_russian(value, english="%lld days", german="%lld Tage"):
+        def mutate(c):
+            for entry in c["strings"].values():
+                entry["localizations"]["ru"] = common.placeholder_from(entry["localizations"]["en"], "ru")
+            block = lambda v: v if isinstance(v, dict) else _unit(v)  # noqa: E731
+            c["strings"]["days"] = {"localizations": {
+                "en": block(english), "de": block(german), "ru": block(value)}}
+        return mutate
+
+    ru_days = _plural({"one": "%lld день", "few": "%lld дня", "many": "%lld дней", "other": "%lld дня"})
+    en_days, de_days = (_plural({"one": f"%lld {one}", "other": f"%lld {other}"})
+                        for one, other in (("day", "days"), ("Tag", "Tage")))
+    case("a Russian number before a noun without a plural set fails", True, in_russian("%lld дней"), languages=pending_ru)
+    case("the English placeholder of a Russian gap is not checked as Russian", False,
+         lambda c: in_russian("x")(c) or loc(c, "days").update(ru=common.placeholder_from(loc(c, "days")["en"], "ru")),
+         languages=pending_ru)
+    case("a Russian plural set beside sets in the other languages passes", False,
+         in_russian(ru_days, en_days, de_days), languages=pending_ru)
+    case("a Russian plural set beside a single form fails", True, in_russian(ru_days, en_days), languages=pending_ru)
+    case("an explained single form passes", False, in_russian(ru_days, en_days), languages=pending_ru,
+         plurals={"singleForm": {"days": {"languages": ["de"], "reason": "never 1"}}})
+    case("a single-form entry for a language that has its set fails", True, in_russian(ru_days, en_days, de_days),
+         languages=pending_ru, plurals={"singleForm": {"days": {"languages": ["de"], "reason": "never 1"}}})
+    case("a word that never changes passes", False, in_russian("%lld мин"), languages=pending_ru,
+         plurals={"unchangingWords": {"ru": ["мин"]}})
+    case("a fixed number passes", False, in_russian("не более %lld дней"), languages=pending_ru,
+         plurals={"fixedNumber": {"days": "always 30"}})
+    case("an exemption nothing needs fails", True, plurals={"fixedNumber": {"days": "always 30"}})
+    case("a Russian `one` that hides its number fails", True,
+         in_russian(_plural({"one": "этот день", "few": "%lld дня", "many": "%lld дней", "other": "%lld дня"}),
+                    en_days, de_days), languages=pending_ru)
+    case("a second number beside a substitution fails too", True, lambda c: in_russian({
+        "stringUnit": {"state": "translated", "value": "%#@days@ и %2$lld ночей"},
+        "substitutions": {"days": {"argNum": 1, "formatSpecifier": "lld", **_plural(
+            {"one": "%arg день", "few": "%arg дня", "many": "%arg дней", "other": "%arg дня"})}},
+    }, "%1$lld days and %2$lld nights", "%1$lld Tage und %2$lld Nächte")(c), languages=pending_ru,
+         plurals={"singleForm": {"days": {"languages": ["en", "de"], "reason": "never 1"}}})
+
     failures = 0
-    for name, expect_fail, mutate, languages, project_text, medical, release, exemptions, second in cases:
+    for name, expect_fail, mutate, languages, project_text, medical, release, exemptions, second, plurals in cases:
         with tempfile.TemporaryDirectory() as tmp:
             catalog = copy.deepcopy(base_catalog)
             if mutate:
@@ -490,13 +642,16 @@ def self_test() -> int:
                 json.dump(medical or {"prefixes": ["mentalHealth."], "keys": []}, handle)
             with open(os.path.join(tmp, "exemptions.json"), "w", encoding="utf-8") as handle:
                 json.dump({"prefixes": list(exemptions)}, handle)
+            with open(os.path.join(tmp, "plurals.json"), "w", encoding="utf-8") as handle:
+                json.dump(plurals or {}, handle)
             names = ["Localizable.xcstrings"]
             if second is not None:
                 with open(os.path.join(tmp, "DoctorReport.xcstrings"), "w", encoding="utf-8") as handle:
                     handle.write(common.dumps_catalog(second))
                 names.append("DoctorReport.xcstrings")
             code, report = run(tmp, os.path.join(tmp, "languages.json"), os.path.join(tmp, "medical.json"),
-                               names, release, os.path.join(tmp, "exemptions.json"))
+                               names, release, os.path.join(tmp, "exemptions.json"),
+                               os.path.join(tmp, "plurals.json"))
             ok = (code != 0) == expect_fail
             if name.startswith("English placeholders in a pending") and ok:
                 ok = report.placeholders.get("nl") == 7

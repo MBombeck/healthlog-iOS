@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import Synchronization
 
 // The actor intentionally keeps the enqueue chokepoint and its persistent
 // operation contract together; kind/payload expansions live in extensions.
@@ -69,7 +70,7 @@ public actor OutboxQueue {
     public struct Operation: Sendable, Identifiable, Codable {
         public let id: UUID
         public let kind: Kind
-        public let payload: Data
+        public internal(set) var payload: Data
         public let idempotencyKey: String
         public let createdAt: Date
         public var attempts: Int
@@ -174,6 +175,14 @@ public actor OutboxQueue {
             /// applied only to the optimistic Domain row, not the wire.
             public let glucoseContext: GlucoseContext?
 
+            /// The same edit, naming the diastolic row it learned of since.
+            func withDiastolicId(_ diastolicId: String) -> UpdateMeasurement {
+                UpdateMeasurement(
+                    id: id, patch: patch, kind: kind,
+                    diastolicId: self.diastolicId ?? diastolicId, diastolicValue: diastolicValue, glucoseContext: glucoseContext
+                )
+            }
+
             public init(
                 id: String,
                 patch: MeasurementPatch,
@@ -248,7 +257,9 @@ public actor OutboxQueue {
             }
         }
 
-        /// `deleteMedication` payload: server route `DELETE /api/medications/[id]`.
+        /// `deleteMedication` payload. Queued by builds up to 1.7.3 to archive a
+        /// medication; replayed as an archiving
+        /// (``MedicationsRepository/replayArchive(id:idempotencyKey:)``).
         public struct DeleteMedication: Codable, Sendable {
             public let id: String
             public init(id: String) {
@@ -262,10 +273,27 @@ public actor OutboxQueue {
             public let medicationId: String
             public let eventId: String
             public let patch: MedicationsRepository.IntakePatch
-            public init(medicationId: String, eventId: String, patch: MedicationsRepository.IntakePatch) {
+            /// See ``MedicationsRepository/IntakeUpdate/replacesTake``.
+            public var replacesTake: Bool?
+            /// #388 — the dose the entry stood on before the edit. A
+            /// corrected time or a released pin can move the take away from it.
+            public var slotAt: Date?
+            /// See ``MedicationsRepository/IntakeUpdate/seen``.
+            public var seen: SeenIntake?
+            public init(
+                medicationId: String,
+                eventId: String,
+                patch: MedicationsRepository.IntakePatch,
+                replacesTake: Bool? = nil,
+                slotAt: Date? = nil,
+                seen: SeenIntake? = nil
+            ) {
+                self.seen = seen
+                self.slotAt = slotAt
                 self.medicationId = medicationId
                 self.eventId = eventId
                 self.patch = patch
+                self.replacesTake = replacesTake
             }
         }
 
@@ -278,16 +306,26 @@ public actor OutboxQueue {
             /// 1.7, which decode with both `nil`.
             public let expectedSyncVersion: Int?
             public let expectedIdempotencyKey: String?
+            /// The entry as the person saw it, for a delete from the history
+            /// that knew no version.
+            public let seen: SeenIntake?
+            /// The dose the entry stood on, so a take tapped after the undo
+            /// waits for it. Kept in the outbox only.
+            public let slotAt: Date?
             public init(
                 medicationId: String,
                 eventId: String,
                 expectedSyncVersion: Int? = nil,
-                expectedIdempotencyKey: String? = nil
+                expectedIdempotencyKey: String? = nil,
+                seen: SeenIntake? = nil,
+                slotAt: Date? = nil
             ) {
                 self.medicationId = medicationId
                 self.eventId = eventId
                 self.expectedSyncVersion = expectedSyncVersion
                 self.expectedIdempotencyKey = expectedIdempotencyKey
+                self.seen = seen
+                self.slotAt = slotAt
             }
 
             public var expected: IntakeUndoPrecondition? {
@@ -306,8 +344,13 @@ public actor OutboxQueue {
         /// dispatches based on the one that succeeds.
         public struct ReminderIntake: Codable, Sendable {
             public let entry: MedicationsRepository.BulkIntakeEntry
-            public init(entry: MedicationsRepository.BulkIntakeEntry) {
+            /// The `Idempotency-Key` header of the next send, once it differs
+            /// from the row's key (which stays the key in the entry). `nil` in
+            /// every row an older build queued.
+            public let headerKey: String?
+            public init(entry: MedicationsRepository.BulkIntakeEntry, headerKey: String? = nil) {
                 self.entry = entry
+                self.headerKey = headerKey
             }
         }
 
@@ -320,9 +363,14 @@ public actor OutboxQueue {
         public struct LogMedicationIntake: Codable, Sendable {
             public let medicationId: String
             public let body: MedicationsRepository.MedicationIdIntakeBody
-            public init(medicationId: String, body: MedicationsRepository.MedicationIdIntakeBody) {
+            /// The dose the plan on this phone gives a take that names none.
+            /// It stands as done while the write waits and is never sent: the
+            /// server decides.
+            public var plannedSlot: Date?
+            public init(medicationId: String, body: MedicationsRepository.MedicationIdIntakeBody, plannedSlot: Date? = nil) {
                 self.medicationId = medicationId
                 self.body = body
+                self.plannedSlot = plannedSlot
             }
         }
 
@@ -758,11 +806,21 @@ public actor OutboxQueue {
     /// waiting count leaves them out. Empty after a restart by construction,
     /// which is exactly when such a row becomes the replay's to send.
     var liveSendIDs: Set<UUID> = []
+    /// The same sends by the record they change (`OutboxQueue+WriteOrder.swift`).
+    var liveTargets = LiveTargets()
+    nonisolated let replayTrigger = Mutex<(@Sendable () -> Void)?>(nil)
 
     /// Rows the replay is sending right now, and the server ids `local-` rows
     /// landed under in this process (`OutboxQueue+PendingEntity.swift`).
     var replaySendIDs: Set<UUID> = []
-    var landedEntityIDs: [String: String] = [:]
+    var landedEntityIDs: [String: LandedEntity] = [:]
+
+    /// What a provisional row became on the server: its id, and for a blood
+    /// pressure the id of its second row.
+    struct LandedEntity: Sendable, Equatable {
+        let id: String
+        var peerID: String?
+    }
 
     /// Counts `broadcast()` calls, so a write that came and went without an
     /// announcement can tell whether an observer saw it in between.
@@ -1059,15 +1117,16 @@ public actor OutboxQueue {
 
     /// Remap an optimistic entity id to the server id on every
     /// sibling row once the create lands. Returns the number of rows rewritten.
+    /// `peerID`: the diastolic row of a blood pressure.
     @discardableResult
-    public func applyEntityRemap(from optimisticId: String, to serverId: String) async throws -> Int {
+    public func applyEntityRemap(from optimisticId: String, to serverId: String, peerID: String? = nil) async throws -> Int {
         if injectedFaults.contains(.entityRemap) {
             throw HLError.unknown("injected outbox remap fault")
         }
         // A dependent queued later in this process is retargeted from here.
-        landedEntityIDs[optimisticId] = serverId
+        landedEntityIDs[optimisticId] = LandedEntity(id: serverId, peerID: peerID)
         let n = try await mutateStore(named: "outbox.applyEntityRemap") {
-            try await $0.applyEntityRemap(from: optimisticId, to: serverId)
+            try await $0.applyEntityRemap(from: optimisticId, to: serverId, peerID: peerID)
         }
         if n > 0 { await broadcast() }
         return n
@@ -1181,7 +1240,7 @@ public actor OutboxQueue {
     }
 }
 
-private extension OutboxQueue.Operation {
+extension OutboxQueue.Operation {
     init(from snap: OutboxOperationSnapshot) {
         // `kindRaw` came from `Kind.rawValue` at enqueue time. Forward-compat:
         // a Kind we don't recognize means a future build wrote it. Phase 07

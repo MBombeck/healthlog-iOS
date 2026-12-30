@@ -27,8 +27,7 @@ struct ChartDetailGlucoseUnitTests {
         return try ChartDetailStore(
             kind: kind,
             measurementsRepo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-            insightsRepo: MetricInsightsRepository(api: api),
-            resolveLocale: { "de" }
+            insightsRepo: MetricInsightsRepository(api: api)
         )
     }
 

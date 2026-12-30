@@ -68,7 +68,6 @@ struct AnredeDuGuardTests {
         "insights.metric.walkingSpeed.description",
         "insights.subPage.explainer.walkingDistanceBody",
         "insights.subPage.explainer.walkingSpeedBody",
-        "nightscout.formIntro",
         "settings.applehealth_import.privacy_upload"
     ]
 

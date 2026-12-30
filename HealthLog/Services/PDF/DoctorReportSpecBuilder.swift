@@ -110,7 +110,7 @@ public enum DoctorReportSpecBuilder {
         generatedAt: Date = .now,
         selection: DoctorReportSectionSelection = .all,
         locale: ReportLocale = .de,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> DoctorReportSpec {
         let cover = makeCover(
             snapshot: snapshot, periodStart: periodStart, periodEnd: periodEnd,
@@ -181,7 +181,7 @@ public enum DoctorReportSpecBuilder {
     static func makeVitalsSummary(
         measurements: [Measurement],
         pulseDays: [DailyPulseValue]? = nil,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> DoctorReportSpec.VitalsSummary? {
         let grouped: [MetricKind: [Measurement]] = Dictionary(grouping: measurements, by: \.kind)
         guard !grouped.isEmpty else { return nil }
@@ -290,6 +290,8 @@ public enum DoctorReportSpecBuilder {
         return DoctorReportSpec.MedicationsBlock.Row(
             id: med.id,
             name: med.name,
+            // The FHIR file takes it as stored, the page words it.
+            // swiftlint:disable:next shown_dose
             dose: med.dose,
             treatmentClass: med.treatmentClass,
             schedule: schedule

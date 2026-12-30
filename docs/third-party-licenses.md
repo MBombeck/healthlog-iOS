@@ -10,7 +10,7 @@ ask that the copyright notice and license text travel with the binary, so
 the App Store build needs an acknowledgements screen that reproduces them.
 `zstd` is dual-licensed; HealthLog uses it under BSD-3-Clause. Apache-2.0
 packages that ship a `NOTICE` file need that text reproduced as well:
-`swift-http-types`, `swift-log`, `swift-nio`, `swift-openapi-generator`, `swift-openapi-runtime`, `swift-openapi-urlsession`.
+`swift-http-types`, `swift-log`, `swift-openapi-generator`, `swift-openapi-runtime`, `swift-openapi-urlsession`.
 
 Direct means `project.yml` names the package; transitive packages come in
 through one of those. Build-time-only packages (macros, code generators,
@@ -29,14 +29,11 @@ theirs reaches the binary.
 | `pow` | 1.0.6 | MIT | direct | https://github.com/EmergeTools/Pow |
 | `spezi` | 1.10.2 | MIT | transitive | https://github.com/StanfordSpezi/Spezi |
 | `speziaccessguard` | 0.5.0 | MIT | direct | https://github.com/StanfordSpezi/SpeziAccessGuard |
-| `spezibluetooth` | 3.3.2 | MIT | transitive | https://github.com/StanfordSpezi/SpeziBluetooth |
 | `spezichat` | 0.2.5 | MIT | direct | https://github.com/StanfordSpezi/SpeziChat |
-| `spezidevices` | 1.6.1 | MIT | direct | https://github.com/StanfordSpezi/SpeziDevices |
 | `spezifhir` | 0.10.0 | MIT | direct | https://github.com/StanfordSpezi/SpeziFHIR |
 | `spezifoundation` | 2.7.7 | MIT | transitive | https://github.com/StanfordSpezi/SpeziFoundation |
 | `spezihealthkit` | 1.4.2 | MIT | direct | https://github.com/StanfordSpezi/SpeziHealthKit |
 | `spezillm` | 0.13.8 | MIT | direct | https://github.com/StanfordSpezi/SpeziLLM |
-| `spezinetworking` | 2.3.0 | MIT | transitive | https://github.com/StanfordSpezi/SpeziNetworking |
 | `spezinotifications` | 1.0.8 | MIT | transitive | https://github.com/StanfordSpezi/SpeziNotifications |
 | `spezionboarding` | 2.0.4 | MIT | transitive | https://github.com/StanfordSpezi/SpeziOnboarding |
 | `spezischeduler` | 1.2.20 | MIT | direct | https://github.com/StanfordSpezi/SpeziScheduler |
@@ -55,14 +52,12 @@ theirs reaches the binary.
 | `swift-jinja` | 2.3.6 | Apache-2.0 | transitive | https://github.com/huggingface/swift-jinja |
 | `swift-log` | 1.13.0 | Apache-2.0 | transitive | https://github.com/apple/swift-log |
 | `swift-markdown-ui` | 2.4.1 | MIT | transitive | https://github.com/gonzalezreal/swift-markdown-ui |
-| `swift-nio` | 2.100.0 | Apache-2.0 | transitive | https://github.com/apple/swift-nio |
 | `swift-numerics` | 1.1.1 | Apache-2.0 | transitive | https://github.com/apple/swift-numerics |
 | `swift-openapi-generator` | 1.12.2 | Apache-2.0 | transitive | https://github.com/apple/swift-openapi-generator |
 | `swift-openapi-runtime` | 1.12.0 | Apache-2.0 | transitive | https://github.com/apple/swift-openapi-runtime |
 | `swift-openapi-urlsession` | 1.3.0 | Apache-2.0 | transitive | https://github.com/apple/swift-openapi-urlsession |
 | `swift-snapshot-testing` | 1.19.2 | MIT | direct | https://github.com/pointfreeco/swift-snapshot-testing |
 | `swift-syntax` | 602.0.0 | Apache-2.0 | transitive | https://github.com/swiftlang/swift-syntax |
-| `swift-system` | 1.6.4 | Apache-2.0 | transitive | https://github.com/apple/swift-system |
 | `swift-transformers` | 1.0.0 | Apache-2.0 | transitive | https://github.com/huggingface/swift-transformers |
 | `threadlocal` | 0.1.3 | MIT | transitive | https://github.com/StanfordBDHG/ThreadLocal |
 | `xctest-dynamic-overlay` | 1.9.0 | MIT | transitive | https://github.com/pointfreeco/xctest-dynamic-overlay |

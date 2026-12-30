@@ -39,6 +39,8 @@ struct ReadingTimeZoneTests {
         #expect(ReadingTimeZone.placeName(Self.newYork) == "New York")
         #expect(try ReadingTimeZone.placeName(#require(TimeZone(identifier: "Asia/Kolkata"))) == "Kolkata")
         #expect(try ReadingTimeZone.placeName(#require(TimeZone(identifier: "Europe/Isle_of_Man"))) == "Isle of Man")
+        #expect(try ReadingTimeZone.placeName(#require(TimeZone(identifier: "Etc/GMT+4"))) == "UTC-04:00")
+        #expect(ReadingTimeZone.placeName(.gmt) == "UTC")
     }
 
     // MARK: - Sleep night
@@ -71,7 +73,11 @@ struct ReadingTimeZoneTests {
         #expect(SleepHypnogramScreen.zoneNote(for: abroad, device: Self.newYork) == nil)
 
         let home = try night("")
-        #expect(SleepHypnogramScreen.displayZone(for: home) == .current)
+        for zone in [Self.newYork, Self.berlin] {
+            PersonZone.$pinned.withValue(zone) {
+                #expect(SleepHypnogramScreen.displayZone(for: home) == zone, "the profile's zone, not the phone's")
+            }
+        }
         #expect(SleepHypnogramScreen.zoneNote(for: home, device: Self.berlin) == nil)
     }
 

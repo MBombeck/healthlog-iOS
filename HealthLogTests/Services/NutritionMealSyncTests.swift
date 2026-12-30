@@ -76,7 +76,10 @@ struct NutritionMealSyncTests {
             uploader: uploader,
             cursors: NutritionMealCursorStore(defaults: defaults),
             looseIndexes: LooseMealIndexStore(directory: directory),
+            ledger: .onDevice(),
             isEnabled: { open },
+            serverReopens: { false },
+            serverKeepsStates: { false },
             owner: { owner },
             now: { now }
         )
@@ -362,6 +365,72 @@ struct NutritionMealPassTests {
         #expect(LooseMealIndexStore(directory: directory).load(owner: "owner-a").entries.isEmpty)
     }
 
+    /// Withdrawing the permission answers like a deletion, and the server never
+    /// takes a deleted meal's id again.
+    @Test("a withdrawn permission deletes nothing", arguments: [
+        Set(NutrientCode.allCases), [.energy, .protein]
+    ])
+    func withdrawnPermission(nutrients: Set<NutrientCode>) async {
+        let defaults = Fixture.defaults()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("meals-\(UUID().uuidString)")
+        let reader = MealFakeReader()
+        let energy = Fixture.sample(.energy, 400)
+        await reader.addLoose([energy, Fixture.sample(.protein, 25), Fixture.sample(.water, 300, bundle: "com.water")])
+        let uploader = MealFakeUploader { Fixture.answer($0) }
+        func pass() async {
+            _ = await Fixture.importer(reader: reader, uploader: uploader, defaults: defaults, directory: directory).sync()
+        }
+        await pass()
+        await reader.withdraw(nutrients)
+        await pass()
+        #expect(await uploader.calls.count == 1, "nothing is sent for it")
+        let key = LooseMealKey(energy)
+        #expect(LooseMealIndexStore(directory: directory).load(owner: "owner-a").contains(key))
+
+        await reader.withdraw([])
+        let more = Fixture.sample(.fat, 12)
+        await reader.addLoose([more])
+        await pass()
+        let calls = await uploader.calls
+        #expect(calls.last?.meals.map(\.externalId) == [key.externalId], "allowed again, the meal goes on")
+        #expect(calls.flatMap(\.deletes).isEmpty)
+    }
+
+    @Test("a loose meal owed a resend stays owed while it cannot be read")
+    func owedMealSurvivesWithdrawal() async {
+        let defaults = Fixture.defaults()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("meals-\(UUID().uuidString)")
+        let reader = MealFakeReader()
+        let energy = Fixture.sample(.energy, 400)
+        await reader.addLoose([energy])
+        let key = LooseMealKey(energy)
+        var cursor = NutritionMealCursor()
+        cursor.resend = [key.externalId]
+        NutritionMealCursorStore(defaults: defaults).save(cursor, owner: "owner-a")
+        var index = LooseMealIndex()
+        index.remember(key, members: [energy.id])
+        LooseMealIndexStore(directory: directory).save(index, owner: "owner-a")
+        await reader.withdraw(Set(NutrientCode.allCases))
+        let uploader = MealFakeUploader { Fixture.answer($0) }
+        _ = await Fixture.importer(reader: reader, uploader: uploader, defaults: defaults, directory: directory).sync()
+        #expect(NutritionMealCursorStore(defaults: defaults).load(owner: "owner-a").resend == [key.externalId])
+        #expect(await uploader.calls.allSatisfy(\.deletes.isEmpty))
+    }
+
+    @Test("meals recorded before the permission come once it is given")
+    func permissionGivenLater() async {
+        let defaults = Fixture.defaults()
+        let reader = MealFakeReader()
+        await reader.addCorrelation(Fixture.correlation([Fixture.sample(.energy, 500)]))
+        await reader.withdraw([], correlations: true)
+        let uploader = MealFakeUploader { Fixture.answer($0) }
+        _ = await Fixture.importer(reader: reader, uploader: uploader, defaults: defaults).sync()
+        #expect(await uploader.calls.isEmpty)
+        await reader.withdraw([])
+        _ = await Fixture.importer(reader: reader, uploader: uploader, defaults: defaults).sync()
+        #expect(await uploader.calls.flatMap(\.meals).count == 1)
+    }
+
     @Test("a call without an answer holds the anchor; module.disabled stops the pass")
     func holdAndStop() async {
         let defaults = Fixture.defaults()
@@ -491,6 +560,15 @@ actor MealFakeReader: NutritionMealReading {
     private var looseLog: [LooseEvent] = []
     private var looseNow: [UUID: DietaryMealSample] = [:]
     private(set) var reads = 0
+    /// Nutrients the person has withdrawn: HealthKit then answers without them,
+    /// without an error and without reporting a deletion.
+    private var withdrawn: Set<NutrientCode> = []
+    private var correlationsWithdrawn = false
+
+    func withdraw(_ nutrients: Set<NutrientCode>, correlations: Bool = false) {
+        withdrawn = nutrients
+        correlationsWithdrawn = correlations
+    }
 
     func addCorrelation(_ record: FoodCorrelationRecord) {
         correlationLog.append(.added(record))
@@ -500,6 +578,20 @@ actor MealFakeReader: NutritionMealReading {
     func deleteCorrelation(_ id: UUID) {
         correlationLog.append(.deleted(id))
         correlationsNow[id] = nil
+    }
+
+    /// Back in Apple Health without HealthKit reporting it as new.
+    func restoreCorrelation(_ record: FoodCorrelationRecord) {
+        correlationsNow[record.id] = record
+    }
+
+    /// Not readable any more, without HealthKit reporting a deletion.
+    func hideCorrelation(_ id: UUID) {
+        correlationsNow[id] = nil
+    }
+
+    func restoreLoose(_ sample: DietaryMealSample) {
+        looseNow[sample.id] = sample
     }
 
     func addLoose(_ samples: [DietaryMealSample]) {
@@ -530,6 +622,9 @@ actor MealFakeReader: NutritionMealReading {
             case let .deleted(id): deleted.append(id)
             }
         }
+        if correlationsWithdrawn {
+            return FoodCorrelationPage(correlations: [], deleted: [], anchor: Data(String(correlationLog.count).utf8), read: 0)
+        }
         return FoodCorrelationPage(correlations: added, deleted: deleted, anchor: Data(String(start + page.count).utf8), read: page.count)
     }
 
@@ -546,17 +641,21 @@ actor MealFakeReader: NutritionMealReading {
         var deleted: [UUID] = []
         for event in page {
             switch event {
+            case let .added(sample) where withdrawn.contains(sample.code): break
             case let .added(sample) where sample.start >= since: added.append(sample)
             case .added: break
             case let .deleted(id): deleted.append(id)
             }
         }
-        return LooseSamplePage(samples: added, deleted: deleted, anchor: Data(String(start + page.count).utf8), read: page.count)
+        return LooseSamplePage(
+            samples: added, deleted: deleted, anchor: Data(String(start + page.count).utf8),
+            read: withdrawn.isEmpty ? page.count : added.count + deleted.count
+        )
     }
 
     func looseSamples(from: Date, to: Date) async throws -> [DietaryMealSample] {
         reads += 1
-        return looseNow.values.filter { $0.start >= from && $0.end <= to }
+        return looseNow.values.filter { $0.start >= from && $0.end <= to && !withdrawn.contains($0.code) }
     }
 }
 

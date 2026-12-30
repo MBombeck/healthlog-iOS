@@ -3,6 +3,22 @@ import Foundation
 /// The persist path and the per-key write generation, split
 /// out of the actor file so its type body stays under the length rule.
 extension SWRCoordinator {
+    /// When the row a read of `key` answers from was written; `nil` for none.
+    func writtenAt(_ key: CacheKey) async -> Date? {
+        // A fetched value may still be on its way to disk.
+        let row = await resolveCache().readPayload(key)?.updatedAt
+        return [row, landed[key.persistentHash]?.at, fetchedAt[key.persistentHash]].compactMap(\.self).max()
+    }
+
+    /// The instant the last value of `key` speaks for: when its request left,
+    /// whoever sent it, and for a row an earlier process left when it was
+    /// written. A `.fresh` value may come from a row or from a request that
+    /// was already on its way, so it can be older than the reader's question.
+    func askedAt(_ key: CacheKey) async -> Date? {
+        if let at = requestedAt[key.persistentHash] { return at }
+        return await resolveCache().readPayload(key)?.updatedAt
+    }
+
     func writeGeneration(_ key: CacheKey) -> Int {
         writeGenerations[key.persistentHash, default: 0]
     }
@@ -32,7 +48,9 @@ extension SWRCoordinator {
     func fresherRow<T: Codable & Sendable>(_ key: CacheKey, cache: SWRCache, than seen: Date?) async -> T? {
         if let row = landedRow(key, as: T.self) { return row.value }
         guard let at = fetchedAt[key.persistentHash], at > (seen ?? .distantPast) else { return nil }
-        guard let row = await cache.read(key, as: T.self), !row.isStale(per: key) else { return nil }
+        // An empty answer has its own freshness, so the row is decoded first.
+        let row = await Self.decodeOffActor(cache.readPayload(key), key: key, as: T.self)
+        guard let row, !row.isStale(per: key) else { return nil }
         return row.value
     }
 
@@ -69,6 +87,16 @@ extension SWRCoordinator {
         landed[hash] = nil
     }
 
+    /// Throws `HLError.canceled` once `invalidateAll()` ended the session
+    /// `epoch` stands for. Serialized with its bump on this actor.
+    func requireSession(_ epoch: Int, key: CacheKey) throws {
+        guard epoch != sessionEpoch else { return }
+        // Cache keys are enum-shaped canonical paths (no user data) — operator-grade.
+        // swiftlint:disable:next hllog_public_privacy_interpolation
+        HLLog.cache.notice("SWR read ended for \(key.canonicalString, privacy: .public) (stale session)")
+        throw HLError.canceled
+    }
+
     func fetchAndWriteThrough<T: Codable & Sendable>(
         _ key: CacheKey,
         cache: SWRCache,
@@ -76,7 +104,19 @@ extension SWRCoordinator {
         fetch: @escaping @Sendable () async throws -> T
     ) async throws -> T {
         let generation = writeGeneration(key)
-        let fresh = try await fetch()
+        // Neither the value nor the failure of a session that ended meanwhile
+        // reaches the caller: the stores were cleared, and a caller that still
+        // took it would show one account's data to the next (#204).
+        let fresh: T
+        let askedAt = Date.now
+        do {
+            fresh = try await fetch()
+        } catch {
+            try requireSession(epoch, key: key)
+            throw error
+        }
+        try requireSession(epoch, key: key)
+        requestedAt[key.persistentHash] = askedAt
         // A write-through or invalidate landed while this fetch was in
         // flight; the fetched payload is older than the disk. Hand the value to
         // the caller, but do not persist it.
@@ -84,17 +124,6 @@ extension SWRCoordinator {
             // swiftlint:disable:next hllog_public_privacy_interpolation
             HLLog.cache.notice(
                 "SWR persist skipped for \(key.canonicalString, privacy: .public): key written during revalidation"
-            )
-            return fresh
-        }
-        // Re-check on the actor AFTER the fetch — `sessionEpoch` reads here are
-        // serialized with `invalidateAll()`'s bump, so a purge that landed
-        // mid-fetch is observed before we write.
-        guard epoch == sessionEpoch else {
-            // Cache keys are enum-shaped canonical paths (no user data) — operator-grade.
-            // swiftlint:disable:next hllog_public_privacy_interpolation
-            HLLog.cache.notice(
-                "SWR write-through dropped post-invalidate for \(key.canonicalString, privacy: .public) (stale session)"
             )
             return fresh
         }

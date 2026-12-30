@@ -16,14 +16,24 @@ extension MeasurementsRepository {
     /// drill-down asks for a wide range. The `/api/measurements/series` route
     /// returns the dense per-day frame the server already aggregates.
     ///
-    /// The synthesized rows carry a `.appleHealth` source attribution since the
+    /// With `dayTotals` (server 1.51.0) each row names the source its day is
+    /// counted from. Before that the synthesized rows carry a `.appleHealth`
+    /// source attribution since the
     /// cumulative pipeline is HK-sourced; the series payload itself does not
-    /// carry per-point provenance, so the SourcesChipStrip collapses to a
-    /// single Apple-Health chip for these kinds (acceptable — steps are
+    /// carry per-point provenance, so the source filter offers
+    /// Apple Health alone for these kinds (acceptable — steps are
     /// near-exclusively HK-sourced in practice).
     func recentCumulative(kind: MetricKind, limit: Int) async throws -> [Measurement] {
         let days = Self.seriesDays(forLimit: limit)
-        let series = try await series(kind: kind, days: days)
+        return try await Self.measurements(fromCumulative: series(kind: kind, days: days), kind: kind)
+    }
+
+    /// The day rows of a cumulative series as readings.
+    static func measurements(fromCumulative series: MeasurementSeries, kind: MetricKind) -> [Measurement] {
+        let sources = Dictionary(
+            (series.dayTotals ?? []).map { ($0.rowID, $0.source) },
+            uniquingKeysWith: { first, _ in first }
+        )
         return series.points.map { point in
             let value: MeasurementValue = if let secondary = point.secondary {
                 .bloodPressure(systolic: point.value, diastolic: secondary)
@@ -35,7 +45,7 @@ extension MeasurementsRepository {
                 kind: kind,
                 recordedAt: point.at,
                 value: value,
-                source: .appleHealth
+                source: sources[point.id].map { (ServerMeasurementSource(rawValue: $0) ?? .unknown).toDomain() } ?? .appleHealth
             )
         }
     }

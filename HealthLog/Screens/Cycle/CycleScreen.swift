@@ -29,9 +29,16 @@ struct CycleScreen: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var visibleMonth: Date = .now
-    @State private var captureDate: Date?
+    @State private var captureDay: CalendarDay?
     @State private var showCapture = false
     @State private var showAdvancedSettings = false
+
+    /// The page's height with its safe areas, so the window's.
+    @State private var windowHeight: CGFloat = 0
+
+    private var heroSide: CGFloat {
+        HLLayout.heroSide(windowHeight: windowHeight)
+    }
 
     private var store: CycleStore? {
         container?.cycleStore
@@ -51,6 +58,9 @@ struct CycleScreen: View {
         // Inline when pushed; as a sidebar tab the page heads itself.
         .hlSectionRootTitle(Text("cycle.home.title"))
         .hlPageActions(pageActions)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { windowHeight = $0 }
         .task { await store?.load() }
         // AUD-6 Critical #2 — reload the calendar/prediction on foreground so the
         // current-phase / day-of-cycle rolls over at midnight (and an offline
@@ -76,7 +86,7 @@ struct CycleScreen: View {
             CycleCaptureSheet(
                 store: container.cycleStore,
                 healthKit: container.healthKit,
-                initialDate: captureDate
+                initialDay: captureDay
             )
         }
     }
@@ -185,11 +195,12 @@ struct CycleScreen: View {
                 )
                 // The ring reserves an 18% halo margin on every side (see
                 // `HLCycleRing.haloInsetFraction`), so the drawn ring is ~64% of
-                // this box. 360 keeps the visible ring ~230 pt (unchanged) while
-                // giving the additive bloom room to render uncut on all four
-                // sides — no `.clipped`.
-                .frame(maxWidth: 360)
-                .frame(height: 360)
+                // this box. 360 keeps the visible ring ~230 pt while giving
+                // the additive bloom room to render uncut on all four sides,
+                // no `.clipped`. In a low window the whole box is 320, ring
+                // and halo alike (#273).
+                .frame(maxWidth: heroSide)
+                .frame(height: heroSide)
                 .frame(maxWidth: .infinity)
                 verdictAsOfCaption(store: store)
                 provenanceCaption(store: store)
@@ -279,7 +290,7 @@ struct CycleScreen: View {
                     today: Self.today,
                     suppressFertility: suppress,
                     onSelectDay: { key in
-                        captureDate = Self.date(from: key) ?? .now
+                        captureDay = CalendarDay(key)
                         showCapture = true
                     }
                 )
@@ -370,7 +381,7 @@ struct CycleScreen: View {
 
     private func shiftMonth(_ delta: Int) {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = .current
+        cal.timeZone = .person
         if let moved = cal.date(byAdding: .month, value: delta, to: visibleMonth) {
             visibleMonth = moved
             // M14 — a month outside the loaded window is read from the server.
@@ -388,13 +399,6 @@ struct CycleScreen: View {
         HLDateFormat.monthYear(date)
     }
 
-    /// Midnight of the key's day in the ACCOUNT zone: the instant
-    /// the capture sheet's profile-zone picker shows as that day, so a grid tap
-    /// opens the editor on the tapped day wherever the phone is.
-    static func date(from key: String) -> Date? {
-        ProfileDay.startOfDay(forKey: key)
-    }
-
     /// "Stand: Gestern, 14:20". Relative where the system offers it, so a
     /// yesterday-old verdict reads as yesterday rather than as a bare date.
     static func asOfText(_ date: Date) -> String {
@@ -402,7 +406,7 @@ struct CycleScreen: View {
     }
 
     /// Today and yesterday in words, older days as a date, each with the time.
-    static func asOfStamp(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func asOfStamp(_ date: Date, now: Date = .now, calendar: Calendar = .person) -> String {
         let daysAgo = calendar.dateComponents(
             [.day],
             from: calendar.startOfDay(for: date),

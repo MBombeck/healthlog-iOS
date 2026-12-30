@@ -310,16 +310,35 @@ extension PushRelayStore {
     /// The tap acts only when its `userInfo` names the envelope id the ledger
     /// recorded (it travels inside the ciphertext only), and, when the entry
     /// names a medication, the same medication.
-    func allowsTap(requestIdentifier: String, isRemote: Bool, userInfo: [AnyHashable: Any] = [:]) -> Bool {
+    ///
+    /// Refused, both forms open Home. Only an `action` leaves the
+    /// notice: something was asked for and not done. Opening the app by the
+    /// notification's body asked for nothing, so there is nothing to report.
+    /// Swiped away (`isDismissal`), the app was not even opened: no notice,
+    /// and the page the person left stays where it was.
+    func allowsTap(
+        requestIdentifier: String,
+        isRemote: Bool,
+        action: RefusedNotificationAction? = .other,
+        isDismissal: Bool = false,
+        userInfo: [AnyHashable: Any] = [:]
+    ) -> Bool {
         guard isRemote, RelayEnvelopeMode.isOn(defaults: appGroupDefaults) else { return true }
         if let entry = ledger.verified(requestId: requestIdentifier), Self.tap(userInfo, matches: entry) {
             // #231: the server learns soon that this one was opened.
             reportReceipts?()
             return true
         }
-        unverifiedTapNotice = true
+        guard !isDismissal else { return false }
+        if let action { reportRefused(action) }
         openHome?()
         return false
+    }
+
+    /// Keeps the notice that matters more: a dose that was not entered is not
+    /// replaced by a later, lesser refusal nobody asked about yet.
+    func reportRefused(_ action: RefusedNotificationAction) {
+        refusedAction = max(action, refusedAction ?? action)
     }
 
     static func tap(_ userInfo: [AnyHashable: Any], matches entry: RelayOpenedLedger.Entry) -> Bool {

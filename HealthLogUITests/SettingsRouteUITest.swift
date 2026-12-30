@@ -68,14 +68,15 @@ final class SettingsRouteUITest: XCTestCase {
         leaveViaNotificationCenter(app)
         assertAccessHeadersKept(app, after: "inactive")
 
-        // Back still discards: reopened, the page starts from the Keychain.
+        // Leaving asks and then discards: reopened, the page starts from the
+        // Keychain.
         // A filled secure field that left the window makes iOS offer to save
         // a password; that system prompt takes the first tap (probe G in the
         // SET-ROUTE report). The stack itself pops on the next one.
         dismissPasswordSavePrompt(app)
-        app.navigationBars.buttons["BackButton"].tap()
+        leaveDiscarding(app)
         if !row.waitForExistence(timeout: 3) {
-            app.navigationBars.buttons["BackButton"].tap()
+            leaveDiscarding(app)
         }
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Back did not return to the Server page")
         row.tap()
@@ -152,8 +153,8 @@ final class SettingsRouteUITest: XCTestCase {
         leaveViaNotificationCenter(app)
         assertAccessHeadersKept(app, after: "inactive")
         assertNoPasswordPrompt(app, after: "inactive")
-        app.navigationBars.buttons["BackButton"].tap()
-        XCTAssertTrue(row.waitForExistence(timeout: 5), "The first Back after leaving did nothing")
+        leaveDiscarding(app)
+        XCTAssertTrue(row.waitForExistence(timeout: 5), "The first way out after leaving did nothing")
         assertNoPasswordPrompt(app, after: "back")
     }
 
@@ -203,6 +204,20 @@ final class SettingsRouteUITest: XCTestCase {
     }
 
     // MARK: - Steps
+
+    /// Leaves a page that holds typed input: the cross in the place of back,
+    /// then "discard" in the question.
+    @MainActor
+    private func leaveDiscarding(_ app: XCUIApplication) {
+        let close = app.buttons["hl.sheet.close"].firstMatch
+        guard close.waitForExistence(timeout: 5) else { return }
+        close.tap()
+        let question = app.alerts.firstMatch
+        guard question.waitForExistence(timeout: 5) else { return }
+        let discard = question.buttons.matching(NSPredicate(format: "label IN %@", ["Discard changes", "Änderungen verwerfen"])).firstMatch
+        XCTAssertTrue(discard.exists, "The question offers no discard")
+        discard.tap()
+    }
 
     @MainActor
     private func openServerPage(_ app: XCUIApplication) {

@@ -86,6 +86,62 @@ struct HealthHistoryCatchUpStoreTests {
         }
     }
 
+    @Test("a stalled run carries the uploader's reason, the next start and any other end drop it (#247)")
+    func stallReason() async {
+        let outcomes = Mutex<[HealthHistoryCatchUpOutcome]>([.stalled, .finished])
+        let asked = Mutex(0)
+        let store = HealthHistoryCatchUpStore(
+            overviewSource: { nil },
+            catchUp: { _ in outcomes.withLock { $0.removeFirst() } },
+            pauseReasonSource: { start in
+                #expect(start <= Date())
+                asked.withLock { $0 += 1 }
+                return .busy
+            },
+            keepAwake: { _ in }
+        )
+        await store.start()?.value
+        #expect(store.phase == .stalled)
+        #expect(store.pauseReason == .busy)
+
+        await store.start()?.value
+        #expect(store.phase == .finished)
+        #expect(store.pauseReason == nil)
+        #expect(asked.withLock { $0 } == 1)
+    }
+
+    @Test("every pause reason has its own sentence")
+    func pauseTexts() {
+        let reasons: [HealthUploadPauseReason?] = [nil, .timeout, .busy, .offline, .rejected]
+        let texts = reasons.map { HistoryCatchUpCard.pauseText($0) }
+        #expect(Set(texts).count == texts.count)
+        #expect(texts.allSatisfy { !$0.hasPrefix("settings.") })
+    }
+
+    @Test("open types are named, five at most and the rest as a count; none open says nothing")
+    func openTypes() throws {
+        let sleep = "HKCategoryTypeIdentifierSleepAnalysis"
+        let weight = "HKQuantityTypeIdentifierBodyMass"
+        #expect(HistoryCatchUpCard.openTypes(nil) == nil)
+        #expect(HistoryCatchUpCard.openTypes(.init(types: [Self.status(sleep, complete: true)])) == nil)
+
+        let one = try #require(HistoryCatchUpCard.openTypes(.init(types: [
+            Self.status(sleep), Self.status(weight, complete: true)
+        ])))
+        #expect(one.contains(HealthAccessTypeNaming.displayName(for: sleep)))
+        #expect(!one.contains(HealthAccessTypeNaming.displayName(for: weight)))
+
+        let many = [
+            sleep, weight, "HKQuantityTypeIdentifierBodyFatPercentage", "HKQuantityTypeIdentifierBodyTemperature",
+            "HKQuantityTypeIdentifierBloodGlucose", "HKQuantityTypeIdentifierOxygenSaturation",
+            "HKQuantityTypeIdentifierRespiratoryRate", "HKQuantityTypeIdentifierHeartRate"
+        ]
+        let text = try #require(HistoryCatchUpCard.openTypes(.init(types: many.map { Self.status($0) })))
+        #expect(text.contains(HealthAccessTypeNaming.displayName(for: many[4])))
+        #expect(!text.contains(HealthAccessTypeNaming.displayName(for: many[5])))
+        #expect(text.contains("3"))
+    }
+
     @Test("a refresh reads the overview, but not over a running catch-up")
     func refreshReadsOverview() async {
         let overview = HealthHistoryOverview(types: [Self.status("a", complete: true)])

@@ -41,6 +41,17 @@ public struct MeasurementListWireResponse: Codable, Sendable {
         meta = try container.decodeIfPresent(MeasurementListResponse.ListMeta.self, forKey: .meta)
     }
 
+    /// The same tolerant rows under the key the change feed uses.
+    init(changedRowsFrom decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: ChangeKeys.self)
+        measurements = try container.decode([TolerantMeasurementWire].self, forKey: .upserts).compactMap(\.value)
+        meta = nil
+    }
+
+    private enum ChangeKeys: String, CodingKey {
+        case upserts
+    }
+
     public func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(measurements, forKey: .measurements)

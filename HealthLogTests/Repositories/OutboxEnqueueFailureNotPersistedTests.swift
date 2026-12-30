@@ -89,7 +89,7 @@ struct OutboxEnqueueFailureNotPersistedTests {
         let outbox = try refusingOutbox()
         let repo = IllnessRepository(api: FailingAPI(), outbox: outbox)
         await expectNotPersisted("illness.createEpisode") {
-            _ = try await repo.createEpisode(IllnessEpisodeCreate(label: "Flu", type: .infection))
+            _ = try await repo.createEpisode(IllnessEpisodeCreate(label: "Flu", type: .infection), clientEntityId: "optimistic-test")
         }
         #expect(await outbox.snapshot.isEmpty)
     }
@@ -99,7 +99,7 @@ struct OutboxEnqueueFailureNotPersistedTests {
         let outbox = try refusingOutbox()
         let repo = LabsRepository(api: FailingAPI(), outbox: outbox)
         await expectNotPersisted("labs.createLab") {
-            _ = try await repo.createLab(LabResultCreate(value: 5.4, takenAt: "2026-01-01T08:30:00Z"))
+            _ = try await repo.createLab(LabResultCreate(value: 5.4, takenAt: "2026-01-01T08:30:00Z"), clientEntityId: "optimistic-test")
         }
         #expect(await outbox.snapshot.isEmpty)
     }
@@ -119,7 +119,7 @@ struct OutboxEnqueueFailureNotPersistedTests {
         let outbox = try refusingOutbox()
         let repo = CustomMetricsRepository(api: FailingAPI(), outbox: outbox)
         await expectNotPersisted("customMetrics.createMetric") {
-            _ = try await repo.createMetric(CustomMetricCreate(name: "Grip strength", unit: "kg"))
+            _ = try await repo.createMetric(CustomMetricCreate(name: "Grip strength", unit: "kg"), clientEntityId: "optimistic-test")
         }
         #expect(await outbox.snapshot.isEmpty)
     }

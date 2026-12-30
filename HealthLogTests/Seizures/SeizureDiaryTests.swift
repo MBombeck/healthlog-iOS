@@ -186,7 +186,7 @@ struct SeizureDiaryTests {
         #expect(estimated.resolvedDurationSource == .estimated, "a typed duration is never UNKNOWN")
     }
 
-    @Test("A type write never touches the plan; the rule is clamped to the server's bounds")
+    @Test("A type write leaves an untouched plan out; the rule is clamped to the server's bounds")
     func typeAndRuleBodies() throws {
         let type = try Self.json(SeizureTypeWrite(label: " Der Kleine ", ilaeType: .focalImpaired, usualDurationSec: .clear))
         #expect(type["label"] as? String == "Der Kleine")

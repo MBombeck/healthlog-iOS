@@ -19,15 +19,27 @@ import Observation
 @Observable
 public final class UserThresholdsStore {
     /// Resolved (default + override) band per metric key.
-    public private(set) var effective: [String: ThresholdRange] = [:]
+    public private(set) var effective: [String: ThresholdRange] = [:] {
+        didSet { onBandsDidChange?() }
+    }
+
     /// User-set overrides only.
-    public private(set) var overrides: [String: ThresholdRange] = [:]
+    public private(set) var overrides: [String: ThresholdRange] = [:] {
+        didSet { onBandsDidChange?() }
+    }
+
     /// The server's default band per metric (M2), what a reset returns to.
     public private(set) var defaults: [String: ThresholdRange] = [:]
     public private(set) var isLoading: Bool = false
     public private(set) var isSaving: Bool = false
     public private(set) var error: HLError?
-    public private(set) var lastLoadedAt: Date?
+    public private(set) var lastLoadedAt: Date? {
+        didSet { onBandsDidChange?() }
+    }
+
+    /// Runs when a range was read, edited or reset (#379: the goal of
+    /// the steps ring).
+    @ObservationIgnored var onBandsDidChange: (@MainActor () -> Void)?
 
     private let repo: UserThresholdsRepository
 

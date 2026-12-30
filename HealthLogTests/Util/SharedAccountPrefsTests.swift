@@ -192,13 +192,21 @@ struct SharedAccountPrefsTests {
             settingsStore: settings,
             profileTimeZoneBox: ProfileTimeZoneBox(defaults: suite("wire-box"), sharedPrefs: shared),
             sharedPrefs: shared,
-            onGlucoseUnitChange: { watchPushes.value += 1 }
+            onUnitsChange: { watchPushes.value += 1 }
         )
         #expect(shared.glucoseUnit() == .mmolL, "the update path: the unit the app shows right now")
 
         settings.glucoseUnit = .mgdL
         #expect(shared.glucoseUnit() == .mgdL)
         #expect(watchPushes.value == 1, "the watch snapshot is re-pushed with the new unit, once")
+
+        // #365: the wrist enters weight and blood pressure in the app's unit too.
+        settings.weightUnit = .lb
+        #expect(watchPushes.value == 2)
+        settings.bloodPressureUnit = .kPa
+        #expect(watchPushes.value == 3)
+        settings.bloodPressureUnit = .kPa
+        #expect(watchPushes.value == 3, "no push without a change")
     }
 
     // MARK: - Fixtures

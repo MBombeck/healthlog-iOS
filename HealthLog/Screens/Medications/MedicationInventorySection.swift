@@ -256,7 +256,7 @@ struct MedicationInventorySection: View {
     }
 
     /// Localized label for the server state enum; an unknown future literal
-    /// renders verbatim (tolerant, never crashes the section). `nonisolated`
+    /// reads as words (tolerant, never crashes the section). `nonisolated`
     /// so unit tests can pin it off the MainActor.
     nonisolated static func stateLabel(_ state: String) -> String {
         switch state {
@@ -264,7 +264,7 @@ struct MedicationInventorySection: View {
         case "IN_USE": String(localized: "med.inventory.state.in_use")
         case "EXPIRED": String(localized: "med.inventory.state.expired")
         case "USED_UP": String(localized: "med.inventory.state.used_up")
-        default: state
+        default: ServerName.readable(state)
         }
     }
 }

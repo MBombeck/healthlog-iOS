@@ -7,7 +7,9 @@ import Foundation
 /// checklist as its reason, a done one at the family practice three weeks ago
 /// with reason and outcome over several lines, and a cancelled one. With
 /// `status=PLANNED` (the "Nächster Termin" section on Vorsorge) only the
-/// booked one comes back, as the server filters. Dates are relative to today.
+/// booked one comes back, as the server filters. One visit by its id carries
+/// its related records, `/procedures` and `/suggest` answer empty, and `GET
+/// /api/practitioners` lists the three doctors. Dates are relative to today.
 /// Everything is invented; no value of any real person appears here.
 enum VisitsFixtures {
     static let argument = "-uitest-visits"
@@ -17,17 +19,48 @@ enum VisitsFixtures {
     }
 
     static func response(for request: URLRequest) -> (status: Int, body: Data)? {
-        guard isActive, let url = request.url, (request.httpMethod ?? "GET") == "GET",
-              url.path == "/api/encounters" else { return nil }
+        guard isActive, let url = request.url, (request.httpMethod ?? "GET") == "GET" else { return nil }
+        switch url.path {
+        case "/api/encounters":
+            return list(url)
+        case "/api/encounters/procedures":
+            return answer(["procedures": [Any](), "bodySites": [Any](), "total": 0])
+        case "/api/encounters/suggest":
+            return answer(["kind": "none"])
+        case "/api/practitioners":
+            return answer(visits.compactMap { $0["practitioner"] })
+        default:
+            guard url.path.hasPrefix("/api/encounters/"),
+                  var visit = visits.first(where: { $0["id"] as? String == url.lastPathComponent }) else { return nil }
+            visit["related"] = [Any]()
+            return answer(visit)
+        }
+    }
+
+    private static func answer(_ data: Any) -> (status: Int, body: Data)? {
+        let body: [String: Any] = ["data": data, "error": NSNull(), "meta": [String: Any]()]
+        return (try? JSONSerialization.data(withJSONObject: body)).map { (200, $0) }
+    }
+
+    private static func list(_ url: URL) -> (status: Int, body: Data)? {
         let status = URLComponents(url: url, resolvingAgainstBaseURL: false)?
             .queryItems?.first { $0.name == "status" }?.value
+        let all = visits
+        return answer([
+            "upcoming": Array(all.prefix(1)),
+            "past": status == "PLANNED" ? [] : Array(all.dropFirst())
+        ])
+    }
+
+    /// The booked visit, then the past ones, newest first.
+    private static var visits: [[String: Any]] {
         let text = Self.text
-        let upcoming = [visit(
-            id: "visit-derma", dayOffset: 9, hour: 9, minute: 30, status: "PLANNED", kind: "SPECIALIST",
-            practitioner: Who(name: text.dermaName, specialty: text.dermaSpecialty, practice: text.dermaPractice),
-            reason: text.dermaReason, outcome: nil
-        )]
-        let past = [
+        return [
+            visit(
+                id: "visit-derma", dayOffset: 9, hour: 9, minute: 30, status: "PLANNED", kind: "SPECIALIST",
+                practitioner: Who(name: text.dermaName, specialty: text.dermaSpecialty, practice: text.dermaPractice),
+                reason: text.dermaReason, outcome: nil
+            ),
             visit(
                 id: "visit-family", dayOffset: -21, hour: 10, minute: 15, status: "DONE", kind: "ROUTINE",
                 practitioner: Who(name: text.familyName, specialty: text.familySpecialty, practice: text.familyPractice),
@@ -39,13 +72,6 @@ enum VisitsFixtures {
                 reason: text.eyesReason, outcome: nil
             )
         ]
-        let data: [String: Any] = [
-            "upcoming": upcoming,
-            "past": status == "PLANNED" ? [] : past
-        ]
-        let body: [String: Any] = ["data": data, "error": NSNull(), "meta": [String: Any]()]
-        guard let json = try? JSONSerialization.data(withJSONObject: body) else { return nil }
-        return (200, json)
     }
 
     /// Who a visit is with, as the address book holds it.

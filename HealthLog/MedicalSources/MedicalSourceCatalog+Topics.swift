@@ -32,6 +32,7 @@ public extension MedicalSourceCatalog {
         // swiftlint:enable literal_expression_end_indentation
         case .pulsePressureMAP: [.statpearlsPulsePressure, .statpearlsMap]
         case .bloodPressureClassification: [.esh2023Hypertension, .esc2024Bp, .accAha2017Bp]
+        case .homeBloodPressure: [.esh2021HomeBloodPressure]
         case .bmi: [.who2000Bmi, .who2011Waist]
         case let .derivedScore(metric): derivedScoreSources(metric)
         case .healthStatus: []
@@ -125,6 +126,7 @@ public extension MedicalSourceCatalog {
         case .walkingSteadiness, .falls, .stairAscentSpeed, .stairDescentSpeed: [.appleWalkingSteadiness]
         case .walkingSpeed, .walkingAsymmetry, .walkingDoubleSupport, .walkingStepLength: [.studenski2011GaitSpeed, .appleWalkingSteadiness]
         case .breathingDisturbances: [.appleSleepApnea]
+        case .hypertensionEvent: [.appleHypertension]
         case .boneMass: [.icrp89ReferenceMan]
         case .timeInDaylight: [.who2020PhysicalActivity]
         // The activity rings are physical-activity minutes.
@@ -209,12 +211,15 @@ public extension MedicalSourceCatalog {
     static func methodologyKey(for topic: MedicalSourceTopic) -> String? {
         switch topic {
         case .correlations: "sources.method.correlations"
+        // The notification has no typical range the explainer text could mean.
+        case .metric(.hypertensionEvent): "sources.method.hypertensionNotification"
         // A kind with no references must not open a sheet whose method text
         // promises "the references below" — `HLSourcesLink` then self-suppresses.
         case let .metric(kind): sources(forMetric: kind).isEmpty ? nil : "sources.method.metricExplainer"
         case .aiAssistant: "sources.method.aiAssistant"
         case .pulsePressureMAP: "sources.method.pulsePressureMAP"
         case .bloodPressureClassification: "sources.method.bpClassification"
+        case .homeBloodPressure: nil
         case .bmi: "sources.method.bmi"
         case .derivedScore: "sources.method.derivedScores"
         case .healthStatus: "sources.method.healthStatus"
@@ -257,6 +262,7 @@ public extension MedicalSourceCatalog {
         ("sources.methodTitle.sleepRhythm", "sources.method.sleepRhythm"),
         ("sources.methodTitle.breathing", "sources.method.breathing"),
         ("sources.methodTitle.ecgRhythm", "sources.method.ecgRhythm"),
+        ("sources.methodTitle.hypertensionNotification", "sources.method.hypertensionNotification"),
         ("sources.methodTitle.medicationCompliance", "sources.method.medicationCompliance"),
         ("sources.methodTitle.glp1PK", "sources.method.glp1PK"),
         ("sources.methodTitle.titration", "sources.method.titration"),

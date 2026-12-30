@@ -87,7 +87,8 @@ struct EP3DiaryIllnessTests {
         #expect(content.title == IllnessDateFormat.mediumDate("2026-11-04"))
         #expect(content.impact == IllnessPresentation.impactLabel(for: 2))
         let cough = IllnessDayLogRowContent.symptomLabel(IllnessSymptom(key: "cough", severity: 2))
-        #expect(content.detail == "\(cough), Made Up, Abends schlechter")
+        // The person logged it: a symptom this build cannot name stays, as words.
+        #expect(content.detail == "\(cough), Made up, Abends schlechter")
     }
 
     @Test func emptyDayLogHasNoDetailLineAndNoStatus() {

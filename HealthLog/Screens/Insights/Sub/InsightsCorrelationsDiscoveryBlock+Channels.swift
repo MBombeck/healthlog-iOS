@@ -107,6 +107,18 @@ extension InsightsCorrelationsDiscoveryBlock {
         channelLabel(serverLabel: pair.outcomeLabel, channel: pair.outcome)
     }
 
+    /// Whether both sides of a pair have a name: the app's own, the one the
+    /// server sent, or a mood factor or nutrient the app can frame.
+    nonisolated static func isNameable(_ pair: DiscoveredCorrelation) -> Bool {
+        isNameable(pair.behaviour, label: pair.behaviourLabel) && isNameable(pair.outcome, label: pair.outcomeLabel)
+    }
+
+    private nonisolated static func isNameable(_ channel: String, label: String?) -> Bool {
+        if catalogKey(for: channel) != nil || ServerName.shown(own: nil, label: label) != nil { return true }
+        guard channel.hasPrefix(nutrientPrefix) else { return channel.hasPrefix(factorPrefix) }
+        return NutrientCode(rawValue: String(channel.dropFirst(nutrientPrefix.count))) ?? .unknown != .unknown
+    }
+
     /// Resolves a channel's display name.
     ///
     /// **C2 / decision E6 (2026-08-23) — the CU-33 precedence is inverted for

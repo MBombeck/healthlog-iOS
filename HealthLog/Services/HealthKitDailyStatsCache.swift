@@ -495,6 +495,13 @@ public extension HealthKitDailyStatsCache {
         return dir.appendingPathComponent("hkstats.sqlite", isDirectory: false)
     }
 
+    /// The store lies outside every backup. Should a transfer have copied it to
+    /// a new device all the same, it goes before it is opened.
+    static func discardStoreOfAnotherDevice() {
+        guard let url = try? persistentStoreURL() else { return }
+        try? FileManager.default.removeItem(at: url.deletingLastPathComponent())
+    }
+
     /// `.completeUntilFirstUserAuthentication`-File-Protection. Idempotent.
     static func applyFileProtection(to url: URL) throws {
         try (url as NSURL).setResourceValue(

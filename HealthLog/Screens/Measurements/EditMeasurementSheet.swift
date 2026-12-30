@@ -148,10 +148,10 @@ struct EditMeasurementSheet: View {
                     .hlFormRowSurface()
                 }
                 Section {
-                    DatePicker(
+                    HLDatePicker(
                         selection: $recordedAt,
-                        in: ...recordedAtBound,
-                        displayedComponents: [.date, .hourAndMinute]
+                        max: recordedAtBound,
+                        kind: .moment(stored: initialRecordedAt)
                     ) {
                         HLRowTitle("measurement.form.recordedAt.label")
                     }
@@ -323,31 +323,11 @@ struct EditMeasurementSheet: View {
             serverTakesContext: canEditGlucoseContext
         )
         do {
-            let updated = try await container.measurementsRepo.update(
-                id: measurement.id,
-                patch: patch,
-                kind: measurement.kind,
-                diastolicId: measurement.bloodPressureDiastolicId
-            )
+            let updated = try await send(patch, through: container.measurementsRepo)
             // A server before 1.48.0 echoes the stored context; paint the
             // sheet's context back onto the row before handing it to the
             // list. From 1.48.0 the echo already matches (no-op).
-            let merged: Measurement = if measurement.kind == .glucose, updated.glucoseContext != glucoseContextIntent {
-                Measurement(
-                    id: updated.id,
-                    kind: updated.kind,
-                    recordedAt: updated.recordedAt,
-                    value: updated.value,
-                    note: updated.note,
-                    source: updated.source,
-                    externalUUID: updated.externalUUID,
-                    bloodPressureDiastolicId: updated.bloodPressureDiastolicId,
-                    glucoseContext: glucoseContextIntent
-                )
-            } else {
-                updated
-            }
-            onSaved(merged)
+            onSaved(updated.completed(after: measurement, glucoseContext: glucoseContextIntent))
             return true
         } catch let err as HLError {
             error = err
@@ -355,6 +335,23 @@ struct EditMeasurementSheet: View {
             self.error = .unknown(String(describing: error))
         }
         return false
+    }
+
+    /// The row as it stands now. An edit that waits for a connection is saved
+    /// for the person: the list shows it, the outbox sends it.
+    private func send(_ patch: MeasurementPatch, through repo: MeasurementsRepository) async throws -> Measurement {
+        let delivery = try await WriteDelivery.of {
+            try await repo.update(
+                id: measurement.id,
+                patch: patch,
+                kind: measurement.kind,
+                diastolicId: measurement.bloodPressureDiastolicId
+            )
+        }
+        switch delivery {
+        case let .sent(answer): return answer
+        case .queued: return measurement.applyingCreatePatch(patch)
+        }
     }
 
     private func parsed(_ s: String) -> Double? {

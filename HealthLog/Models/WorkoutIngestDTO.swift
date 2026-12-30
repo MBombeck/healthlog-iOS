@@ -70,7 +70,10 @@ public struct WorkoutIngestDTO: Codable, Sendable, Equatable {
     public let samples: [Sample]?
     /// GPS track (``Route``). `nil` (omitted on the wire) unless the route
     /// opt-in is on; an outbox payload from 1.4 without the key decodes to `nil`.
-    public let route: Route?
+    public internal(set) var route: Route?
+    /// Apple's own heart rate zones (#372). Set only while the server lists
+    /// ``WorkoutHeartRateZones/capability``; omitted from the wire otherwise.
+    var heartRateZones: WorkoutHeartRateZones?
 
     /// One point of the per-session series (`workoutHrSamplesSchema`).
     /// `t` encodes through the `.hlBatch` `.iso8601` strategy, `hr` is the
@@ -206,6 +209,16 @@ public struct WorkoutBatchResponseDTO: Decodable, Sendable, Equatable {
         self.inserted = inserted
         self.duplicates = duplicates
         self.entries = entries
+    }
+
+    /// This answer and that to the workouts from `start` on, as one.
+    func followed(by next: WorkoutBatchResponseDTO, startingAt start: Int) -> WorkoutBatchResponseDTO {
+        WorkoutBatchResponseDTO(
+            processed: processed + next.processed,
+            inserted: inserted + next.inserted,
+            duplicates: duplicates + next.duplicates,
+            entries: entries + next.entries.map { Entry(index: $0.index + start, status: $0.status, reason: $0.reason) }
+        )
     }
 
     private enum CodingKeys: String, CodingKey {

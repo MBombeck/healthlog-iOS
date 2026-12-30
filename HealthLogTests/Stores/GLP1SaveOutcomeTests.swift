@@ -18,7 +18,7 @@ struct GLP1SaveOutcomeTests {
         return GLP1LocalRepository(store: GLP1LocalStore(modelContainer: container))
     }
 
-    private func makeServerRepo() throws -> MedicationTherapyLogRepository {
+    private func makeServerRepo(outbox: OutboxQueue? = nil) throws -> MedicationTherapyLogRepository {
         let env = AppEnvironment(
             baseURL: URL(string: "https://test.healthlog.local")!,
             cfAccessClientID: nil,
@@ -28,7 +28,7 @@ struct GLP1SaveOutcomeTests {
             buildNumber: "1"
         )
         let api = APIClient(environment: env, keychain: InMemoryKeychain(), sessionConfiguration: .mock())
-        return try MedicationTherapyLogRepository(api: api, outbox: OutboxQueue(inMemory: true))
+        return try MedicationTherapyLogRepository(api: api, outbox: outbox ?? OutboxQueue(inMemory: true))
     }
 
     private static func respond(_ status: Int, _ body: String) {
@@ -66,6 +66,178 @@ struct GLP1SaveOutcomeTests {
         let failure = await store.log(loggedAt: .now, kind: .nausea, severity: 2, note: "after lunch")
         let stored = try await local.sideEffects(medicationID: medID, sinceDays: 90).count
         return Outcome(store: store, failure: failure, stored: stored)
+    }
+
+    // MARK: - Entries of another device, and entries logged offline
+
+    /// The side-effect routes of one medication: a list that holds what was
+    /// posted, `503` for a POST while `isOffline`, and every DELETE noted.
+    private final class Logbook: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _rows: [[String: Any]] = []
+        private var _deleted: [String] = []
+        private var _isOffline = false
+
+        var deleted: [String] {
+            lock.withLock { _deleted }
+        }
+
+        var count: Int {
+            lock.withLock { _rows.count }
+        }
+
+        func setOffline(_ value: Bool) {
+            lock.withLock { _isOffline = value }
+        }
+
+        func add(id: String, entry: String, severity: Int, occurredAt: String) {
+            lock.withLock {
+                _rows.append([
+                    "id": id, "userId": "u-1", "medicationId": "med-1", "category": "GI", "entry": entry,
+                    "severity": severity, "occurredAt": occurredAt, "notes": NSNull(),
+                    "createdAt": occurredAt, "updatedAt": occurredAt
+                ])
+            }
+        }
+
+        /// Deleted by another device.
+        func takeAway(_ id: String) {
+            lock.withLock { _rows.removeAll { $0["id"] as? String == id } }
+        }
+
+        func install() {
+            MockURLProtocol.install { [self] req in
+                let path = req.url!.path
+                func reply(_ status: Int, _ data: Any) throws -> (HTTPURLResponse, Data?) {
+                    let body = try JSONSerialization.data(withJSONObject: ["data": data])
+                    return (HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, body)
+                }
+                guard path.contains("/side-effects") else { return try reply(404, NSNull()) }
+                switch req.httpMethod {
+                case "POST":
+                    if lock.withLock({ _isOffline }) { return try reply(503, NSNull()) }
+                    let sent = try JSONSerialization.jsonObject(with: Self.body(of: req)) as? [String: Any] ?? [:]
+                    let id = "se-\(count + 1)"
+                    add(
+                        id: id,
+                        entry: sent["entry"] as? String ?? "",
+                        severity: sent["severity"] as? Int ?? 0,
+                        occurredAt: sent["occurredAt"] as? String ?? ""
+                    )
+                    return try reply(201, lock.withLock { _rows.last ?? [:] })
+                case "DELETE":
+                    let id = path.split(separator: "/").last.map(String.init) ?? ""
+                    let existed = lock.withLock {
+                        let before = _rows.count
+                        _deleted.append(id)
+                        _rows.removeAll { $0["id"] as? String == id }
+                        return _rows.count < before
+                    }
+                    return try reply(existed ? 200 : 404, ["id": id, "deleted": existed])
+                default:
+                    let rows = lock.withLock { _rows }
+                    return try reply(200, ["items": rows, "meta": ["total": rows.count]])
+                }
+            }
+        }
+
+        private static func body(of request: URLRequest) -> Data {
+            if let body = request.httpBody { return body }
+            guard let stream = request.httpBodyStream else { return Data() }
+            stream.open()
+            defer { stream.close() }
+            var data = Data()
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            while stream.hasBytesAvailable {
+                let read = stream.read(&buffer, maxLength: buffer.count)
+                guard read > 0 else { break }
+                data.append(buffer, count: read)
+            }
+            return data
+        }
+    }
+
+    @Test("an entry from the web or another device is deleted on the server too")
+    func deleteReachesServerOnlyEntry() async throws {
+        let book = Logbook()
+        book.install()
+        let recent = ISO8601DateFormatter().string(from: .now.addingTimeInterval(-3600))
+        book.add(id: "se-web", entry: "NAUSEA", severity: 3, occurredAt: recent)
+        let store = try SideEffectsLogbookStore(medicationID: medID, repo: makeLocalRepo(), serverRepo: makeServerRepo())
+        await store.load()
+        #expect(store.entries.map(\.id) == ["se-web"])
+
+        #expect(await store.delete(id: "se-web"))
+        #expect(book.deleted == ["se-web"])
+        await store.load()
+        #expect(store.entries.isEmpty, "it does not come back")
+    }
+
+    @Test("an entry that is already gone on the server counts as deleted")
+    func deleteOfAGoneEntry() async throws {
+        let book = Logbook()
+        book.install()
+        let recent = ISO8601DateFormatter().string(from: .now.addingTimeInterval(-3600))
+        book.add(id: "se-web", entry: "NAUSEA", severity: 3, occurredAt: recent)
+        let store = try SideEffectsLogbookStore(medicationID: medID, repo: makeLocalRepo(), serverRepo: makeServerRepo())
+        await store.load()
+        book.takeAway("se-web")
+
+        #expect(await store.delete(id: "se-web"))
+        #expect(store.entries.isEmpty)
+        #expect(store.error == nil)
+    }
+
+    @Test("an entry logged offline stands there once after it was sent, and its delete reaches the server")
+    func offlineEntryIsNotDoubled() async throws {
+        let book = Logbook()
+        book.install()
+        book.setOffline(true)
+        let local = try makeLocalRepo()
+        let server = try makeServerRepo()
+        let store = SideEffectsLogbookStore(medicationID: medID, repo: local, serverRepo: server)
+        // Two at different times: each finds its own copy.
+        let first = Date.now.addingTimeInterval(-7200)
+        await store.log(loggedAt: first, kind: .nausea, severity: 2, note: nil)
+        await store.log(loggedAt: first.addingTimeInterval(1800), kind: .nausea, severity: 2, note: nil)
+        #expect(store.entries.count == 2)
+
+        // The outbox sends them later.
+        book.setOffline(false)
+        for entry in store.entries {
+            let body = MedicationSideEffectCreate(entry: "NAUSEA", severity: 2, occurredAt: entry.loggedAt, notes: nil)
+            _ = try await server.replayCreateSideEffect(medicationID: medID, body: body, idempotencyKey: entry.id)
+        }
+        await store.load()
+        #expect(store.entries.count == 2)
+        #expect(Set(store.entries.compactMap(\.serverID)) == ["se-1", "se-2"])
+        #expect(try await local.sideEffectServerID(localID: store.entries[0].id) == store.entries[0].serverID)
+
+        let gone = store.entries[0]
+        #expect(await store.delete(id: gone.id))
+        #expect(book.deleted == [gone.serverID].compactMap(\.self))
+        await store.load()
+        #expect(store.entries.count == 1)
+    }
+
+    @Test("an entry deleted before it was sent never reaches the server")
+    func deleteTakesTheWaitingEntryBack() async throws {
+        let book = Logbook()
+        book.install()
+        book.setOffline(true)
+        let outbox = try OutboxQueue(inMemory: true)
+        let store = try SideEffectsLogbookStore(
+            medicationID: medID,
+            repo: makeLocalRepo(),
+            serverRepo: makeServerRepo(outbox: outbox)
+        )
+        await store.log(loggedAt: .now, kind: .vomiting, severity: 4, note: nil)
+        #expect(await outbox.snapshot.count == 1)
+        let id = try #require(store.entries.first?.id)
+        #expect(await store.delete(id: id))
+        #expect(await outbox.snapshot.isEmpty, "nothing is left to send")
+        await store.load()
+        #expect(store.entries.isEmpty)
     }
 
     private func addPen(status: Int, body: String) async throws -> Outcome<PenInventoryStore> {

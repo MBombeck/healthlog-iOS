@@ -175,8 +175,7 @@ struct AchievementDetailSheet: View {
                         .monospacedDigit()
                 }
             }
-            .padding(HLSpace.md)
-            .background(HLSurface.tertiary, in: RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous))
+            .hlInsetPanel()
         }
     }
 
@@ -196,8 +195,7 @@ struct AchievementDetailSheet: View {
                 }
                 Spacer()
             }
-            .padding(HLSpace.md)
-            .background(HLSurface.tertiary, in: RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous))
+            .hlInsetPanel()
         }
     }
 

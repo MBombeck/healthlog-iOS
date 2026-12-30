@@ -292,7 +292,8 @@ extension AppleHealthMedicationImporter {
     static let finalSkipReasons: Set<String> = [
         AppleHealthConceptKey.unstableExternalIDReason,
         HLError.medicationIntakeNotTrackedReason,
-        deletedInHealthLogReason
+        deletedInHealthLogReason,
+        MeasurementBatchAcceptance.Reason.unwritable
     ]
 
     static let deletedInHealthLogReason = "deleted_in_healthlog"

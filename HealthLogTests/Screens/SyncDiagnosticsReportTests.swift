@@ -107,6 +107,16 @@
             #expect(text.contains("last collection trigger: 2026-10-16T07:30:00Z (observer)"))
         }
 
+        @Test("The report says whether iOS lets the app sync while it is closed (#299)")
+        func backgroundConditions() throws {
+            var input = try Self.input()
+            #expect(!SyncDiagnosticsReport(input).text.contains("background app refresh"))
+            input.background = .init(refresh: .denied, isLowPowerMode: true)
+            let text = SyncDiagnosticsReport(input).text
+            #expect(text.contains("background app refresh: denied"))
+            #expect(text.contains("low power mode: on"))
+        }
+
         @Test("Held entries are listed by reason with their counts")
         func heldByReason() throws {
             let text = try SyncDiagnosticsReport(Self.input()).text
@@ -206,7 +216,8 @@
         @Test("Hold reasons each have their own fixed words")
         func holdWordsAreDistinct() {
             let reasons: [OutboxHoldReason] = [
-                .serverRefused(status: 422), .moduleDisabled("x"), .unmappable, .refusalNotRecorded, .retryBudgetExhausted
+                .serverRefused(status: 422), .moduleDisabled("x"), .unmappable, .refusalNotRecorded, .retryBudgetExhausted,
+                .unconfirmedTooLong
             ]
             #expect(Set(reasons.map(SyncDiagnosticsReport.holdWord)).count == reasons.count)
         }

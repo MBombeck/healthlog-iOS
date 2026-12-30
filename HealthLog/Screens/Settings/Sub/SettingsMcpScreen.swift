@@ -27,8 +27,7 @@ struct SettingsMcpScreen: View {
         HLPage {
             connectedBody
         }
-        .navigationTitle("MCP connector")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("MCP connector")
         .hlAcknowledgeAlert("Could not update modules. Please try again.", isPresented: $showModuleError)
         .task {
             guard store == nil, let api = container?.api else { return }
@@ -141,22 +140,18 @@ struct SettingsMcpScreen: View {
         // Der Widerrufs-Hinweis steht im Bestätigungsdialog der
         // Revoke-Zeile (siehe `McpConnectionRow`). Der Untertitel,
         // der den Titel umschrieb, ist weg.
-        HLCard("Connected assistants") {
-            if store.isLoading, store.connections.isEmpty {
-                loadingRow
-            } else if store.connections.isEmpty {
-                HLEmptyNote("No assistant is connected.")
-                    .accessibilityIdentifier("settings.mcp.connections.empty")
-            } else {
-                VStack(spacing: HLSpace.md) {
-                    ForEach(store.connections) { connection in
-                        McpConnectionRow(
-                            connection: connection,
-                            isRevoking: store.revoking.contains(connection.id)
-                        ) {
-                            await store.revokeConnection(id: connection.id)
-                        }
-                    }
+        HLCard("Connected assistants", layout: .rows) {
+            HLAccessList(
+                items: store.connections,
+                isLoading: store.isLoading,
+                empty: "No assistant is connected.",
+                emptyIdentifier: "settings.mcp.connections.empty"
+            ) { connection in
+                McpConnectionRow(
+                    connection: connection,
+                    isRevoking: store.revoking.contains(connection.id)
+                ) {
+                    await store.revokeConnection(id: connection.id)
                 }
             }
         }
@@ -172,24 +167,21 @@ struct SettingsMcpScreen: View {
             // Reveal-Sheets). Heimat ist das Reveal-Sheet, wo das Geheimnis
             // tatsächlich steht; dort genügt EINE Fassung, und die trägt jetzt
             // auch den Ersatz-Weg („erstelle ein neues").
-            subtitle: "For assistants you connect manually."
+            subtitle: "For assistants you connect manually.",
+            layout: .rows
         ) {
-            if store.isLoading, store.tokens.isEmpty {
-                loadingRow
-            } else if store.activeTokens.isEmpty {
-                HLEmptyNote("No connector tokens.")
-                    .accessibilityIdentifier("settings.mcp.tokens.empty")
-            } else {
-                VStack(spacing: HLSpace.md) {
-                    ForEach(store.activeTokens) { token in
-                        ApiTokenRow(
-                            token: token,
-                            isRevoking: store.revoking.contains(token.id),
-                            revokeIdentifier: "settings.mcp.tokens.revoke"
-                        ) {
-                            await store.revokeToken(id: token.id)
-                        }
-                    }
+            HLAccessList(
+                items: store.activeTokens,
+                isLoading: store.isLoading && store.tokens.isEmpty,
+                empty: "No connector tokens.",
+                emptyIdentifier: "settings.mcp.tokens.empty"
+            ) { token in
+                ApiTokenRow(
+                    token: token,
+                    isRevoking: store.revoking.contains(token.id),
+                    revokeIdentifier: "settings.mcp.tokens.revoke"
+                ) {
+                    await store.revokeToken(id: token.id)
                 }
             }
 
@@ -215,14 +207,6 @@ struct SettingsMcpScreen: View {
         }
     }
 
-    private var loadingRow: some View {
-        HStack {
-            Spacer()
-            ProgressView().controlSize(.small)
-            Spacer()
-        }
-    }
-
     /// What a connected assistant can read, and that it is read-only unless
     /// more is granted. The row and the footer that said this in two
     /// sentences (one with "Lese-Token") are one sentence; the write scope is
@@ -244,33 +228,21 @@ private struct McpConnectionRow: View {
     let onRevoke: @MainActor () async -> Void
 
     /// Name, then scope and last use in one line; write access is the row's
-    /// status. Revoking stays its own row under it.
+    /// status. Revoking ends access and deletes no entry: the ladder asks with
+    /// the action's own words, and the question carries the refresh
+    /// consequence. `displayName` is third-party text from OAuth registration,
+    /// rendered as plain data, never interpreted.
     var body: some View {
-        VStack(alignment: .leading, spacing: HLSpace.xs) {
-            // `displayName` is third-party text from OAuth registration —
-            // rendered as plain data, never interpreted.
-            HLRow(
-                title: Text(verbatim: connection.displayName),
-                detail: HLRowDetail.text([scopeText, lastUsedText]),
-                status: connection.grantsWrite
-                    ? HLRowStatus(String(localized: "Can also write"), icon: "square.and.pencil", tone: .warning)
-                    : nil
-            )
-
-            // Revoking ends access and deletes no entry: the ladder asks with
-            // the action's own words. The question also carries the refresh
-            // consequence, at the place where the revoke is triggered.
-            if isRevoking {
-                ProgressView().controlSize(.small)
-            } else {
-                HLDeleteButton(
-                    "Revoke",
-                    form: .row,
-                    action: SettingsRevokeAction.connection(perform: onRevoke)
-                )
-                .accessibilityIdentifier("settings.mcp.connections.revoke")
-            }
-        }
+        HLAccessRow(
+            title: Text(verbatim: connection.displayName),
+            detail: HLRowDetail.text([scopeText, lastUsedText]),
+            status: connection.grantsWrite
+                ? HLRowStatus(String(localized: "Can also write"), icon: "square.and.pencil", tone: .warning)
+                : nil,
+            isRevoking: isRevoking,
+            identifier: "settings.mcp.connections.revoke",
+            revoke: SettingsRevokeAction.connection(perform: onRevoke)
+        )
     }
 
     private var scopeText: String {
@@ -295,32 +267,22 @@ struct ApiTokenRow: View {
     let onRevoke: @MainActor () async -> Void
 
     /// Name, then rights, creation and last use in one line; a revoked or
-    /// expired token, or write access, is the row's status.
+    /// expired token, or write access, is the row's status. Revoking ends a
+    /// credential and deletes no entry: the ladder asks with the action's own
+    /// words.
     var body: some View {
-        VStack(alignment: .leading, spacing: HLSpace.xs) {
-            HLRow(
-                title: Text(verbatim: token.displayName),
-                detail: HLRowDetail.text([
-                    token.permissions.isEmpty ? nil : token.permissions.joined(separator: ", "),
-                    createdText,
-                    lastUsedText
-                ]),
-                status: status
-            )
-
-            // Revoking ends a credential and deletes no entry: the ladder
-            // asks with the action's own words.
-            if isRevoking {
-                ProgressView().controlSize(.small)
-            } else if token.isLive() {
-                HLDeleteButton(
-                    "Revoke",
-                    form: .row,
-                    action: SettingsRevokeAction.token(perform: onRevoke)
-                )
-                .accessibilityIdentifier(revokeIdentifier)
-            }
-        }
+        HLAccessRow(
+            title: Text(verbatim: token.displayName),
+            detail: HLRowDetail.text([
+                token.permissions.isEmpty ? nil : token.permissions.joined(separator: ", "),
+                createdText,
+                lastUsedText
+            ]),
+            status: status,
+            isRevoking: isRevoking,
+            identifier: revokeIdentifier,
+            revoke: token.isLive() ? SettingsRevokeAction.token(perform: onRevoke) : nil
+        )
     }
 
     private var status: HLRowStatus? {
@@ -349,8 +311,18 @@ struct ApiTokenRow: View {
 /// The red actions in Settings that end access without deleting an entry: a
 /// browser session, an assistant's connection, a token, a share link. Each
 /// asks first and answers with its own word and sign instead of "Delete".
+/// A passkey is an entry of its own and is deleted, with the same question
+/// in front.
 enum SettingsRevokeAction {
     static let symbol = "xmark.circle"
+
+    static func passkey(perform: @escaping @MainActor () async -> Void) -> HLDeleteAction {
+        .confirmed(
+            title: "settings.passkeys.delete.title",
+            message: "settings.passkeys.delete.message",
+            perform: perform
+        )
+    }
 
     static func session(perform: @escaping @MainActor () async -> Void) -> HLDeleteAction {
         .confirmed(

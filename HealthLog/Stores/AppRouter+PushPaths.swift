@@ -33,7 +33,7 @@ extension AppRouter {
             openSidebarDestination(.seizures)
         case let .seizureEvent(id):
             openSidebarDestination(.seizures)
-            appendToSeizures(SeizureEventRoute(id: id))
+            append(SeizureEventRoute(id: id), onto: .seizures)
         case .labs:
             openSidebarDestination(.labs)
         default:
@@ -42,21 +42,35 @@ extension AppRouter {
     }
 
     /// The More rows a link opens directly (#193: "About me", where the
-    /// emergency card's Wallet card is).
+    /// emergency card's Wallet card is), and what a widget's slot opens on
+    /// Home (#379).
     private func applyMoreRowRoute(_ route: DeepLinkRoute) {
-        guard route == .aboutMe else { return }
-        selectedTab = .more
-        morePath = .init()
-        morePath.append(MoreRoute.aboutMe)
+        switch route {
+        case .aboutMe:
+            selectedTab = .more
+            morePath = .init()
+            morePath.append(MoreRoute.aboutMe)
+        case let .score(ring):
+            requestScore(ring)
+        case .capture:
+            requestCapture()
+        case let .captureKind(kind):
+            requestMeasure(prefill: kind)
+        case let .ownMetric(id, logs):
+            openOwnMetric(id: id, logs: logs)
+        default:
+            break
+        }
     }
 
-    /// Pushes `value` onto the stack the diary just opened on: its own
-    /// sidebar tab, or More behind the diary's row.
-    private func appendToSeizures(_ value: some Hashable) {
-        if shellLayout.visibleSections.contains(.seizures) {
-            var path = sectionPath(.seizures)
+    /// Pushes `value` onto the stack `destination` just opened on
+    /// (``openSidebarDestination(_:)``): its own sidebar tab, or More behind
+    /// its row.
+    func append(_ value: some Hashable, onto destination: SidebarDestination) {
+        if shellLayout.visibleSections.contains(destination) {
+            var path = sectionPath(destination)
             path.append(value)
-            sectionPaths[.seizures] = path
+            sectionPaths[destination] = path
         } else {
             morePath.append(value)
         }
@@ -68,7 +82,7 @@ extension AppRouter {
         focusedVisitId = nil
         openSidebarDestination(.checkups)
         if let route = Self.seriesRoute(id: id, seriesAvailable: TreatmentSeriesCapability.isAvailable()) {
-            appendToCheckups(route)
+            append(route, onto: .checkups)
         }
     }
 
@@ -78,23 +92,20 @@ extension AppRouter {
         seriesAvailable ? TreatmentSeriesRoute(id: id) : nil
     }
 
-    /// Pushes `value` onto the stack Vorsorge just opened on: its own sidebar
-    /// tab, or More behind its row.
-    private func appendToCheckups(_ value: some Hashable) {
-        if shellLayout.visibleSections.contains(.checkups) {
-            var path = sectionPath(.checkups)
-            path.append(value)
-            sectionPaths[.checkups] = path
-        } else {
-            morePath.append(value)
-        }
-    }
-
     /// VISIT — name the visit "Nächster Termin" on Vorsorge shows next
     /// (``NextVisitSection``); it falls back to the soonest when that visit is
     /// no longer booked.
     func focusVisit(_ id: String?) {
         focusedVisitId = id
+    }
+
+    /// Cmd-,: Settings on the More stack, the way its row opens them. More
+    /// is built in every layout (the tab of the bar, the foot of the
+    /// sidebar), so no resolution is needed.
+    func requestSettings() {
+        selectedTab = .more
+        morePath = .init()
+        morePath.append(SettingsRoute.root)
     }
 
     /// Mehr, Einstellungen, then `leaf`.

@@ -37,7 +37,7 @@ struct SyncFooterRealStateTests {
                 let state = SyncStatusCaption.resolveRealStateOnly(
                     firstLoginPreparing: false, attention: attention, lastSyncAt: lastSync
                 )
-                if case .lastSynced = state { Issue.record("\(String(describing: attention)) reads as „Zuletzt synchronisiert“") }
+                if case .lastSynced = state { Issue.record("\(String(describing: attention)) reads as „Zuletzt aktualisiert“") }
             }
         }
     }
@@ -56,8 +56,8 @@ struct SyncFooterRealStateTests {
         }
         #expect(value("sync.status.failedSince %@", "de")?.contains("fehlgeschlagen") == true)
         #expect(value("sync.status.failedSince %@", "en")?.contains("failed") == true)
-        #expect(value("sync.status.staleSince %@", "de")?.contains("nicht synchronisiert") == true)
-        #expect(value("sync.status.staleSince %@", "en")?.contains("Not synced") == true)
+        #expect(value("sync.status.staleSince %@", "de")?.contains("nicht aktualisiert") == true)
+        #expect(value("sync.status.staleSince %@", "en")?.contains("Not updated") == true)
     }
 
     @Test("a failed sync that never had a good one says so in a sentence")

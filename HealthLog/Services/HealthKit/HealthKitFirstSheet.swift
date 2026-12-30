@@ -77,6 +77,8 @@ enum HealthKitFirstSheetIdentifiers {
                     set.insert(type)
                 }
             }
+            // Not a measurement: it fills an empty profile height (#297).
+            set.insert(HKQuantityType(.height))
             if includingCycle {
                 set.formUnion(CycleHealthKitImporter.readCategoryTypes().map { $0 as HKObjectType })
             }
@@ -98,9 +100,13 @@ enum HealthKitFirstSheetIdentifiers {
         var includesCycle: @MainActor () -> Bool
         /// Whether the server-side `nutrients` module is known to be on.
         var nutrientsEnabled: @MainActor () -> Bool
-        /// Runs after a collected sheet was answered, so the feature importers
-        /// pick up what was just allowed.
-        var afterCollectedRequest: @MainActor () async -> Void = {}
+        /// Whether the profile has no height, the one case height is read for.
+        var profileHeightOpen: @MainActor () -> Bool = { false }
+        /// Whether the mood diary is on; without it the mood type is not asked.
+        var moodEnabled: @MainActor () -> Bool = { true }
+        /// Runs after a collected sheet was answered, with the identifiers it
+        /// asked for, so the feature importers pick up what was just allowed.
+        var afterCollectedRequest: @MainActor (Set<String>) async -> Void = { _ in }
     }
 
 #endif

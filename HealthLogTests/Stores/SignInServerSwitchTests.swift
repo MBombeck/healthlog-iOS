@@ -115,6 +115,23 @@
             #expect(container.environment.baseURL == Self.serverB)
             #expect(AppEnvironment.currentBaseURL(keychain: keychain) == Self.serverB)
         }
+
+        /// The address was read once, when the container was built: none on a
+        /// fresh install, so "Connect" did nothing until the next start, and
+        /// the previous server's after a change.
+        @Test("WHOOP öffnet seine Seite auf dem Server, der jetzt gilt")
+        func whoopFollowsTheServerInUse() async throws {
+            let keychain = InMemoryKeychain()
+            let container = makeContainer(keychain: keychain, baseURL: nil)
+            container.authStore.setPhaseForTesting(.unauthenticated)
+            #expect(container.whoopIntegrationStore.connectURL == nil)
+
+            try await container.adoptServerAddressFromSignIn(Self.serverA)
+            #expect(container.whoopIntegrationStore.connectURL?.absoluteString == "https://a.healthlog.local/api/whoop/connect")
+
+            try await container.switchServer(to: Self.serverB)
+            #expect(container.whoopIntegrationStore.connectURL?.absoluteString == "https://b.healthlog.local/api/whoop/connect")
+        }
     }
 
 #endif

@@ -13,7 +13,7 @@ struct LogDaySheet: View {
     let episodeId: String
     var onSaved: (() -> Void)?
 
-    @State private var date = Date.now
+    @State private var day = CalendarDay()
     /// **Nullable**, defaulting to "not specified". A hard default
     /// of `0` made every untouched day-log assert "fully functional", which
     /// pollutes the server's `FUNCTIONAL_IMPACT` burden track (it drives
@@ -22,6 +22,9 @@ struct LogDaySheet: View {
     @State private var functionalImpact: Int?
     @State private var hasFever = false
     @State private var feverText = ""
+    /// The stored °C and the text it opened as. The field rounds to one
+    /// decimal, so an untouched one saves the stored value.
+    @State private var storedFever: (celsius: Double, text: String)?
     /// Selected symptoms → severity (1–3). Absence = not present.
     @State private var symptomSeverity: [String: Int] = [:]
     @State private var note = ""
@@ -44,22 +47,23 @@ struct LogDaySheet: View {
                     // A section of one row has no title of its own: the
                     // row is the heading ("Datum" over "Datum" said it twice).
                     Section {
-                        DatePicker(selection: $date, displayedComponents: [.date]) {
+                        HLDatePicker(day: pickedDay) {
                             HLRowTitle("illness.daylog.date")
                         }
-                        // Pick days in the zone `dayKey` cuts in.
-                        .environment(\.timeZone, ProfileDay.timeZone)
-                        .onChange(of: date) { _, _ in
+                        .onChange(of: day) { _, _ in
                             Task { await prefill() }
                         }
                     }
-                    impactSection
-                    feverSection
-                    symptomsSection
-                    Section("illness.daylog.section.note") {
-                        TextField("illness.daylog.note", text: $note, axis: .vertical)
-                            .lineLimit(2 ... 5)
+                    Group {
+                        impactSection
+                        feverSection
+                        symptomsSection
+                        Section("illness.daylog.section.note") {
+                            TextField("illness.daylog.note", text: $note, axis: .vertical)
+                                .lineLimit(2 ... 5)
+                        }
                     }
+                    .disabled(!dayLoad.canEdit)
                     if dayLoad.state == .failed {
                         DayLogLoadFailedSection { Task { await prefill() } }
                     }
@@ -71,7 +75,13 @@ struct LogDaySheet: View {
             }
             .hlPageMargins()
             .task { await prefill() }
+            .dayLogChangeGuard(dayLoad, day: $day)
         }
+    }
+
+    /// The day row: another day over changes asks first.
+    private var pickedDay: Binding<CalendarDay> {
+        Binding(get: { day }, set: { if let next = dayLoad.pick($0, isDirty: isDirty) { day = next } })
     }
 
     /// Every field the person can change, in one comparable value.
@@ -164,7 +174,7 @@ struct LogDaySheet: View {
     }
 
     private func prefill() async {
-        let key = dayKey()
+        let key = day.key
         let episodeId = episodeId
         let store = store
         let log: IllnessDayLogDTO
@@ -190,10 +200,14 @@ struct LogDaySheet: View {
         functionalImpact = log.functionalImpact
         if let fever = log.feverC {
             hasFever = true
+            // Rounded on purpose; an untouched field saves `storedFever`.
+            // swiftlint:disable:next hl_entry_keeps_number
             feverText = HLValueFormat.number(units.displayValue(fever, kind: .bodyTemperature), fractionDigits: 0 ... 1)
+            storedFever = (fever, feverText)
         } else {
             hasFever = false
             feverText = ""
+            storedFever = nil
         }
         var sev: [String: Int] = [:]
         for symptom in log.symptoms {
@@ -211,12 +225,27 @@ struct LogDaySheet: View {
         return (transform.canonical(fromDisplayed: typed) * 100).rounded() / 100
     }
 
+    /// The °C the save sends for what the fever field holds.
+    nonisolated static func feverToSave(
+        typed: String,
+        stored: (celsius: Double, text: String)?,
+        units: UnitPreferences
+    ) -> Double? {
+        RecordedNumber.entryValue(
+            typed: typed,
+            prefilled: stored?.text ?? "",
+            stored: stored?.celsius,
+            parsed: LocaleDecimalParser.parse(typed).map { canonicalFeverC($0, units: units) }
+        )
+    }
+
     /// Blank the capture fields (used when the selected day has no stored log).
-    /// `date` is deliberately untouched — it is the selector, not a field.
+    /// `day` is deliberately untouched — it is the selector, not a field.
     private func resetForm() {
         functionalImpact = nil
         hasFever = false
         feverText = ""
+        storedFever = nil
         symptomSeverity = [:]
         note = ""
     }
@@ -230,11 +259,9 @@ struct LogDaySheet: View {
             .map { IllnessSymptom(key: $0.key, severity: $0.value) }
         // Typed in the account's unit; stored canonical °C at 2 decimals (the
         // server's own entry dialect), so 101.3 °F persists as 38.5 °C.
-        let fever: Double? = hasFever
-            ? LocaleDecimalParser.parse(feverText).map { Self.canonicalFeverC($0, units: units) }
-            : nil
+        let fever = hasFever ? Self.feverToSave(typed: feverText, stored: storedFever, units: units) : nil
         let body = IllnessDayLogUpsert(
-            date: dayKey(),
+            date: day.key,
             functionalImpact: functionalImpact,
             feverC: fever,
             symptoms: symptoms,
@@ -247,18 +274,6 @@ struct LogDaySheet: View {
         }
         saveError = store.lastError ?? String(localized: "illness.save.failed")
         return false
-    }
-
-    private func dayKey() -> String {
-        Self.dayKey(for: date)
-    }
-
-    /// The day `date` names in the ACCOUNT zone, the zone the
-    /// server keys illness day logs in (`(episodeId, date)`). The date picker
-    /// above runs in the same zone, so the key is the day the person picked;
-    /// "today" is the account's today.
-    nonisolated static func dayKey(for date: Date, timeZone: TimeZone = ProfileDay.timeZone) -> String {
-        ProfileDay.key(for: date, timeZone: timeZone)
     }
 
     private func impactLabel(_ level: Int) -> String {

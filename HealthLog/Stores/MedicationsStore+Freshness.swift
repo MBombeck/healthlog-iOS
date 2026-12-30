@@ -13,10 +13,38 @@ struct MedicationContractState {
     /// 1.7: raised while a wake reconciles from a dose state nobody
     /// confirmed (``MedicationsStore/topUpRemindersFromCache()``).
     var wakeRemovesOnly = false
+    /// A dose changed before the medication list was there
+    /// (``MedicationsStore/hasListForChange()``).
+    var changeAwaitsList = false
     /// Server 1.49.0: `HealthLog-As-Of` of the today read the rows on screen
     /// came from, the instant a dose push's `asOf` is held against. `nil`
     /// when the rows are from disk, from an older server or not loaded.
     var todayListAsOf: Date?
+    /// #366 — the account day (`YYYY-MM-DD`) today's rows were read for;
+    /// `nil` before the first list (``MedicationsStore/hasListOfToday``).
+    var todayListDay: String?
+    /// A mark outran the answer for today, which was dropped.
+    var droppedTodayAnswer = false
+    /// The list before today's (``MedicationsStore/openDosesOfDayBefore(now:)``).
+    var dayBefore: DoseListOfDay?
+    /// Where both lists outlive the process. `nil` (tests, previews) keeps
+    /// them in memory only; `AppContainer` wires the account's defaults.
+    var doseDays: DoseDayLedger?
+    /// The day before what the last process kept was last looked through for.
+    var adoptedDoseDays: String?
+    /// Slots whose take was taken back on this phone
+    /// (``MedicationsStore/openSlots(of:doses:now:)``).
+    var reopenedSlots: [ReopenedSlot] = []
+    /// `lastTakenAt` of the list when a take of the medication was last taken
+    /// back (``MedicationsStore/lastTake(of:now:)``).
+    var lastTakeAtUndo: [String: Date] = [:]
+    /// Own writes whose undo is on its way: the row shows open at once, the
+    /// ledger lets go of the take only when the undo has ended.
+    var undoingWriteKeys: Set<String> = []
+    /// The doses whose delete waits in the queue, as of the last load.
+    var waitingDeletes: [MedicationsRepository.IntakeUpdate.RowDose] = []
+    /// The takes in the queue that stand for no dose, read with them.
+    var takesWithoutSlot: [MedicationsRepository.TakeWithoutSlot] = []
 }
 
 /// **#191 (final) — what the freshness check compares.** Medication-row
@@ -83,7 +111,10 @@ extension MedicationsStore {
     /// stamp is taken over only after a fresh today answer, so a failed reload
     /// is retried by the next check.
     func reconcileFreshness(serverStamp: MedicationFreshnessStamp?) async {
-        guard Self.freshnessNeedsReload(serverStamp: serverStamp, loadedStamp: contract.loadedStamp) else {
+        // #366: after midnight the same stamp still means another day.
+        guard Self.freshnessNeedsReload(serverStamp: serverStamp, loadedStamp: contract.loadedStamp)
+            || (serverStamp != nil && hasListOfAnotherDay) else
+        {
             // 1.7: the server names the stamp of the data on screen, so that
             // data is current: the sync confirms it before the reload lands.
             if serverStamp != nil { noteDoseStateConfirmedBySync() }

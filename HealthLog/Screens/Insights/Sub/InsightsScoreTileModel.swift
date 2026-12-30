@@ -104,7 +104,7 @@ extension InsightsScoreTileModel {
         _ dto: DerivedMetricDTO,
         contract: Bool = ServerFeatureKeys.isOpen(.scoreOrigin),
         shortLabels: Bool = ServerFeatureKeys.isOpen(.insightsScoreShortLabels),
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         language: AppLanguage = .current
     ) -> InsightsScoreTileModel {
         let origin = WellnessScorePresentation.origin(dto, contract: contract)

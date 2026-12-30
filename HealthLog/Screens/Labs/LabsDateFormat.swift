@@ -22,7 +22,7 @@ enum LabsDateFormat {
 
     /// Parse an ISO-8601 wire string (with or without fractional seconds).
     static func parse(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw)
+        WireDate.instant(raw)
     }
 
     /// True when `date` sits exactly on 00:00:00.000 or 12:00:00.000 UTC: the
@@ -42,18 +42,14 @@ enum LabsDateFormat {
     /// reading noon of that same calendar date in `calendar`'s zone, so it
     /// prints, sorts into and plots on the date the server files it under;
     /// otherwise the instant itself.
-    static func readingDate(_ raw: String, calendar: Calendar = .current) -> Date? {
+    static func readingDate(_ raw: String, calendar: Calendar = .person) -> Date? {
         guard let instant = parse(raw) else { return nil }
         return readingDate(instant, calendar: calendar)
     }
 
-    static func readingDate(_ instant: Date, calendar: Calendar = .current) -> Date {
+    static func readingDate(_ instant: Date, calendar: Calendar = .person) -> Date {
         guard isDateOnly(instant) else { return instant }
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC") ?? .gmt
-        var parts = utc.dateComponents([.year, .month, .day], from: instant)
-        parts.hour = 12
-        return calendar.date(from: parts) ?? instant
+        return CalendarDate.localDay(ofStored: instant, calendar: calendar)
     }
 
     /// Medium date (e.g. "17 Jun 2026"). Falls back to the raw string. Routes

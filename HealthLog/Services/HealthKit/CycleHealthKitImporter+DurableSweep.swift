@@ -66,6 +66,8 @@ import Foundation
             guard !Task.isCancelled else { return .deferred }
             await establishCursorPartitionIfNeeded(type, requiring: lease)
 
+            guard await startOverAfterDataReset(type, requiring: lease) else { return .failed }
+
             let anchor = await committedAnchor(for: type, requiring: lease)
             do {
                 // Fence 1 of 3 — before the query.
@@ -80,7 +82,7 @@ import Foundation
                 let writes = try await pageWrites(fromSamples: result.samples, identifier: type.identifier)
                 // New samples first: an edit in Health (delete plus a new
                 // sample on the same day) keeps its day.
-                recordSampleDays(result.samples, identifier: type.identifier)
+                recordSampleDays(result.samples, identifier: type.identifier, ownerID: lease.ownerID)
                 let page = await drain(writes, requiring: lease)
                 if mapReady {
                     await forwardDeletions(result.deletedIDs, requiring: lease)
@@ -88,6 +90,13 @@ import Foundation
                     // The anchor would carry the deletions past for good.
                     return .failed
                 }
+                // Own echoes prove no permission. A full page moves on even so:
+                // what lies behind it would never be read.
+                let isFull = type.identifier == CycleBasalTemperature.identifier
+                    && result.samples.count >= CycleBasalTemperature.pageLimit
+                guard HealthReadProof.keepsAnchor(
+                    read: isFull ? 1 : writes.count, deleted: result.deletedIDs.count, isFirst: anchor == nil
+                ) else { return .succeeded }
                 return await commitAnchor(result.newAnchor, for: type, page: page, requiring: lease)
             } catch let refusal as HealthSyncLeaseRefusal {
                 return refusal == .cancelled ? .deferred : .expired
@@ -389,6 +398,19 @@ import Foundation
                 requiring: lease
             )
             migratedPartitions.insert(key.storageKey)
+        }
+
+        /// After a data reset the server has none of these days: read from the
+        /// beginning. `false` when that could not be noted.
+        private func startOverAfterDataReset(_ type: HKSampleType, requiring lease: HealthSyncAuthenticatedLease) async -> Bool {
+            guard let reset = HealthDataResetResync.owed(
+                by: .cycleImport, part: type.identifier, ownerID: lease.ownerID, defaults: defaults
+            ) else { return true }
+            if let cursors, let key = Self.cursorKey(for: lease, type: type),
+               await (try? cursors.resetCursorOnce(reset.id, for: key, requiring: lease)) == nil { return false }
+            defaults.removeObject(forKey: anchorKey(for: type))
+            reset.settle()
+            return true
         }
 
         /// The anchor this account's partition committed for one type, or the

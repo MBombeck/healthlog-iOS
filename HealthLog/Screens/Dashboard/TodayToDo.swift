@@ -74,7 +74,7 @@ enum TodayToDoSnooze {
     }
 
     /// When a row put off at `now` comes back.
-    static func until(_ span: Span, now: Date, calendar: Calendar = .current) -> Date {
+    static func until(_ span: Span, now: Date, calendar: Calendar = .person) -> Date {
         switch span {
         case .hour:
             return now.addingTimeInterval(medicationHold)

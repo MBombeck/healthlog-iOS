@@ -69,6 +69,7 @@ extension AuthenticatedShell {
             }
         }
         .environment(\.hlSheetPresence, sheetPresence)
+        .environment(\.hlShellPageMemory, pageMemory)
         .onChange(of: layout.sizeClass, initial: true) { _, built in builtSizeClass = built }
         .hlShellLayoutReports(router: router, layout: layout)
     }
@@ -102,13 +103,22 @@ private struct ShellSplitView: View {
     /// Beside the detail in a wide window, folded away otherwise
     /// (``ShellSplitLayout``); the system button changes it in between.
     @State private var columnVisibility: NavigationSplitViewVisibility = .automatic
+    @Environment(AppRouter.self) private var router
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             ShellSidebarList(layout: layout, selection: $selection)
+                .navigationSplitViewColumnWidth(
+                    min: ShellSplitLayout.sidebarWidth.minimum,
+                    ideal: ShellSplitLayout.sidebarWidth.ideal,
+                    max: ShellSplitLayout.sidebarWidth.maximum
+                )
         } detail: {
             ShellDetailColumn(tab: selection, layout: layout)
                 .hlDemoBanner()
+                // The coach and the questions about a document stand here,
+                // beside whatever page is open (#359).
+                .modifier(HLBesideColumn())
         }
         .navigationSplitViewStyle(.automatic)
         // Only a crossing of the line changes the column, so the person's
@@ -119,18 +129,28 @@ private struct ShellSplitView: View {
         } action: { isWide in
             columnVisibility = ShellSplitLayout.visibility(isWide: isWide)
         }
+        // Cmd-F reaches the field also while the sidebar is folded away.
+        .onChange(of: router.isSidebarSearchPresented) { _, isPresented in
+            if isPresented { columnVisibility = .all }
+        }
     }
 }
 
 /// When the sidebar stands beside the detail. Left to `.automatic`, a window
 /// turned across after starting upright kept the sidebar folded away (the
 /// split view remembers its state), so the shell asks for it from the
-/// window's own measured width: from 1100 pt every iPad across (mini 1133,
-/// 11-inch 1210, 13-inch 1376) and a wide Stage Manager window. The 13-inch
-/// upright (1032 pt), the mini upright, the open Duo and narrower windows
-/// keep the system's folded sidebar. Hausregel, measured, never the device.
+/// window's own measured width. The line comes from the module grid
+/// (``HLLayout/sidebarBesideMinimum``, 968): the sidebar at its ideal width
+/// and two modules with their margins, so the page beside it always keeps
+/// two columns. Every iPad across, the 13-inch upright (1032) and a wide
+/// Stage Manager window stand it beside the page; the mini and the 11-inch
+/// upright, the open Duo upright (669) and across (951, its two columns then
+/// meet at the fold) keep the system's folded sidebar. Measured, never the
+/// device.
 enum ShellSplitLayout {
-    static let besideMinimumWidth: CGFloat = 1100
+    static let besideMinimumWidth: CGFloat = HLLayout.sidebarBesideMinimum
+    /// The sidebar column's width range.
+    static let sidebarWidth = HLLayout.sidebarWidth
 
     nonisolated static func isWide(width: CGFloat) -> Bool {
         width >= besideMinimumWidth
@@ -143,25 +163,22 @@ enum ShellSplitLayout {
 
 /// The sidebar: Dashboard, Medications and Insights, the sections
 /// "Tagebuch" and "Befunde" with the destinations whose gate is open, and
-/// More at the foot.
+/// More at the foot. Over them stands the search over the record (#289);
+/// while something is typed its hits take the place of the rows, the way the
+/// system's Settings do, and a hit opens beside them.
 private struct ShellSidebarList: View {
     let layout: ShellLayout
     @Binding var selection: AuthenticatedShell.TabIdentifier
+    @Environment(AppRouter.self) private var router
+    @Environment(\.appContainer) private var container
 
     var body: some View {
+        let search = layout.search ? container?.recordSearchStore : nil
         List(selection: listSelection) {
-            Section {
-                ForEach(AuthenticatedShell.sidebarMainRows(for: layout), id: \.id) { row($0) }
-            }
-            ForEach(AuthenticatedShell.sidebarGroups(for: layout), id: \.section) { group in
-                Section(LocalizedStringKey(group.titleKey)) {
-                    ForEach(group.items, id: \.destination) { item in
-                        row(AuthenticatedShell.SidebarRow(destination: item))
-                    }
-                }
-            }
-            Section {
-                row(AuthenticatedShell.sidebarFootRow)
+            if let search, search.phase != .idle {
+                RecordSearchSections(store: search, opening: .action(router.openSearchPage))
+            } else {
+                rows
             }
         }
         .listStyle(.sidebar)
@@ -170,6 +187,24 @@ private struct ShellSidebarList: View {
         // takes a fill of its own that holds white words in both looks.
         .tint(ShellSidebarStyle.selectionFill)
         .navigationTitle(Text(verbatim: "HealthLog"))
+        .modifier(ShellSidebarSearch(store: search))
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        Section {
+            ForEach(AuthenticatedShell.sidebarMainRows(for: layout), id: \.id) { row($0) }
+        }
+        ForEach(AuthenticatedShell.sidebarGroups(for: layout), id: \.section) { group in
+            Section(LocalizedStringKey(group.titleKey)) {
+                ForEach(group.items, id: \.destination) { item in
+                    row(AuthenticatedShell.SidebarRow(destination: item))
+                }
+            }
+        }
+        Section {
+            row(AuthenticatedShell.sidebarFootRow)
+        }
     }
 
     private func row(_ row: AuthenticatedShell.SidebarRow) -> some View {
@@ -193,6 +228,30 @@ private struct ShellSidebarList: View {
                 if let newValue { selection = newValue }
             }
         )
+    }
+}
+
+/// The search field at the head of the sidebar, while the search is offered.
+private struct ShellSidebarSearch: ViewModifier {
+    let store: RecordSearchStore?
+    @Environment(AppRouter.self) private var router
+
+    func body(content: Content) -> some View {
+        if let store {
+            @Bindable var field = store
+            @Bindable var shell = router
+            content
+                .searchable(
+                    text: $field.query,
+                    isPresented: $shell.isSidebarSearchPresented,
+                    placement: .sidebar,
+                    prompt: Text("search.title")
+                )
+                // The words are health data; the keyboard has nothing to learn from them.
+                .autocorrectionDisabled()
+        } else {
+            content
+        }
     }
 }
 
@@ -281,6 +340,7 @@ enum ShellDetailMemory {
 /// One place of the detail.
 private struct ShellDetailPage: View {
     let tab: AuthenticatedShell.TabIdentifier
+    @Environment(\.hlShellPageMemory) private var memory
 
     var body: some View {
         switch tab {
@@ -290,7 +350,11 @@ private struct ShellDetailPage: View {
         case .meds:
             MedicationsScreen()
         case .insights:
-            InsightsContainerScreen()
+            if let memory {
+                InsightsContainerScreen(pager: memory.insightsPager)
+            } else {
+                InsightsContainerScreen()
+            }
         case .more:
             MoreScreen()
         case let .section(destination):

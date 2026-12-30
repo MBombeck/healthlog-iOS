@@ -88,15 +88,31 @@ enum HLChartAxis {
         }
     }
 
+    /// The decimals of a value tick. A tick is a round number (1, 2, 2.5 or 5
+    /// times a power of ten), so it prints as it is: 36.25, never "36.2" on a
+    /// line that stands at 36.25, and 0.68 beside 0.7. Four decimals hold
+    /// every step a chart takes and drop the noise of adding steps up.
+    static let tickFractionDigits = 0 ... 4
+
     /// The words under one value tick: the chart's own, or the number.
     static func valueLabel(_ number: Double?, label: ((Double) -> String)?) -> String {
         guard let number else { return "" }
-        return label?(number) ?? HLValueFormat.number(number, fractionDigits: 0 ... 1)
+        return label?(number) ?? HLValueFormat.number(number, fractionDigits: tickFractionDigits)
     }
 
     /// The date axis for a chart plotting `dates` (``HLChartDateAxis``).
     static func dates(_ dates: [Date]) -> some AxisContent {
         HLChartDateAxis.marks(for: dates)
+    }
+
+    /// The axis over the hours of a day or a night: a tick every six hours on
+    /// a full day, closer on a shorter span, none in the outer eighth, so no
+    /// label is cut at the plot's edge. The labels are the time of day in the
+    /// reader's own form ("06:00", "6:00 AM"), and every other one goes when
+    /// the text grows, as on ``dates(_:)``. `zone` is the zone the day is laid
+    /// out in; `nil` is the device's.
+    static func hours(_ range: ClosedRange<Date>, zone: TimeZone? = nil) -> some AxisContent {
+        HLChartDateAxis.clockMarks(for: range, timeZone: zone)
     }
 }
 

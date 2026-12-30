@@ -98,7 +98,7 @@ struct AIProviderSection: View { // swiftlint:disable:this type_body_length
         // Saving is the check mark in the bar (Z17), not a large button at
         // the end of the page. The page stays: the assistant page holds more
         // than this form, and the status card shows the saved provider.
-        .hlConfirmBar(saveAction, identifier: Self.saveButtonIdentifier, hidesUntilChanged: true)
+        .hlConfirmBarOnceChanged(saveAction, identifier: Self.saveButtonIdentifier)
         .task {
             guard !didPerformInitialLoad else { return }
             didPerformInitialLoad = true

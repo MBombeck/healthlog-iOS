@@ -83,20 +83,9 @@ struct InsightsScreen: View {
     /// was a dead third coach surface. The MiniCoach on-device subsystem stays
     /// (it backs the SettingsAIScreen config toggle + onboarding) — only the
     /// duplicate Insights entry point is gone. AskCoach is the one coach surface.
-    @State private var presentAskCoach: Bool = false
+    @State private var coachLaunch: CoachLaunch?
     /// The coach sheet grows out of the coach button in the bar.
     @Namespace private var coachZoom
-
-    /// Tapped suggested-prompt chip, threaded into `AskCoachSheet(seed:)`
-    /// to pre-fill the composer. `nil` for coin / hero-tap / deep-link; cleared on
-    /// dismiss so a later blank entry isn't seeded.
-    @State private var coachSeed: String?
-
-    /// Metric scope from the per-tile "Ask the coach about this"
-    /// affordance, threaded into `AskCoachSheet(launchScope:)` so the first server
-    /// turn narrows the snapshot to that metric. `nil` for the generic header/hero
-    /// entries; cleared on dismiss alongside `coachSeed`.
-    @State private var coachLaunchScope: CoachLaunchScope?
 
     // The overview no longer owns a `NavigationStack`; the
     // container hosts ONE shared stack (no per-arm teardown on pill switch). The `.navigationDestination`/`.toolbar`/
@@ -119,7 +108,7 @@ struct InsightsScreen: View {
         // wherever the operator was scrolled.
         scrollBody
             // In the pager the head stands fixed at the top, over the strip.
-            .insightsPageHead(enabled: inPager) {
+            .insightsPageHead(enabled: inPager, width: .surface) {
                 // The coach sheet grows out of the coach button here too.
                 overviewHeader.environment(\.hlActionZoomNamespace, coachZoom)
             }
@@ -145,7 +134,7 @@ struct InsightsScreen: View {
         InsightsOverviewHeader(
             appContainer: appContainer,
             onCustomize: { showCustomize = true },
-            onAskCoach: { presentAskCoach = true }
+            onAskCoach: { coachLaunch = CoachLaunch() }
         )
     }
 
@@ -154,7 +143,10 @@ struct InsightsScreen: View {
         // re-phasing its items while a scroll ran into sections that load
         // themselves and change height, and under XCUITest the main thread
         // stayed in `LazyLayoutViewCache.updateItemPhases` for over 30 s.
-        HLPage {
+        //
+        // A surface: the scores take the page, the sections under them stand
+        // in two columns from two modules on (``InsightsOverviewColumns``).
+        HLPage(width: .surface) {
             // The header's own `@Observable` reads (targets / feature-flags /
             // AI gates) live INSIDE `InsightsOverviewHeader`, so they do not
             // invalidate this screen's body.
@@ -169,7 +161,7 @@ struct InsightsScreen: View {
             InsightsOverviewBody(
                 appContainer: appContainer,
                 onCustomize: { showCustomize = true },
-                onAskCoach: { presentAskCoach = true },
+                onAskCoach: { coachLaunch = CoachLaunch() },
                 onSelectMetric: { kind in router.selectInsightsMetric(kind) },
                 onSelectMood: { router.selectInsightsSpecial(.mood) }
             )
@@ -260,8 +252,9 @@ struct InsightsScreen: View {
         // #204: not again because the overview came back on screen (the
         // tab, a popped sub page). A store that is legitimately empty (no
         // derived metrics, no relationships, no narrative) used to be read
-        // again on every appearance.
-        .hlFreshTask {
+        // again on every appearance. A short look finishes loading behind the
+        // next tab instead of starting over on the way back.
+        .hlFreshTask(outlivesView: true) {
             // Cold-launch fan-out parallelised across every
             // store the view depends on. See the doc-block in
             // `refreshable` above for the canonical dependency list;
@@ -272,7 +265,11 @@ struct InsightsScreen: View {
             // #204: in two waves. Opening the tab used to send every
             // read at once (29 requests cold). The first wave is what the
             // first screen shows: the score head, the briefing, the tiles.
-            // What stands further down the page follows once that is in.
+            // What stands further down the page follows once the order of the
+            // page and its rings are in. It does not wait for the digest and
+            // the dashboard snapshot (health score, briefing), the two slowest
+            // answers with 1.8 s each at the server: the cards below need
+            // neither.
             async let comprehensiveLoad: Void = store.comprehensive == nil ? store.load() : ()
             async let healthScoreLoad: Void = healthScoreStore.score == nil ? healthScoreStore.load() : ()
             // The on-device briefing hero's server-fallback
@@ -303,15 +300,7 @@ struct InsightsScreen: View {
             // pull. `load(period:)` is lazy (skips when settled) and carries the
             // bounded warm re-poll for the "still generating" case.
             async let narrativeLoad: Void = loadOverviewNarrative()
-            _ = await (
-                comprehensiveLoad,
-                healthScoreLoad,
-                briefingLoad,
-                measurementsLoad,
-                layoutLoad,
-                derivedLoad,
-                narrativeLoad
-            )
+            _ = await (layoutLoad, derivedLoad)
             guard !Task.isCancelled else { return false }
             // Second wave: the cards further down the page.
             // Mood + dashboard-summary needed for the
@@ -335,7 +324,12 @@ struct InsightsScreen: View {
                 targetsLoad,
                 rhythmLoad,
                 correlationsLoad,
-                clinicalSignalsLoad
+                clinicalSignalsLoad,
+                comprehensiveLoad,
+                healthScoreLoad,
+                briefingLoad,
+                measurementsLoad,
+                narrativeLoad
             )
             foregroundFreshness.stamp("narrative")
             // A store that is still empty after a failed read is asked again
@@ -368,20 +362,18 @@ struct InsightsScreen: View {
         }
         // `.large`-detent placeholder.
         // v0.5.7 wires the generative back-end (see AskCoachSheet).
-        .sheet(isPresented: $presentAskCoach, onDismiss: {
-            coachSeed = nil
-            coachLaunchScope = nil
-        }, content: {
-            AskCoachSheet(seed: coachSeed, launchScope: coachLaunchScope)
+        // Beside the page in a regular window (#359).
+        .hlBeside(item: $coachLaunch, scope: .shared(AskCoachSheet.besideName), content: { launch in
+            AskCoachSheet(launch: launch)
                 .hlZoomTransition(from: HLTabHeaderAction.Role.coach, in: coachZoom)
         })
         .environment(\.hlActionZoomNamespace, coachZoom)
         // `.coach` deep-link wakeup. The
         // router pulses `askCoachRequestCount`; we surface the sheet.
-        .onChange(of: router.askCoachRequestCount) { _, _ in
+        .onChange(of: router.edge(router.askCoachRequestCount)) { _, _ in
             // A Coach deep-link opens whenever an assistant is
             // chosen (on-device or online); `.none` ignores it.
-            if router.consumeAskCoachRequest(), aiSurfacesVisible { presentAskCoach = true }
+            if router.consumeAskCoachRequest(), aiSurfacesVisible { coachLaunch = .fromLink(open: coachLaunch) }
         }
         // #204: the briefing's warm-up is followed only while a surface
         // that shows it is on screen.
@@ -389,7 +381,7 @@ struct InsightsScreen: View {
         .onDisappear { briefingStore.surfaceDisappeared() }
         // Z1 — a request made while the app lock had this screen off screen.
         .onAppear {
-            if router.consumeAskCoachRequest(), aiSurfacesVisible { presentAskCoach = true }
+            if router.consumeAskCoachRequest(), aiSurfacesVisible { coachLaunch = .fromLink(open: coachLaunch) }
         }
         // The custom in-grid jiggle edit mode
         // (scrim + floating Done pill + add-tile sheet) is gone. Reorder /

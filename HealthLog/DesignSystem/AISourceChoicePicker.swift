@@ -205,7 +205,7 @@ private struct AISourceCard: View {
             // swiftlint:disable:next dynamic_type_bypass
             .font(.system(size: 22, weight: .semibold))
             .foregroundStyle(HLText.primary)
-            .frame(width: 44, height: 44)
+            .frame(width: HLHitTarget.minimum, height: HLHitTarget.minimum)
             .background(HLText.primary.opacity(0.08))
             .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
             .accessibilityHidden(true)

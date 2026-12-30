@@ -41,11 +41,11 @@ public struct TitrationLadderSection: View {
         .sheet(item: $editorEntry) { entry in
             TitrationStepEditSheet(
                 mode: .edit(entry),
-                onSave: { effective, doseMg, note in
+                onSave: { effective, dose, note in
                     await store.update(
                         id: entry.id,
                         effectiveFrom: effective,
-                        doseMg: doseMg,
+                        dose: dose,
                         note: note
                     )
                 }
@@ -94,8 +94,16 @@ public struct TitrationLadderSection: View {
         }
     }
 
+    /// Every digit of the dose: 0.125 mg is not "0,12 mg" and 0.005 mg not "0 mg".
     static func formatDose(_ mg: Double) -> String {
-        HLValueFormat.string(mg, unit: .milligrams, fractionDigits: 0 ... 2)
+        HLValueFormat.string(mg, unit: .milligrams, fractionDigits: 0 ... RecordedNumber.precision(mg).fractionDigits)
+    }
+
+    /// A recorded step's dose; one the server keeps in another unit than mg
+    /// (or µg) is shown in that unit.
+    static func formatDose(_ entry: TitrationLadderEntry) -> String {
+        guard let unit = entry.otherUnit else { return formatDose(entry.dose) }
+        return "\(RecordedNumber.text(entry.dose))\u{00A0}\(unit)"
     }
 }
 
@@ -116,8 +124,7 @@ private struct TitrationRow: View {
             detail: entry.note.flatMap { note in
                 HLRowDetail.text([note.replacingOccurrences(of: "\n", with: " ")])
             },
-            value: Text(verbatim: TitrationLadderSection.formatDose(entry.doseMg)),
-            status: isEditable ? nil : HLRowStatus(String(localized: "Server"))
+            value: Text(verbatim: TitrationLadderSection.formatDose(entry))
         )
         .glp1RowActions(edit: isEditable ? onEdit : nil, delete: isEditable ? delete() : nil)
     }
@@ -157,7 +164,7 @@ struct TitrationStepEditSheet: View {
             note = ""
         case let .edit(entry):
             effective = entry.effectiveFrom
-            dose = TitrationStepEditSheet.formatInputDose(entry.doseMg)
+            dose = RecordedNumber.entryText(entry.dose)
             note = entry.note ?? ""
         }
         initialEffectiveFrom = effective
@@ -169,7 +176,7 @@ struct TitrationStepEditSheet: View {
     }
 
     private var isDirty: Bool {
-        !Calendar.current.isDate(effectiveFrom, inSameDayAs: initialEffectiveFrom)
+        !Calendar.person.isDate(effectiveFrom, inSameDayAs: initialEffectiveFrom)
             || doseString != initialDoseString
             || note != initialNote
     }
@@ -183,9 +190,9 @@ struct TitrationStepEditSheet: View {
         ) {
             Form {
                 Section {
-                    DatePicker(
+                    HLDatePicker(
                         selection: $effectiveFrom,
-                        displayedComponents: [.date]
+                        kind: .day
                     ) {
                         HLRowTitle("glp1.titration.date.label")
                     }
@@ -199,7 +206,11 @@ struct TitrationStepEditSheet: View {
                         .accessibilityIdentifier("glp1.titration.dose")
                         .monospacedDigit()
                 } header: {
-                    HLSectionHeader("Dose (mg)")
+                    if let otherUnit {
+                        HLSectionHeader(verbatim: String(localized: "glp1.titration.dose.header \(otherUnit)"))
+                    } else {
+                        HLSectionHeader("Dose (mg)")
+                    }
                 }
                 .hlFormRowSurface()
                 Section {
@@ -227,6 +238,11 @@ struct TitrationStepEditSheet: View {
         isAdding ? "Titration step" : "Edit step"
     }
 
+    private var otherUnit: String? {
+        if case let .edit(entry) = mode { return entry.otherUnit }
+        return nil
+    }
+
     private var parsedDose: Double? {
         guard let value = LocaleDecimalParser.parse(doseString), value > 0 else { return nil }
         return value
@@ -239,15 +255,5 @@ struct TitrationStepEditSheet: View {
         return await saveGate.submit {
             await onSave(effectiveFrom, dose, cleanedNote.isEmpty ? nil : cleanedNote)
         }
-    }
-
-    static func formatInputDose(_ mg: Double) -> String {
-        // Locale-aware input format — up to 2 fraction digits, trailing zeros
-        // trimmed so "5.0" → "5", "7.5" → "7,5" (de) / "7.5" (en), "0.05" →
-        // "0,05". The `fractionLength(0...2)` range does the trim natively and
-        // the running locale supplies the decimal separator, so the prefilled
-        // value round-trips cleanly through `LocaleDecimalParser`. Grouping is
-        // disabled — an input field must not carry thousands separators.
-        HLValueFormat.number(mg, fractionDigits: 0 ... 2, grouping: .never)
     }
 }

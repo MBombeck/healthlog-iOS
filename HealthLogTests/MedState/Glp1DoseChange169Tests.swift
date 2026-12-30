@@ -289,7 +289,7 @@ struct Glp1DoseChangeEditTests {
         await store.settleUpload()
         #expect(store.canEditServerSteps)
 
-        let failure = await store.update(id: "srv-1", effectiveFrom: stepDate, doseMg: 5, note: nil)
+        let failure = await store.update(id: "srv-1", effectiveFrom: stepDate, dose: 5, note: nil)
 
         #expect(failure == nil)
         let call = try #require(api.calls.first)
@@ -300,7 +300,7 @@ struct Glp1DoseChangeEditTests {
         #expect(body["doseUnit"] as? String == "mg")
         #expect(body["note"] is NSNull)
         #expect(body["clientId"] == nil, "the client id is never edited")
-        #expect(store.mergedTimeline.first?.doseMg == 5)
+        #expect(store.mergedTimeline.first?.dose == 5)
     }
 
     @Test("remove goes to DELETE …/glp1/dose-changes/{id} and drops the local mirror")

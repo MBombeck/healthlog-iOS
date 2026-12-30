@@ -80,22 +80,12 @@ struct MoodScreenStateTests {
         #expect(Set(names).count == 5, "Each score must map to a distinct icon asset")
     }
 
-    @Test("MoodCopy.accessibilityLabel — VoiceOver-Sequenz Sehr schlecht…Sehr gut")
-    func accessibilityLabelMapping() {
-        // Bewusst getrennt vom sichtbaren scoreLabel: VoiceOver liest die
-        // Skala eindeutig als "Sehr schlecht" → "Sehr gut", damit Score 3
-        // nicht doppeldeutig als "Okay" beim Screen-Reader landet.
-        #expect(MoodCopy.accessibilityLabel(for: 1) == "Sehr schlecht")
-        #expect(MoodCopy.accessibilityLabel(for: 2) == "Schlecht")
-        #expect(MoodCopy.accessibilityLabel(for: 3) == "Neutral")
-        #expect(MoodCopy.accessibilityLabel(for: 4) == "Gut")
-        #expect(MoodCopy.accessibilityLabel(for: 5) == "Sehr gut")
-    }
-
-    @Test("MoodCopy.accessibilityLabel — clamps out-of-range scores")
-    func accessibilityLabelClampsOutOfRange() {
-        #expect(MoodCopy.accessibilityLabel(for: 0) == "Sehr schlecht")
-        #expect(MoodCopy.accessibilityLabel(for: 99) == "Sehr gut")
+    @Test("VoiceOver reads the word under the face, not a second one", arguments: ["MoodScreen", "EditMoodSheet"])
+    func spokenWordIsTheVisibleOne(file: String) throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let source = try String(contentsOf: root.appendingPathComponent("HealthLog/Screens/Mood/\(file).swift"), encoding: .utf8)
+        #expect(source.contains("Text(MoodCopy.scoreLabel(value))\n"))
+        #expect(source.contains(".accessibilityLabel(Text(MoodCopy.scoreLabel(value)))"))
     }
 
     // MARK: - MoodEntry.note round-trip (I-3 single-write contract)

@@ -31,6 +31,9 @@ struct AddLabResultSheet: View {
     @State private var panel = ""
     @State private var note = ""
     @State private var takenAt = Date.now
+    /// The visit the result belongs to, offered for the day of the draw.
+    @State private var visitID: String?
+    @State private var visitSuggestions = VisitSuggestions.none
     /// Upper bound for the `takenAt` picker — a blood draw cannot happen in the
     /// future (web: `lab-form.tsx` `max={defaultTakenAtValue()}`). Held in state
     /// rather than recomputed per render so the picker's range doesn't churn on
@@ -110,12 +113,18 @@ struct AddLabResultSheet: View {
         ) {
             Form {
                 Group {
-                    biomarkerSection
-                    if !isLinked {
-                        freeTextSection
+                    // Closed while a save runs: "save and next" empties the
+                    // fields when it lands, and would take what was typed
+                    // meanwhile with it.
+                    Group {
+                        biomarkerSection
+                        if !isLinked {
+                            freeTextSection
+                        }
+                        valueSection
+                        noteSection
                     }
-                    valueSection
-                    noteSection
+                    .disabled(isSaving)
                     saveAndNextSection
                     if let saveError {
                         Section {
@@ -132,6 +141,7 @@ struct AddLabResultSheet: View {
                 .hlFormRowSurface()
             }
             .hlPageMargins()
+            .visitSuggestions(day: takenAt, into: $visitSuggestions, selection: $visitID)
             // Set the unit, then the person saves the value again: the
             // refusal goes once the marker holds a unit.
             .sheet(item: $editingMarker, onDismiss: clearResolvedUnitRefusal) { marker in
@@ -178,14 +188,14 @@ struct AddLabResultSheet: View {
                 }
                 if let lower = marker.lowerBound {
                     LabeledContent {
-                        Text(verbatim: lower.formatted())
+                        Text(verbatim: RecordedNumber.limitText(lower))
                     } label: {
                         HLRowTitle("labs.add.referenceLow")
                     }
                 }
                 if let upper = marker.upperBound {
                     LabeledContent {
-                        Text(verbatim: upper.formatted())
+                        Text(verbatim: RecordedNumber.limitText(upper))
                     } label: {
                         HLRowTitle("labs.add.referenceHigh")
                     }
@@ -260,12 +270,15 @@ struct AddLabResultSheet: View {
                     .accessibilityIdentifier("labs.form.qualitative.field")
                 LabQualitativeSuggestionChips(text: $qualitativeText)
             }
-            DatePicker(
+            HLDatePicker(
                 selection: $takenAt,
-                in: ...backdateBound,
-                displayedComponents: [.date, .hourAndMinute]
+                max: backdateBound,
+                kind: .moment(stored: nil)
             ) {
                 HLRowTitle("labs.add.takenAt")
+            }
+            if !visitSuggestions.candidates.isEmpty {
+                VisitSuggestionPicker(candidates: visitSuggestions.candidates, selection: $visitID)
             }
         }
     }
@@ -353,7 +366,7 @@ struct AddLabResultSheet: View {
         let iso = ISO8601DateFormatter()
         let trimmedPanel = panel.trimmingCharacters(in: .whitespaces)
         let trimmedNote = note.trimmingCharacters(in: .whitespaces)
-        let body = if isLinked {
+        var body = if isLinked {
             LabResultCreate(
                 biomarkerId: selectedBiomarkerID,
                 value: numericValue,
@@ -377,6 +390,7 @@ struct AddLabResultSheet: View {
             )
         }
 
+        body.encounterId = visitID
         guard await store.createLab(body) else {
             saveError = store.lastError ?? String(localized: "labs.save.failed")
             markerNeedingUnit = store.lastErrorWasMarkerUnitUnset
@@ -387,20 +401,12 @@ struct AddLabResultSheet: View {
         markerNeedingUnit = nil
         if keepOpen {
             savedCount += 1
+            // Open again first, or the focus finds no field to go to.
+            isSaving = false
             resetForNextValue()
             return false
         }
         return true
-    }
-
-    /// After the marker's editor closes: once the marker holds a unit, the
-    /// refusal no longer applies and the next save can land.
-    private func clearResolvedUnitRefusal() {
-        guard let id = markerNeedingUnit?.id,
-              let current = store.biomarkers.first(where: { $0.id == id }),
-              !LabUnit.isNoUnit(current.unit) else { return }
-        saveError = nil
-        markerNeedingUnit = nil
     }
 
     /// Clear the row-specific fields, **deliberately keeping `takenAt`.**
@@ -447,5 +453,17 @@ struct AddLabResultSheet: View {
             takenAt: takenAt,
             resultType: resultType
         )
+    }
+}
+
+private extension AddLabResultSheet {
+    /// After the marker's editor closes: once the marker holds a unit, the
+    /// refusal no longer applies and the next save can land.
+    func clearResolvedUnitRefusal() {
+        guard let id = markerNeedingUnit?.id,
+              let current = store.biomarkers.first(where: { $0.id == id }),
+              !LabUnit.isNoUnit(current.unit) else { return }
+        saveError = nil
+        markerNeedingUnit = nil
     }
 }

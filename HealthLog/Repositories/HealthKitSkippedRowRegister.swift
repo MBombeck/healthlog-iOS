@@ -62,8 +62,9 @@ struct HealthKitSkippedEntry: Sendable, Equatable {
     /// What the server said about the value, when it said it.
     var detail: HealthKitRefusalDetail?
 
+    /// `replaces` belongs to the one send and is stated anew on the next.
     init(entry: HealthKitBatchEntryDTO, reason: String, detail: HealthKitRefusalDetail? = nil) {
-        self.entry = entry
+        self.entry = entry.withReplaces(nil)
         nutrient = nil
         mood = nil
         self.reason = reason

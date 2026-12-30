@@ -13,6 +13,16 @@ enum MedicationPlanText {
     /// times nor weekdays are configured: no plan fact rather than one saying
     /// "Täglich" about nothing.
     static func line(_ schedule: MedicationSchedule) -> String? {
+        let entries = schedule.entries
+        // Rows with their own rhythm each keep their own line: together they
+        // read as if every time came on every day.
+        if let first = entries.first, entries.contains(where: { $0.cadence != first.cadence || $0.unreadRule != first.unreadRule }) {
+            let lines = entries.compactMap(MedicationRhythmText.line)
+            return lines.isEmpty ? nil : lines.joined(separator: "\n")
+        }
+        if let first = entries.first, let rhythm = MedicationRhythmText.own(first) {
+            return "\(rhythm), \(ClockTimeText.list(schedule.times))"
+        }
         let hasWeekdays = !(schedule.weekdays?.isEmpty ?? true)
         guard !schedule.times.isEmpty || hasWeekdays else { return nil }
         let cadence = if schedule.intervalWeeks > 1 {
@@ -50,9 +60,10 @@ enum MedicationPlanText {
         return HLRowDetail.joined(lines)
     }
 
-    private static func weekdayLabel(_ days: Set<Weekday>) -> String {
-        let sorted = days.sorted { $0.rawValue < $1.rawValue }
-        let calendar = Calendar.current
+    static func weekdayLabel(_ days: Set<Weekday>, calendar: Calendar = .person) -> String {
+        // In the order of the person's week: "Sa, So" where it starts on Monday.
+        let first = calendar.firstWeekday - 1
+        let sorted = days.sorted { ($0.rawValue - first + 7) % 7 < ($1.rawValue - first + 7) % 7 }
         // Full weekday names ('Mittwoch') for the single-day
         // common case, short names ('Mo, Di, Mi') only when there are
         // multiple weekdays so the line still fits at iPhone 393 pt.

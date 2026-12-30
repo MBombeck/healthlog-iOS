@@ -37,10 +37,27 @@ struct SideEffectTaxonomyM10Tests {
         #expect(SideEffectKind(storedRaw: "HEADACHE") == .headache)
     }
 
+    @Test("a tablet is not asked about its injection site, only a GLP-1 medication about its own group (#302)")
+    func groupsPerMedication() {
+        let offered = SideEffectKind.Category.offered(for:)
+        #expect(offered(Self.medication(form: "ORAL", drugClass: nil)) == [.gastrointestinal, .metabolic, .cognitive])
+        #expect(offered(Self.medication(form: "INJECTION", drugClass: nil))
+            == [.gastrointestinal, .metabolic, .injectionSite, .cognitive])
+        #expect(offered(Self.medication(form: nil, drugClass: "GLP1")) == SideEffectKind.Category.allCases)
+    }
+
+    private static func medication(form: String?, drugClass: String?) -> Medication {
+        Medication(id: "m", name: "M", dose: "1", treatmentClass: drugClass, schedule: MedicationSchedule(times: []), deliveryForm: form)
+    }
+
     @Test("each entry has its own name")
     func namesAreDistinct() {
         let names = SideEffectKind.pickerCases(headacheOffered: true).map { SideEffectsLogbookSection.kindLabel($0) }
         #expect(Set(names).count == 22)
+        // Server 1.51.0: known by name, in no built-in group.
+        let general: [SideEffectKind] = [.skinReaction, .other]
+        #expect(Set(names + general.map { SideEffectsLogbookSection.kindLabel($0) }).count == 24)
+        #expect(SideEffectKind.pickerCases(headacheOffered: true).allSatisfy { !general.contains($0) })
         #expect(!names.contains(SideEffectsLogbookSection.kindLabel(.unknown)))
     }
 

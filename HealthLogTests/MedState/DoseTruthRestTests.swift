@@ -93,7 +93,7 @@ struct DoseTruthRestTests {
     func idsFollowTheSlot() {
         let morning = CriticalMedAlarmRouting.PlannedAlarm.weekly(.init(hour: 8, minute: 0, weekdays: [.mon]))
         let morningThursday = CriticalMedAlarmRouting.PlannedAlarm.weekly(.init(hour: 8, minute: 0, weekdays: [.thu]))
-        let single = CriticalMedAlarmRouting.PlannedAlarm.fixed(at: monday(8, 0))
+        let single = CriticalMedAlarmRouting.PlannedAlarm.fixed(at: monday(8, 0), slot: monday(8, 0))
         let id = { CriticalMedAlarmRouting.alarmID(medicationID: "m1", plan: $0) }
         #expect(id(morning) == id(morning))
         #expect(id(morning) != id(morningThursday), "two entries at one time on other days are two alarms")

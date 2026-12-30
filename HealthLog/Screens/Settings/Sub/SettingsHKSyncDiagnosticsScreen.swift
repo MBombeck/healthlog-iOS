@@ -40,6 +40,7 @@ import SwiftUI
 struct SettingsHKSyncDiagnosticsScreen: View {
     @State var diagnostics = HKSyncDiagnostics.shared
     @Environment(HKReadinessStore.self) private var hkReadiness
+    @Environment(SyncStateStore.self) var syncState
     /// Zugriff auf `settingsRepo` für den frischen
     /// `GET /api/integrations/healthkit`. `internal`, damit die
     /// `+ServerHealth`-Extension (file_length-Disziplin) sie lesen kann.
@@ -450,6 +451,12 @@ struct KindRow: Equatable {
         if skipped > 0 || stats.samplesParkedTotal > 0 {
             return String(
                 localized: "settings.hkdiag.detail_problems \(read) \(uploaded) \(skipped) \(stats.samplesParkedTotal)"
+            )
+        }
+        // #300: left out because the app is connected directly.
+        if stats.samplesDirectTotal > 0 {
+            return String(
+                localized: "settings.hkdiag.detail_direct \(read) \(uploaded) \(stats.samplesDirectTotal)"
             )
         }
         if statsActions > 0 {

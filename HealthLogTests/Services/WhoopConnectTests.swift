@@ -224,12 +224,13 @@ struct WhoopConnectTests {
         #expect(store.stage == .needsConnect)
     }
 
-    @Test("connect no-ops without a resolvable base URL")
-    func connectNoOpsWithoutBaseURL() async {
+    @Test("without a server address connect opens nothing and says why")
+    func connectWithoutBaseURLSaysWhy() async {
         let queue = StatusQueue([notConnected(configured: true)])
         let (store, connector) = makeStore(queue: queue, outcome: .connected, baseURL: nil)
         await store.loadStatus()
         await store.connect()
         #expect(connector.capturedURL == nil, "no connect attempt without a base URL")
+        #expect(store.error == .serverNotConfigured, "the button must not stay silent")
     }
 }

@@ -254,7 +254,7 @@ struct MedicationsCRUDRoundTripTests {
     }
 
     @MainActor
-    @Test("archive() offline → enqueue → replay DELETEs /api/medications/[id]")
+    @Test("archive() offline → enqueue → replay switches the medication off, never deletes it")
     func archiveOfflineReplayRoundTrip() async throws {
         let api = makeAPI()
         let outbox = try OutboxQueue(inMemory: true)
@@ -276,16 +276,17 @@ struct MedicationsCRUDRoundTripTests {
         let captured = MethodPathRecorder()
         MockURLProtocol.install { req in
             captured.record(method: req.httpMethod ?? "", path: req.url?.path ?? "")
-            // DELETE returns 204 + empty body.
+            let body = #"{"data":{"id":"srv-med-1","name":"Ozempic","dose":"1 mg","active":false},"error":null}"#
             return (
-                HTTPURLResponse(url: req.url!, statusCode: 204, httpVersion: "HTTP/1.1", headerFields: nil)!,
-                Data()
+                HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: nil)!,
+                Data(body.utf8)
             )
         }
         let replay = makeReplay(api: api, outbox: outbox)
         await replay.runOnce()
         #expect(await (outbox.snapshot).isEmpty)
-        #expect(captured.contains(method: "DELETE", path: "/api/medications/srv-med-1"))
+        #expect(captured.contains(method: "PUT", path: "/api/medications/srv-med-1"))
+        #expect(!captured.contains(method: "DELETE", path: "/api/medications/srv-med-1"))
     }
 }
 

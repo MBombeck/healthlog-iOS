@@ -162,7 +162,8 @@ public extension HealthKitDailyStatsSyncing {
             clock: @escaping @Sendable () -> Date = { Date() },
             admission: (@Sendable () throws -> HealthSyncAuthenticatedLease)? = nil,
             retry: (any HealthSyncBatchRetryEnqueuing)? = nil,
-            defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard }
+            defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard },
+            dayTotals: DayTotalLedger = .shared
         ) {
             self.statisticsService = statisticsService
             cacheState = .resolved(cache)
@@ -172,6 +173,7 @@ public extension HealthKitDailyStatsSyncing {
             self.clock = clock
             self.admission = admission
             self.defaultsProvider = defaultsProvider
+            self.dayTotals = dayTotals
         }
 
         /// Production init — defers the daily-stats cache open until the first
@@ -186,7 +188,8 @@ public extension HealthKitDailyStatsSyncing {
             clock: @escaping @Sendable () -> Date = { Date() },
             admission: (@Sendable () throws -> HealthSyncAuthenticatedLease)? = nil,
             retry: (any HealthSyncBatchRetryEnqueuing)? = nil,
-            defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard }
+            defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard },
+            dayTotals: DayTotalLedger = .shared
         ) {
             self.statisticsService = statisticsService
             cacheState = .pending(cacheTask)
@@ -196,12 +199,16 @@ public extension HealthKitDailyStatsSyncing {
             self.clock = clock
             self.admission = admission
             self.defaultsProvider = defaultsProvider
+            self.dayTotals = dayTotals
         }
 
         /// Single-flight resolve of the deferred cache. First call awaits the
         /// open; later calls return the memoised reference. Mirrors
         /// `SWRCoordinator.cache()`.
         let defaultsProvider: @Sendable () -> UserDefaults
+        /// What this device sent and the server took: the source of
+        /// `replaces`. The cache beside it only says what was last offered.
+        let dayTotals: DayTotalLedger
 
         /// Internal for the sign-out clear in `+Recent`.
         func cache() async -> HealthKitDailyStatsCache {
@@ -242,6 +249,9 @@ public extension HealthKitDailyStatsSyncing {
                 return .held
             }
 
+            // Before the sweep takes its time: a total it sends must never be
+            // the older one.
+            await confirmPostedDays(requiring: lease)
             let now = clock()
             // #3 — day totals no longer wait in the outbox; the ones an older
             // build queued go, and their days are summed again below.
@@ -299,10 +309,13 @@ public extension HealthKitDailyStatsSyncing {
         /// - Parameter computedAt: when the rows were summed, taken before the
         ///   HealthKit query (``HealthKitStatsComputedAt``). `nil` stamps the
         ///   rows with the time of this call.
+        /// - Parameter resending: sends only the days whose total is the one
+        ///   last offered (``confirmPostedDays(requiring:)``).
         func process(
             _ rows: [HealthKitDailyStatRow],
             requiring lease: HealthSyncAuthenticatedLease,
-            computedAt: Date? = nil
+            computedAt: Date? = nil,
+            resending: Bool = false
         ) async -> HealthKitStatisticsSyncSummary {
             var summary = HealthKitStatisticsSyncSummary.complete
             let computedAt = computedAt ?? clock()
@@ -315,7 +328,9 @@ public extension HealthKitDailyStatsSyncing {
             // the server's band is not sent at all (#219).
             for row in rows.compactMap(HealthKitWheelchairTypes.wireRow) {
                 let action = await cache().plan(ownerUserID: lease.ownerID, for: row)
-                if case .skip = action {
+                if resending {
+                    if case .skip = action { pending.append((.upsert(row: row), row)) }
+                } else if case .skip = action {
                     summary = summary.tallying(action)
                 } else {
                     pending.append((action, row))
@@ -338,16 +353,20 @@ public extension HealthKitDailyStatsSyncing {
         ) async -> HealthKitStatisticsSyncSummary {
             var summary = summary
             let defaults = defaultsProvider()
-            let entries = chunk.map { Self.entry(for: $0.row, computedAt: computedAt, defaults: defaults) }
+            let entries = chunk.map {
+                entry(for: $0.row, computedAt: computedAt, ownerID: lease.ownerID, defaults: defaults)
+            }
             do {
                 // Check 1 of 3 — before the request.
                 try lease.requireCurrent()
                 let authLease = try await uploader.captureAuthenticationLeaseIfConfigured()
-                _ = try await uploader.upload(entries, requiring: authLease)
+                StatsDayTotalReplaces.open(entries, ledger: dayTotals, ownerID: lease.ownerID, now: computedAt)
+                let outcomes = try await uploader.upload(entries, requiring: authLease)
                 // Check 2 of 3 — before any cache write. An account replacement
                 // that lands during the await must not write into the new owner's
                 // partition, and must not claim the old owner's day converged.
                 try lease.requireCurrent()
+                StatsDayTotalReplaces.remember(outcomes, ledger: dayTotals, ownerID: lease.ownerID, now: computedAt)
             } catch {
                 // #3 — a day total is not queued. The next sweep sums the day
                 // again from HealthKit, and a queued row would only replay the
@@ -423,9 +442,12 @@ public extension HealthKitDailyStatsSyncing {
                 }
                 try lease.requireCurrent()
                 let authLease = try await uploader.captureAuthenticationLeaseIfConfigured()
-                let entry = Self.entry(for: row, computedAt: clock(), defaults: defaultsProvider())
-                _ = try await uploader.upload([entry], requiring: authLease)
+                let now = clock()
+                let entry = entry(for: row, computedAt: now, ownerID: lease.ownerID, defaults: defaultsProvider())
+                StatsDayTotalReplaces.open([entry], ledger: dayTotals, ownerID: lease.ownerID, now: now)
+                let outcomes = try await uploader.upload([entry], requiring: authLease)
                 try lease.requireCurrent()
+                StatsDayTotalReplaces.remember(outcomes, ledger: dayTotals, ownerID: lease.ownerID, now: now)
                 try await cache().write(
                     ownerUserID: lease.ownerID,
                     hkIdentifier: row.hkIdentifier,
@@ -465,15 +487,24 @@ public extension HealthKitDailyStatsSyncing {
         /// Server 1.49.0: the row says when it was summed, so the newer of two
         /// devices' totals stays. A row the server answers `stale` is terminal
         /// like any other, and the cache then holds this device's value, so the
-        /// day goes out again only when its total changes.
-        private static func entry(
+        /// day goes out again only when its total changes. The same holds for
+        /// `lower_than_stored` (server 1.51.0): a total below the stored one
+        /// that `replaces` does not name.
+        private func entry(
             for row: HealthKitDailyStatRow,
             computedAt: Date,
+            ownerID: String,
             defaults: UserDefaults
         ) -> HealthKitBatchEntryDTO {
-            HealthKitStatsComputedAt.stamp(
-                HealthKitReadingTimeZone.stamp(unstampedEntry(for: row), dayZone: row.timeZoneIdentifier, defaults: defaults),
-                computedAt: computedAt,
+            let zoned = HealthKitReadingTimeZone.stamp(
+                Self.unstampedEntry(for: row),
+                dayZone: row.timeZoneIdentifier,
+                defaults: defaults
+            )
+            return StatsDayTotalReplaces.stamp(
+                HealthKitStatsComputedAt.stamp(zoned, computedAt: computedAt, defaults: defaults),
+                ledger: dayTotals,
+                ownerID: ownerID,
                 defaults: defaults
             )
         }
@@ -637,6 +668,7 @@ public extension HealthKitDailyStatsSyncing {
                 } catch {
                     HLLog.healthKit.error("HK-STATS cache could not be cleared after a data reset")
                 }
+                self.dayTotals.forget(ownerID: ownerID, families: [.measurements])
                 await self.forgetSweepState(ownerID: ownerID)
             }
         }

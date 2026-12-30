@@ -27,8 +27,6 @@ struct TimelineScreen: View {
     var body: some View {
         TimelinePage(store: store, moduleOn: moduleOn, isSwitchingOn: isSwitchingOn, switchOn: switchOn)
             .timelineFullChartCover(session: router.timeline, store: store, fromAcross: false)
-            .navigationTitle(Text("timeline.title"))
-            .navigationBarTitleDisplayMode(.inline)
             // #204: not again because the page came back on screen.
             .hlFreshTask(id: loadKey) {
                 // The run that creates the store changes the key (`hasStore`),
@@ -105,7 +103,10 @@ struct TimelineScreen: View {
     private func resolvedStore() -> TimelineStore? {
         if let store { return store }
         guard let api = appContainer?.api else { return nil }
-        let created = TimelineStore(repository: TimelineRepository(api: api))
+        let created = TimelineStore(
+            repository: TimelineRepository(api: api),
+            lifeEvents: TimelineLifeEvents(repository: LifeEventsRepository(api: api))
+        )
         router.timeline.store = created
         return created
     }
@@ -135,6 +136,9 @@ struct TimelinePage: View {
     @Environment(\.hlShellPlaceIsFront) private var isFront
     /// The timeline's session holds the full chart; absent in a preview.
     @Environment(AppRouter.self) private var router: AppRouter?
+    @Environment(AuthStore.self) private var authStore: AuthStore?
+    /// The life event the form stands open for.
+    @State private var editing: LifeEventEditTarget?
     /// The page's whole height, safe areas included: under 480 pt (a phone
     /// held across) the rows grow shorter, the subtitle goes and the period
     /// bar moves aside. Measured with the insets, so moving the bar between
@@ -148,6 +152,18 @@ struct TimelinePage: View {
 
     private var density: TimelineDensity {
         TimelineDensity.forHeight(height)
+    }
+
+    /// As a sidebar tab the page heads itself like every other section. Not
+    /// in a window too short for it, where the board needs the height and the
+    /// bar carries the title, and not in the turned full screen, whose
+    /// scaffold names it (#272).
+    private var headsItself: Bool {
+        Self.headsItself(density: density, inCover: showsRotateHint)
+    }
+
+    nonisolated static func headsItself(density: TimelineDensity, inCover: Bool) -> Bool {
+        !inCover && density != .short
     }
 
     private var autoHidesChrome: Bool {
@@ -166,6 +182,7 @@ struct TimelinePage: View {
                     content: proxy.size.height, top: proxy.safeAreaInsets.top, bottom: proxy.safeAreaInsets.bottom
                 )
             } action: { height = $0 }
+            .timelinePageTitle(headsItself: headsItself, inCover: showsRotateHint)
             .hlPageActions(pageActions)
             // The board scrolls under the status bar, the tab bar and the
             // period bar: the system's soft edge at both ends.
@@ -197,6 +214,41 @@ struct TimelinePage: View {
             }
             .timelineChrome($chrome, autoHides: autoHidesChrome, store: store)
             .background { fullChartCommand }
+            // The hints on empty lanes wait for the timeline itself.
+            .task(id: store?.read != nil) {
+                if store?.read != nil { await store?.lifeEvents?.loadGaps() }
+            }
+            .sheet(item: $editing) { target in
+                if let store, let events = store.lifeEvents {
+                    LifeEventSheet(events: events, target: target) {
+                        await store.load(moduleOn: moduleOn)
+                        await events.loadGaps(again: true)
+                    }
+                }
+            }
+    }
+
+    /// The life events are the owner's alone: under a shared record the
+    /// server refuses them at every level.
+    private var editsLifeEvents: Bool {
+        guard store?.lifeEvents != nil else { return false }
+        guard let authStore, case let .authenticated(user) = authStore.phase else { return true }
+        return user.accountAccess.active == nil
+    }
+
+    /// A new event stands on the day picked on the board, else on today.
+    private func addLifeEvent() {
+        guard let store else { return }
+        editing = .new(day: TimelineDay.key(store.selectedDay ?? store.today))
+    }
+
+    @ViewBuilder
+    private func gapsSection(_ store: TimelineStore) -> some View {
+        if let events = store.lifeEvents {
+            TimelineGapsSection(gaps: events.gaps.filter { $0 != .lifeEventsEmpty || editsLifeEvents }) { gap in
+                if gap.target == .addLifeEvent { addLifeEvent() } else { router?.openTimelineGap(gap.target) }
+            }
+        }
     }
 
     /// The full chart from the keyboard. Only on the page in front (the
@@ -239,6 +291,9 @@ struct TimelinePage: View {
     /// The shared page scaffold, edge to edge (the board wants the width).
     private var content: some View {
         HLPage(readable: false) {
+            if headsItself {
+                SectionRootHeader("timeline.title")
+            }
             if let store {
                 page(store)
             } else {
@@ -291,6 +346,7 @@ struct TimelinePage: View {
                     HLButton("timeline.empty.showAll", variant: .secondary) { store.choose(.all) }
                 }
             }
+            gapsSection(store)
         } else {
             TimelineBoardView(
                 content: content, store: store, wording: wording, showsRotateHint: showsRotateHint, density: density
@@ -301,12 +357,16 @@ struct TimelinePage: View {
             .accessibilityIdentifier("timeline.board")
             .opacity(store.isRefreshing ? 0.7 : 1)
             .animation(.easeOut(duration: 0.2), value: store.isRefreshing)
-            TimelineSummaryCard(store: store, read: read, wording: wording)
+            TimelineSummaryCard(
+                store: store, read: read, wording: wording,
+                openLifeEvent: editsLifeEvents ? { editing = .edit(id: $0) } : nil
+            )
             TimelineLegend(
                 hasThin: content.values.contains { $0.track.points.contains(where: \.isThin) },
                 hasBridges: content.values.contains { !$0.track.bridges.isEmpty },
                 hasRange: content.values.contains { $0.track.band != nil }
             )
+            gapsSection(store)
         }
     }
 
@@ -318,13 +378,23 @@ struct TimelinePage: View {
         ) {
             TimelineChoicesMenu(store: store, wording: wording(store))
         }
-        guard let session = router?.timeline else { return [choices] }
-        return [
-            choices,
-            .fullScreen(label: "timeline.fullChart.open", identifier: Self.fullChartIdentifier(inCover: showsRotateHint)) {
-                session.openFullChart()
-            }
-        ]
+        var actions = [choices]
+        if let session = router?.timeline {
+            actions.append(
+                .fullScreen(label: "timeline.fullChart.open", identifier: Self.fullChartIdentifier(inCover: showsRotateHint)) {
+                    session.openFullChart()
+                }
+            )
+        }
+        if editsLifeEvents {
+            actions.append(.add(label: "lifeEvents.add", identifier: Self.addIdentifier(inCover: showsRotateHint), action: addLifeEvent))
+        }
+        return HLTabHeaderActions(actions)
+    }
+
+    /// As ``choicesIdentifier(inCover:)``: the button stands twice at once.
+    nonisolated static func addIdentifier(inCover: Bool) -> String {
+        inCover ? "timeline.across.addLifeEvent" : "timeline.addLifeEvent"
     }
 
     /// As ``choicesIdentifier(inCover:)``: the button stands twice at once.
@@ -348,6 +418,19 @@ struct TimelinePage: View {
         case .loaded: true
         case .loading: store.read != nil
         default: false
+        }
+    }
+}
+
+private extension View {
+    /// The page's title in the bar; the turned full screen has the one of its
+    /// scaffold.
+    @ViewBuilder
+    func timelinePageTitle(headsItself: Bool, inCover: Bool) -> some View {
+        if inCover {
+            self
+        } else {
+            hlSectionRootTitle(Text("timeline.title"), headsItself: headsItself)
         }
     }
 }

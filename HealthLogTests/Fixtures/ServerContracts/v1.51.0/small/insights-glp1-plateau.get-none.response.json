@@ -1,0 +1,10 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "plateau": null,
+      "windowDays": 21
+    },
+    "error": null
+  }
+}

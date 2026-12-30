@@ -18,7 +18,7 @@ struct ImagingExamSheet: View {
 
     @State private var draft: ImagingExamDraft
     @State private var initial: ImagingExamDraft
-    @State private var idempotencyKey = IdempotencyKey()
+    @State private var filing = RecordFiling<ImagingExamCreate, ImagingExam>()
     @State private var saveError: String?
     /// Names of files picked or uploaded in this sheet, by id.
     @State private var added: [String: ImagingLinkedFile] = [:]
@@ -72,11 +72,11 @@ struct ImagingExamSheet: View {
                     DocumentUploadSheet(
                         store: documents,
                         preselectedEpisodeId: nil,
-                        preset: .imaging(day: draft.dayKey()),
+                        preset: .imaging(day: draft.day.key),
                         onStored: { file in
                             uploads.note(file)
                             if added[file.id] == nil {
-                                added[file.id] = ImagingLinkedFile(id: file.id, label: nil, date: draft.dayKey())
+                                added[file.id] = ImagingLinkedFile(id: file.id, label: nil, date: draft.day.key)
                             }
                             draft.link(file.id)
                         }
@@ -105,7 +105,7 @@ struct ImagingExamSheet: View {
                 HLRowTitle("imaging.form.modality")
             }
             .accessibilityIdentifier("imaging.field.modality")
-            DatePicker(selection: $draft.day, in: ImagingPresentation.pickerRange(), displayedComponents: [.date]) {
+            HLDatePicker(day: $draft.day, in: CalendarDay.past()) {
                 HLRowTitle("imaging.form.date")
             }
             .accessibilityIdentifier("imaging.field.date")
@@ -136,10 +136,10 @@ struct ImagingExamSheet: View {
                 }
             }
             HLFormField("imaging.form.conclusion") {
-                TextField(text: capped(\.conclusion, ImagingTextLimit.conclusion), prompt: Text(verbatim: ""), axis: .vertical) {
+                TextField(text: capped(\.conclusion, ImagingTextLimit.conclusion), prompt: Text("Optional"), axis: .vertical) {
                     Text("imaging.form.conclusion")
                 }
-                .lineLimit(3 ... 8)
+                .lineLimit(2 ... 8)
                 .accessibilityIdentifier("imaging.field.conclusion")
             }
         }
@@ -202,7 +202,11 @@ struct ImagingExamSheet: View {
         let saved: ImagingExam? = if let exam {
             if let patch = draft.patch(for: exam) { await store.update(exam, patch) } else { nil }
         } else if let body = draft.createBody() {
-            await store.create(body, idempotencyKey: idempotencyKey)
+            await filing.save(body) {
+                await store.create($0, attempt: $1)
+            } amend: { landed in
+                if let patch = draft.patch(for: landed) { await store.update(landed, patch) } else { nil }
+            }
         } else {
             nil
         }
@@ -232,7 +236,7 @@ struct ImagingExamSheet: View {
     }
 }
 
-/// A file filed against an exam, as a row can name it.
+/// A file filed against an exam or a vaccination, as a row can name it.
 struct ImagingLinkedFile: Identifiable, Hashable {
     let id: String
     let label: String?
@@ -258,16 +262,18 @@ struct ImagingLinkedFile: Identifiable, Hashable {
     }
 }
 
-/// One file in the sheet or on the exam page: its name over its filing day.
+/// One file in the sheet or on the record's page: its name over its filing
+/// day.
 struct ImagingFileRow: View {
     let file: ImagingLinkedFile
+    var kind = DocumentKind.imaging
 
     var body: some View {
         HLRow(
             title: Text(verbatim: file.title),
             detail: file.dateText.map { Text(verbatim: $0) }
         ) {
-            HLRowGlyph(symbol: DocumentKindMeta.icon(.imaging))
+            HLRowGlyph(symbol: DocumentKindMeta.icon(kind))
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("imaging.document.row")

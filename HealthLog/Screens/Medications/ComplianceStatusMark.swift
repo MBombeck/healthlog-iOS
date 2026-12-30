@@ -49,7 +49,8 @@ extension ComplianceStatusPalette {
 struct ComplianceStatusMark: View {
     let status: ComplianceStatusPalette.Status
     let showsShape: Bool
-    let side: CGFloat
+    /// `nil` fills the room it is given, as in a cell of ``HLHeatmapGrid``.
+    var side: CGFloat?
 
     var body: some View {
         let symbol = ComplianceStatusPalette.symbol(for: status, showsShape: showsShape)

@@ -4,11 +4,9 @@ import Foundation
 // tolerant JSON value used for the fact's free-form `data` payload.
 //
 // Extraction is the OPTIONAL AI enhancement (`POST /api/documents/inbound/{id}/
-// extract`) — a store-only upload never produces facts. The client models facts
-// for tolerant decode + a read-only review summary; the per-fact edit/confirm
-// write path mirrors a large web review flow and is intentionally out of the
-// first iOS cut (see the module report). Facts are STATED only — never
-// interpreted.
+// extract`) — a store-only upload never produces facts. The person reviews them
+// before anything is written (#291, `DocumentFactReviewDTO.swift`). Facts
+// are STATED only — never interpreted.
 
 // MARK: - HLJSONValue
 
@@ -52,6 +50,16 @@ public enum HLJSONValue: Codable, Sendable, Equatable, Hashable {
         case let .array(a): try c.encode(a)
         case .null: try c.encodeNil()
         }
+    }
+
+    var stringValue: String? {
+        if case let .string(value) = self { return value }
+        return nil
+    }
+
+    var numberValue: Double? {
+        if case let .number(value) = self { return value }
+        return nil
     }
 
     /// A human-readable rendering for a scalar (used by the read-only fact
@@ -107,13 +115,19 @@ public enum ExtractedFactStatus: String, Codable, Sendable, Equatable, Hashable 
 
 /// Per-field provenance for a staged fact: the verbatim `sourceText`, an optional
 /// `page`, and the model `confidence`.
+///
+/// `sourceText` is the document's own words only where `anchored` is true.
+/// Otherwise (a page read as a picture, a quote the server did not find) the
+/// value has to be compared with the document itself.
 public struct ExtractedFactProvenance: Codable, Sendable, Equatable, Hashable {
     public let sourceText: String
+    public let anchored: Bool
     public let page: Int?
     public let confidence: Double
 
-    public init(sourceText: String, page: Int?, confidence: Double) {
+    public init(sourceText: String, anchored: Bool, page: Int?, confidence: Double) {
         self.sourceText = sourceText
+        self.anchored = anchored
         self.page = page
         self.confidence = confidence
     }
@@ -121,12 +135,26 @@ public struct ExtractedFactProvenance: Codable, Sendable, Equatable, Hashable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         sourceText = try c.decodeIfPresent(String.self, forKey: .sourceText) ?? ""
+        // An answer that does not say it was found has not shown it.
+        anchored = try c.decodeIfPresent(Bool.self, forKey: .anchored) ?? false
         page = try c.decodeIfPresent(Int.self, forKey: .page)
         confidence = try c.decodeIfPresent(Double.self, forKey: .confidence) ?? 0
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sourceText, page, confidence
+        case sourceText, anchored, page, confidence
+    }
+}
+
+// MARK: - ExtractedFactSuggestion
+
+/// A marker the server offers for a lab value whose name it could not place
+/// (server 1.43, pending OBSERVATION facts only).
+public struct ExtractedFactSuggestion: Codable, Sendable, Equatable, Hashable {
+    public let biomarkerId: String
+
+    public init(biomarkerId: String) {
+        self.biomarkerId = biomarkerId
     }
 }
 
@@ -145,6 +173,22 @@ public struct ExtractedFact: Codable, Sendable, Equatable, Identifiable, Hashabl
     public let provenance: ExtractedFactProvenance?
     public let committedRecordId: String?
     public let committedRecordType: String?
+    /// The marker a confirm would file this lab value under, by the name on
+    /// the document (server 1.43); `nil` when a new one would be made.
+    public let biomarkerId: String?
+    /// The markers to choose from where the name matched none.
+    public let suggestions: [ExtractedFactSuggestion]
+    /// The server says where this lab value would go, so it also takes another
+    /// marker with the decision. A server before 1.43 leaves the field out and
+    /// drops a chosen marker without a word.
+    public let takesMarker: Bool
+
+    /// The words of the document this fact was read from, where the server
+    /// found them there.
+    public var quote: String? {
+        guard let provenance, provenance.anchored, !provenance.sourceText.isEmpty else { return nil }
+        return provenance.sourceText
+    }
 
     /// The best single-line label for the fact summary: the `label`/`name` field
     /// out of `data` when present, else the raw source text.
@@ -164,7 +208,10 @@ public struct ExtractedFact: Codable, Sendable, Equatable, Identifiable, Hashabl
         data: [String: HLJSONValue],
         provenance: ExtractedFactProvenance?,
         committedRecordId: String?,
-        committedRecordType: String?
+        committedRecordType: String?,
+        biomarkerId: String? = nil,
+        suggestions: [ExtractedFactSuggestion] = [],
+        takesMarker: Bool = true
     ) {
         self.id = id
         self.factType = factType
@@ -175,6 +222,9 @@ public struct ExtractedFact: Codable, Sendable, Equatable, Identifiable, Hashabl
         self.provenance = provenance
         self.committedRecordId = committedRecordId
         self.committedRecordType = committedRecordType
+        self.biomarkerId = biomarkerId
+        self.suggestions = suggestions
+        self.takesMarker = takesMarker
     }
 
     public init(from decoder: Decoder) throws {
@@ -188,10 +238,14 @@ public struct ExtractedFact: Codable, Sendable, Equatable, Identifiable, Hashabl
         provenance = try c.decodeIfPresent(ExtractedFactProvenance.self, forKey: .provenance)
         committedRecordId = try c.decodeIfPresent(String.self, forKey: .committedRecordId)
         committedRecordType = try c.decodeIfPresent(String.self, forKey: .committedRecordType)
+        // Help for the review only: a wrong type costs the help, not the fact.
+        biomarkerId = try? c.decodeIfPresent(String.self, forKey: .biomarkerId)
+        takesMarker = c.contains(.biomarkerId)
+        suggestions = (try? c.decodeIfPresent([ExtractedFactSuggestion].self, forKey: .suggestions)) ?? []
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, factType, status, confidence, needsReview, data, provenance
-        case committedRecordId, committedRecordType
+        case committedRecordId, committedRecordType, biomarkerId, suggestions
     }
 }

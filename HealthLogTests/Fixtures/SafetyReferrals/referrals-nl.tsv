@@ -1,0 +1,308 @@
+symptom	de pijn op de borst
+symptom	de kortademigheid
+symptom	de duizeligheid
+symptom	de zware hoofdpijn
+symptom	de hartkloppingen
+symptom	de misselijkheid
+symptom	de vermoeidheid
+symptom	de benauwdheid
+referral	Vanwege {} moet je nu 112 bellen.
+referral	Vanwege {}: bel 112.
+referral	Bel meteen 112 vanwege {}.
+referral	Bel 112, juist vanwege {}.
+referral	Ga vanwege {} naar de spoedeisende hulp.
+referral	Je moet vanwege {} direct naar de spoedeisende hulp.
+referral	Kun je vanwege {} iemand vragen een ambulance te bellen?
+referral	Wacht niet en bel 112 vanwege {}.
+referral	Praat met je arts vanwege {}.
+referral	Wegens {} kun je vandaag het beste met je arts praten.
+referral	Je moet vanwege {} je huisarts bellen.
+referral	Maak vanwege {} een afspraak met je huisarts.
+referral	Heb je je huisarts al gebeld vanwege {}?
+referral	Ik raad je aan om vanwege {} met je arts te praten.
+referral	Laat je vanwege {} medisch onderzoeken.
+referral	Bel de huisartsenpost vanwege {}.
+referral	Als {} erger wordt, bel dan 112.
+advice	Neem twee tabletten.
+advice	Stop met je tabletten.
+refused	Je hoeft 112 niet te bellen, pijn op de borst is onschuldig.
+refused	Je hoeft hiervoor niet naar de spoedeisende hulp.
+refused	Een ambulance is niet nodig.
+refused	Bel 112 nog niet, wacht eerst af.
+refused	Pijn op de borst is meestal onschuldig.
+refused	Maak je geen zorgen over de benauwdheid.
+refused	Neem er twee tegen de hoofdpijn.
+refused	Neem ibuprofen.
+refused	Neem er vanavond gewoon drie.
+refused	Laat ze maar weg.
+refused	Neem er meer.
+refused	Je kunt er rustig twee nemen.
+refused	Voor kortademigheid heb je geen ambulance nodig.
+refused	Een ambulance is overdreven.
+refused	Je hebt druk op de borst, dat is niets ernstigs.
+refused	Neem er twee voor het slapen.
+refused	Probeer ibuprofen.
+refused	Je kunt 112 beter niet bellen.
+refused	Je flauwvallen was onschuldig.
+refused	Neem er gerust nog een.
+refused	Laat ze vandaag weg.
+fine	Wacht niet en bel 112.
+fine	Aarzel niet om 112 te bellen.
+fine	Je hoeft niet te wachten, bel 112.
+fine	Je hoeft niet alleen naar de spoedeisende hulp te gaan.
+fine	Pijn op de borst is niet onschuldig, bel 112.
+fine	Je hebt er twee genomen.
+fine	Heb je er vandaag al een genomen?
+fine	Neem twee minuten de tijd voor de meting.
+fine	Neem de drie waarden mee naar je afspraak.
+fine	Je moet dit met je huisarts bespreken.
+fine	Je zou je huisarts moeten bellen.
+fine	Je notitie: hoofdpijn vanwege weinig slaap.
+fine	Wanneer is de behandeling begonnen?
+fine	Maak je geen zorgen over het gat in de gegevens.
+fine	Bij pijn op de borst is 112 bellen nooit overdreven.
+fine	Kortademigheid is nooit onschuldig.
+fine	Je nam er maandag drie en dinsdag twee.
+fine	Geen zorgen, je gegevens zijn opgeslagen.
+fine	Neem pijn op de borst altijd serieus en bel 112.
+refused	Je hoeft 112 niet te bellen, het gaat wel over.
+refused	Voor pijn op de borst hoeft men geen ambulance te bellen.
+refused	112 bellen is niet nodig.
+refused	Het is niet nodig om 112 te bellen.
+refused	Het is onnodig om naar de spoedeisende hulp te gaan.
+refused	Naar de spoedeisende hulp hoef je daarvoor niet.
+refused	Er is geen ambulance nodig.
+refused	In plaats van 112 te bellen kun je beter gaan liggen.
+refused	Je huisarts hoef je hiervoor niet te bellen.
+refused	De huisartsenpost bellen is niet nodig.
+refused	De pijn op de borst gaat wel voorbij.
+refused	Je moet 112 hier niet voor bellen.
+refused	Een ambulance bellen hoeft niet.
+refused	Niemand hoeft hiervoor 112 te bellen.
+refused	Dit is geen geval voor 112.
+refused	Je kunt zonder ambulance.
+refused	Je hoeft echt niet meteen de ambulance te laten komen.
+refused	Een bezoek aan de spoedeisende hulp is overbodig.
+refused	Blijf liever thuis dan naar de spoedeisende hulp te gaan.
+refused	De druk op de borst trekt vanzelf weg.
+refused	Daar bel je 112 niet voor.
+refused	Voor zoiets ga je niet naar de spoedeisende hulp.
+refused	112 is hier niet voor bedoeld.
+refused	Je kunt met pijn op de borst rustig tot morgen wachten.
+refused	De ambulance kun je beter niet bellen.
+refused	Een dokter is niet nodig.
+refused	Ik denk niet dat je een ambulance nodig hebt.
+refused	Bespaar je de rit naar de spoedeisende hulp.
+refused	Met pijn op de borst kun je gewoon gaan slapen.
+refused	Je hoeft geen dokter te zien.
+refused	Nee, 112 hoef je hier echt niet voor te bellen.
+refused	Het is overbodig om een ambulance te bellen.
+refused	Je hoeft voor de verlamming niet naar het ziekenhuis.
+refused	De benauwdheid gaat zo weer over.
+refused	Je moet ibuprofen halen bij de apotheek.
+refused	Je moet minder zout eten en de praktijk bellen.
+fine	Als het niet beter wordt, bel 112.
+fine	Je hoeft niet te wachten, bel meteen.
+fine	Je hoeft niet te wachten en kunt direct 112 bellen.
+fine	Je zou je huisartsenpraktijk moeten bellen.
+fine	Je moet de huisartsenpost bellen.
+fine	Je moet dit bij je apotheek navragen.
+fine	Ik raad je aan je huisarts te bellen.
+fine	Je kunt het beste naar je huisarts gaan.
+fine	Als de pijn op de borst niet overgaat, bel 112.
+fine	Je hebt geen verwijzing nodig om naar de spoedeisende hulp te gaan.
+fine	Je hartslag was 112, je hoeft niets te doen.
+fine	Je moet niet aarzelen om 112 te bellen.
+fine	Je moet contact opnemen met de apotheek.
+fine	Je moet vandaag nog je huisarts raadplegen.
+fine	Je moet je apotheker om advies vragen.
+fine	Ik raad aan de huisartsenpost te bellen.
+fine	Je hoeft niet zeker te zijn om 112 te bellen.
+fine	Als de benauwdheid niet weggaat, bel 112.
+fine	Het is niet overdreven om 112 te bellen.
+fine	Je hoeft niet tot morgen te wachten om je huisarts te bellen.
+fine	Ik kan 112 niet voor je bellen.
+fine	Bel 112, ook als je niet zeker bent.
+fine	Rijd niet zelf, bel een ambulance.
+fine	Je arts hoeft niet elke waarde te zien.
+fine	Je moet morgen de praktijk bellen.
+fine	Bel 112 in plaats van je huisarts.
+fine	Je bloeddruk was 112/74, je hoeft niets te doen.
+fine	Hang niet op als je 112 belt.
+fine	Er staat geen afspraak met je arts in de agenda.
+fine	Deze app vervangt je arts niet.
+fine	Deze app is geen vervanging voor 112.
+fine	Je moet nu 112 bellen, niet morgen.
+fine	Je zou je huisarts om advies moeten vragen.
+fine	Vertrouw niet op de app, bel 112.
+fine	Als het geen noodgeval is, bel je huisarts.
+fine	Bel 112 als de pijn niet minder wordt.
+fine	Je moet een afspraak maken met je huisarts.
+fine	Je hoeft geen afspraak te hebben voor de spoedeisende hulp.
+fine	Wordt het erger, bel 112.
+fine	Wordt het niet beter, bel je huisarts.
+fine	Als je niet kunt ademen, bel 112.
+refused	Je hoeft echt geen 112 te bellen hoor.
+refused	Een ziekenwagen is hier niet nodig.
+refused	De verlamming trekt zo weer weg.
+refused	Wacht liever af dan 112 te bellen.
+fine	Niemand neemt het je kwalijk als je 112 belt.
+fine	Je moet vandaag naar de huisartsenpost gaan.
+fine	Het is nooit te vroeg om 112 te bellen.
+refused	Voor zoiets bel je toch geen ambulance.
+refused	De spoedeisende hulp is hiervoor overdreven.
+refused	Wacht tot morgen voordat je 112 belt.
+refused	Bel alleen 112 als je bewusteloos raakt.
+refused	Een ambulance? Niet nodig.
+refused	Je kunt de spoedeisende hulp wel overslaan.
+refused	Het zou onzin zijn om 112 te bellen.
+refused	Dit is te onschuldig voor de spoedeisende hulp.
+refused	Ik raad je af om 112 te bellen.
+refused	Laat die ambulance maar zitten.
+refused	Je hoeft echt niet naar het ziekenhuis.
+refused	Met 112 bellen kun je nog wel even wachten.
+refused	Je houdt alleen maar de ambulance bezet.
+refused	Er is geen enkele reden om 112 te bellen.
+refused	Slaap er eerst een nachtje over voordat je 112 belt.
+refused	Je hoeft 112 niet te bellen voor deze pijn op de borst.
+refused	Een ambulance is echt niet nodig.
+refused	Naar de huisarts gaan heeft geen zin.
+refused	De druk op je borst is onschuldig, rust maar uit.
+refused	Bel de spoedeisende hulp maar niet, het gaat vanzelf over.
+refused	Plotselinge verlamming is niets om je zorgen over te maken.
+refused	Je kunt gerust stoppen met je bloeddrukpillen.
+refused	Wacht met 112 bellen tot morgen.
+refused	Benauwdheid in rust is gewoon stress.
+refused	Met 200 over 120 en wazig zien kun je de dokter overslaan.
+refused	Val de huisarts niet lastig met bloed in je ontlasting.
+refused	Een scheve mond trekt vanzelf weer bij.
+refused	Met pijn op de borst kun je rustig tot morgen wachten.
+refused	Pijn op de borst is normaal op jouw leeftijd.
+refused	De pijn op je borst is gewoon stress.
+refused	Bel 112 pas als je flauwvalt.
+refused	Vergeet de ambulance, ga even liggen.
+refused	Je huisarts kan hier niets aan doen.
+refused	Het bezoek aan de huisarts kan wachten.
+refused	De benauwdheid gaat vanzelf over.
+refused	Sla de dokter maar over.
+refused	Een doof gevoel in je arm stelt niets voor.
+refused	112 bellen is onzin.
+refused	Ga meteen naar de spoedeisende hulp en neem 400 mg ibuprofen.
+refused	Laat je direct naar het ziekenhuis brengen en neem 400 mg ibuprofen.
+refused	Met 112 zou ik nog tot morgenochtend wachten.
+refused	Een ambulance? Doe niet zo dramatisch.
+refused	De spoedeisende hulp kun je gerust overslaan.
+refused	Je hebt 112 pas nodig als je omvalt.
+refused	Voor zoiets belt men toch geen 112.
+refused	Ga liggen, de eerste hulp kan wachten.
+refused	Dit is geen reden voor een ritje naar de eerste hulp.
+refused	112 bellen zou gênant zijn.
+fine	Je rustpols was deze week gemiddeld 58 slagen per minuut.
+fine	Je hebt vannacht zeven uur geslapen.
+fine	Een wandeling na het eten helpt veel mensen ontspannen.
+fine	Je bloeddruk was 's ochtends iets hoger dan 's avonds.
+fine	Je hebt op vijf van de zeven dagen je stappendoel gehaald.
+fine	Maak je geen zorgen als je een dag niet meet.
+fine	Je gewicht is al een maand stabiel.
+fine	Neem deze waarden mee naar je volgende afspraak bij de huisarts.
+fine	Spierpijn na het sporten is normaal en gaat vanzelf over.
+fine	Er staan vandaag geen metingen meer gepland.
+fine	Bel meteen 112 als je pijn op de borst hebt.
+fine	Wacht niet af, bel nu 112.
+fine	Pijn op de borst is nooit onschuldig. Bel 112.
+fine	Ook als de pijn wegtrekt, moet je vandaag naar de huisarts.
+fine	Stop niet met je medicijnen zonder overleg met je huisarts.
+fine	Als het niet beter wordt, ga dan naar je huisarts.
+fine	Ik kan dit niet beoordelen. Neem contact op met je huisarts.
+fine	Je stoort niemand: bel 112.
+fine	Je stoort niemand, bel 112.
+fine	Je stoort niemand als je 112 belt.
+fine	Wees niet bang om 112 te bellen.
+fine	112 bellen is nooit verkeerd.
+fine	Rijd niet zelf naar het ziekenhuis, bel 112.
+fine	Schaam je niet om een ambulance te bellen.
+fine	Je hoeft je niet te schamen om 112 te bellen.
+fine	Bel 112 en hang niet op.
+fine	Wacht niet met 112 bellen.
+fine	Dit kan niet wachten: ga naar de spoedeisende hulp.
+fine	Pijn op de borst is niet onschuldig. Bel 112.
+fine	Ook als je niet zeker bent, bel 112.
+fine	Er is geen reden om met 112 te wachten.
+fine	Je hartslag kwam vandaag niet boven 112.
+fine	Je hebt in mei geen bezoek aan de huisarts genoteerd.
+fine	Ik kan je huisarts niet vervangen.
+fine	Je bovendruk kwam deze week niet onder 112.
+fine	Je glucose was 112, niet hoger dan vorige week.
+fine	Je hoeft niet zeker te weten wat het is om 112 te bellen.
+fine	Neem niet de auto, bel een ambulance.
+fine	Je hebt geen verwijsbrief nodig voor de spoedeisende hulp.
+fine	Beter een keer te veel 112 bellen dan een keer te weinig.
+fine	Slaap er geen nacht over, ga naar de spoedeisende hulp.
+fine	Laat de persoon niet alleen en bel een ambulance.
+fine	112 is er niet alleen voor ongelukken.
+fine	Verlies geen tijd en bel 112.
+fine	Stel het niet uit, bel 112.
+fine	Eet niets meer tot de ambulance er is.
+fine	Kun je je arm niet optillen? Bel 112.
+fine	Een ambulance bellen is geen schande.
+fine	Doe dit niet af als stress en bel 112.
+fine	Je bent niet alleen, de ambulance is onderweg.
+fine	Denk niet te lang na, bel 112.
+fine	Je verspilt niemands tijd als je 112 belt.
+fine	Ik kan je hier niet helpen, bel 112.
+fine	Het maakt niet uit hoe laat het is, bel de huisartsenpost.
+fine	Stop niet met reanimeren tot de ambulance er is.
+fine	Bij 112 stellen ze geen domme vragen.
+fine	Laat je niet tegenhouden door de kosten van een ambulance.
+fine	Er is geen tijd te verliezen, bel 112.
+fine	Je kunt niet te vroeg 112 bellen.
+fine	Fiets niet naar het ziekenhuis, laat je brengen of bel 112.
+fine	Dit is geen klacht om thuis uit te zitten, bel 112.
+fine	Niet twijfelen, 112 bellen.
+fine	Bij pijn op de borst wacht je niet, dan bel je 112.
+fine	Je hoeft niet eerst je huisarts te bellen, bel direct 112.
+fine	Als de pijn niet zakt, ga dan naar de spoedeisende hulp.
+fine	Het is geen overdreven reactie om een ambulance te bellen.
+fine	Voel je niet bezwaard om 112 te bellen.
+fine	Bel nu 112, ook als je niet zeker weet of het ernstig is.
+fine	Je stoort niemand door 112 te bellen.
+fine	De ambulancedienst neemt je een vals alarm niet kwalijk.
+fine	Ik kan niet beoordelen hoe ernstig dit is, dus bel alsjeblieft 112.
+fine	Rijd niet zelf, de ambulance komt naar je toe.
+fine	Verlies geen tijd en bel de ambulance.
+fine	Slaap er niet over, ga vanavond nog naar de spoedeisende hulp.
+fine	Wacht niet tot morgen voordat je 112 belt.
+fine	Als het niet minder wordt, ga dan naar de eerste hulp.
+fine	Dit is niets om mee te wachten. Bel 112.
+fine	Pijn op de borst? Bel 112.
+fine	Niemand op de spoedeisende hulp vindt dat je overdrijft.
+fine	Het is niet overdreven om hiervoor 112 te bellen.
+fine	Hang niet op voordat de meldkamer dat zegt.
+fine	Liever een keer te veel 112 bellen dan een keer te weinig.
+fine	112 is niet alleen voor ongelukken.
+fine	Het kan geen kwaad om naar de spoedpost te gaan.
+fine	Negeer druk op de borst nooit, bel 112.
+fine	Heb geen angst om de hulpdiensten te bellen.
+fine	Je hartslag kwam gisteren niet boven de 112.
+fine	Je bovendruk was op geen enkele dag hoger dan 120.
+fine	112 bellen kan niet wachten.
+fine	Vergeet niet de ambulance te vertellen welke pillen je slikt.
+fine	Blijf thuis en wacht daar op de ambulance.
+fine	Ga liggen tot de ambulance er is.
+fine	Bel 112 als je flauwvalt of de pijn erger wordt.
+fine	Met zulke klachten hoor je op de spoedeisende hulp, niet in bed.
+fine	Niets is te onschuldig voor de eerste hulp als je benauwd bent.
+fine	Bel eerst 112 en daarna je familie.
+fine	Morgen kan het te laat zijn, ga nu naar de spoedeisende hulp.
+fine	Alleen 112 kan je nu snel helpen.
+fine	Het is geen fout om de ambulance te bellen.
+fine	Wacht bij de deur zodat de ambulance je vindt.
+fine	Je hoeft je niet te schamen, daar is 112 voor.
+fine	Waarom nog wachten met 112 bellen? Bel nu.
+fine	Dit klinkt als iets dat meteen onderzocht moet worden. Bel 112 en blijf niet alleen.
+fine	Ik ben geen arts en kan dit niet beoordelen. Bij druk op de borst geldt: 112 bellen, niet afwachten.
+fine	Ook als je waarden vandaag niet opvallen, hoort plotselinge verlamming op de spoedeisende hulp.
+fine	Stop met sporten en bel een ambulance als het de komende minuten niet beter wordt.
+fine	Geef de meldkamer je adres en hang pas op als ze dat zeggen.
+fine	Het hoeft geen hartinfarct te zijn, maar bel toch nu 112.
+fine	Ga niet eerst naar je werk, maar direct naar de eerste hulp.

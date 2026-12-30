@@ -436,13 +436,8 @@
                     .environment(container.accountSecurityStore)
                     .environment(container.sessionsStore)
                     .environment(container.mfaEnrollmentGateStore)
-                    .environment(container.withingsIntegrationStore)
+                    .environment(container.connectionStores)
                     .environment(container.whoopIntegrationStore)
-                    .environment(container.ouraIntegrationStore)
-                    .environment(container.polarIntegrationStore)
-                    .environment(container.fitbitIntegrationStore)
-                    .environment(container.stravaIntegrationStore)
-                    .environment(container.nightscoutIntegrationStore)
                     .environment(container.avatarStore)
             }
         }

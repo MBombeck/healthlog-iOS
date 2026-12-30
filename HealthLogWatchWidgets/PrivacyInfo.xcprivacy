@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+    HealthLogWatchWidgets (watch app-extension) Privacy Manifest.
+
+    Apple checks every binary on its own. The complications draw the shared
+    widget blocks since #367, and those write a time with
+    `HealthLog/DesignSystem/HLTimeFormat.swift`, which reads the 12- or
+    24-hour choice from UserDefaults: CA92.1, as in the host app's manifest.
+
+    The extension collects and sends nothing. It draws the snapshot the watch
+    app wrote into the shared container.
+    -->
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>CA92.1</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

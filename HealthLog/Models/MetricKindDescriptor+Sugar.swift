@@ -9,6 +9,14 @@ public extension MetricKind {
     var descriptor: MetricKindDescriptor {
         MetricKindDescriptor.descriptor(for: self)
     }
+
+    /// The decimals a number of this kind carries on its own page and in the
+    /// lists, where the account's unit fixes none. A kind the start page
+    /// shows with two decimals (waist to height 0.54, step length 0.71 m)
+    /// keeps both here; every other kind shows at most one.
+    var detailFractionDigits: ClosedRange<Int> {
+        descriptor.formatStyle == .decimal2 ? 0 ... 2 : 0 ... 1
+    }
 }
 
 // MARK: - DashboardMetric integration helpers

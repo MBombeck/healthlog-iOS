@@ -115,16 +115,16 @@ extension NotificationsScreen {
             // `notificationPrefs.mood.reminderHour`, the source of truth for
             // the iOS-local trigger). Only shown when the reminder is on.
             if currentValue {
-                DatePicker(
+                HLDatePicker(
                     selection: Binding(
                         get: { moodReminderTimeBinding },
                         set: { newDate in
-                            let hour = Calendar.current.component(.hour, from: newDate)
+                            let hour = HLClockTime.parts(newDate).hour
                             moodReminderHourSelection = hour
                             Task { await store?.setMoodReminderHour(hour) }
                         }
                     ),
-                    displayedComponents: .hourAndMinute
+                    kind: .clock
                 ) {
                     HLRowTitle("Reminder time")
                 }
@@ -139,10 +139,7 @@ extension NotificationsScreen {
     /// is fixed at :00 — the reminder is hour-granular.
     var moodReminderTimeBinding: Date {
         let hour = moodReminderHourSelection ?? store?.moodReminderHour ?? 22
-        var comps = Calendar.current.dateComponents([.year, .month, .day], from: .now)
-        comps.hour = max(0, min(23, hour))
-        comps.minute = 0
-        return Calendar.current.date(from: comps) ?? .now
+        return HLClockTime.date(hour: max(0, min(23, hour)))
     }
 
     /// **#191 — how long "Remind me later" waits.** One span for every
@@ -326,12 +323,7 @@ extension NotificationsScreen {
                     set: { newValue in
                         hideMedicationNameOnLockScreen = newValue
                         LockScreenPrivacy.setHideMedicationName(newValue)
-                        #if canImport(ActivityKit)
-                            Task { await RelayDoseActivityObserver.applyLockScreenPrivacy(hideNames: newValue) }
-                        #endif
-                        // Holds at once: alarms, reminders and the running
-                        // Live Activity are built again under the new label.
-                        Task { await container?.applyLockScreenPrivacyChange() }
+                        applyLockScreenPrivacy()
                     }
                 ),
                 accessibilityID: "NotificationsScreen.hideMedicationNameToggle"
@@ -344,16 +336,23 @@ extension NotificationsScreen {
                     set: { newValue in
                         hideNotificationContent = newValue
                         NotificationContentPrivacy.set(newValue)
-                        #if canImport(ActivityKit)
-                            Task {
-                                await RelayDoseActivityObserver.applyLockScreenPrivacy(hideNames: LockScreenPrivacy.hideMedicationName())
-                            }
-                        #endif
+                        applyLockScreenPrivacy()
                     }
                 ),
                 accessibilityID: "NotificationsScreen.hideNotificationContentToggle"
             )
         }
+    }
+
+    /// After either switch of the card: both decide whether a medication is
+    /// named (``LockScreenPrivacy/hideMedicationName(defaults:)``). Holds at
+    /// once: alarms, reminders, the running Live Activity and the one planned
+    /// for the next dose are built again under the new label.
+    private func applyLockScreenPrivacy() {
+        #if canImport(ActivityKit)
+            Task { await RelayDoseActivityObserver.applyLockScreenPrivacy(hideNames: LockScreenPrivacy.hideMedicationName()) }
+        #endif
+        Task { await container?.applyLockScreenPrivacyChange() }
     }
 
     /// **Opt-in out-of-range nudge.** A calm, retrospective

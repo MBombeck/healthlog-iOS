@@ -48,7 +48,9 @@
             ofType typeIdentifier: String,
             requiring lease: HealthSyncAuthenticatedLease
         ) async -> HealthSyncPageOutcome {
-            let outcome = await consumer.consume(page.samples, ofType: typeIdentifier, requiring: lease)
+            let outcome = await leavingOutDirect(page.samples, ofType: typeIdentifier, requiring: lease) { samples in
+                await consumer.consume(samples, ofType: typeIdentifier, requiring: lease)
+            }
             // A page that holds anyway is read again, its deletions with it.
             guard !page.deletedSampleIDs.isEmpty || !page.deletedCopyServerIDs.isEmpty,
                   let deletions = consumer as? any HealthSampleDeletionConsuming,

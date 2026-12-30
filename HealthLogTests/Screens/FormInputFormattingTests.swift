@@ -73,22 +73,22 @@ struct FormInputFormattingTests {
 
     @Test("A lab value with four decimals shows in full")
     func labValueShowsEveryDigit() {
-        #expect(EditLabResultSheet.editableValueText(0.0042, locale: Self.german) == "0,0042")
-        #expect(EditLabResultSheet.editableValueText(0.0042, locale: Self.american) == "0.0042")
-        #expect(EditLabResultSheet.editableValueText(5.1, locale: Self.german) == "5,1")
-        #expect(EditLabResultSheet.editableValueText(1234.5678, locale: Self.american) == "1234.5678")
-        #expect(EditLabResultSheet.editableValueText(nil).isEmpty)
+        #expect(RecordedNumber.entryText(0.0042, locale: Self.german) == "0,0042")
+        #expect(RecordedNumber.entryText(0.0042, locale: Self.american) == "0.0042")
+        #expect(RecordedNumber.entryText(5.1, locale: Self.german) == "5,1")
+        #expect(RecordedNumber.entryText(1234.5678, locale: Self.american) == "1234.5678")
+        #expect(RecordedNumber.entryText(nil).isEmpty)
     }
 
     @Test("Editing another field leaves a four-decimal lab value untouched")
     func untouchedLabValueIsNotSent() {
-        let seeded = EditLabResultSheet.editableValueText(0.0042, locale: Self.german)
+        let seeded = RecordedNumber.entryText(0.0042, locale: Self.german)
         #expect(EditLabResultSheet.valueToSend(valueText: seeded, initialValueText: seeded, locale: Self.german) == nil)
     }
 
     @Test("A changed lab value is sent as typed")
     func changedLabValueIsSent() {
-        let seeded = EditLabResultSheet.editableValueText(0.0042, locale: Self.german)
+        let seeded = RecordedNumber.entryText(0.0042, locale: Self.german)
         let sent = EditLabResultSheet.valueToSend(valueText: "0,0051", initialValueText: seeded, locale: Self.german)
         #expect(abs((sent ?? 0) - 0.0051) < 1e-12)
     }

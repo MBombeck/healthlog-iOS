@@ -136,7 +136,7 @@ struct SettingsHKSkippedRowsScreen: View {
 
     static func kindTitle(_ row: HealthKitSkippedRow) -> String {
         if let nutrient = row.nutrient {
-            return NutrientDisplay.name(for: nutrient.nutrient, rawCode: nutrient.nutrient.rawValue)
+            return NutrientDisplay.name(for: nutrient.nutrient)
         }
         if row.mood != nil { return String(localized: "health.permissions.type.stateOfMind") }
         if row.symptom != nil { return String(localized: "health.permissions.group.symptoms") }
@@ -156,7 +156,7 @@ struct SettingsHKSkippedRowsScreen: View {
     /// (noon UTC names that day, shown in UTC so it never shifts).
     static func dateText(_ row: HealthKitSkippedRow) -> String {
         guard row.nutrient != nil else { return HLDateFormat.dateTime(row.measuredAt) }
-        var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: .person)
         style.timeZone = TimeZone(identifier: "UTC") ?? .gmt
         return row.measuredAt.formatted(style)
     }

@@ -16,7 +16,7 @@ public extension HLDateFormat {
         _ date: Date,
         now: Date = .now,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         let days = calendar.dateComponents(
             [.day],
@@ -69,7 +69,7 @@ public extension HLDateFormat {
         _ date: Date,
         abbreviated: Bool = false,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         date.formatted(style(locale: locale, calendar: calendar).weekday(abbreviated ? .abbreviated : .wide))
     }
@@ -79,7 +79,7 @@ public extension HLDateFormat {
     static func weekdayDayMonth(
         _ date: Date,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         date.formatted(style(locale: locale, calendar: calendar).weekday(.wide).day().month())
     }
@@ -88,7 +88,7 @@ public extension HLDateFormat {
     static func monthYear(
         _ date: Date,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         date.formatted(style(locale: locale, calendar: calendar).month(.wide).year())
     }
@@ -101,7 +101,7 @@ public extension HLDateFormat {
         abbreviated: Bool,
         withYear: Bool = false,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         let month = style(locale: locale, calendar: calendar).month(abbreviated ? .abbreviated : .wide)
         return date.formatted(withYear ? month.year() : month)
@@ -111,7 +111,7 @@ public extension HLDateFormat {
     static func year(
         _ date: Date,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         date.formatted(style(locale: locale, calendar: calendar).year())
     }
@@ -127,7 +127,7 @@ public extension HLDateFormat {
         _ end: Date,
         now: Date = .now,
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         let currentYear = calendar.component(.year, from: now)
         let withinCurrentYear = [start, end].allSatisfy { calendar.component(.year, from: $0) == currentYear }

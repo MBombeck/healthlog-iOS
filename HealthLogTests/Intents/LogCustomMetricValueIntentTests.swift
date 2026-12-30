@@ -10,7 +10,7 @@ import Testing
 /// deleted metric (404), refused (403 / `module.disabled`), signed out, a
 /// value, date or note the server would refuse. The picker offers the cached
 /// list without network.
-@Suite("Log custom metric value — intent + entity query")
+@Suite("Log custom metric value — intent + entity query", .serialized)
 @MainActor
 struct LogCustomMetricValueIntentTests {
     private static let metric = CustomMetricEntity(id: "cm-mood", name: "Mood scale", unit: "points", decimals: 0)
@@ -54,6 +54,21 @@ struct LogCustomMetricValueIntentTests {
         #expect(queued.first?.kind == .createCustomMetricEntry)
         #expect(queued.first?.idempotencyKey.isEmpty == false)
         #expect(outcome.resource.key == IntentCopy.queuedResource(after: .offline).key)
+    }
+
+    @Test("A value that was sent or queued is announced to the app, a refused one is not (#369)")
+    func announcesTheValue() async throws {
+        for (behaviour, expected) in [
+            (CustomMetricStubAPI.Behaviour.succeed, ["cm-mood 5.0"]), (.offline, ["cm-mood 5.0"]),
+            (.fail(.server(status: 404, code: nil, message: "")), [])
+        ] {
+            var announced: [String] = []
+            _ = try await LogCustomMetricValue.run(
+                metric: Self.metric, value: 5, date: nil, note: nil, deps: Self.harness(behaviour).deps, now: Self.now,
+                onRecorded: { entry, metricID, _ in announced.append("\(metricID) \(entry.value)") }
+            )
+            #expect(announced == expected)
+        }
     }
 
     @Test("Deleted metric (404): says so, nothing queued")
@@ -247,7 +262,7 @@ struct LogCustomMetricValueIntentTests {
     func providerRegistersShortcut() {
         let shortcuts = HealthLogAppShortcuts.appShortcuts
         #expect(shortcuts.count <= 10)
-        #expect(shortcuts.count == 8)
+        #expect(shortcuts.count == 9)
     }
 
     // MARK: - Harness

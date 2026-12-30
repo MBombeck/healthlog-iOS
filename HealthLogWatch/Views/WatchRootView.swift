@@ -7,47 +7,59 @@ import SwiftUI
 struct WatchRootView: View {
     @Environment(WatchConnectivityClient.self) private var client
 
-    /// The selected wrist tab. Driven by the complication deep links
-    /// (`onOpenURL`) so tapping a watch-face complication opens the app to the
-    /// matching task: next-dose → Medications, latest-measurement → Log.
-    @State private var tab: WatchTab = .medications
+    /// The selected page. Set by the complication links and by the controls
+    /// (#371), so a tap opens the matching task.
+    @State private var navigator = WatchNavigator.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    /// The pages of the modules the account has switched on (#368).
+    private var tabs: [WatchTab] {
+        [
+            client.snapshot.isModuleOn(WatchSnapshot.medicationsModule) ? .medications : nil,
+            client.snapshot.isModuleOn(WatchSnapshot.moodModule) ? .mood : nil,
+            .measure
+        ].compactMap(\.self)
+    }
 
     var body: some View {
-        TabView(selection: $tab) {
-            WatchMedicationsView()
-                .tabItem { Label("Medications", systemImage: "pills.fill") }
-                .tag(WatchTab.medications)
-            WatchMoodView()
-                .tabItem { Label("Mood", systemImage: "face.smiling") }
-                .tag(WatchTab.mood)
+        TabView(selection: $navigator.tab) {
+            if tabs.contains(.medications) {
+                WatchMedicationsView()
+                    .tabItem { Label("Medications", systemImage: "pills.fill") }
+                    .tag(WatchTab.medications)
+            }
+            if tabs.contains(.mood) {
+                WatchMoodView()
+                    .tabItem { Label("Mood", systemImage: "face.smiling") }
+                    .tag(WatchTab.mood)
+            }
             WatchMeasureView()
                 .tabItem { Label("Log", systemImage: "plus.circle") }
                 .tag(WatchTab.measure)
         }
-        .onOpenURL { url in
-            if let target = WatchTab(deepLink: url) { tab = target }
+        .onOpenURL { navigator.open($0) }
+        .sheet(item: $navigator.page) { page in
+            switch page {
+            case let .ring(kind): WatchRingView(kind: kind)
+            case let .value(id): WatchValueView(choice: id)
+            }
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { navigator.returned() }
+        }
+        // The choice for a dose is on its page.
+        .onChange(of: client.requestedChoice, initial: true) { _, dose in
+            if dose != nil { navigator.open(.medications) }
+        }
+        // A page that is switched off opens the first one there is.
+        .onChange(of: navigator.tab, initial: true) { stayOnPages() }
+        .onChange(of: tabs) { stayOnPages() }
+        // Last, so the page over the tabs has it too.
+        .environment(navigator)
     }
-}
 
-/// The three wrist tabs, addressable by the complication deep links. The host
-/// portion of the `healthlog://…` URL selects the tab (mirrors the phone's
-/// `healthlog://` deep-link scheme, but resolved entirely on the watch — the
-/// complication opens the WATCH app, never the phone).
-enum WatchTab: Hashable {
-    case medications
-    case mood
-    case measure
-
-    /// Resolve via the shared `WatchDeepLinkTarget` (Foundation-only, tested in
-    /// `HealthLogTests`) so the tab routing has one source of truth.
-    init?(deepLink url: URL) {
-        switch WatchDeepLinkTarget(url: url) {
-        case .medications: self = .medications
-        case .mood: self = .mood
-        case .measure: self = .measure
-        case nil: return nil
-        }
+    private func stayOnPages() {
+        if !tabs.contains(navigator.tab) { navigator.tab = tabs[0] }
     }
 }
 

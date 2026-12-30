@@ -32,13 +32,17 @@ public enum WidgetKind {
     /// (recent mood glance + a tap-a-face quick-log row).
     public static let mood = "dev.healthlog.app.widgets.mood"
 
-    /// **v0.15 companion-#3** — the Personal Health Score ring widget
-    /// (systemSmall + accessoryCircular). Paints the latest server score as a
-    /// calm monochrome ring matching the in-app `HLScoreRing`.
+    /// "My rings" (#379). The identifier is the one of the health score
+    /// widget it grew out of, so a widget placed before keeps its place and,
+    /// without a choice, its look.
     public static let healthScore = "dev.healthlog.app.widgets.health-score"
 
     /// **v0.15 companion-#3** — the latest-measurement glance widget
     /// (systemSmall + accessoryRectangular + accessoryInline). Shows the most
     /// recent reading for the default metric — value + unit + relative time.
     public static let latestMeasurement = "dev.healthlog.app.widgets.latest-measurement"
+
+    /// "My overview" (#370, #379): freely chosen slots, small, medium and
+    /// large.
+    public static let overview = "dev.healthlog.app.widgets.overview"
 }

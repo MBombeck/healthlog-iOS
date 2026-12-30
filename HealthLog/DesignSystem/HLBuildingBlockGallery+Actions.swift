@@ -42,7 +42,7 @@
                             HLTileActions([
                                 HLTileAction.Item("med.card.action.taken", icon: "checkmark") {},
                                 HLTileAction.Item("med.card.action.skipped", icon: "forward.end") {}
-                            ])
+                            ], subject: nil)
                         }
                     }
 

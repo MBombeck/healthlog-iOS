@@ -372,4 +372,124 @@ import Testing
         }
     }
 
+    /// Which empty hours go out as 0, and what an hour says it replaces.
+    @Suite("Hourly stats: empty hours")
+    struct HourlyStatsEmptyHourTests {
+        typealias Harness = HourlySweepHarness
+
+        private static let steps = "HKQuantityTypeIdentifierStepCount"
+
+        private static func hour(_ hour: Int) -> String {
+            "stats:\(steps):\(Harness.dayKey(0))T\(hour < 10 ? "0" : "")\(hour)"
+        }
+
+        /// 09:00 today, on a phone set up five hours before the sweep.
+        private static func setUp(_ harness: Harness) {
+            harness.serverIsV143()
+            harness.defaults.set(Harness.now.addingTimeInterval(-5 * 3600), forKey: HealthKitAnchorDeviceBinding.setUpKey)
+        }
+
+        @Test("an empty hour from before the phone was set up is left out, a later one goes out as 0")
+        func emptyHoursBeforeSetUp() async throws {
+            let harness = try Harness()
+            Self.setUp(harness)
+            harness.reader.hiddenHours = [8, 12]
+            await harness.coordinator.sync(lookbackDays: 1)
+            let hours = try #require(harness.hourlyPosts.first?.hours)
+            #expect(hours[Self.hour(12)] == "0 replaces absent", "the server needs the zeros of a quiet day")
+            #expect(hours[Self.hour(8)] == nil && hours[Self.hour(3)] == nil)
+            #expect(hours[Self.hour(9)] == "100 replaces absent")
+            _ = await harness.coordinator.runHourlyStatsBackfill(Harness.allowance(days: 1))
+            #expect(harness.hourlyPosts.last?.externalIds.count == 11 * 4, "only the hours with data")
+        }
+
+        @Test("an hour this phone sent becomes 0 only after a reported deletion", arguments: [false, true])
+        func ownHourEmptied(isDeleted: Bool) async throws {
+            let harness = try Harness()
+            harness.serverIsV143()
+            await harness.coordinator.sync(lookbackDays: 1)
+            harness.reader.hiddenHours = [10]
+            if isDeleted {
+                HealthSampleDeletionForwarder.markSweepDays(
+                    forDeletionsOf: Self.steps, count: 1, ownerID: Harness.owner, now: Harness.now,
+                    defaults: harness.defaults, sentHere: harness.sentHere, isSettledPhone: false
+                )
+            }
+            await harness.coordinator.sync(lookbackDays: 1)
+            let zeros = harness.hourlyPosts.dropFirst().flatMap(\.hours).filter { $0.value.hasPrefix("0 ") }.map(\.key)
+            #expect(Set(zeros) == (isDeleted ? [
+                Self.hour(10),
+                Self.hour(10).replacingOccurrences(of: Harness.dayKey(0), with: Harness.dayKey(1))
+            ] : []))
+            #expect(HourlyDeletionMark.read(ownerID: Harness.owner, defaults: harness.defaults).isEmpty, "spent")
+        }
+
+        @Test("a sweep that did not get through keeps the deletion")
+        func deletionIsOwed() async throws {
+            let harness = try Harness()
+            harness.serverIsV143()
+            await harness.coordinator.sync(lookbackDays: 1)
+            HourlyDeletionMark.set(Self.steps, ownerID: Harness.owner, now: Harness.now, defaults: harness.defaults)
+            harness.reader.hiddenHours = [10]
+            harness.api.failing = true
+            await harness.coordinator.sync(lookbackDays: 1)
+            harness.api.failing = false
+            await harness.coordinator.sync(lookbackDays: 1)
+            #expect(harness.hourlyPosts.last?.hours[Self.hour(10)] == "0 replaces absent")
+        }
+
+        @Test("with the proposed key an hour names what this phone sent for it")
+        func hourNamesWhatItReplaces() async throws {
+            let harness = try Harness()
+            harness.serverIsV143()
+            harness.defaults.set([StatsHourReplaces.capability], forKey: KnownServerVersion.capabilitiesDefaultsKey)
+            await harness.coordinator.sync(lookbackDays: 1)
+            #expect(harness.hourlyPosts[0].hours[Self.hour(10)] == "100 replaces null")
+            harness.reader.bumpHours()
+            harness.api.failing = true
+            await harness.coordinator.sync(lookbackDays: 1)
+            harness.api.failing = false
+            harness.reader.bumpHours()
+            await harness.coordinator.sync(lookbackDays: 1)
+            let claim = harness.hourlyPosts.last?.hours[Self.hour(10)]?.filter { !$0.isWhitespace }
+            #expect(claim == "102replaces(100,101)", "the answered one and the one without an answer")
+        }
+
+        @Test("only a stored hour is remembered; one without an answer stays open, a refused one goes")
+        func onlyStoredHoursCount() {
+            let ledger = DayTotalLedger.onDevice()
+            let at = Harness.now
+            let entries = (8 ... 11).map { hour in
+                HealthKitHourlyStatRow(
+                    hkIdentifier: Self.steps, hourStart: at, dayKey: Harness.dayKey(0), hour: hour, value: Double(hour), unit: "steps"
+                ).entry
+            }
+            StatsHourReplaces.open(entries, ledger: ledger, ownerID: "a", now: at)
+            let answer = HealthKitBatchResponseDTO(processed: 4, inserted: 1, duplicates: 0, skipped: [], entries: [
+                .init(index: 0, status: .inserted), .init(index: 1, status: .failed),
+                .init(index: 2, status: .skipped, reason: "lower_than_stored")
+            ])
+            StatsHourReplaces.remember([.init(chunk: entries, response: answer)], ledger: ledger, ownerID: "a", now: at)
+            let sum = { (hour: String) in ledger.sums(.hours, ownerID: "a")["\(Self.steps)|\(Harness.dayKey(0))T\(hour)"] }
+            #expect(sum("08")?.amount == 8 && sum("08")?.open == [])
+            #expect(sum("09")?.amount == nil && sum("09")?.open == [9])
+            #expect(sum("10") == nil)
+            #expect(sum("11")?.amount == nil && sum("11")?.open == [11])
+        }
+
+        @Test("the hour that comes twice is named as the one number the server keeps")
+        func repeatedHour() {
+            let ledger = DayTotalLedger.onDevice()
+            let at = Date(timeIntervalSince1970: 1_792_886_400)
+            let rows = [(0.0, 30.0), (3600, 12)].map { offset, value in
+                HealthKitHourlyStatRow(
+                    hkIdentifier: Self.steps, hourStart: at.addingTimeInterval(offset), dayKey: "2026-10-25", hour: 2, value: value,
+                    unit: "steps"
+                ).entry
+            }
+            StatsHourReplaces.open(rows, ledger: ledger, ownerID: "a", now: at)
+            #expect(ledger.replaces(.hours, series: Self.steps, day: "2026-10-25T02", unit: "steps", ownerID: "a") == .known([42]))
+        }
+    }
+
 #endif

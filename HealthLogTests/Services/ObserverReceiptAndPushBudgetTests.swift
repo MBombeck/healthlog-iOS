@@ -21,8 +21,7 @@
                 work: { calls.append("work") }
             )
             #expect(calls.values == ["receipt"])
-            try? await Task.sleep(for: .milliseconds(50))
-            #expect(calls.values == ["receipt"])
+            #expect(await stays { calls.values == ["receipt"] })
         }
 
         @Test("a delivery is acknowledged after its work, not before")
@@ -60,8 +59,7 @@
             deadline.open()
             #expect(await v1Settle { calls.values == ["receipt"] })
             stuck.open()
-            try? await Task.sleep(for: .milliseconds(50))
-            #expect(calls.values == ["receipt"])
+            #expect(await stays { calls.values == ["receipt"] })
         }
 
         // MARK: - Silent push

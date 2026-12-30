@@ -287,8 +287,12 @@ enum AppleHealthPendingDeletions {
     /// A bound per account and route; past it the oldest wait no longer.
     static let maxPending = 5000
 
+    static func keyPrefix(_ domain: AppleHealthDeleteDomain) -> String {
+        "hl.ingest.pendingDeletes." + domain.rawValue + "."
+    }
+
     static func key(_ domain: AppleHealthDeleteDomain, ownerID: String) -> String {
-        "hl.ingest.pendingDeletes." + domain.rawValue + "." + ownerID
+        keyPrefix(domain) + ownerID
     }
 
     static func pending(_ domain: AppleHealthDeleteDomain, ownerID: String, defaults: UserDefaults) -> [String] {

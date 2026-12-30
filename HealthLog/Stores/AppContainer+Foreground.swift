@@ -34,6 +34,8 @@ public extension AppContainer {
         // a process always reads); a sign-in reads on its own
         // (``refreshServerCapabilitiesAfterSignIn()``).
         async let slots: Void = refreshServerCapabilitiesIfStale()
+        // #369: "My value" can show a metric of the person's own.
+        async let own: Void = refreshOwnMetrics()
         // The proactive cadence suggestions are inline-sourced (routed from
         // a live coach turn into `coachCadenceSuggestionsStore`), so there is no
         // foreground refresh leg — the dead `GET /api/coach/reminder-suggestions`
@@ -47,11 +49,11 @@ public extension AppContainer {
             // #203: the hints closed on another device, and a close made
             // here that has not reached the server yet.
             async let hints: Void = refreshDismissedHints()
-            _ = await (modules, nudge, slots, push, relay, wallet, hints)
+            _ = await (modules, nudge, slots, own, push, relay, wallet, hints)
         #else
             async let wallet: Void = refreshEmergencyWallet()
             async let hints: Void = refreshDismissedHints()
-            _ = await (modules, nudge, slots, wallet, hints)
+            _ = await (modules, nudge, slots, own, wallet, hints)
         #endif
     }
 
@@ -62,11 +64,13 @@ public extension AppContainer {
     /// persisted last-known verdict in place. The gate's own unknown-state
     /// default (no synthesis) only applies before the very first successful
     /// probe on an installation — see ``MedicationSlotMaterializationGate``.
-    /// Returns the answer's `features`, `nil` when there was no answer.
+    /// Returns the answer's `features`, `nil` when there was no answer or it
+    /// came for a server or an account the app has left meanwhile.
     @MainActor
     @discardableResult
     func refreshMedicationSlotGate() async -> [String]? {
-        guard let info = try? await api.fetchServerVersion() else { return nil }
+        let stillAsked = serverReadFence()
+        guard let info = try? await api.fetchServerVersion(), stillAsked() else { return nil }
         medicationSlotGate.apply(info)
         // #191: the medication contract opens on the `features` keys of
         // this same answer, never on its version. Kept in the App Group for
@@ -77,7 +81,10 @@ public extension AppContainer {
         // The app's own keys of the same answer (`day.dose-offset`, the relay
         // operator decision). Before the relay store hears of it: it reads
         // the operator key from here.
+        let keysBefore = ServerFeatureKeys.storedValue()
         ServerFeatureKeys.record(info.features)
+        // Writes that waited for a feature of this server can go out now.
+        if ServerFeatureKeys.storedValue() != keysBefore { await outbox.requestReplay() }
         // #195: the series route was learned on one server version.
         TreatmentSeriesCapability.noteServerVersion(info.version)
         #if canImport(UserNotifications) && canImport(UIKit)
@@ -97,7 +104,12 @@ public extension AppContainer {
         _ = try? await swr.fetchCachingFirst(.hkSyncConfig, decoding: HealthKitSyncConfig.self) {
             try await HealthKitAcceptedTypes.recording(settingsRepo.healthKitConfig())
         }
+        guard stillAsked() else { return nil }
         await hkReadinessStore.requestLateReadAuthorizationIfNeeded()
+        #if canImport(HealthKit)
+            await fillEmptyProfileHeight()
+            mirrorOwedHistory()
+        #endif
         return info.features
     }
 

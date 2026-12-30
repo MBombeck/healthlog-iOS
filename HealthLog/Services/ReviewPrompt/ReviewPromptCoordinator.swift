@@ -39,72 +39,101 @@ extension UserThresholdsStore: ReviewPromptRangeSource {
 
 /// **Feeds the review-prompt policy and tells the shell when to look.**
 ///
-/// The stores report recorded values and the day's doses; the coordinator
-/// keeps the counters and raises ``hasPendingRequest`` (and bumps
-/// ``promptRequest``) when a trigger is armed after a clean save. The shell
-/// then waits until the user is back on a tab root of the active app and asks
+/// The shell reports when the app is opened and left, the stores report
+/// recorded values and hard moments. After a clean, server-confirmed value or
+/// a return from Insights the coordinator raises ``hasPendingRequest`` (and
+/// bumps ``promptRequest``) if the question is due. The shell then waits until
+/// the user is back on a tab root of the active app and asks
 /// ``promptNow(moment:)`` before showing the system dialog.
 @MainActor
 @Observable
 final class ReviewPromptCoordinator {
-    static let live = ReviewPromptCoordinator(
-        store: ReviewPromptStateStore(defaults: .standard),
-        version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
-    )
+    static let live = ReviewPromptCoordinator(store: ReviewPromptStateStore(defaults: .standard))
 
     /// Bumped with every new request, so the shell's wait restarts.
     private(set) var promptRequest = 0
-    /// A request is waiting for a calm moment. It survives the app going to
-    /// the background and ends when the dialog is shown, when the user stays
-    /// busy in the active app for the whole wait, or on sign-out.
+    /// A request is waiting for a calm moment. It ends when the dialog is
+    /// shown, when the wait gives it up, when the app goes to the background,
+    /// and on sign-out.
     private(set) var hasPendingRequest = false
 
     @ObservationIgnored private let store: ReviewPromptStateStore
-    @ObservationIgnored private let version: String
     @ObservationIgnored private let clock: () -> Date
+    /// Since when the app is open, `nil` in the background.
+    @ObservationIgnored private var openSince: Date?
+    /// Measurements whose ranges are still loading.
+    @ObservationIgnored private var openChecks: OpenChecks?
     /// The container whose stores report here, so a rebuilt container is
     /// wired once more and the same one never twice.
     @ObservationIgnored var wiredContainer: ObjectIdentifier?
     /// The user's ranges, which a recorded measurement is checked against.
     @ObservationIgnored weak var ranges: (any ReviewPromptRangeSource)?
 
-    init(store: ReviewPromptStateStore, version: String, clock: @escaping () -> Date = Date.init) {
+    init(store: ReviewPromptStateStore, clock: @escaping () -> Date = Date.init) {
         self.store = store
-        self.version = version
         self.clock = clock
-        store.write(ReviewPromptPolicy.seen(store.read(), now: clock()))
     }
 
     var state: ReviewPromptState {
         store.read()
     }
 
-    /// The coordinator's clock, so the account day is cut on the same time
-    /// the counters use.
-    var now: Date {
-        clock()
+    // MARK: - Opening and leaving
+
+    /// The app is in front. Counts the calendar day, on the device's calendar.
+    func noteAppActive() {
+        let now = clock()
+        if openSince == nil { openSince = now }
+        let before = store.read()
+        let next = ReviewPromptPolicy.opened(before, dayKey: MedicationDayKey.string(for: now, timeZone: .current))
+        if next != before { store.write(next) }
     }
 
-    /// A measurement or mood was recorded. Only a save the server confirmed
-    /// asks for a prompt; a queued or failed one is not a calm moment.
-    func recordCapture(flagged: Bool, savedOnServer: Bool) {
-        let next = ReviewPromptPolicy.recordingCapture(store.read(), flagged: flagged, now: clock())
-        store.write(next)
-        if savedOnServer, !flagged { requestIfArmed(next) }
+    /// The app went to the background. A request still waiting ends here, so
+    /// nothing appears right after the next opening.
+    func noteAppInBackground() {
+        openSince = nil
+        hasPendingRequest = false
     }
 
-    /// A measurement left the measure sheet or the watch. A failed write counts
-    /// for nothing; a queued one counts but never asks for a prompt. When the
-    /// ranges still have to load, the value is marked flagged at once and the
-    /// mark is taken back only once the check passed, so a wait that is
-    /// already running never sees an unchecked value as calm.
+    /// Back on Home from Insights: the occasion for everyone whose values
+    /// come from Apple Health and who never records one by hand.
+    func noteReturnFromInsights() {
+        guard let openSince, clock().timeIntervalSince(openSince) >= ReviewPromptPolicy.openBeforeReturn else { return }
+        requestIfDue()
+    }
+
+    // MARK: - Recorded values
+
+    /// A measurement or mood was recorded. Only a clean one the server
+    /// confirmed asks for a prompt. A failed save is not a calm moment; a
+    /// write that ended because the session did says nothing.
+    func recordCapture(flagged: Bool, outcome: MedicationsStore.WriteOutcome) {
+        switch outcome {
+        case .failed(.canceled):
+            return
+        case .failed:
+            stayQuiet(for: ReviewPromptPolicy.quietAfterUneasyCapture)
+        case .queued, .success:
+            if flagged {
+                stayQuiet(for: ReviewPromptPolicy.quietAfterUneasyCapture)
+            } else if outcome == .success {
+                requestIfDue()
+            }
+        }
+    }
+
+    /// A measurement left the measure sheet or the watch. When the ranges
+    /// still have to load, the quiet period starts at once and is taken back
+    /// only once the check passed, so a wait that is already running never
+    /// sees an unchecked value as calm.
     func noteMeasurement(
         kind: MetricKind,
         value: MeasurementValue,
         glucoseContext: GlucoseContext?,
         outcome: MedicationsStore.WriteOutcome
     ) {
-        guard outcome.didLand else { return }
+        guard outcome.didLand else { return recordCapture(flagged: false, outcome: outcome) }
         let measurement = Measurement(
             id: "review-check",
             kind: kind,
@@ -112,81 +141,103 @@ final class ReviewPromptCoordinator {
             value: value,
             glucoseContext: glucoseContext
         )
-        let provisional = markProvisionally(measurement)
-        Task { await finishMeasurement(measurement, savedOnServer: outcome == .success, provisional: provisional) }
+        let needsRanges = beginCheck(measurement)
+        Task { await finishCheck(measurement, outcome: outcome, needsRanges: needsRanges) }
     }
 
-    func recordMeasurement(_ measurement: Measurement, savedOnServer: Bool) async {
-        let provisional = markProvisionally(measurement)
-        await finishMeasurement(measurement, savedOnServer: savedOnServer, provisional: provisional)
+    // MARK: - Hard moments
+
+    /// A crisis card was shown, a wellbeing questionnaire was completed or a
+    /// seizure was logged. Only the end of the quiet period is kept, never
+    /// which of them it was.
+    func noteHardMoment() {
+        stayQuiet(for: ReviewPromptPolicy.quietAfterHardMoment)
     }
 
-    /// The day's dose list changed.
-    func recordDay(_ day: String, statuses: [IntakeStatus]) {
-        let before = store.read()
-        let next = ReviewPromptPolicy.recordingDay(before, day: day, statuses: statuses)
-        guard next != before else { return }
-        store.write(next)
-        requestIfArmed(next)
-    }
+    // MARK: - Asking
 
-    /// The trigger to show the dialog for now, recorded as shown; `nil` when
-    /// this is not the moment.
-    func promptNow(moment: ReviewPromptMoment) -> ReviewPromptTrigger? {
+    /// `true` when the dialog is to be shown now; the question is then spent.
+    func promptNow(moment: ReviewPromptMoment) -> Bool {
         let now = clock()
         let current = store.read()
-        guard let trigger = ReviewPromptPolicy.promptNow(current, moment: moment, version: version, now: now) else {
-            return nil
-        }
-        store.write(ReviewPromptPolicy.prompted(current, version: version, now: now))
+        guard ReviewPromptPolicy.mayAsk(current, moment: moment, now: now) else { return false }
+        store.write(ReviewPromptPolicy.asked(current, now: now))
         hasPendingRequest = false
-        return trigger
+        return true
     }
 
-    /// The user stayed busy in the active app for the whole wait; the next
-    /// recorded value asks again.
+    /// The wait gave up; the next occasion asks again.
     func dropRequest() {
         hasPendingRequest = false
     }
 
-    /// Sign-out: the counters describe the account that left, the pacing
-    /// stays, and a request still waiting must not fire for the next account.
+    /// Sign-out: a request still waiting must not fire for the next account.
+    /// What is stored belongs to the installation and stays.
     func resetForSignOut() {
-        store.write(ReviewPromptPolicy.signedOut(store.read()))
+        openChecks = nil
         hasPendingRequest = false
     }
 
-    private func requestIfArmed(_ state: ReviewPromptState) {
-        guard ReviewPromptPolicy.trigger(for: state) != nil else { return }
+    /// Only while the app is open: a value from the watch that wakes the app
+    /// in the background must not leave a request for the next opening.
+    private func requestIfDue() {
+        guard openSince != nil, ReviewPromptPolicy.isDue(store.read(), now: clock()) else { return }
         hasPendingRequest = true
         promptRequest += 1
     }
 
-    private struct ProvisionalMark {
-        let mark: Date
-        let previous: Date?
+    private func stayQuiet(for duration: TimeInterval) {
+        // A real reason to be quiet: no check may take this back.
+        openChecks = nil
+        store.write(ReviewPromptPolicy.quiet(store.read(), until: clock().addingTimeInterval(duration)))
     }
 
-    private func markProvisionally(_ measurement: Measurement) -> ProvisionalMark? {
+    // MARK: - Checks still running
+
+    private struct OpenChecks {
+        /// The quiet period from before the first of them.
+        let before: Date?
+        /// The one they set.
+        var mark: Date
+        var running: Int
+    }
+
+    private func beginCheck(_ measurement: Measurement) -> Bool {
         guard let ranges, !ranges.hasLoadedRanges,
-              ReviewPromptCaptureCheck.rangeChecks(for: measurement) != nil else { return nil }
-        var current = store.read()
-        let mark = ProvisionalMark(mark: clock(), previous: current.lastFlaggedCaptureAt)
-        current.lastFlaggedCaptureAt = mark.mark
-        store.write(current)
-        return mark
+              ReviewPromptCaptureCheck.rangeChecks(for: measurement) != nil else { return false }
+        let current = store.read()
+        let mark = clock().addingTimeInterval(ReviewPromptPolicy.quietAfterUneasyCapture)
+        if var checks = openChecks {
+            checks.mark = mark
+            checks.running += 1
+            openChecks = checks
+        } else {
+            openChecks = OpenChecks(before: current.quietUntil, mark: mark, running: 1)
+        }
+        store.write(ReviewPromptPolicy.quiet(current, until: mark))
+        return true
     }
 
-    private func finishMeasurement(_ measurement: Measurement, savedOnServer: Bool, provisional: ProvisionalMark?) async {
-        if provisional != nil { await ranges?.loadRanges() }
+    private func finishCheck(_ measurement: Measurement, outcome: MedicationsStore.WriteOutcome, needsRanges: Bool) async {
+        if needsRanges { await ranges?.loadRanges() }
         let flagged = ReviewPromptCaptureCheck.isFlagged(measurement) { [ranges] in ranges?.band(for: $0) }
-        if let provisional, !flagged {
-            var current = store.read()
-            if current.lastFlaggedCaptureAt == provisional.mark {
-                current.lastFlaggedCaptureAt = provisional.previous
-                store.write(current)
-            }
+        if needsRanges, !flagged { checkPassed() }
+        recordCapture(flagged: flagged, outcome: outcome)
+    }
+
+    /// The last check that passes takes the mark back, and only the mark: a
+    /// longer quiet period stands.
+    private func checkPassed() {
+        guard var checks = openChecks else { return }
+        checks.running -= 1
+        guard checks.running == 0 else {
+            openChecks = checks
+            return
         }
-        recordCapture(flagged: flagged, savedOnServer: savedOnServer)
+        openChecks = nil
+        var current = store.read()
+        guard current.quietUntil == checks.mark else { return }
+        current.quietUntil = checks.before
+        store.write(current)
     }
 }

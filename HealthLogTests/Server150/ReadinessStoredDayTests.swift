@@ -89,8 +89,9 @@
             #expect(Route.resolve(intent: "sync.reconnect", href: "/settings/integrations#oura") == .integration(.oura))
             #expect(Route.resolve(intent: "sync.reconnect", href: "/settings/integrations#apple-health")
                 == .appleHealthSettings)
+            #expect(Route.resolve(intent: "sync.reconnect", href: "/settings/integrations#garmin") == .integration(.garmin))
             // A source without a page of its own, no fragment, or no href: the list.
-            #expect(Route.resolve(intent: "sync.reconnect", href: "/settings/integrations#garmin") == .integrations)
+            #expect(Route.resolve(intent: "sync.reconnect", href: "/settings/integrations#fitbit") == .integrations)
             #expect(Route.resolve(intent: "sync.reconnect", href: "/settings/integrations") == .integrations)
             #expect(Route.resolve(intent: "sync.reconnect", href: "/settings/integrations#") == .integrations)
             #expect(Route.resolve(intent: "sync.reconnect", href: nil) == .integrations)

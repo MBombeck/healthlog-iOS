@@ -102,6 +102,29 @@
             }
         }
 
+        func hasForeignSample(typeIdentifier: String, within window: HealthSampleDateWindow) async throws -> Bool {
+            guard let sampleType = HealthKitSampleTypeResolver.sampleType(for: typeIdentifier) else { return false }
+            let foreign = NSCompoundPredicate(
+                notPredicateWithSubpredicate: HKQuery.predicateForObjects(from: HKSource.default())
+            )
+            let parts = [HealthSampleDatePredicate.make(window), foreign].compactMap(\.self)
+            return try await withCheckedThrowingContinuation { continuation in
+                let query = HKSampleQuery(
+                    sampleType: sampleType,
+                    predicate: NSCompoundPredicate(andPredicateWithSubpredicates: parts),
+                    limit: 1,
+                    sortDescriptors: nil
+                ) { _, samples, error in
+                    if let error {
+                        continuation.resume(throwing: error)
+                    } else {
+                        continuation.resume(returning: samples?.isEmpty == false)
+                    }
+                }
+                store.execute(query)
+            }
+        }
+
         /// B5 (1.4, R4 2.1) — A3's adapter, one question for all the types.
         func readWindows(typeIdentifiers: [String]) async -> [String: HealthReadWindow] {
             var types: [String: HKObjectType] = [:]

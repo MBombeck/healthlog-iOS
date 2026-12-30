@@ -49,6 +49,26 @@ enum HealthKitReadPermission {
         defaults.set(true, forKey: HKReadinessStore.requestedKey(for: userID))
     }
 
+    // MARK: - A new phone
+
+    /// The account answered the sheet, but on the phone the backup came from.
+    /// Kept apart from the marker: this phone reads once its own Apple Health
+    /// calls the sheet answered (``HKReadinessStore/healRequestedMarker()``) or
+    /// the person went through it here.
+    nonisolated static let answeredElsewhereKeyPrefix = "hl.healthkit.requestedElsewhere."
+
+    nonisolated static func moveToNewDevice(key: String, defaults: UserDefaults) {
+        let token = String(key.dropFirst(HKReadinessStore.requestedKeyPrefix.count))
+        if defaults.bool(forKey: key), token != anonymousToken {
+            defaults.set(true, forKey: answeredElsewhereKeyPrefix + token)
+        }
+        defaults.removeObject(forKey: key)
+    }
+
+    nonisolated static func wasAnsweredElsewhere(userID: String?, defaults: UserDefaults) -> Bool {
+        defaults.bool(forKey: answeredElsewhereKeyPrefix + HKReadinessStore.partitionToken(for: userID))
+    }
+
     // MARK: - Self-healing
 
     /// Per-account cursor keys only a successful HealthKit read writes: the

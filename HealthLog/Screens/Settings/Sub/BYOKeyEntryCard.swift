@@ -73,16 +73,9 @@ struct BYOKeyEntryCard: View {
                 }
             }
         } label: {
-            HStack(spacing: HLSpace.xs) {
-                Text(model.provider.displayName)
-                    .hlText(.rowTitle)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.hlIcon(HLIconSize.xs))
-                    .foregroundStyle(HLText.tertiary)
-            }
-            .padding(.horizontal, HLSpace.md)
-            .padding(.vertical, HLSpace.sm)
-            .background(HLSurface.secondary, in: RoundedRectangle(cornerRadius: HLRadius.sm))
+            HLMenuLabel(Text(verbatim: model.provider.displayName))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hlFieldPlate()
         }
         .accessibilityIdentifier("BYOKeyEntryCard.providerMenu")
     }
@@ -93,6 +86,7 @@ struct BYOKeyEntryCard: View {
     private var entryFields: some View {
         SecureField(String(localized: "API key"), text: $model.keyDraft)
             .hlSecretEntry()
+            .hlFieldPlate()
             .accessibilityIdentifier("BYOKeyEntryCard.keyField")
 
         TextField(
@@ -101,6 +95,7 @@ struct BYOKeyEntryCard: View {
         )
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
+        .hlFieldPlate()
         .accessibilityIdentifier("BYOKeyEntryCard.modelField")
 
         if model.provider.requiresBaseURL {
@@ -109,6 +104,7 @@ struct BYOKeyEntryCard: View {
                 .textContentType(.URL)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .hlFieldPlate()
                 .accessibilityIdentifier("BYOKeyEntryCard.baseURLField")
         }
     }

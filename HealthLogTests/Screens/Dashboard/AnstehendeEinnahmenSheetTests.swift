@@ -131,6 +131,24 @@ struct AnstehendeEinnahmenSheetTests {
         ])
     }
 
+    @Test("Under the medication cards the day reads by the clock, from two modules on")
+    func daySection() {
+        let snap = AnstehendeEinnahmenSheet.makeSnapshot(
+            todayIntakes: [
+                intake(id: "evening", medId: "m1", scheduledAt: at(hour: 20)),
+                intake(id: "morning", medId: "m1", scheduledAt: at(hour: 8), status: .taken),
+                intake(id: "noon", medId: "m1", scheduledAt: at(hour: 11))
+            ],
+            medications: [med(id: "m1")],
+            now: now
+        )
+        #expect(MedicationsDaySection.timeline(snap.rows).map(\.id) == ["morning", "noon", "evening"])
+        #expect(!MedicationsDaySection.stands(pageWidth: 408, dynamicTypeSize: .large))
+        #expect(!MedicationsDaySection.stands(pageWidth: nil, dynamicTypeSize: .large))
+        #expect(MedicationsDaySection.stands(pageWidth: 637, dynamicTypeSize: .large))
+        #expect(!MedicationsDaySection.stands(pageWidth: 1024, dynamicTypeSize: .accessibility3))
+    }
+
     /// **The doctrine test.** A pending slot whose time has passed
     /// is NOT overdue unless the SERVER says so. The old implementation read
     /// `scheduledAt < now` and painted this row red; the server, which knows the
@@ -359,6 +377,41 @@ struct AnstehendeEinnahmenSheetTrailingPresentationTests {
         #expect(unknown.tint != taken.tint)
         #expect(unknown.tint != missed.tint)
         #expect(unknown.accessibilityLabelKey == "dashboard.intakesSheet.status.unknown")
+    }
+
+    /// Colour is never the only sign. Two states that differ in colour differ
+    /// in glyph or in the word on the detail line.
+    @Test("every state with a colour of its own also has a glyph or a word of its own")
+    func colourIsNeverTheOnlySign() {
+        let flags = [false, true]
+        let all = [IntakeStatus.pending, .taken, .skipped, .snoozed, .missed, .unknown].flatMap { status in
+            flags.flatMap { late in
+                flags.flatMap { future in
+                    flags.map { overdue in
+                        Presentation.resolve(status: status, isFutureScheduled: future, takenLate: late, isOverdue: overdue)
+                    }
+                }
+            }
+        }
+        for one in all {
+            for other in all where one.tint != other.tint {
+                #expect(
+                    one.symbolName != other.symbolName || one.word?.title != other.word?.title,
+                    "\(one) and \(other) differ by colour only"
+                )
+            }
+        }
+        #expect(Presentation.resolve(status: .pending, isOverdue: true).word == .overdue)
+        #expect(Presentation.resolve(status: .taken, takenLate: true).word == .takenLate)
+        #expect(Presentation.resolve(status: .pending).word == nil)
+    }
+
+    @Test("only a dose still to take can be marked", arguments: [
+        (IntakeStatus.pending, true), (.snoozed, true), (.taken, false), (.skipped, false), (.missed, false), (.unknown, false)
+    ])
+    func onlyAnOpenDoseIsActionable(status: IntakeStatus, actionable: Bool) {
+        #expect(Presentation.resolve(status: status).isActionable == actionable)
+        #expect(!Presentation.resolve(status: .taken, isFutureScheduled: true).isActionable)
     }
 
     @Test("Pending and taken never share the same symbol — the canonical Y7 invariant")

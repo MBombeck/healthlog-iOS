@@ -359,8 +359,9 @@ struct VerlaufGlyphTrack: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// 7-column weekday calendar for the full
-    /// 90-day window. `glyphs` arrive oldest-first, so the grid fills
+    /// The full 90-day window. A calendar, so its seven columns are fixed and
+    /// no ``HLAdaptiveGrid`` (#260): a row is a week at every width and
+    /// text size. `glyphs` arrive oldest-first, so the grid fills
     /// left-to-right, top-to-bottom: each row is a week, the last row is
     /// the most recent days. Dots use a fixed compact size so a quarter
     /// of adherence fits without horizontal scrolling.
@@ -391,20 +392,19 @@ struct VerlaufGlyphTrack: View {
         }
     }
 
+    /// #275: the legend shows the shapes and the status colours the track
+    /// draws, from the one adherence glyph source.
     private var legend: some View {
-        HStack(spacing: HLSpace.md) {
-            // v0.8.5 WFIX-COMPLIANCE fix 2 — the legend swatches inherit the
-            // same green/yellow/red status tokens as the per-day circles so
-            // the key reads in the same hue the operator now sees on the
-            // dots, not the prior monochrome graphite.
-            // #275 — the legend shows the shapes the track draws, from
-            // the one adherence glyph source.
-            LegendEntry(glyph: .onTime, label: String(localized: "med.verlauf.legend.on_time"))
-            LegendEntry(glyph: .late, label: String(localized: "med.verlauf.legend.late"))
-            LegendEntry(glyph: .missed, label: String(localized: "med.verlauf.legend.missed"))
-            Spacer()
-        }
+        HLChartLegend([
+            legendItem(.onTime, "med.verlauf.legend.on_time"),
+            legendItem(.late, "med.verlauf.legend.late"),
+            legendItem(.missed, "med.verlauf.legend.missed")
+        ])
         .accessibilityHidden(true)
+    }
+
+    private func legendItem(_ glyph: MedicationDetailStore.VerlaufGlyph, _ label: LocalizedStringKey) -> HLChartLegend.Item {
+        .init(.drawn(GlyphDot(glyph: glyph)), label)
     }
 
     /// v0.8.5 WFIX-COMPLIANCE fix 2 — pure glyph → status-colour seam.
@@ -460,20 +460,5 @@ private struct GlyphDot: View {
     /// `VerlaufGlyphTrack` so the mapping has a single source of truth.
     private var tint: Color {
         VerlaufGlyphTrack.statusColor(for: glyph)
-    }
-}
-
-private struct LegendEntry: View {
-    let glyph: MedicationDetailStore.VerlaufGlyph
-    let label: String
-
-    var body: some View {
-        HStack(spacing: HLSpace.xs) {
-            Image(systemName: ComplianceStatusPalette.symbol(for: ComplianceStatusPalette.status(for: glyph)))
-                .font(.hlIcon(HLIconSize.xs, weight: .regular))
-                .foregroundStyle(VerlaufGlyphTrack.statusColor(for: glyph))
-            Text(label)
-                .hlText(.footnote)
-        }
     }
 }

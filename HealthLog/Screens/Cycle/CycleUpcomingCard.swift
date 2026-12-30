@@ -51,12 +51,11 @@ struct CycleUpcomingCard: View {
         return String(localized: "cycle.upcoming.around \(date)")
     }
 
-    /// "10. Dez. bis 15. Dez." — the band, as the prediction card writes one.
+    /// "10. bis 15. Dez.": the band, as the prediction card writes one.
     static func window(_ cycle: CycleProjectedCycle) -> String {
-        let low = CyclePredictionSummary.formatted(cycle.bandStart)
-        let high = CyclePredictionSummary.formatted(cycle.bandEnd)
-        guard let low, let high else { return low ?? high ?? "—" }
-        guard low != high else { return low }
-        return String(format: String(localized: "cycle.prediction.rangeFormat"), low, high)
+        CyclePredictionSummary.span(cycle.bandStart, cycle.bandEnd)
+            ?? CyclePredictionSummary.formatted(cycle.bandStart)
+            ?? CyclePredictionSummary.formatted(cycle.bandEnd)
+            ?? "—"
     }
 }

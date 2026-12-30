@@ -103,6 +103,7 @@ public extension UnifiedSharingStore {
             didMintLink = true
             outcome = .produced
         } else {
+            if let failure = context.linkStore.failure { dropsReportVisit(after: failure) }
             outcome = .failed(context.linkStore.error ?? String(localized: "sharing.unified.error.link"))
         }
     }
@@ -124,7 +125,8 @@ public extension UnifiedSharingStore {
                 locale: arguments.locale,
                 selection: arguments.selection,
                 practiceName: arguments.practiceName,
-                range: arguments.window == nil ? nil : exportRange
+                range: arguments.window == nil ? nil : exportRange,
+                encounterID: arguments.encounterID
             )
             if let url = context.reportStore.pdfURL, context.reportStore.error == nil {
                 artifacts = [url]
@@ -136,6 +138,12 @@ public extension UnifiedSharingStore {
                await profile.handleExportFailure(failure)
             {
                 outcome = .idle
+                return
+            }
+            // The report made on the phone has no questions in it, so falling
+            // back would leave them out without a word.
+            if let failure = context.reportStore.failure, dropsReportVisit(after: failure) {
+                outcome = .failed(HLError.userFacingText(for: failure))
                 return
             }
             HLLog.api.info("Unified sharing: server PDF render failed — falling back to the on-device renderer")
@@ -176,6 +184,7 @@ public extension UnifiedSharingStore {
                 outcome = .idle
                 return
             }
+            dropsReportVisit(after: error)
             outcome = .failed(
                 (error as? HLError)?.userFacingDescription
                     ?? String(localized: "sharing.unified.error.zip")

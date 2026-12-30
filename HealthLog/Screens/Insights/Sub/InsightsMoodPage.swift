@@ -54,19 +54,9 @@ struct InsightsMoodPage: View {
             // The `✦` Coach explainer sheet, the SAME `AskCoachSheet`
             // the Insights overview + per-metric Coach circles present, so the Mood
             // page's top-right Coach reads identically to every other page.
-            .sheet(isPresented: $presentCoach, onDismiss: {
-                coachSeedOverride = nil
-                coachScopeOverride = nil
-            }, content: {
-                // The Mood page Coach hands off the mood scope: a
-                // localized opener + `scope { sources: [mood] }` so the first server
-                // turn narrows the snapshot to mood instead of opening blank. A
-                // correlation card overrides both with the pair-specific seed/scope.
-                AskCoachSheet(
-                    seed: coachSeedOverride ?? AskCoachSheet.moodSeed,
-                    launchScope: coachScopeOverride ?? CoachLaunchScope(metric: .mood)
-                )
-                .hlZoomTransition(from: HLTabHeaderAction.Role.coach, in: coachZoom)
+            .hlBeside(item: $coachLaunch, scope: .shared(AskCoachSheet.besideName), content: { launch in
+                AskCoachSheet(launch: launch)
+                    .hlZoomTransition(from: HLTabHeaderAction.Role.coach, in: coachZoom)
             })
             .environment(\.hlActionZoomNamespace, coachZoom)
             // The Settings circle pushes the Insights customisation
@@ -90,14 +80,9 @@ struct InsightsMoodPage: View {
     }
 
     /// `✦` Coach surface, present only when the assistant is on.
-    @State private var presentCoach = false
+    @State private var coachLaunch: CoachLaunch?
     /// The coach sheet grows out of the coach button in the bar.
     @Namespace private var coachZoom
-    /// When a correlation card opens the Coach it overrides the
-    /// page's mood seed/scope with the pair-specific one. `nil` → the page mood
-    /// handoff. Reset on dismiss.
-    @State private var coachSeedOverride: String?
-    @State private var coachScopeOverride: CoachLaunchScope?
     /// The Insights-customisation Settings surface.
     @State private var presentSettings = false
 
@@ -124,7 +109,11 @@ struct InsightsMoodPage: View {
             }
         ]
         if aiSurfacesVisible {
-            items.append(.coach(identifier: "insights.mood.explainer") { presentCoach = true })
+            items.append(.coach(identifier: "insights.mood.explainer") {
+                // The mood scope and opener, so the first server turn narrows
+                // the snapshot to mood instead of opening blank.
+                coachLaunch = CoachLaunch(seed: AskCoachSheet.moodSeed, scope: CoachLaunchScope(metric: .mood))
+            })
         }
         return HLTabHeaderActions(items)
     }
@@ -273,11 +262,7 @@ struct InsightsMoodPage: View {
         let panel = CorrelationsPanel(
             digest: digest,
             pairs: [.moodBp],
-            onAskCoach: { pair in
-                coachSeedOverride = pair.coachSeed
-                coachScopeOverride = pair.coachLaunchScope
-                presentCoach = true
-            }
+            onAskCoach: { coachLaunch = CoachLaunch($0) }
         )
         return panel.hasAnyCard ? panel : nil
     }
@@ -292,7 +277,7 @@ struct InsightsMoodPage: View {
 
     /// Pure span (in days) between the earliest and latest entry. `0` for an
     /// empty / single-day history. Exposed for the unit test.
-    nonisolated static func spanDays(of entries: [MoodEntry], calendar: Calendar = .current) -> Int {
+    nonisolated static func spanDays(of entries: [MoodEntry], calendar: Calendar = .person) -> Int {
         let days = entries.map { calendar.startOfDay(for: $0.recordedAt) }
         guard let earliest = days.min(), let latest = days.max() else { return 0 }
         return calendar.dateComponents([.day], from: earliest, to: latest).day ?? 0

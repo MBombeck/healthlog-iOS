@@ -84,10 +84,10 @@ struct MedicationCapabilityGateTests {
     func keyNames() {
         #expect(MedicationCapability.allCases.map(\.rawValue).sorted() == [
             "medication.already-taken", "medication.bulk-already-taken", "medication.current-dose-open-slot",
-            "medication.dose-state", "medication.intake-recorded-push", "medication.intake-reopened",
+            "medication.dose-state", "medication.edit-precondition", "medication.intake-recorded-push", "medication.intake-reopened",
             "medication.intake-sync-version",
             "medication.live-activity-tokens", "medication.snooze-setting",
-            "medication.undo-precondition", "sync.medications-last-updated"
+            "medication.status-already-taken", "medication.undo-precondition", "sync.medications-last-updated"
         ])
     }
 
@@ -281,7 +281,11 @@ struct AlreadyTakenContractTests {
     @Test("POST /api/medications/{id}/intake throws the first take instead of a success")
     func singleRouteThrows() async throws {
         let api = ScriptedAPI(["/intake": .success("{\(Self.row),\"alreadyTaken\":true}")])
-        let repo = try MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true))
+        let repo = try MedicationsRepository(
+            api: api,
+            outbox: OutboxQueue(inMemory: true),
+            capabilitySuite: MedicationsRepository.checksDeletes
+        )
         await #expect(throws: MedicationAlreadyTaken.self) {
             _ = try await repo.logIntake(medicationId: "med-1", scheduledFor: nil, takenAt: .now, skipped: false)
         }
@@ -325,7 +329,11 @@ struct AlreadyTakenContractTests {
             ScriptedAPI(
                 ["/intake/bulk": .success(#"{"processed":1,"inserted":1,"entries":[{"index":0,"status":"inserted","id":"row-9"}]}"#)]
             )
-        let repo = try MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true))
+        let repo = try MedicationsRepository(
+            api: api,
+            outbox: OutboxQueue(inMemory: true),
+            capabilitySuite: MedicationsRepository.checksDeletes
+        )
         let key = IdempotencyKey()
         let id = try await repo.recordFromReminder(medicationId: "med-1", scheduledFor: .now, status: .taken, idempotencyKey: key)
         #expect(id == "row-9")
@@ -492,19 +500,16 @@ struct UndoPreconditionTests {
     @Test("the DELETE carries the precondition once the capability is open")
     func deleteCarriesIt() async throws {
         let api = ScriptedAPI(["/intake/row-1": .success(#"{"deleted":true}"#)])
-        let repo = try MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true))
-        let suite = "test-191-delete-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        await repo.useCapabilitySuite(suite)
-        let expected = IntakeUndoPrecondition(syncVersion: nil, idempotencyKey: "k-1")
-        try await repo.deleteIntake(medicationId: "med-1", eventId: "row-1", expected: expected)
-        MedicationCapabilities.record([.undoPrecondition], defaults: defaults)
-        try await repo.deleteIntake(medicationId: "med-1", eventId: "row-1", expected: expected)
-        #expect(api.calls.map(\.query) == [[:], ["expectedIdempotencyKey": "k-1"]])
+        let repo = try MedicationsRepository(
+            api: api, outbox: OutboxQueue(inMemory: true), capabilitySuite: MedicationsRepository.checksDeletes
+        )
+        let expected = try #require(IntakeUndoPrecondition(syncVersion: nil, idempotencyKey: "k-1"))
+        try await repo.deleteIntake(medicationId: "med-1", eventId: "row-1", proof: .ownWrite(expected))
+        #expect(api.calls.map(\.query) == [["expectedIdempotencyKey": "k-1"]])
         #expect(api.calls.allSatisfy { $0.method == "DELETE" })
     }
 
-    @Test("update path: a delete queued by the previous build replays without a precondition")
+    @Test("update path: a delete queued by the previous build decodes without a precondition")
     func legacyOutboxPayload() throws {
         let legacy = #"{"medicationId":"m","eventId":"e"}"#
         let payload = try JSONDecoder().decode(OutboxQueue.Payloads.DeleteIntake.self, from: Data(legacy.utf8))
@@ -519,13 +524,16 @@ struct UndoPreconditionTests {
     func changedSinceSeen() async throws {
         let conflict = HLError.server(status: 409, code: IntakeUndoPrecondition.changedSinceSeenCode, message: "changed")
         let store = try MedicationsStore(
-            repo: MedicationsRepository(api: ScriptedAPI(["/intake/row-1": .failure(conflict)]), outbox: OutboxQueue(inMemory: true)),
+            repo: MedicationsRepository(
+                api: ScriptedAPI(["/intake/row-1": .failure(conflict)]), outbox: OutboxQueue(inMemory: true),
+                capabilitySuite: MedicationsRepository.checksDeletes
+            ),
             swr: nil
         )
         let outcome = await store.deleteIntake(
             medicationId: "med-1",
             eventId: "row-1",
-            expected: IntakeUndoPrecondition(syncVersion: 3, idempotencyKey: nil)
+            seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 3)
         )
         guard case let .failed(error) = outcome else {
             Issue.record("expected a failure, got \(outcome)")
@@ -618,7 +626,14 @@ struct MedicationFreshnessTests {
             "/api/medications/intake": .success("[]"),
             "/api/medications": .success("[]")
         ])
-        let store = try MedicationsStore(repo: MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true)), swr: nil)
+        let store = try MedicationsStore(
+            repo: MedicationsRepository(
+                api: api,
+                outbox: OutboxQueue(inMemory: true),
+                capabilitySuite: MedicationsRepository.checksDeletes
+            ),
+            swr: nil
+        )
         await store.reconcileFreshness(serverStamp: nil)
         #expect(api.calls.isEmpty, "an older server: nothing happens")
         await store.reconcileFreshness(serverStamp: stamp)

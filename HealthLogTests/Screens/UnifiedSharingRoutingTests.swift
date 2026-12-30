@@ -37,7 +37,8 @@ struct UnifiedSharingRoutingTests {
         switch route {
         case .dashboard, .coach, .insights, .medications, .medication, .medicationDue, .medicationHistory, .personalRecord,
              .settingsNotifications, .mood, .mentalWellbeing, .invite, .checkups, .checkupsVisit, .checkupsSeries, .cycle,
-             .timeline, .seizures, .seizureEvent, .labs, .settingsSecurity, .settingsIntegrations, .aboutMe, .unknown:
+             .timeline, .seizures, .seizureEvent, .labs, .settingsSecurity, .settingsIntegrations, .aboutMe,
+             .score, .capture, .captureKind, .ownMetric, .unknown:
             false
         }
     }

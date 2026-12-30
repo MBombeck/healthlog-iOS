@@ -12,10 +12,12 @@ extension LabsStore {
     /// yet (the store never invents a range). The next online `load()` replaces
     /// the whole snapshot with the server rows (under the same idempotency key),
     /// so the placeholder is transient.
-    static func optimisticLab(from body: LabResultCreate) -> LabResultDTO {
+    /// `id` is the one its create carries, so an edit or delete before the sync
+    /// finds it.
+    static func optimisticLab(from body: LabResultCreate, id: String) -> LabResultDTO {
         let now = ISO8601DateFormatter().string(from: Date.now)
         return LabResultDTO(
-            id: "optimistic-\(UUID().uuidString)",
+            id: id,
             biomarkerId: body.biomarkerId,
             panel: body.panel,
             analyte: body.analyte ?? "",
@@ -39,10 +41,10 @@ extension LabsStore {
     /// Build an optimistic in-memory catalog row for an offline-queued biomarker
     /// create (audit H-2). Same transient-placeholder contract as
     /// ``optimisticLab(from:)``.
-    static func optimisticBiomarker(from body: BiomarkerCreate) -> BiomarkerDTO {
+    static func optimisticBiomarker(from body: BiomarkerCreate, id: String) -> BiomarkerDTO {
         let now = ISO8601DateFormatter().string(from: Date.now)
         return BiomarkerDTO(
-            id: "optimistic-\(UUID().uuidString)",
+            id: id,
             name: body.name,
             unit: body.unit,
             lowerBound: body.lowerBound,

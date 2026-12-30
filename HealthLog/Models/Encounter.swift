@@ -42,6 +42,9 @@ public struct EncounterDTO: Decodable, Sendable, Equatable, Identifiable {
     /// session of, resolved ("session 3 of 6"); `nil` when it belongs to none
     /// and from a server before 1.50, which never sends the key.
     public let series: EncounterSeriesRef?
+    /// The questions for the visit (server 1.51, ``VisitQuestionsContract``);
+    /// `nil` from a server without them.
+    public let questions: [VisitQuestion]?
 
     public struct Practitioner: Decodable, Sendable, Equatable {
         public let name: String?
@@ -62,7 +65,8 @@ public struct EncounterDTO: Decodable, Sendable, Equatable, Identifiable {
         kind: String? = nil,
         practitioner: Practitioner? = nil,
         preparation: EncounterPreparation? = nil,
-        series: EncounterSeriesRef? = nil
+        series: EncounterSeriesRef? = nil,
+        questions: [VisitQuestion]? = nil
     ) {
         self.id = id
         self.occurredAt = occurredAt
@@ -71,10 +75,11 @@ public struct EncounterDTO: Decodable, Sendable, Equatable, Identifiable {
         self.practitioner = practitioner
         self.preparation = preparation
         self.series = series
+        self.questions = questions
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, occurredAt, status, kind, practitioner, preparation, series
+        case id, occurredAt, status, kind, practitioner, preparation, series, questions
     }
 
     public init(from decoder: Decoder) throws {
@@ -86,6 +91,7 @@ public struct EncounterDTO: Decodable, Sendable, Equatable, Identifiable {
         practitioner = try? c.decodeIfPresent(Practitioner.self, forKey: .practitioner)
         preparation = try? c.decodeIfPresent(EncounterPreparation.self, forKey: .preparation)
         series = try? c.decodeIfPresent(EncounterSeriesRef.self, forKey: .series)
+        questions = try? c.decodeIfPresent([VisitQuestion].self, forKey: .questions)
     }
 }
 

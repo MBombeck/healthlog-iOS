@@ -57,6 +57,26 @@ struct MarkMedicationTakenIntent: AppIntent {
         epoch.map { Date(timeIntervalSince1970: $0) } ?? now
     }
 
+    /// The slot a take without a time belongs to, as the card's button has it
+    /// (`MedicationsStore.tapDose(for:now:)`). Set by the app at its start; in
+    /// an extension nobody knows, and the server decides by the time.
+    @MainActor static var meantDose: ((_ medicationId: String) async -> MeantDose?)?
+
+    enum MeantDose: Equatable {
+        case slot(Date)
+        /// The last one was taken just now: ask before the next one is booked.
+        case secondTap(Date, named: String)
+    }
+
+    /// `named` is the dose's time, with its day when that is another one.
+    static func question(about named: String) -> LocalizedStringResource {
+        LocalizedStringResource(
+            "intents.markTaken.secondTap",
+            defaultValue: "You took this medication a few minutes ago. Record the next dose (\(named)) as taken too?",
+            comment: "AppIntents: asked before the next dose is recorded right after a take; the placeholder is its time"
+        )
+    }
+
     /// The spoken confirmation. This intent stays usable on a locked iPhone
     /// (a write, like `MarkNextDoseTakenIntent`), so it names no medication
     /// while the switch that hides names is on or the device is locked.
@@ -95,7 +115,17 @@ struct MarkMedicationTakenIntent: AppIntent {
             return .result(dialog: IntentCopy.moduleOff(.medications))
         }
 
-        let scheduledFor = Self.resolveScheduledFor(epoch: scheduledForEpoch)
+        var scheduledFor = Self.resolveScheduledFor(epoch: scheduledForEpoch)
+        if scheduledForEpoch == nil {
+            switch await Self.meantDose?(medication.id) {
+            case let .slot(slot): scheduledFor = slot
+            case let .secondTap(slot, named):
+                // Declined, it throws, and nothing is recorded.
+                try await requestConfirmation(dialog: IntentDialog(Self.question(about: named)))
+                scheduledFor = slot
+            case nil: break
+            }
+        }
 
         do {
             try await deps.medicationsRepo.recordFromReminder(

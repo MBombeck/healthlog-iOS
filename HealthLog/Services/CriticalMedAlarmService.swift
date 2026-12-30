@@ -41,6 +41,8 @@
         /// Medication ids for which **at least one** alarm slot failed to (re)arm
         /// on this pass. Empty on a fully-successful reconcile.
         let failedMedicationIDs: Set<String>
+        /// The alarms that were set, by medication.
+        let armed: [String: [CriticalMedAlarmRouting.PlannedAlarm]]
     }
 
     @MainActor
@@ -145,7 +147,8 @@
             )
             return CriticalMedAlarmReconcileOutcome(
                 ownedMedicationIDs: Set(alarmMeds.map(\.id)),
-                failedMedicationIDs: scheduled.failedMedicationIDs
+                failedMedicationIDs: scheduled.failedMedicationIDs,
+                armed: scheduled.armed
             )
         }
 
@@ -161,23 +164,24 @@
             switch plan {
             case let .weekly(slot):
                 await scheduleSlot(id: id, medication: medication, slot: slot)
-            case let .fixed(fireDate):
-                await scheduleFixed(id: id, medication: medication, fireDate: fireDate)
+            case let .fixed(fireDate, slot):
+                await scheduleFixed(id: id, medication: medication, fireDate: fireDate, accountSlot: slot)
             }
         }
 
         /// Schedule a single-shot `.fixed` alarm for a low-frequency / rolling
         /// cadence. The stop/snooze intents carry the actual fire instant as
-        /// `scheduledFor` so the server intake row aligns with the dose.
+        /// `scheduledFor` and the slot it rings for as `accountSlot`.
         /// - Returns: `true` when the alarm armed, `false` when scheduling threw.
         private nonisolated func scheduleFixed(
             id: UUID,
             medication: Medication,
-            fireDate: Date
+            fireDate: Date,
+            accountSlot: Date
         ) async -> Bool {
             do {
                 let localManager = AlarmManager.shared
-                let config = Self.buildFixedConfiguration(medication: medication, fireDate: fireDate)
+                let config = Self.buildFixedConfiguration(medication: medication, fireDate: fireDate, accountSlot: accountSlot)
                 _ = try await localManager.schedule(id: id, configuration: config)
                 return true
             } catch {
@@ -237,7 +241,8 @@
             medicationId: String,
             medicationName: String,
             dose: String,
-            scheduledFor: Date
+            scheduledFor: Date,
+            accountSlot: Date?
         ) async {
             guard isAuthorized else { return }
             let occurrence = CriticalMedAlarmRouting.occurrence(of: scheduledFor, now: .now)
@@ -245,12 +250,13 @@
                 medicationId: medicationId,
                 medicationName: medicationName,
                 dose: dose,
-                scheduledFor: scheduledFor
+                scheduledFor: scheduledFor,
+                accountSlot: accountSlot
             )
             // D3 #1 — note the dose once the alarm exists, so a take elsewhere
             // cancels the snooze (a reconcile keeps a record only while its
             // snooze alarm is scheduled).
-            snoozeLedger.note(CriticalMedAlarmRouting.SnoozedDose(medicationId: medicationId, occurrence: occurrence))
+            snoozeLedger.note(.init(medicationId: medicationId, occurrence: occurrence, accountSlot: accountSlot))
         }
 
         /// `nonisolated` for the same region-isolation reason as
@@ -260,7 +266,8 @@
             medicationId: String,
             medicationName: String,
             dose: String,
-            scheduledFor: Date
+            scheduledFor: Date,
+            accountSlot: Date?
         ) async {
             let fireDate = Date().addingTimeInterval(Self.snoozeIntervalSeconds)
             let id = CriticalMedAlarmRouting.snoozeAlarmID(medicationID: medicationId)
@@ -271,6 +278,7 @@
                     medicationName: medicationName,
                     dose: dose,
                     scheduledFor: scheduledFor,
+                    accountSlot: accountSlot,
                     fireDate: fireDate
                 )
                 _ = try await localManager.schedule(id: id, configuration: config)
@@ -306,27 +314,31 @@
                 schedule: schedule,
                 medicationId: medication.id,
                 medicationName: medication.name,
-                dose: medication.dose,
-                scheduledFor: scheduledFor
+                dose: medication.shownDose,
+                scheduledFor: scheduledFor,
+                accountSlot: nil
             )
         }
 
         /// **Build a single-shot `.fixed` alarm configuration**
         /// for a rolling / monthly / yearly / biweekly cadence. The fire
-        /// instant is the engine's next occurrence; the stop/snooze intents
-        /// carry it as `scheduledFor` so the server intake row aligns with the
-        /// dose. Re-armed on each reconcile / intake (the next due re-anchors
-        /// for rolling cadences).
+        /// instant is the engine's next occurrence on the phone's clock; the
+        /// stop/snooze intents carry it as `scheduledFor`, and the slot it
+        /// rings for as `accountSlot`, which is what they book. Re-armed on
+        /// each reconcile / intake (the next due re-anchors for rolling
+        /// cadences).
         nonisolated static func buildFixedConfiguration(
             medication: Medication,
-            fireDate: Date
+            fireDate: Date,
+            accountSlot: Date
         ) -> AlarmManager.AlarmConfiguration<MedAlarmMetadata> {
             assembleConfiguration(
                 schedule: .fixed(fireDate),
                 medicationId: medication.id,
                 medicationName: medication.name,
-                dose: medication.dose,
-                scheduledFor: fireDate
+                dose: medication.shownDose,
+                scheduledFor: fireDate,
+                accountSlot: accountSlot
             )
         }
 
@@ -336,6 +348,7 @@
             medicationName: String,
             dose: String,
             scheduledFor: Date,
+            accountSlot: Date?,
             fireDate: Date
         ) -> AlarmManager.AlarmConfiguration<MedAlarmMetadata> {
             assembleConfiguration(
@@ -343,7 +356,8 @@
                 medicationId: medicationId,
                 medicationName: medicationName,
                 dose: dose,
-                scheduledFor: scheduledFor
+                scheduledFor: scheduledFor,
+                accountSlot: accountSlot
             )
         }
 
@@ -356,7 +370,8 @@
             medicationId: String,
             medicationName: String,
             dose: String,
-            scheduledFor: Date
+            scheduledFor: Date,
+            accountSlot: Date?
         ) -> AlarmManager.AlarmConfiguration<MedAlarmMetadata> {
             let metadata = MedAlarmMetadata(
                 medicationId: medicationId,
@@ -368,11 +383,13 @@
                 attributes: buildAttributes(metadata: metadata),
                 stopIntent: MedTakenAlarmIntent(
                     medicationId: medicationId,
-                    scheduledFor: scheduledFor
+                    scheduledFor: scheduledFor,
+                    accountSlot: accountSlot
                 ),
                 secondaryIntent: MedSnoozeAlarmIntent(
                     medicationId: medicationId,
                     scheduledFor: scheduledFor,
+                    accountSlot: accountSlot,
                     medicationName: medicationName,
                     dose: dose
                 ),
@@ -520,6 +537,13 @@
         }
     }
 
+    /// What one pass of ``CriticalMedAlarmService`` set.
+    private struct ScheduledAlarms {
+        var desiredIDs: Set<UUID> = []
+        var failedMedicationIDs: Set<String> = []
+        var armed: [String: [CriticalMedAlarmRouting.PlannedAlarm]] = [:]
+    }
+
     fileprivate extension CriticalMedAlarmService {
         /// Cancel every HealthLog-owned alarm that is genuinely orphaned.
         /// Mirrors the Spezi scheduler's orphan-purge but — crucially — does
@@ -572,9 +596,8 @@
             alarmMeds: [Medication],
             resolvedSlots: [MedicationReminderCompletion.ResolvedSlot],
             accountTimeZone: TimeZone
-        ) async -> (desiredIDs: Set<UUID>, failedMedicationIDs: Set<String>) {
-            var desired: Set<UUID> = []
-            var failedMedicationIDs: Set<String> = []
+        ) async -> ScheduledAlarms {
+            var result = ScheduledAlarms()
             for medication in alarmMeds {
                 // Route every cadence through the generalised
                 // planner: recurring weekly slots stay recurring; rolling /
@@ -584,21 +607,24 @@
                 let planned = CriticalMedAlarmRouting.plannedAlarms(
                     for: medication,
                     timeZone: accountTimeZone,
-                    resolvedSlots: resolvedSlots
+                    resolvedSlots: resolvedSlots,
+                    travels: DeviceZoneHistory.travels(to: .current)
                 )
                 // N2: each alarm is named by its slot (``CriticalMedAlarmRouting/alarmID(medicationID:plan:)``).
                 let ids = CriticalMedAlarmRouting.alarmIDs(medicationID: medication.id, planned: planned)
                 for (id, plan) in zip(ids, planned) {
-                    desired.insert(id)
+                    result.desiredIDs.insert(id)
                     let armed = await schedulePlan(id: id, medication: medication, plan: plan)
-                    if !armed {
+                    if armed {
+                        result.armed[medication.id, default: []].append(plan)
+                    } else {
                         // Any slot failing marks the whole med as not
                         // reliably armed so the user warning names it.
-                        failedMedicationIDs.insert(medication.id)
+                        result.failedMedicationIDs.insert(medication.id)
                     }
                 }
             }
-            return (desired, failedMedicationIDs)
+            return result
         }
     }
 #endif

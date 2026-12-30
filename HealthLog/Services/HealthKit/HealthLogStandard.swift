@@ -226,6 +226,7 @@
         ) async -> HealthSyncPageOutcome {
             let gate = wireGate
             let mapping = gate.map(samples)
+            if let lease { HealthKitSourceLogStore.note(samples, ownerID: lease.ownerID) }
             // CU-21 (1) — a delivery that arrives WHILE the app is backgrounded
             // IS a background sweep: iOS woke the process for it. Read once,
             // before anything posts or is kicked, so both carry it.
@@ -470,7 +471,8 @@
                 Self.rewriteMedicationNotificationContent(
                     taskID: task.id,
                     content: content,
-                    isRunwayTail: task.tags.contains(MedicationsSchedulerModule.runwayTailTag)
+                    isRunwayTail: task.tags.contains(MedicationsSchedulerModule.runwayTailTag),
+                    plannedSlot: MedicationsSchedulerModule.accountSlot(fromTags: task.tags)
                 )
             }
 
@@ -508,7 +510,8 @@
             static func rewriteMedicationNotificationContent(
                 taskID: String,
                 content: UNMutableNotificationContent,
-                isRunwayTail: Bool = false
+                isRunwayTail: Bool = false,
+                plannedSlot: Date? = nil
             ) {
                 // W-B188 (AUDIT-SEC-b187 High) — when the user opted in to
                 // "hide medication name on lock screen", redact the visible
@@ -573,11 +576,10 @@
                 // Spezi BUILDS the request (every reconcile), sees task +
                 // content but never the trigger, and the occurrence start
                 // lives only in the request identifier. The action handler
-                // therefore ignores this value for `speziScheduled` banners
-                // and resolves `scheduledFor` from the delivery date
-                // (`NotificationService.resolvedPayload(userInfo:deliveredAt:)`)
-                // — Spezi fires at the occurrence start, so the delivery
-                // instant is the slot.
+                // therefore ignores this value for `speziScheduled` banners.
+                // A single occurrence brings its slot along (`plannedSlot`,
+                // from the task's tag); a repeating one is read from the
+                // delivery date (`MedicationReminderSlot.booking`).
                 let scheduledFor = Date()
                 if let medicationId {
                     var userInfo = NotificationService.medicationUserInfo(
@@ -590,8 +592,13 @@
                     // push. Mirrors the `localBackup: true` marker the
                     // legacy `scheduleLocalBackups` builder used.
                     userInfo["speziScheduled"] = true
+                    userInfo[ResolvedReminderPlan.accountTimeZoneKey] = ProfileTimeZoneBox.shared.current.identifier
+                    if let plannedSlot {
+                        userInfo[ResolvedReminderPlan.plannedSlotKey] = NotificationService.iso8601String(from: plannedSlot)
+                    }
                     content.userInfo = userInfo
                 }
+                NotificationGrouping.apply(to: content, eventType: NotificationService.categoryMedication)
             }
         }
     #endif

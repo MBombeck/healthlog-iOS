@@ -17,19 +17,22 @@ import Foundation
 ///     structured sections (`LAB_RESULTS`, `MEDICATION_LIST`, …) get their DE/EN
 ///     wording. Resolved dynamically by id, so the catalogue is data, not a
 ///     `switch` that would have to enumerate the vocabulary.
-///  3. Humanised id (`MEDICATION_LIST` → `Medication list`).
+///  3. The server's own name (`share.labels`, server 1.51).
+///  4. Humanised id (`MEDICATION_LIST` → `Medication list`), so a leaf nobody
+///     named is still seen by whoever shares it.
 public enum ReportLeafDisplay {
-    /// Localized label for one leaf id.
-    public static func label(for leaf: String) -> String {
-        if let kind = ServerMeasurementType(rawValue: leaf)?.metricKind {
-            return kind.displayName
+    /// Localized label for one leaf id. `labels` are the server's names.
+    public static func label(for leaf: String, labels: [String: String] = [:]) -> String {
+        ServerName.shown(own: ownName(leaf), label: labels[leaf]) ?? humanized(leaf)
+    }
+
+    private static func ownName(_ leaf: String) -> String? {
+        // The two pressures are leaves of their own; the metric names both alike.
+        switch leaf {
+        case "BLOOD_PRESSURE_SYS": String(localized: "timeline.values.bloodPressureSys")
+        case "BLOOD_PRESSURE_DIA": String(localized: "timeline.values.bloodPressureDia")
+        default: ServerName.measurement(leaf) ?? ServerName.catalog("report.leaf.\(leaf)")
         }
-        let key = "report.leaf.\(leaf)"
-        let resolved = String(localized: String.LocalizationValue(key))
-        // `String(localized:)` echoes the key back verbatim when it is not in
-        // the catalog — that is the signal to humanise instead of showing a
-        // dotted key to a user.
-        return resolved == key ? humanized(leaf) : resolved
     }
 
     /// `MEDICATION_ADMINISTRATIONS` → `Medication administrations`. The last

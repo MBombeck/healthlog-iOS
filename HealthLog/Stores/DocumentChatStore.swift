@@ -69,6 +69,9 @@ public final class DocumentChatStore {
     }
 
     public internal(set) var messages: [Turn] = []
+    /// What stands in the field and was not sent. Here and not in the view:
+    /// the questions move between a column and a sheet while they are open.
+    public var draft = ""
     /// The live assistant reply as it streams in (empty between turns). Rendered as
     /// a growing bubble; folded into `messages` when the turn settles.
     public internal(set) var streamingText: String = ""
@@ -83,6 +86,7 @@ public final class DocumentChatStore {
     let repository: DocumentsRepository
     let documentId: String
     private var turnTask: Task<Void, Never>?
+    private var historyTask: Task<Void, Never>?
 
     public init(repository: DocumentsRepository, documentId: String) {
         self.repository = repository
@@ -101,8 +105,16 @@ public final class DocumentChatStore {
     /// hydrates its messages; a document that has never been chatted about resolves
     /// to an empty thread (the panel starts fresh on first send). Failures are
     /// tolerated quietly — an unreachable history leaves an empty, still-usable panel.
+    ///
+    /// The read runs on a task of its own: the view that asked for it goes when
+    /// the questions move into a sheet, and the next one waits for the same read.
     public func loadHistory() async {
-        guard !didLoadHistory, !isLoadingHistory else { return }
+        let task = historyTask ?? Task { await readHistory() }
+        historyTask = task
+        await task.value
+    }
+
+    private func readHistory() async {
         isLoadingHistory = true
         defer {
             isLoadingHistory = false

@@ -78,7 +78,7 @@ extension QASweepScreenshotsTest {
     /// The sweep's boot, but the AI consent is accepted instead of declined.
     func bootAcceptingAI(extra: [String]) {
         app = XCUIApplication()
-        var arguments = language.launchArguments + [
+        var arguments = baseArguments + [
             "-uitest-phase8", "insightsAccessibility",
             "-uitest-marketing",
             "-uitest-sweep",

@@ -38,7 +38,8 @@ public actor DoctorReportService {
         locale: String = "de",
         selection: ReportSelection,
         practiceName: String? = nil,
-        range: HealthRecordExportRequest.Range? = nil
+        range: HealthRecordExportRequest.Range? = nil,
+        encounterID: String? = nil
     ) async throws -> Data {
         // Strict `exportSelectionSchema` body: `{ format: "pdf", selection,
         // range: { days }, locale }` + the optional `practiceName`. `range` and
@@ -50,7 +51,8 @@ public actor DoctorReportService {
             selection: selection,
             range: range ?? HealthRecordExportRequest.Range(days: days),
             locale: locale,
-            practiceName: practiceName
+            practiceName: practiceName,
+            encounterId: encounterID
         )
         let body = try JSONEncoder.hlDefault.encode(request)
         let req: APIRequest<Data> = APIRequest(

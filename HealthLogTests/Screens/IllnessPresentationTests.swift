@@ -22,6 +22,17 @@ struct IllnessPresentationTests {
         #expect(groups.flatMap { [$0.parent.id] + $0.children.map(\.id) }.sorted() == input.map(\.id).sorted())
     }
 
+    @Test("Beside its detail the journal selects among the rows it shows, in their order")
+    func shownEpisodesFollowTheList() {
+        let input = [
+            episode("resolved", resolved: true), episode("child", parent: "active"), episode("active"),
+            episode("resolved-child", parent: "resolved", resolved: true)
+        ]
+        #expect(IllnessPresentation.shownEpisodes(input, includeResolved: true).map(\.id)
+            == ["active", "child", "resolved", "resolved-child"])
+        #expect(IllnessPresentation.shownEpisodes(input, includeResolved: false).map(\.id) == ["active", "child"])
+    }
+
     @Test("Functional-impact labels use the shared plain-language scale")
     func impactLabels() {
         #expect(IllnessPresentation.impactLabel(for: 0) == "Voll belastbar")

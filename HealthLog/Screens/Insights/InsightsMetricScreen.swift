@@ -67,7 +67,12 @@ struct InsightsMetricScreen: View {
     /// data-gated cross-link into the ECG surface (`ecgCrossLinkRow`); app-root
     /// injected, so it resolves on the drill-down path too.
     @Environment(EcgStore.self) var ecgStore
+    /// The watch's own notifications: the list of an event kind and the marks
+    /// on the blood pressure chart (#274). Optional so hosts without it
+    /// keep working.
+    @Environment(RhythmEventsStore.self) var rhythmEventsStore: RhythmEventsStore?
     @Environment(\.appContainer) var appContainer
+    @Environment(AuthStore.self) var authStore: AuthStore?
 
     @State var store: ChartDetailStore
     /// The per-metric assessment is fetched HERE (un-gated read)
@@ -102,6 +107,10 @@ struct InsightsMetricScreen: View {
     /// Server 1.50.0 (#200): the marks around the metric on its chart
     /// (`+ChartContext`), `nil` for none.
     @State var chartContext: ChartContext?
+    /// The guided blood pressure week (#308), empty on every other page.
+    @State var bloodPressureWeek = BloodPressureWeekModel()
+    /// The day on the SpO2 and HRV pages (``IntradayDayLoad``), `nil` elsewhere.
+    @State var intradayVitalStore: IntradayVitalStore?
     /// The capability keys of the last `/api/version` answer, observed so the
     /// marks appear as soon as the foreground probe lands. Not `@AppStorage`:
     /// that ran the whole page on every write to the user defaults
@@ -114,13 +123,9 @@ struct InsightsMetricScreen: View {
     @State var presentFullscreenChart = false
     /// Drives the inline `AskCoachSheet` from the per-page coach button.
     /// The sheet routes to the correct arm per user — see the header in `+Sections`.
-    @State var presentAskCoach = false
+    @State var coachLaunch: CoachLaunch?
     /// The coach sheet grows out of the coach button in the bar.
     @Namespace private var coachZoom
-    /// A correlation card's pair-specific seed + scope override
-    /// the page's metric handoff (`nil` → page metric). Reset on dismiss.
-    @State var coachSeedOverride: String?
-    @State var coachScopeOverride: CoachLaunchScope?
     /// W22-W22 (operator felt-refine #2) — the contextual target-band editor,
     /// now opened from a header gear button (next to the `✦`) instead of an
     /// in-card "Adjust target range" affordance.
@@ -134,10 +139,6 @@ struct InsightsMetricScreen: View {
     /// (so a partial/early warm can't leave Sleep — or any targeted page the
     /// user swiped to — without its Zielband).
     @State private var didRewarmTargets = false
-    /// Observed only to retire the zoom cover when its source
-    /// card leaves the window (see the `.onChange` beside the cover). Optional so
-    /// previews and hosts without a router keep working.
-    @Environment(AppRouter.self) private var router: AppRouter?
     /// A distinct zoom namespace + id from `ChartDetailScreen` so the
     /// two screens' fullscreen covers never share a transition source.
     @Namespace var fullscreenZoomNamespace
@@ -188,65 +189,31 @@ struct InsightsMetricScreen: View {
         scrollBody
             .modifier(InsightsPageScrollReset(position: $scrollPosition))
             // In the pager the head stands fixed at the top, over the strip.
-            .insightsPageHead(enabled: inPager) {
+            .insightsPageHead(enabled: inPager, width: pageWidth) {
                 // The coach sheet grows out of the coach button here too.
                 metricHeader.environment(\.hlActionZoomNamespace, coachZoom)
             }
     }
 
     private var scrollBody: some View {
-        // One column for the whole page: head, statistics, chart and links
-        // share the readable width and its outer edges. A pair inside it
-        // measures that column, so it stacks in the phone's order.
-        HLPage {
+        // Head, pairs, chart and links share the page's outer edges. On a
+        // wide page the reading stands beside the statistics and the
+        // relationships beside the links (#347); narrower the pairs
+        // stack in the phone's order.
+        HLPage(width: pageWidth) {
             // The head mirrors the Übersicht: metric title, the trailing
             // circles ((i), gear, `✦` Coach). In the pager it stands fixed
             // above the strip instead (`insightsPageHead`).
             if !inPager {
                 metricHeader
             }
-            // The canonical order: Letzte Messung, 30 Tage Durchschnitt,
-            // Einschätzung, Min/Ø/Max/Median as tiles, then the chart under
-            // the line of its period, then the relationships. The period
-            // choice is the floating bar at the bottom.
-            // Without a reading, a status, an assessment or statistics the
-            // pair is not there at all, so it adds no gap.
-            // Gerätewerte, server 1.50: the device's own recovery under the
-            // device's name, on its own scale, before the page's statistics.
-            if kind == .recoveryScore,
-               let reading = DeviceRecoveryPresentation.reading(rows: store.recentInRange)
-            {
-                DeviceRecoveryCard(reading: reading)
+            if let eventType = kind.deviceEventType {
+                // A watch notification has no size to chart: the days it came.
+                DeviceEventsBlock(kind: kind, eventType: eventType, range: store.range, store: rhythmEventsStore)
+                linksColumn
+            } else {
+                metricSections
             }
-            if hasReadingColumn || hasStatisticsColumn {
-                HLPageColumnsContent(
-                    columns: InsightsMetricColumns.columns(leading: hasReadingColumn, trailing: hasStatisticsColumn),
-                    primary: readingColumn,
-                    secondary: statisticsColumn
-                )
-            }
-            chartBlock
-            // Under "Erweitert": a lab marker, the blood pressure part of the day.
-            InsightsChartExtras(kind: kind, store: store)
-            // Blood pressure only, server 1.47+: the chart's range by part of the day.
-            BloodPressureTimeOfDaySection(kind: kind, days: store.range.rawValue)
-            // P7 (v0141 parity) — pulse-only: the intraday day curve sits
-            // DIRECTLY under the range chart, where the web pulse page puts it.
-            intradayPulseBlock
-            // Server 1.51: the SpO2 and HRV day curve in the same place.
-            intradayVitalBlock
-            // Cumulative-metric pages only: today's running total against the
-            // usual day at the same hour.
-            sameTimeBaselineBlock
-            // Sleep-only: the row into the hypnogram, directly under the chart.
-            sleepHypnogramRow
-            // The derived sleep block, night → recent nights → rhythm.
-            sleepDerivedBlock
-            HLPageColumnsContent(
-                columns: InsightsMetricColumns.columns(leading: correlationPanel != nil, trailing: true),
-                primary: correlationBlock,
-                secondary: linksColumn
-            )
         }
         .scrollPosition($scrollPosition)
         // QoS-2 — every other primary surface has pull-to-refresh; this
@@ -258,11 +225,17 @@ struct InsightsMetricScreen: View {
             await store.load()
             await loadAssessment()
             await loadChartContext()
+            await loadBloodPressureWeek()
+            if DeviceEventsLoad.reads(kind) { await rhythmEventsStore?.refresh() }
+            await loadIntradayDay()
+            await loadSameTimeBaseline()
         }
-        // The metric name is the in-content `metricHeader`; the bar stays
-        // empty and inline as on every tab, so the title stands at the same
-        // height, and pushed from Home or More the page keeps its back button.
+        // The metric name is the in-content `metricHeader`; in the pager the
+        // bar stays empty and inline as on every tab, so the title stands at
+        // the same height. Pushed (a record, the other HRV measure) the
+        // actions join the back button in the bar.
         .navigationBarTitleDisplayMode(.inline)
+        .hlPushedPageHead(LocalizedStringResource(String.LocalizationValue(pageHeading)), isPushed: !inPager)
         // Loads once per metric, period and source; paging never reloads.
         .modifier(InsightsMetricLoadTask(store: store))
         // Load the per-metric assessment through the
@@ -335,6 +308,10 @@ struct InsightsMetricScreen: View {
             }
         }
         .hlFreshTask(id: kind) { await loadCoachRead() }
+        .modifier(DeviceEventsLoad(kind: kind, store: rhythmEventsStore))
+        .modifier(SameTimeBaselineLoad(kind: kind))
+        .modifier(IntradayDayLoad(kind: kind, vital: $intradayVitalStore))
+        .modifier(BloodPressureWeekLoad(isOpen: bloodPressureWeekOpen, model: bloodPressureWeek, load: loadBloodPressureWeek))
         .hlFreshTask(id: ChartContextLoadKey(
             kind: kind,
             open: Self.drawsChartContext(kind: kind, featureKeys: serverFeatureKeys)
@@ -351,22 +328,8 @@ struct InsightsMetricScreen: View {
         }
         .sensoryFeedback(.selection, trigger: store.range)
         .sensoryFeedback(.selection, trigger: selectedDate)
-        .fullScreenCover(isPresented: $presentFullscreenChart) {
-            FullscreenChartCover(kind: kind, store: store, selectedDate: $selectedDate, context: chartContext)
-                .navigationTransition(.zoom(sourceID: Self.zoomSourceID, in: fullscreenZoomNamespace))
-        }
-        // The cover zooms back into the chart card on dismiss.
-        // A deep link, notification or Quick Action that switches the tab while
-        // the cover is up takes that card out of the window; an animated zoom
-        // dismissal from a detached source aborts inside UIKit's morph
-        // (`_morphPreviewFromCurrentState`, the 286 crash). Retire the cover
-        // without animation the moment the Insights tab is left, so no zoom
-        // morph ever runs against a vanished source.
-        .onChange(of: router?.selectedTab) { _, tab in
-            guard presentFullscreenChart, let tab, tab != .insights else { return }
-            var transaction = Transaction()
-            transaction.disablesAnimations = true
-            withTransaction(transaction) { presentFullscreenChart = false }
+        .fullscreenChartCover(isPresented: $presentFullscreenChart, from: Self.zoomSourceID, in: fullscreenZoomNamespace) {
+            FullscreenChartCover(kind: kind, store: store, selectedDate: $selectedDate, context: drawnChartContext)
         }
         // The period bar at the bottom edge: the capsule floats free over
         // the page, with room for the last card above it. The
@@ -374,33 +337,77 @@ struct InsightsMetricScreen: View {
         .hlPeriodBar(selection: rangeBinding, label: "Time range")
         // The inline per-page Coach button opens the canonical
         // `AskCoachSheet` (same sheet as the overview); it routes per user. A360 H2
-        // hands off the metric/correlation scope (see `askCoachSheet` in +Sections).
-        .sheet(isPresented: $presentAskCoach, onDismiss: {
-            coachSeedOverride = nil
-            coachScopeOverride = nil
-        }, content: {
-            askCoachSheet
+        // hands off the metric/correlation scope (see `pageLaunch` in +Sections).
+        .hlBeside(item: $coachLaunch, scope: .shared(AskCoachSheet.besideName), content: { launch in
+            AskCoachSheet(launch: launch)
                 .hlZoomTransition(from: HLTabHeaderAction.Role.coach, in: coachZoom)
         })
         .environment(\.hlActionZoomNamespace, coachZoom)
-        // W22-W22 (operator felt-refine #2) — the contextual target-band editor,
-        // opened from the header gear. On save the targets payload is refreshed
-        // so the Ziel panel + the Insights tiles repaint against the new band.
-        .sheet(isPresented: $presentTargetEditor) {
-            Task { await insightsTargetsStore.refresh() }
-        } content: {
-            if targetItem != nil {
-                // Pass the LOCALIZED metric title (`kind.displayName`,
-                // `Measurement.swift:240`), NOT the server `targetItem.label`
-                // (an English wire string). On a German device the sheet now
-                // reads "Blutdruck", not "Blood Pressure".
-                InsightsTargetBandEditorSheet(
-                    metrics: editableTargetMetrics,
-                    titleText: kind.displayName,
-                    currentValues: editorCurrentValues
-                )
-            }
+    }
+
+    /// The surface width for a metric with cards and a chart; the days of a
+    /// watch notification are a list and keep the measure of one.
+    private var pageWidth: HLPageWidth {
+        InsightsMetricColumns.pageWidth(for: kind)
+    }
+
+    /// The page of a metric with a value, top to bottom.
+    @ViewBuilder
+    private var metricSections: some View {
+        // Over everything below that reads the store: the device card, the
+        // latest reading, the statistics, the chart or its one-reading card.
+        StoredStateLine(text: store.pageAgeLine())
+        // The canonical order: Letzte Messung, 30 Tage Durchschnitt,
+        // Einschätzung, Min/Ø/Max/Median as tiles, then the chart under
+        // the line of its period, then the relationships. The period
+        // choice is the floating bar at the bottom.
+        // Without a reading, a status, an assessment or statistics the
+        // pair is not there at all, so it adds no gap.
+        // Gerätewerte, server 1.50: the device's own recovery under the
+        // device's name, on its own scale, before the page's statistics.
+        if kind == .recoveryScore,
+           let reading = DeviceRecoveryPresentation.reading(rows: store.recentInRange)
+        {
+            DeviceRecoveryCard(reading: reading)
         }
+        if hasReadingColumn || hasStatisticsColumn {
+            HLPageColumnsContent(
+                columns: InsightsMetricColumns.columns(leading: hasReadingColumn, trailing: hasStatisticsColumn),
+                primary: readingColumn,
+                secondary: statisticsColumn,
+                endsEven: true
+            )
+        }
+        chartBlock
+        // Under "Erweitert": a lab marker, the blood pressure part of the day.
+        InsightsChartExtras(
+            kind: kind,
+            store: store,
+            week: bloodPressureWeekOpen && mayChangeBloodPressureWeek ? bloodPressureWeek : nil
+        )
+        // Blood pressure only: the guided week, while one runs or just ended.
+        BloodPressureWeekSection(model: bloodPressureWeek, mayLog: mayLogBloodPressure) {
+            await loadBloodPressureWeek()
+        }
+        // Blood pressure only, server 1.47+: the chart's range by part of the day.
+        BloodPressureTimeOfDaySection(kind: kind, days: store.range.rawValue)
+        // P7 (v0141 parity) — pulse-only: the intraday day curve sits
+        // DIRECTLY under the range chart, where the web pulse page puts it.
+        intradayPulseBlock
+        // Server 1.51: the SpO2 and HRV day curve in the same place.
+        intradayVitalBlock
+        // Cumulative-metric pages only: today's running total against the
+        // usual day at the same hour.
+        sameTimeBaselineBlock
+        // Sleep-only: the row into the hypnogram, directly under the chart.
+        sleepHypnogramRow
+        // The derived sleep block, night → recent nights → rhythm.
+        sleepDerivedBlock
+        HLPageColumnsContent(
+            columns: InsightsMetricColumns.columns(leading: correlationPanel != nil, trailing: true),
+            primary: correlationBlock,
+            secondary: linksColumn
+        )
     }
 
     // MARK: - Range binding

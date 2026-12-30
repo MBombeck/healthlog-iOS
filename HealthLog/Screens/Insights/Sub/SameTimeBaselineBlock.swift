@@ -56,21 +56,23 @@ struct SameTimeBaselineBlock: View {
     }
 
     var body: some View {
+        let answer = store.sameTimeBaselines[type]
         Group {
-            if let baseline = store.sameTimeBaseline?.sameTimeBaseline {
+            if let baseline = answer?.sameTimeBaseline {
                 card(asOfHour: baseline.asOfHour) { okContent(baseline) }
-            } else if let total = store.sameTimeBaseline?.sameTimeDailyTotal {
+            } else if let total = answer?.sameTimeDailyTotal {
                 // #194: the source reports one total per day, so the card
                 // compares it with the usual full day, not with an hour.
                 card("insights.sameTimeBaseline.daily.title", asOfHour: nil) { dailyTotalContent(total) }
-            } else if let learning = Self.learningProgress(store.sameTimeBaseline?.sameTimeBaselineGate) {
+            } else if let learning = Self.learningProgress(answer?.sameTimeBaselineGate) {
                 card(asOfHour: nil) { learningContent(learning.historyDays, target: learning.target) }
             }
             // Nothing settled yet, a gate with nothing to compare, or a
             // 404/422/transport miss: the block stays absent rather than
             // showing a dead shell.
         }
-        .task { await store.loadSameTimeBaseline(type: type) }
+        // The read is not here: a block that is still absent starts none
+        // (``SameTimeBaselineLoad``).
     }
 
     /// The still-learning gates with the floor of the form the server is
@@ -115,19 +117,20 @@ struct SameTimeBaselineBlock: View {
 
     @ViewBuilder
     private func okContent(_ baseline: SameTimeBaseline) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: HLLayout.cardGap) {
-            figure(
-                label: "insights.sameTimeBaseline.today",
-                value: baseline.todayValue,
-                unit: baseline.displayUnit
-            )
-            figure(
-                label: "insights.sameTimeBaseline.typical",
-                value: baseline.typicalValue,
-                unit: baseline.displayUnit,
-                range: (baseline.typicalLow, baseline.typicalHigh)
-            )
-        }
+        HLStatGrid(
+            cells: [
+                figure(String(localized: "insights.sameTimeBaseline.today"), baseline.todayValue, unit: baseline.displayUnit),
+                figure(
+                    String(localized: "insights.sameTimeBaseline.typical"),
+                    baseline.typicalValue,
+                    unit: baseline.displayUnit,
+                    note: String(
+                        localized: "insights.sameTimeBaseline.range \(number(baseline.typicalLow)) \(number(baseline.typicalHigh))"
+                    )
+                )
+            ],
+            minimumCellWidth: HLLayout.statCellWideMinWidth
+        )
 
         Text(bandLine(baseline))
             .hlText(.prose)
@@ -139,24 +142,9 @@ struct SameTimeBaselineBlock: View {
         curveChart(baseline)
     }
 
-    /// One figure; the "usual" one carries its usual range as its caption.
-    private func figure(
-        label: LocalizedStringKey,
-        value: Double,
-        unit: String,
-        range: (low: Double, high: Double)? = nil
-    ) -> some View {
-        VStack(alignment: .leading, spacing: HLSpace.xxs) {
-            Text(label)
-                .hlText(.tileLabel)
-            // A grid cell: the compact value size, half steps kept.
-            HLValueText(value, unit: HLUnit(symbol: unit), size: .compact, fractionDigits: Self.fractionDigits(value))
-            if let range {
-                Text("insights.sameTimeBaseline.range \(number(range.low)) \(number(range.high))")
-                    .hlText(.footnote)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+    /// One figure, half steps kept; the "usual" one carries its usual range.
+    private func figure(_ label: String, _ value: Double, unit: String, note: String? = nil) -> HLStatCell {
+        HLStatCell(label: label, value: value, unit: HLUnit(symbol: unit), fractionDigits: Self.fractionDigits(value), note: note)
     }
 
     /// Where today's total stands. The server owns the verdict (``band``); this
@@ -195,11 +183,9 @@ struct SameTimeBaselineBlock: View {
     /// verdict: nothing behind the number knows the hour.
     @ViewBuilder
     private func dailyTotalContent(_ total: SameTimeDailyTotal) -> some View {
-        figure(
-            label: "insights.sameTimeBaseline.today",
-            value: total.todayValue,
-            unit: total.displayUnit
-        )
+        HLStatGrid(cells: [
+            figure(String(localized: "insights.sameTimeBaseline.today"), total.todayValue, unit: total.displayUnit)
+        ])
 
         if let placement = SameTimeDayTrackScale.placement(
             today: total.todayValue,
@@ -230,7 +216,7 @@ struct SameTimeBaselineBlock: View {
 
     /// "Updated today, 14:05 (Garmin)", in the web's words
     /// (`formatUpdatedLabel`): today with the time, yesterday, else the day.
-    @MainActor static func dailyStamp(_ total: SameTimeDailyTotal, now: Date, calendar: Calendar = .current) -> String {
+    @MainActor static func dailyStamp(_ total: SameTimeDailyTotal, now: Date, calendar: Calendar = .person) -> String {
         let updated: String
         if calendar.isDate(total.updatedAt, inSameDayAs: now) {
             let time = HLTimeFormat.time(total.updatedAt)
@@ -268,7 +254,7 @@ struct SameTimeBaselineBlock: View {
                         y: .value("Value", point.typical),
                         series: .value("Series", "typical")
                     )
-                    .interpolationMethod(.monotone)
+                    .interpolationMethod(HLChartStyle.seriesInterpolation)
                     .lineStyle(StrokeStyle(
                         lineWidth: HLChartGrid.thresholdWidth,
                         dash: HLChartGrid.thresholdDash
@@ -281,7 +267,7 @@ struct SameTimeBaselineBlock: View {
                         y: .value("Value", point.today),
                         series: .value("Series", "today")
                     )
-                    .interpolationMethod(.monotone)
+                    .interpolationMethod(HLChartStyle.seriesInterpolation)
                     .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineCap: .round))
                     .foregroundStyle(HLChartTints.series)
                 }
@@ -299,13 +285,15 @@ struct SameTimeBaselineBlock: View {
                 }
             }
             .chartXScale(domain: Self.date(forHour: 0) ... Self.date(forHour: max(baseline.asOfHour, 1)))
-            .chartXAxis { Self.hourAxis }
+            .chartXAxis {
+                HLChartAxis.hours(Self.date(forHour: 0) ... Self.date(forHour: max(baseline.asOfHour, 1)), zone: .gmt)
+            }
             // Values on the leading edge, like every chart with axes.
             .hlChartValueAxis(label: Self.formatted)
             .hlChartScrub($selectedDate) { date in
                 scrubAnnouncement(at: date, in: points, unit: baseline.displayUnit)
             }
-            .frame(height: HLChartStyle.heightRegular)
+            .frame(height: HLChartStyle.height(.side))
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("insights.sameTimeBaseline.title"))
             .accessibilityValue(Text(chartSummary(baseline)))
@@ -355,20 +343,7 @@ struct SameTimeBaselineBlock: View {
             .accessibilityIdentifier("insights.sameTimeBaseline.gate")
     }
 
-    // MARK: - Hour axis
-
-    /// The hours under the curves, in caption type.
-    static var hourAxis: some AxisContent {
-        AxisMarks(values: .automatic(desiredCount: 4)) { value in
-            AxisGridLine().foregroundStyle(HLText.primary.opacity(HLChartGrid.lineOpacity))
-            AxisValueLabel {
-                if let date = value.as(Date.self) {
-                    Text(verbatim: "\(hour(of: date))")
-                        .hlText(.rowSubtitle)
-                }
-            }
-        }
-    }
+    // MARK: - Hours
 
     /// An hour of the day on the anchor day the intraday pulse chart uses,
     /// so this chart scrubs like every other time series.
@@ -380,9 +355,9 @@ struct SameTimeBaselineBlock: View {
         IntradayPulseChartView.minute(of: date) / 60
     }
 
-    /// "09:00" for the scrub callout.
-    nonisolated static func hourLabel(_ hour: Int) -> String {
-        IntradayPulseMath.minuteLabel(hour * 60)
+    /// "09:00" or "9:00 AM" for the scrub callout, as under the axis.
+    static func hourLabel(_ hour: Int) -> String {
+        HLTimeFormat.clock(minutesAfterMidnight: hour * 60)
     }
 
     /// What VoiceOver reads when the scrub snaps: hour, today's total, unit.
@@ -421,5 +396,28 @@ extension SameTimeBaseline.Point {
     /// The hour on the chart's time axis.
     var scrubDate: Date {
         SameTimeBaselineBlock.date(forHour: hour)
+    }
+}
+
+/// Reads the block's answer from the page, which is always there. Today's
+/// total moves by the hour, so a page that comes back later asks again.
+struct SameTimeBaselineLoad: ViewModifier {
+    let kind: MetricKind
+
+    @Environment(DerivedInsightsStore.self) private var store: DerivedInsightsStore?
+
+    func body(content: Content) -> some View {
+        content.hlFreshTask(id: kind) {
+            guard let type = SameTimeBaselineBlock.supportedType(for: kind), let store else { return true }
+            return await store.loadSameTimeBaseline(type: type)
+        }
+    }
+}
+
+extension InsightsMetricScreen {
+    /// Pull to refresh: today's standing, read anew.
+    func loadSameTimeBaseline() async {
+        guard let type = SameTimeBaselineBlock.supportedType(for: kind) else { return }
+        await appContainer?.serverStatsStores.derivedMetrics.loadSameTimeBaseline(type: type)
     }
 }

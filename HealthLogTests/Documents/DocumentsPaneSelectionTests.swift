@@ -22,12 +22,51 @@ struct DocumentsPaneSelectionTests {
         #expect(selection.resolvedOrFirst(in: []) == nil)
     }
 
+    @Test("the item shown first stays when a newer one arrives or it moves down the list")
+    func holdsTheFirst() {
+        var selection = HLPaneSelection<String>()
+        selection.hold(in: ids)
+        #expect(selection.resolvedOrFirst(in: ["new", "a", "b", "c"]) == "a")
+        #expect(selection.resolvedOrFirst(in: ["b", "c", "a"]) == "a")
+        #expect(selection.selected == nil, "held is not chosen")
+        // Gone for good: the first that is left.
+        #expect(selection.resolvedOrFirst(in: ["b", "c"]) == "b")
+        // A list that is loading holds what it had.
+        selection.hold(in: [])
+        #expect(selection.resolvedOrFirst(in: ids) == "a")
+    }
+
+    @Test("an ended episode stays beside a list that leaves ended ones out, until it is deleted")
+    func holdsWhatTheListLeavesOut() {
+        // As on the page: the first stands there, another is tapped, that one
+        // is ended. The tap leaves the list as it was, so nothing is held anew
+        // before the list drops the episode.
+        var selection = HLPaneSelection<String>()
+        selection.hold(in: ids, known: ids)
+        selection.select("b")
+        #expect(selection.resolvedOrFirst(in: ["a", "c"], known: ids) == "b")
+        // The list changed, the page holds what it shows.
+        selection.hold(in: ["a", "c"], known: ids)
+        #expect(selection.held == "b")
+        #expect(selection.resolvedOrFirst(in: ["a", "c"], known: ["a", "c"]) == "a")
+        #expect(selection.resolvedOrFirst(in: [], known: ["b"]) == "b")
+    }
+
+    @Test("a stored file the filter leaves out does not move the page that is open")
+    func keepsThePageWhileTheChosenIsNotListed() {
+        var selection = HLPaneSelection<String>()
+        selection.hold(in: ids)
+        selection.select("dropped")
+        #expect(selection.resolvedOrFirst(in: ["new", "a", "b"]) == "a")
+        #expect(selection.resolvedOrFirst(in: ["dropped", "a", "b"]) == "dropped")
+    }
+
     @Test("the row is marked only where the preview stands beside the list")
     func markedOnlyBesideTheList() {
         var selection = HLPaneSelection<String>()
         selection.select("b")
         for width in AdaptiveWidths.all {
-            let layout = HLListDetailLayout.resolve(width: width, typeSize: .large)
+            let layout = HLListDetailLayout.resolve(width: width, typeSize: .large, kind: .rows)
             let marked = selection.highlighted(isSideBySide: layout.isSideBySide, in: ids)
             #expect(marked == (layout.isSideBySide ? "b" : nil), "at \(width)")
             // The selection itself is the same at every width.

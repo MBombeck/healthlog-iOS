@@ -104,7 +104,6 @@ struct IntradayPulseMathTests {
         #expect(IntradayPulseMath.minuteLabel(540) == "09:00")
         #expect(IntradayPulseMath.minuteLabel(725) == "12:05")
         #expect(IntradayPulseMath.minuteLabel(1440) == "24:00")
-        #expect(IntradayPulseMath.axisTicks == [0, 360, 720, 1080, 1440])
     }
 
     // MARK: - Day keys + navigator

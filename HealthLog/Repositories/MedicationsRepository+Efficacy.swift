@@ -56,3 +56,12 @@ public extension MedicationsRepository {
         return try await api.send(req)
     }
 }
+
+public extension MedicationsRepository {
+    /// The comparison, or `nil` when the server has none, does not know the
+    /// route or could not be reached: the page then shows nothing about it.
+    func glp1Plateau() async -> Glp1Plateau.Answer? {
+        let request: APIRequest<Glp1Plateau.Answer> = .get("/api/insights/glp1-plateau")
+        return try? await api.send(request)
+    }
+}

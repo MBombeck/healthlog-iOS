@@ -24,9 +24,6 @@ enum IntradayPulseMath {
         return String(format: "%02d:%02d", hour, rest)
     }
 
-    /// The X-axis ticks: midnight, 06:00, noon, 18:00, midnight.
-    static let axisTicks: [Int] = [0, 360, 720, 1080, 1440]
-
     // MARK: - Gap-aware run splitting
 
     /// Splits a day's buckets into CONTIGUOUS runs.

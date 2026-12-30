@@ -27,7 +27,6 @@ struct RelatedLinksTests {
         let detail = try Self.decode(LabResultDetailDTO.self, json)
         let links = try #require(detail.related?.items)
         #expect(links == [RelatedLink(kind: .document, recordID: "doc_1", label: "Befund März", date: "2026-03-03")])
-        #expect(links[0].kind.opensInApp)
         #expect(links[0].id == "document:doc_1")
     }
 
@@ -100,15 +99,6 @@ struct RelatedLinksTests {
     }
 
     // MARK: - Rows
-
-    @Test("Lab, document, episode and medication open a page; visit and vaccination do not")
-    func kindsThatOpen() {
-        let opening = [RelatedLink.Kind.labResult, .document, .conditionEpisode, .medication]
-        let allOpen = opening.allSatisfy(\.opensInApp)
-        #expect(allOpen)
-        #expect(!RelatedLink.Kind.encounter.opensInApp)
-        #expect(!RelatedLink.Kind.vaccination.opensInApp)
-    }
 
     @Test("A day key stays on its day; no date shows no date")
     func dates() throws {

@@ -27,6 +27,15 @@ struct InsightsVitalsDashboardTests {
         )
     }
 
+    @Test("one column on the phone and beside a second block, three across the iPad", arguments: [
+        (width: CGFloat(288), columns: 1), (360, 1), (408, 1), (434, 1),
+        (712, 2), (1000, 3), (1344, 3)
+    ])
+    func columns(width: CGFloat, columns: Int) {
+        #expect(InsightsVitalsDashboard.grid(at: .large).columns(width: width, itemCount: 3) == columns)
+        #expect(InsightsVitalsDashboard.grid(at: .accessibility3).columns(width: width, itemCount: 3) == 1)
+    }
+
     @Test("No metrics → no tiles (whole section self-suppresses)")
     func emptyPoolSuppresses() {
         let tiles = InsightsVitalsDashboard.tiles(from: [])

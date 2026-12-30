@@ -73,4 +73,32 @@ public extension ChartDetailStore {
               let current = summary?.avg30 ?? summary?.latest else { return nil }
         return current - lastYear
     }
+
+    /// The difference of two SUMMARY values in the user's unit: the factor
+    /// alone, never the °F offset (+0.1 °C is +0.18 °F, not +32.2). Glucose
+    /// converts too, unlike in ``convertDelta(_:units:)``: the summary is
+    /// canonical, the series is not.
+    func convertSummaryDelta(_ delta: Double, units: UnitPreferences) -> Double {
+        effectiveUnits(units).displayDelta(delta, kind: kind)
+    }
+
+    /// The "1 year ago" line in the account's unit, `nil` without a year-old
+    /// window. The view only prints it, so the conversion is decided here.
+    internal func yearComparison(units: UnitPreferences) -> YearComparison? {
+        guard let avg30LastYear else { return nil }
+        return YearComparison(
+            baseline: convertSummaryValue(avg30LastYear, units: units),
+            delta: deltaVsLastYear.map { convertSummaryDelta($0, units: units) },
+            unit: summaryDisplayUnit(units: units),
+            fractionDigits: effectiveUnits(units).detailFractionDigits(for: kind)
+        )
+    }
+}
+
+/// The year-ago baseline and the change since, ready to print.
+struct YearComparison: Equatable {
+    let baseline: Double
+    let delta: Double?
+    let unit: String
+    let fractionDigits: ClosedRange<Int>
 }

@@ -68,10 +68,10 @@ struct AddEpisodeSheet: View {
                         }
                     }
                     Section("illness.add.section.onset") {
-                        DatePicker(
+                        HLDatePicker(
                             selection: $onsetAt,
-                            in: ...Date.now,
-                            displayedComponents: [.date, .hourAndMinute]
+                            max: Date.now,
+                            kind: .moment(stored: nil)
                         ) {
                             HLRowTitle("illness.add.onsetAt")
                         }
@@ -84,10 +84,10 @@ struct AddEpisodeSheet: View {
                             HLRowTitle("illness.add.resolved.toggle")
                         }
                         if hasResolvedAt {
-                            DatePicker(
+                            HLDatePicker(
                                 selection: $resolvedAt,
                                 in: onsetAt ... Date.now,
-                                displayedComponents: [.date, .hourAndMinute]
+                                kind: .moment(stored: nil)
                             ) {
                                 HLRowTitle("illness.add.resolvedAt")
                             }

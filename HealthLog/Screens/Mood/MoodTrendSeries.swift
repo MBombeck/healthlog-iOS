@@ -24,7 +24,7 @@ struct MoodTrendSeries: Sendable, Equatable {
     /// The mean of the daily averages; `nil` without a day.
     let mean: Double?
 
-    static let empty = MoodTrendSeries(entries: [], calendar: .current)
+    static let empty = MoodTrendSeries(entries: [], calendar: .person)
 
     init(entries: [MoodTrendChart.Entry], calendar: Calendar) {
         var buckets: [Date: (sum: Int, count: Int)] = [:]

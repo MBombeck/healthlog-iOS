@@ -51,6 +51,18 @@ public struct CrisisGateNotice: Sendable, Equatable {
         return CrisisGateNotice(kind: kind, emergencyNumber: emergencyNumber(forRegion: code), crisisResources: resources)
     }
 
+    /// The notice that stands next to an answer ``MDRSafetyFilter`` held back.
+    /// "Call 911 and take two tablets" is refused as a whole, and the call must
+    /// not get lost with the dose. Any service counts, whether the answer sent
+    /// there or away from it. `nil` when it named none.
+    static func forWithheldAnswer(
+        _ answer: String,
+        region: String? = Locale.current.region?.identifier
+    ) -> CrisisGateNotice? {
+        if let match = CrisisGate.evaluate(answer) { return make(kind: match.kind, region: region) }
+        return MDRSafetyFilter.mentionsEmergencyService(answer) ? make(kind: .emergency, region: region) : nil
+    }
+
     /// Regions whose emergency number is not 112.
     static let emergencyNumbers: [String: String] = [
         "us": "911", "ca": "911", "mx": "911", "pr": "911",

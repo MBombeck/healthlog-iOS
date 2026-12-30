@@ -237,17 +237,16 @@ struct MedicationDetail150Tests {
 
     @Test("the server's nextDueAt wins over the local rule, ahead or flagged as an open overdue slot")
     func nextFromServer() {
-        typealias Hero = MedicationHeroSection
         let ahead = base.addingTimeInterval(5 * 3600 + 420)
         let daily = [TimeOfDay(hour: 8, minute: 0)]
-        let local = MedicationCard.computeNextDose(medication: medication(times: daily), timeZone: berlin, now: base)
+        let local = MedicationNextDose.next(medication: medication(times: daily), timeZone: berlin, now: base)
         #expect(local != nil && local != ahead)
-        #expect(Hero.nextDose(
+        #expect(MedicationNextDose.next(
             medication: medication(nextDueAt: ahead, times: daily), currentDose: nil, timeZone: berlin, now: base,
             serverNamesDose: false
         ) == ahead)
         let overdue = base.addingTimeInterval(-1800)
-        #expect(Hero.nextDose(
+        #expect(MedicationNextDose.next(
             medication: medication(nextDueAt: overdue, nextDueOverdue: true, times: daily), currentDose: nil, timeZone: berlin,
             now: base, serverNamesDose: false
         ) == overdue)
@@ -255,29 +254,30 @@ struct MedicationDetail150Tests {
 
     @Test("a past nextDueAt without the flag is not the next dose: the server's current dose, else the local rule")
     func nextFromCurrentDose() {
-        typealias Hero = MedicationHeroSection
         let stale = base.addingTimeInterval(-7200)
         let target = base.addingTimeInterval(9 * 3600)
         let daily = [TimeOfDay(hour: 8, minute: 0)]
         let med = medication(nextDueAt: stale, nextDueOverdue: false, times: daily)
         let current = ComplianceCurrentDose(targetAt: target)
-        #expect(Hero.nextDose(medication: med, currentDose: current, timeZone: berlin, now: base, serverNamesDose: true) == target)
+        #expect(MedicationNextDose
+            .next(medication: med, currentDose: current, timeZone: berlin, now: base, serverNamesDose: true) == target)
         // Without the capability the block's dose is not read.
-        let local = MedicationCard.computeNextDose(medication: med, timeZone: berlin, now: base)
-        #expect(Hero.nextDose(medication: med, currentDose: current, timeZone: berlin, now: base, serverNamesDose: false) == local)
+        let local = MedicationNextDose.next(medication: med, timeZone: berlin, now: base, serverNamesDose: false)
+        #expect(MedicationNextDose
+            .next(medication: med, currentDose: current, timeZone: berlin, now: base, serverNamesDose: false) == local)
     }
 
     @Test("a server that sends neither keeps the local recurrence rule")
     func nextFallsBack() {
-        typealias Hero = MedicationHeroSection
         let med = medication(times: [TimeOfDay(hour: 8, minute: 0)])
-        let local = MedicationCard.computeNextDose(medication: med, timeZone: berlin, now: base)
+        let local = MedicationNextDose.next(medication: med, timeZone: berlin, now: base, serverNamesDose: false)
         #expect(local != nil)
-        #expect(Hero.nextDose(medication: med, currentDose: nil, timeZone: berlin, now: base, serverNamesDose: true) == local)
-        #expect(Hero.nextDose(
+        #expect(MedicationNextDose.next(medication: med, currentDose: nil, timeZone: berlin, now: base, serverNamesDose: true) == local)
+        #expect(MedicationNextDose.next(
             medication: med, currentDose: ComplianceCurrentDose(targetAt: nil), timeZone: berlin, now: base, serverNamesDose: true
         ) == local)
         // Nothing scheduled and nothing from the server: no next dose.
-        #expect(Hero.nextDose(medication: medication(), currentDose: nil, timeZone: berlin, now: base, serverNamesDose: true) == nil)
+        #expect(MedicationNextDose
+            .next(medication: medication(), currentDose: nil, timeZone: berlin, now: base, serverNamesDose: true) == nil)
     }
 }

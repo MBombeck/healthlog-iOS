@@ -130,8 +130,8 @@ struct RhythmEventsRepositoryTests {
             "Irregular rhythm notification",
             "Hinweis auf unregelmäßigen Rhythmus"
         ].contains(label))
-        // Unknown type falls back to the raw type (never a crash / blank).
-        #expect(InsightsRhythmEventsCard.eventLabel(for: "FUTURE_EVENT") == "FUTURE_EVENT")
+        // An unknown type has no name; its row leads with the verdict.
+        #expect(InsightsRhythmEventsCard.eventLabel(for: "FUTURE_EVENT") == nil)
     }
 }
 

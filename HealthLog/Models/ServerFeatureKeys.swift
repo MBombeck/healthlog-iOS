@@ -175,6 +175,39 @@ public enum ServerFeatureKey: String, CaseIterable, Sendable {
     /// row", the row ignores pins and a save sends none; without it (1.50)
     /// the pin works as before.
     case dashboardSavedTileOrder = "dashboard.saved-tile-order"
+    /// `GET /api/practitioners/suggestions` (server 1.51): the practices and
+    /// specialties the address book already holds, offered while an entry is
+    /// added. Without the key the form offers none.
+    case practitionerSuggestions = "practitioners.suggestions"
+    /// Questions on a visit (server 1.51.0, #311): `questions` on the
+    /// visit reads, the routes for one question and the report entry
+    /// `VISIT_QUESTIONS`. Without the key the card stays away
+    /// (``VisitQuestionsContract``).
+    case encounterQuestions = "encounters.questions"
+    /// The guided home blood pressure week (server 1.51.0, #308):
+    /// `/api/measurements/blood-pressure/home-week`, its reminders and its
+    /// part of the doctor report. Without the key the blood pressure page, the
+    /// capture sheet and Home stay as they were and nothing is asked.
+    case bloodPressureWeek = "measurements.bp-home-week"
+    /// What the server offers to log as a side effect of each medication
+    /// (server 1.51.0, #302): `taxonomy` and `entryLabel` on `GET
+    /// /api/medications/{id}/side-effects`, and the entries `SKIN_REACTION`
+    /// and `OTHER`, which an older server refuses with a `422`. Without the
+    /// key the picker keeps its built-in list.
+    case sideEffectTaxonomy = "medication.side-effect-taxonomy"
+    /// Four more parts of the readiness (`load`, `sleepDebt`, `temperature`,
+    /// `spo2`, also in the recovery) and `effort` in the strain's method
+    /// (server 1.51.0, PR #2277). Served only to a read that names the key
+    /// (``DeclaredNewNames``); without it the rows of 1.50.
+    case readinessNightParts = "insights.readiness-night-parts"
+    /// The nutrients a meal brings (`chloride`, `folic_acid`, `trans_fat`,
+    /// `unsaturated_fat`, `energy_from_fat`) on `GET /api/nutrients` (server
+    /// 1.51.0, PR #2277), held back like ``readinessNightParts``.
+    case nutrientMealCodes = "nutrients.meal-codes"
+    /// `earlierSlots=true` on `GET /api/medications/{id}/dose-history` (server
+    /// 1.51.0, HealthLog #2279): the slots of a day from before the medication
+    /// was added. Without the key the form asks and offers as before.
+    case doseHistoryEarlierSlots = "medication.dose-history-earlier-slots"
 }
 
 /// Where the app keeps the non-medication keys of the last `/api/version`

@@ -33,8 +33,9 @@ struct VaccinationsScreen: View {
     }
 
     var body: some View {
-        HLListDetail(detailAvailable: phase == .loaded && !doseIDs.isEmpty) { layout in
+        HLListDetail(kind: .rows, detailAvailable: phase == .loaded && !doseIDs.isEmpty) { layout in
             listRoot(layout)
+                .hlHoldsPane($selection, in: doseIDs, while: layout.showsDetail)
                 .onChange(of: layout.isSideBySide, initial: true) { _, beside in showsDetailBeside = beside }
         } detail: {
             detailPane
@@ -45,10 +46,10 @@ struct VaccinationsScreen: View {
         .accessibilityIdentifier("vaccinations.screen")
         .task { await store?.load() }
         .sheet(isPresented: $showAdd) {
-            if let store { VaccinationSheet(store: store, dose: nil) }
+            if let store { VaccinationSheet(store: store, dose: nil, permissions: permissions) }
         }
         .sheet(item: $editing) { dose in
-            if let store { VaccinationSheet(store: store, dose: dose) }
+            if let store { VaccinationSheet(store: store, dose: dose, permissions: permissions) }
         }
         .navigationDestination(for: VaccinationRoute.self) { route in
             if let store { VaccinationDetailScreen(store: store, doseID: route.id, permissions: permissions) }
@@ -139,8 +140,7 @@ struct VaccinationsScreen: View {
         let swipe = VaccinationRowSwipe(dose: dose, store: store, canManage: permissions.canManage) { editing = dose }
         if layout.isSideBySide {
             HLRowButton { selection.select(dose.id) } label: { content }
-                .listRowBackground(isSelected ? HLSurface.tertiary : HLSurface.secondary)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .hlPaneRow(isSelected: isSelected)
                 .accessibilityIdentifier("vaccinations.list.row")
                 .modifier(swipe)
         } else {
@@ -202,8 +202,8 @@ struct VaccinationRow: View {
     }
 }
 
-/// Edit and delete on a swipe, for a reader with MANAGE only. Delete asks
-/// first.
+/// Edit and delete on a swipe and in the row's menu, for a reader with MANAGE
+/// only. A deleted dose can be brought back from the undo hint.
 private struct VaccinationRowSwipe: ViewModifier {
     let dose: Vaccination
     let store: VaccinationsStore
@@ -213,12 +213,10 @@ private struct VaccinationRowSwipe: ViewModifier {
     func body(content: Content) -> some View {
         if canManage {
             content
-                .hlSwipeDelete(.confirmed(title: "vaccinations.deleteTitle", message: "vaccinations.deleteDescription") {
-                    await store.delete(dose)
-                }) {
-                    Button("vaccinations.editTitle", systemImage: "pencil", action: edit)
-                        .tint(HLAccent.userBrandTint)
-                }
+                .hlRowActions(
+                    delete: .undoable { await store.delete(dose) },
+                    edit: HLRowEdit("vaccinations.editTitle", perform: edit)
+                )
         } else {
             content
         }

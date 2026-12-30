@@ -119,8 +119,7 @@ struct MedicationsStoreCRUDTests {
         let store = MedicationsStore(repo: repo)
 
         store._test_seed([medT3Domain(id: "srv-1", name: "Ozempic", dose: "1 mg")])
-        // DELETE returns 204 — handler echoes a sentinel; APIClient<EmptyResponse> accepts any payload.
-        await api.setHandler { _ in EmptyResponse() }
+        await api.setHandler { _ in medT3Wire(id: "srv-1", name: "Ozempic", dose: "1 mg", active: false) }
 
         let frozen = Date(timeIntervalSince1970: 1_714_550_400)
         let outcome = await store.archive(id: "srv-1", now: frozen)
@@ -134,7 +133,7 @@ struct MedicationsStoreCRUDTests {
         #expect(store.archivedMedications.count == 1)
     }
 
-    @Test("archive() retriable failure keeps optimistic patch + enqueues delete")
+    @Test("archive() retriable failure keeps optimistic patch + enqueues the switch-off")
     func archiveRetriableKeepsOptimistic() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
@@ -152,7 +151,33 @@ struct MedicationsStoreCRUDTests {
         #expect(store.medications.first?.archivedAt != nil)
         let snap = await outbox.snapshot
         #expect(snap.count == 1)
-        #expect(snap.first?.kind == .deleteMedication)
+        #expect(snap.first?.kind == .updateMedication)
+    }
+
+    /// The row is back at once; the server hears of it unless the archiving
+    /// never left the device. A paused medication is not switched on by it.
+    @Test("undo of an archiving: the row returns at once, the server is told when it may have it", arguments: [
+        (HLError.network(.timeout), true, [true]),
+        (HLError.offline, true, []),
+        (HLError.network(.timeout), false, [])
+    ])
+    func undoArchive(error: HLError, wasActive: Bool, waiting: [Bool?]) async throws {
+        let api = StubAPIClient()
+        let outbox = try OutboxQueue(inMemory: true)
+        let undo = UndoCoordinator()
+        let store = MedicationsStore(repo: MedicationsRepository(api: api, outbox: outbox), undoCoordinator: undo)
+        store._test_seed([medT3Domain(id: "srv-1", name: "Ozempic", dose: "1 mg", active: wasActive)])
+        await api.setHandler { _ in throw error }
+        #expect(await store.archive(id: "srv-1") == .queued)
+        await api.setHandler { _ in throw HLError.offline }
+
+        await undo.performUndo()
+        #expect(store.medications.first?.active == wasActive)
+        #expect(store.medications.first?.archivedAt == nil)
+        let sent = await outbox.snapshot.map {
+            try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.UpdateMedication.self, from: $0.payload).patch.active
+        }
+        #expect(sent == waiting, "only the switching on waits, never the archiving")
     }
 
     @Test("archive() non-retriable rolls back the optimistic patch")
@@ -218,7 +243,7 @@ struct MedicationsStoreCRUDTests {
 
         // Step 1: archive a row → local archivedAt stamped.
         store._test_seed([medT3Domain(id: "srv-1", name: "Ozempic", dose: "1 mg")])
-        await api.setHandler { _ in EmptyResponse() }
+        await api.setHandler { _ in medT3Wire(id: "srv-1", name: "Ozempic", dose: "1 mg", active: false) }
         let frozen = Date(timeIntervalSince1970: 1_714_550_400)
         _ = await store.archive(id: "srv-1", now: frozen)
         #expect(store.medications.first?.archivedAt == frozen)

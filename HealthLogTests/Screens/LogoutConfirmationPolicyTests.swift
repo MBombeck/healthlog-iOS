@@ -38,6 +38,16 @@ struct LogoutConfirmationPolicyTests {
         }
     }
 
+    /// The row about the end of the sign-in says "sign in again"; the question
+    /// behind it must not be the plain "Sign out?".
+    @Test("signing in again asks its own question and names the pause of the reminders")
+    func signingInAgainHasItsOwnWords() {
+        #expect(LogoutConfirmation.title(.signInAgain) != LogoutConfirmation.title())
+        #expect(LogoutConfirmation.message(.signInAgain) != LogoutConfirmation.message())
+        #expect(LogoutConfirmation.confirmTitle(.signInAgain) == String(localized: "session.renew.confirm"))
+        #expect(LogoutConfirmation.confirmTitle() == String(localized: "Sign out"))
+    }
+
     // MARK: - RED closure: presenting is not signing out
 
     @Test("presenting the confirmation never reaches the logout path")

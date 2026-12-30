@@ -1,0 +1,38 @@
+{
+  "data": {
+    "measurements": [
+      {
+        "id": "cmy1lsmxb0002kvzkznsx054x",
+        "userId": "cmy1lsmt10000kvzk6szddejm",
+        "type": "WEIGHT",
+        "value": 74.2,
+        "valueMin": null,
+        "valueMax": null,
+        "unit": "kg",
+        "source": "APPLE_HEALTH",
+        "measuredAt": "2026-06-01T08:00:00.000Z",
+        "notes": null,
+        "externalId": "w-1",
+        "externalSourceVersion": "com.withings.wiScaleNG|Withings Body+",
+        "aggregationProvenance": null,
+        "glucoseContext": null,
+        "sleepStage": null,
+        "rhythmClassification": null,
+        "deviceType": null,
+        "recordingMethod": "AUTOMATIC",
+        "timeZone": null,
+        "syncVersion": 1,
+        "deletedAt": null,
+        "createdAt": "2026-12-24T13:34:43.727Z",
+        "updatedAt": "2026-12-24T13:34:43.727Z",
+        "appleHealthMirror": false
+      }
+    ],
+    "meta": {
+      "total": 1,
+      "limit": 100,
+      "offset": 0
+    }
+  },
+  "error": null
+}

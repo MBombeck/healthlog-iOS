@@ -95,15 +95,16 @@ struct IllnessStoreTests {
         #expect(undo.current?.message == "removed")
     }
 
-    @Test("delete rolls back the optimistic removal on a write failure")
+    @Test("a refused delete rolls back the optimistic removal")
     func deleteRollback() async throws {
         let rows = [IllnessTestJSON.episode(id: "a")]
         nonisolated(unsafe) var firstLoadDone = false
         MockURLProtocol.install { req in
             if req.httpMethod == "DELETE" {
-                // Server rejects the delete (500 → no outbox path yet → rollback).
+                // Refused for good. A 500 would wait in the outbox, and the row
+                // stays away (`QueuedWriteStoresTests`).
                 let body = Data(#"{"data":null,"error":"boom"}"#.utf8)
-                return (HTTPURLResponse(url: req.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!, body)
+                return (HTTPURLResponse(url: req.url!, statusCode: 422, httpVersion: nil, headerFields: nil)!, body)
             }
             firstLoadDone = true
             return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, IllnessTestJSON.episodes(rows))
@@ -114,8 +115,6 @@ struct IllnessStoreTests {
         #expect(firstLoadDone)
         let episode = store.episodes[0]
         await store.deleteEpisode(episode, undoMessage: "removed")
-        // 500 is retriable but there's no outbox path → the optimistic removal
-        // is rolled back so the row reappears.
         #expect(store.episodes.contains { $0.id == "a" })
         #expect(store.lastError != nil)
     }
@@ -168,6 +167,46 @@ struct IllnessStoreTests {
         await store.loadDayLogs(episodeId: "a")
         #expect(store.dayLogTimelineState == .error)
         #expect(store.dayLogsByDate.isEmpty)
+    }
+
+    @Test("a tap on another row while the first episode still loads shows no error from the first (#349)")
+    func quickRowChangeShowsNoOldError() async throws {
+        MockURLProtocol.install { req in
+            let path = req.url?.path ?? ""
+            if path.hasSuffix("/day-logs") {
+                // Long enough for the first read to end by its cancellation
+                // while the second one still runs.
+                Thread.sleep(forTimeInterval: 0.3)
+                let row = #"{"id":"d1","episodeId":"b","date":"2026-06-02","functionalImpact":1,"feverC":null,"symptoms":[],"note":null,"updatedAt":"2026-06-02T20:00:00.000Z"}"#
+                let body = Data("{\"data\":{\"dayLogs\":[\(row)],\"meta\":{\"total\":1,\"limit\":200,\"offset\":0}},\"error\":null}".utf8)
+                return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+            }
+            if path.hasSuffix("/correlation") {
+                return (
+                    HTTPURLResponse(url: req.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!,
+                    Data(#"{"data":null,"error":"x"}"#.utf8)
+                )
+            }
+            return (
+                HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                IllnessTestJSON.episodes([IllnessTestJSON.episode(id: "a"), IllnessTestJSON.episode(id: "b")])
+            )
+        }
+        let store = try makeStore()
+        await store.load()
+        let (first, second) = (store.episodes[0], store.episodes[1])
+        let old = Task { await store.select(first) }
+        while store.selectedEpisode?.id != "a" {
+            await Task.yield()
+        }
+        // The page of the first row goes, and with it its task.
+        old.cancel()
+        let new = Task { await store.select(second) }
+        await old.value
+        #expect(store.dayLogTimelineState != .error)
+        await new.value
+        #expect(store.selectedEpisode?.id == "b")
+        #expect(store.dayLogsByDate.count == 1)
     }
 
     @Test("select clears the previous episode's day-logs (cross-episode isolation)")

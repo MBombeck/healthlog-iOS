@@ -43,6 +43,9 @@ public struct HealthKitSyncConfig: Codable, Sendable, Equatable {
     /// `SYNC_STALLED`). GET only, never sent back. `nil` = an older server;
     /// `[]` = every phone delivers.
     public let quietDevices: [HealthKitQuietDevice]?
+    /// #300: apps whose readings arrive through a direct connection. GET
+    /// only, never sent back. `nil` = the server sent no readable list.
+    public private(set) var directSources: HealthKitDirectSourceList?
 
     /// Typisierte Lesart von ``lastSyncTrigger``; `nil` sowohl bei Abwesenheit
     /// als auch bei einem Wort, das dieser Build nicht kennt.
@@ -75,6 +78,7 @@ public struct HealthKitSyncConfig: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case entries, lastSyncedAt, lastSyncTrigger, lastBackgroundSyncAt, syncHealth, metricFreshness, health, acceptedTypes
         case quietDevices
+        case directSources = "skipBundles"
     }
 
     public init(from decoder: any Decoder) throws {
@@ -91,6 +95,7 @@ public struct HealthKitSyncConfig: Codable, Sendable, Equatable {
         acceptedTypes = try? c.decodeIfPresent([String].self, forKey: .acceptedTypes)
         // Tolerant too: a malformed list reads as absent, never costs the read.
         quietDevices = try? c.decodeIfPresent([HealthKitQuietDevice].self, forKey: .quietDevices)
+        directSources = HealthKitDirectSourceList(from: c, forKey: .directSources)
     }
 
     /// Das PATCH-Echo mit den Lesefeldern des vorigen GET.
@@ -104,7 +109,7 @@ public struct HealthKitSyncConfig: Codable, Sendable, Equatable {
     /// nicht trägt, aus `previous`.
     public func keepingReadFields(of previous: HealthKitSyncConfig?) -> HealthKitSyncConfig {
         guard let previous else { return self }
-        return HealthKitSyncConfig(
+        var config = HealthKitSyncConfig(
             entries: entries,
             lastSyncedAt: lastSyncedAt ?? previous.lastSyncedAt,
             lastSyncTrigger: lastSyncTrigger ?? previous.lastSyncTrigger,
@@ -115,6 +120,8 @@ public struct HealthKitSyncConfig: Codable, Sendable, Equatable {
             acceptedTypes: acceptedTypes ?? previous.acceptedTypes,
             quietDevices: quietDevices ?? previous.quietDevices
         )
+        config.directSources = directSources ?? previous.directSources
+        return config
     }
 
     /// Schreibt ausschließlich die zwei Felder, die der PATCH-Body kennt.

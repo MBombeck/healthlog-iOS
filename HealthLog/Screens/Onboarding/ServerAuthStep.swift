@@ -211,12 +211,11 @@ struct ServerAuthStep: View {
     }
 
     private var scrollContent: some View {
-        ScrollView {
+        HLOnboardingPage {
             VStack(spacing: HLSpace.lg) {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
                     Text("Sign in")
-                        .font(.hlTitle1)
-                        .foregroundStyle(HLText.primary)
+                        .hlOnboardingTitle()
                     Text("Sign in to your HealthLog account.")
                         .font(.hlBody)
                         .foregroundStyle(HLText.secondary)

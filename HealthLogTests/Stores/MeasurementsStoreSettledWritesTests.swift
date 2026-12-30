@@ -115,6 +115,32 @@ struct MeasurementsStoreSettledWritesTests {
         #expect(!MeasurementListScreen.storeRolledBack(store.error), "the list must not bring the row back")
     }
 
+    /// #294: the row on screen is the reading itself with the change on it.
+    @Test("an edit the outbox keeps changes the value and nothing the server added")
+    func queuedEditKeepsTheReading() async throws {
+        let store = try makeStore()
+        var row = HealthLog.Measurement(
+            id: "m-4", kind: .weight, recordedAt: Date(timeIntervalSince1970: 1_700_000_000),
+            value: .scalar(72.4), note: "before", source: .appleHealth, externalUUID: "hk-4"
+        )
+        row.sleepSplit = SleepNightSplit(mainAsleepMinutes: 400, napCount: 1, napAsleepMinutes: 30)
+        row.appleHealthMirror = true
+        row.timeZone = "Asia/Kolkata"
+        row.origin = ReadingOrigin(source: .appleHealth, sourceVersion: "Watch7,1", recordingMethod: "AUTOMATIC")
+        store.recent = [row]
+        MockURLProtocol.install { req in
+            (Self.response(503, request: req), Data(#"{"error":"unavailable"}"#.utf8))
+        }
+
+        let ok = await store.update(row, value: .scalar(71), recordedAt: row.recordedAt, note: "after")
+
+        #expect(!ok)
+        var expected = row
+        expected.value = .scalar(71)
+        expected.note = "after"
+        #expect(store.recent == [expected])
+    }
+
     @Test("a refused delete rolls back in the store and in the list")
     func refusedDeleteRollsBack() async throws {
         let store = try makeStore()

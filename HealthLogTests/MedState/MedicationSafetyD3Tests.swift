@@ -161,7 +161,7 @@
             )
             #expect(planned == [
                 .weekly(.init(hour: 8, minute: 0, weekdays: [.thu])),
-                .fixed(at: D3Clock.at(30, 8))
+                .fixed(at: D3Clock.at(30, 8), slot: D3Clock.at(30, 8))
             ])
         }
 
@@ -173,7 +173,7 @@
                 now: D3Clock.at(21, 10),
                 slots: [.init(medicationId: "m1", scheduledAt: D3Clock.at(22, 8))]
             )
-            #expect(planned == [.fixed(at: D3Clock.at(29, 8))])
+            #expect(planned == [.fixed(at: D3Clock.at(29, 8), slot: D3Clock.at(29, 8))])
         }
 
         @Test("update path: nothing resolved leaves the weekly alarm as it was")
@@ -293,7 +293,7 @@
         @Test("the bulk entry carries the pin on a take, not on a skip")
         func wire() async throws {
             let answer = #"{"processed":1,"inserted":1,"entries":[{"index":0,"status":"inserted","id":"r1"}]}"#
-            let api = D3ScriptedAPI(["/intake/bulk": answer])
+            let api = D3ScriptedAPI(["/intake/bulk": answer, "/dose-history": EmptyDoseHistory.json])
             let repo = try MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true))
             _ = try await repo.recordFromReminder(
                 medicationId: "m1",
@@ -308,7 +308,7 @@
                 forceSlotInstant: D3Clock.at(22, 8)
             )
             _ = try await repo.recordFromReminder(medicationId: "m1", scheduledFor: D3Clock.at(22, 8), status: .taken)
-            let entries = api.calls.map { ($0.body?["entries"] as? [[String: Any]])?.first }
+            let entries = api.calls.filter { $0.method == "POST" }.map { ($0.body?["entries"] as? [[String: Any]])?.first }
             #expect(entries[0]?["forceSlotInstant"] != nil)
             #expect(entries[1]?["forceSlotInstant"] == nil)
             #expect(entries[2]?["forceSlotInstant"] == nil, "update path: an unpinned take keeps its old body")
@@ -317,9 +317,15 @@
         @Test("a pin onto a slot another dose holds reads as already taken")
         func occupied() async throws {
             let answer = #"{"processed":1,"inserted":0,"entries":[{"index":0,"status":"skipped","reason":"force_slot_occupied"}]}"#
-            let repo = try MedicationsRepository(api: D3ScriptedAPI(["/intake/bulk": answer]), outbox: OutboxQueue(inMemory: true))
+            // An older server does not say who holds it; the list does.
+            let list = #"{"events":[{"id":"r1","takenAt":"2026-11-22T06:55:00.000Z","skipped":false,"#
+                + #""scheduledFor":"2026-11-22T07:00:00.000Z"}],"meta":{"total":1}}"#
+            let api = D3ScriptedAPI(["/intake/bulk": answer, "/m1/intake": list])
+            let repo = try MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true))
             await #expect(throws: MedicationAlreadyTaken.self) {
-                _ = try await repo.recordFromReminder(medicationId: "m1", scheduledFor: .now, status: .taken, forceSlotInstant: .now)
+                _ = try await repo.recordFromReminder(
+                    medicationId: "m1", scheduledFor: D3Clock.at(22, 8), status: .taken, forceSlotInstant: D3Clock.at(22, 8)
+                )
             }
         }
 
@@ -369,8 +375,8 @@
                 notificationsEnabled: true,
                 active: true
             )
-            let wide = MedicationReminderRunway.plan(for: [course], now: D3Clock.at(22, 9), timeZone: D3Clock.berlin, budget: 48)
-            let narrow = MedicationReminderRunway.plan(for: [course], now: D3Clock.at(22, 9), timeZone: D3Clock.berlin, budget: 2)
+            let wide = MedicationReminderRunway.plan(for: [course], now: D3Clock.at(22, 9), clock: .init(home: D3Clock.berlin), budget: 48)
+            let narrow = MedicationReminderRunway.plan(for: [course], now: D3Clock.at(22, 9), clock: .init(home: D3Clock.berlin), budget: 2)
             #expect(narrow.armedRequestCount == 2)
             #expect(narrow.armedRequestCount < wide.armedRequestCount)
             #expect(narrow.coverageEnd != nil)
@@ -402,12 +408,14 @@
         @Suite("D3 #13 — the alarm's Take says when the dose was already taken")
         struct D3AlarmAlreadyTakenTests {
             @Test("a quiet notice with the first take's time")
-            func notice() {
+            func notice() throws {
                 let already = MedicationAlreadyTaken(takenAt: D3Clock.at(22, 7, 12), source: "INTEGRATION")
-                let request = MedicationAlarmActions.alreadyTakenRequest(already)
+                let request = try #require(MedicationActionNotice.request(for: .alreadyTaken(already), medicationId: "med-1"))
                 #expect(request.trigger == nil)
                 #expect(request.content.interruptionLevel == .passive)
                 #expect(request.content.body == already.message)
+                #expect(request.content.threadIdentifier == "medication-med-1")
+                #expect(request.content.relevanceScore == NotificationGrouping.hint)
                 #expect(!request.content.title.isEmpty)
             }
         }

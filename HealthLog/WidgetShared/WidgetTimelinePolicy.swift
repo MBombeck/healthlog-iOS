@@ -29,7 +29,7 @@ public enum WidgetTimelinePolicy {
     /// +6h reload if the calendar can't produce a start-of-tomorrow.
     public static func complianceReload(
         after now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> Date {
         let startOfTomorrow = calendar.date(
             byAdding: .day,
@@ -107,7 +107,7 @@ public enum WidgetTimelinePolicy {
     public static func isComplianceStale(
         generatedAt: Date,
         now: Date,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         maxAge: TimeInterval = complianceStaleMaxAge
     ) -> Bool {
         if !calendar.isDate(generatedAt, inSameDayAs: now) { return true }
@@ -145,7 +145,7 @@ public enum WidgetTimelinePolicy {
     public static func needsFreshStamp(
         previous: Date,
         now: Date,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         interval: TimeInterval = snapshotStampRefreshInterval
     ) -> Bool {
         if !calendar.isDate(previous, inSameDayAs: now) { return true }

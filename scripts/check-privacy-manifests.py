@@ -54,8 +54,8 @@ TARGETS = {
     "HealthLog": "HealthLog/Resources/PrivacyInfo.xcprivacy",
     "HealthLogWidgets": "HealthLogWidgets/Resources/PrivacyInfo.xcprivacy",
     "HealthLogNotificationService": "NotificationServiceExtension/Resources/PrivacyInfo.xcprivacy",
-    "HealthLogWatch": None,
-    "HealthLogWatchWidgets": None,
+    "HealthLogWatch": "HealthLogWatch/Resources/PrivacyInfo.xcprivacy",
+    "HealthLogWatchWidgets": "HealthLogWatchWidgets/PrivacyInfo.xcprivacy",
 }
 
 # Apple's symbols per category, as patterns over comment-free Swift.

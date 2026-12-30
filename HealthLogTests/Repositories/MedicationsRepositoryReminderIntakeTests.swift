@@ -93,6 +93,7 @@ struct MedicationsRepositoryReminderIntakeTests {
         let outbox = try OutboxQueue(inMemory: true)
         nonisolated(unsafe) var capturedRequestBody: Data?
         MockURLProtocol.install { req in
+            if EmptyDoseHistory.isAsked(req.url?.path) { return (Self.ok(req), Data(EmptyDoseHistory.json.utf8)) }
             capturedRequestBody = req.httpBody ?? req.bodyStreamData()
             let body = #"{"data":{"processed":1,"inserted":1,"duplicates":0,"entries":[{"index":0,"status":"inserted","id":"new-event-2"}]}}"#
             return (Self.ok(req), Data(body.utf8))

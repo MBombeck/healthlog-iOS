@@ -24,8 +24,7 @@ struct SettingsApiTokensScreen: View {
         HLPage {
             connectedBody
         }
-        .navigationTitle("API tokens")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("API tokens")
         // Where tokens come from (the wayfinding card that stood
         // at the end of the list) is the screen's one (i).
         .hlPageActions([.info(Self.info, identifier: "settings.apiTokens.info")])
@@ -67,27 +66,19 @@ struct SettingsApiTokensScreen: View {
     private func activeCard(store: ApiTokenStore) -> some View {
         // No subtitle and no footer: each row shows its rights,
         // and the revoke dialog says the revocation is immediate and final.
-        HLCard("Active tokens") {
-            if store.isLoading, store.tokens.isEmpty {
-                HStack {
-                    Spacer()
-                    ProgressView().controlSize(.small)
-                    Spacer()
-                }
-            } else if store.activeTokens.isEmpty {
-                HLEmptyNote("No active API tokens.")
-                    .accessibilityIdentifier("settings.apiTokens.empty")
-            } else {
-                VStack(spacing: HLSpace.md) {
-                    ForEach(store.activeTokens) { token in
-                        ApiTokenRow(
-                            token: token,
-                            isRevoking: store.revoking.contains(token.id),
-                            revokeIdentifier: "settings.apiTokens.revoke"
-                        ) {
-                            await store.revoke(id: token.id)
-                        }
-                    }
+        HLCard("Active tokens", layout: .rows) {
+            HLAccessList(
+                items: store.activeTokens,
+                isLoading: store.isLoading && store.tokens.isEmpty,
+                empty: "No active API tokens.",
+                emptyIdentifier: "settings.apiTokens.empty"
+            ) { token in
+                ApiTokenRow(
+                    token: token,
+                    isRevoking: store.revoking.contains(token.id),
+                    revokeIdentifier: "settings.apiTokens.revoke"
+                ) {
+                    await store.revoke(id: token.id)
                 }
             }
         }
@@ -97,7 +88,7 @@ struct SettingsApiTokensScreen: View {
     /// scare, "did that actually get revoked?" is the next question the user
     /// has, and an empty list is a poor answer.
     private func inactiveCard(store: ApiTokenStore) -> some View {
-        HLCard("Revoked and expired") {
+        HLCard("Revoked and expired", layout: .rows) {
             HLRowButton {
                 showInactive.toggle()
             } label: {
@@ -106,14 +97,12 @@ struct SettingsApiTokensScreen: View {
             .accessibilityIdentifier("settings.apiTokens.toggleInactive")
 
             if showInactive {
-                VStack(spacing: HLSpace.md) {
-                    ForEach(store.inactiveTokens) { token in
-                        ApiTokenRow(
-                            token: token,
-                            isRevoking: false,
-                            revokeIdentifier: "settings.apiTokens.revoke.inactive"
-                        ) {}
-                    }
+                ForEach(store.inactiveTokens) { token in
+                    ApiTokenRow(
+                        token: token,
+                        isRevoking: false,
+                        revokeIdentifier: "settings.apiTokens.revoke.inactive"
+                    ) {}
                 }
             }
         }

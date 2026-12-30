@@ -29,6 +29,8 @@ struct TimelineWording: Sendable {
 
     // MARK: - Names
 
+    /// The line's name. A type this build cannot name reads as words: its
+    /// line is a choice of the person's.
     func title(forValue key: String) -> String {
         switch key {
         case "BLOOD_PRESSURE_SYS": return String(localized: "timeline.values.bloodPressureSys")
@@ -48,7 +50,13 @@ struct TimelineWording: Sendable {
         if let kind = Self.kind(forServerName: key) {
             return String(localized: MetricKindDescriptor.descriptor(for: kind).title)
         }
-        return key.split(separator: "_").map { $0.prefix(1) + $0.dropFirst().lowercased() }.joined(separator: " ")
+        return ServerName.measurement(key) ?? ServerName.readable(key)
+    }
+
+    /// Whether a measurement line has a name of its own. One without is not
+    /// newly offered, but stays where the person shows it.
+    static func names(measurement key: String) -> Bool {
+        key == "MOOD" || kind(forServerName: key) != nil || ServerName.measurement(key) != nil
     }
 
     func title(forLane key: TimelineLaneKey) -> String {
@@ -84,6 +92,9 @@ struct TimelineWording: Sendable {
     /// How an item reads on its bar or in the summary: codes worded, never raw.
     func words(_ item: TimelineItem) -> String {
         switch item.kind {
+        // A title the server could not read leaves the kind of the event.
+        case .lifeEvent where item.label.isEmpty:
+            item.sub.flatMap(LifeEventCategory.init(rawValue:))?.label ?? String(localized: "timeline.lanes.life")
         case .travel: String(localized: "timeline.item.travel")
         case .cycle: String(localized: "timeline.item.cycle")
         case .pregnancy: String(localized: "timeline.item.pregnancy")
@@ -93,7 +104,7 @@ struct TimelineWording: Sendable {
             item.sub.flatMap(Int.init).map { String(localized: "timeline.item.labDay \($0)") }
                 ?? String(localized: "timeline.lanes.labs")
         case .medication, .doseChange, .course:
-            [item.label, item.sub].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+            [item.label, item.shownDose].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         default:
             item.label
         }
@@ -208,6 +219,20 @@ enum TimelinePalette {
             HLColor.wellnessTagesformHue
         default:
             HLChartTints.series
+        }
+    }
+}
+
+extension LifeEventPrecision {
+    /// The date in words, no more exact than the person said: "14. September
+    /// 2023", "September 2023", "2023".
+    func text(_ key: String) -> String {
+        guard let day = TimelineDay.number(key) else { return key }
+        let date = TimelineDay.date(day)
+        return switch self {
+        case .day: TimelineAccessibility.day(day)
+        case .month: HLDateFormat.monthYear(date)
+        case .year: HLDateFormat.year(date)
         }
     }
 }

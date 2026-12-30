@@ -29,17 +29,19 @@ import SwiftUI
 /// the sheet closes) and the failure otherwise, which the sheet shows under
 /// the form and stays open.
 struct MeasurementReminderCreateSheet: View {
-    /// Answers `nil` when the create succeeded. Used in create mode.
-    let onCreate: (MeasurementReminderCreate) async -> HLError?
+    /// Files a new reminder. Used in create mode.
+    let onCreate: (MeasurementReminderCreate, CreateAttempt<MeasurementReminderCreate>) async -> Result<MeasurementReminderRow, HLError>
     /// The reminder being edited, or `nil` for create mode.
     let editing: MeasurementReminderRow?
-    /// Answers `nil` when the PATCH succeeded. Used in edit mode.
+    /// Answers `nil` when the PATCH succeeded. Used in edit mode, and for a
+    /// reminder an earlier try had filed.
     let onUpdate: (String, MeasurementReminderUpdate) async -> HLError?
 
     init(
         editing: MeasurementReminderRow? = nil,
-        onCreate: @escaping (MeasurementReminderCreate) async -> HLError?,
-        onUpdate: @escaping (String, MeasurementReminderUpdate) async -> HLError? = { _, _ in .unknown("") }
+        onCreate: @escaping (MeasurementReminderCreate, CreateAttempt<MeasurementReminderCreate>) async
+            -> Result<MeasurementReminderRow, HLError>,
+        onUpdate: @escaping (String, MeasurementReminderUpdate) async -> HLError?
     ) {
         self.editing = editing
         self.onCreate = onCreate
@@ -48,6 +50,11 @@ struct MeasurementReminderCreateSheet: View {
 
     /// Hands a failed save to the sheet instead of the screen's alert: the
     /// alert sits under the sheet and would only show once it closed.
+    static func filed(_ row: MeasurementReminderRow?, store: MeasurementRemindersStore) -> Result<MeasurementReminderRow, HLError> {
+        if let row { return .success(row) }
+        return .failure(outcome(false, store: store) ?? .unknown(""))
+    }
+
     static func outcome(_ succeeded: Bool, store: MeasurementRemindersStore) -> HLError? {
         guard !succeeded else { return nil }
         let error = store.error ?? .unknown("")
@@ -70,6 +77,7 @@ struct MeasurementReminderCreateSheet: View {
     @State var location = ""
     @State var enabled = true
     @State private var submitting = false
+    @State private var filing = RecordFiling<MeasurementReminderCreate, MeasurementReminderRow>()
     /// The failed save, shown inside the sheet. An alert on the screen below
     /// would only appear once the sheet is gone.
     @State var submitError: HLError?
@@ -211,34 +219,46 @@ struct MeasurementReminderCreateSheet: View {
         submitting = true
         submitError = nil
         defer { submitting = false }
-        let trimmedLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
-        let anchor = useAnchorDate ? anchorDate : nil
         if let row = editing {
-            let patch = MeasurementReminderRow.editingPatch(
-                for: row,
-                label: trimmedLabel,
-                measurementType: selectedType,
-                cadence: resolvedCadence,
-                anchorDate: anchor,
-                notifyHour: notifyHour,
-                location: location,
-                enabled: enabled
-            )
-            submitError = await onUpdate(row.id, patch)
-            return submitError == nil
-        } else {
-            let body = MeasurementReminderCreate(
-                label: trimmedLabel,
-                measurementType: selectedType,
-                cadence: resolvedCadence,
-                anchorDate: anchor,
-                notifyHour: notifyHour,
-                location: location,
-                enabled: enabled
-            )
-            submitError = await onCreate(body)
+            submitError = await onUpdate(row.id, patch(for: row))
             return submitError == nil
         }
+        let body = MeasurementReminderCreate(
+            label: label.trimmingCharacters(in: .whitespacesAndNewlines),
+            measurementType: selectedType,
+            cadence: resolvedCadence,
+            anchorDate: useAnchorDate ? anchorDate : nil,
+            notifyHour: notifyHour,
+            location: location,
+            enabled: enabled
+        )
+        var failure: HLError?
+        let saved = await filing.save(body) { body, attempt in
+            switch await onCreate(body, attempt) {
+            case let .success(row): return row
+            case let .failure(error):
+                failure = error
+                return nil
+            }
+        } amend: { landed in
+            failure = await onUpdate(landed.id, patch(for: landed))
+            return failure == nil ? landed : nil
+        }
+        submitError = saved == nil ? failure ?? .unknown("") : nil
+        return saved != nil
+    }
+
+    private func patch(for row: MeasurementReminderRow) -> MeasurementReminderUpdate {
+        MeasurementReminderRow.editingPatch(
+            for: row,
+            label: label.trimmingCharacters(in: .whitespacesAndNewlines),
+            measurementType: selectedType,
+            cadence: resolvedCadence,
+            anchorDate: useAnchorDate ? anchorDate : nil,
+            notifyHour: notifyHour,
+            location: location,
+            enabled: enabled
+        )
     }
 }
 

@@ -16,7 +16,7 @@ struct AllergyEditorSheet: View {
     @State private var severity: AllergySeverity?
     @State private var status: AllergyStatus
     @State private var hasOnset: Bool
-    @State private var onsetAt: Date
+    @State private var onsetAt: CalendarDay
     @State private var reaction: String
     @State private var note: String
     @State private var isSaving = false
@@ -27,7 +27,7 @@ struct AllergyEditorSheet: View {
     /// Onset baseline captured at init (the `@State` defaults are also
     /// seeded from these, so an untouched onset never reads as dirty).
     private let initialHasOnset: Bool
-    private let initialOnsetAt: Date
+    private let initialOnsetAt: CalendarDay
 
     private enum Field: Hashable {
         case substance, reaction, note
@@ -41,11 +41,11 @@ struct AllergyEditorSheet: View {
         _type = State(initialValue: record?.type ?? .allergy)
         _severity = State(initialValue: record?.severity)
         _status = State(initialValue: record?.status ?? .active)
-        let parsedOnset = record?.onsetAt.flatMap { RecordsDateFormat.pickerDay(forStoredOnset: $0) }
+        let parsedOnset = record?.onsetAt.flatMap(CalendarDay.init)
         _hasOnset = State(initialValue: parsedOnset != nil)
-        _onsetAt = State(initialValue: parsedOnset ?? Date.now)
+        _onsetAt = State(initialValue: parsedOnset ?? CalendarDay())
         initialHasOnset = parsedOnset != nil
-        initialOnsetAt = parsedOnset ?? Date.now
+        initialOnsetAt = parsedOnset ?? CalendarDay()
         _reaction = State(initialValue: record?.reaction ?? "")
         _note = State(initialValue: record?.note ?? "")
     }
@@ -131,11 +131,7 @@ struct AllergyEditorSheet: View {
                         HLRowTitle("allergies.field.onsetToggle")
                     }
                     if hasOnset {
-                        DatePicker(
-                            selection: $onsetAt,
-                            in: RecordsDateFormat.onsetRange,
-                            displayedComponents: [.date]
-                        ) {
+                        HLDatePicker(day: $onsetAt, in: CalendarDay.past()) {
                             HLRowTitle("allergies.field.onset")
                         }
                     }
@@ -192,7 +188,7 @@ struct AllergyEditorSheet: View {
             type: type,
             severity: severity,
             status: status,
-            onsetAt: hasOnset ? RecordsDateFormat.onsetWireValue(forDay: onsetAt) : nil,
+            onsetAt: hasOnset ? RecordsDateFormat.onsetWireValue(for: onsetAt) : nil,
             reaction: cleaned(reaction),
             note: cleaned(note)
         )
@@ -225,12 +221,8 @@ struct AllergyEditorSheet: View {
         // Only emit `.set` when the picked day actually differs from the
         // stored one (avoids re-writing an untouched onset on every edit), and
         // encode it day-anchored (noon UTC) so the stored date can't smear.
-        if let existing = record.onsetAt,
-           RecordsDateFormat.isSameOnsetDay(storedInstant: existing, asPickedDay: onsetAt)
-        {
-            return .unchanged
-        }
-        return .set(RecordsDateFormat.onsetWireValue(forDay: onsetAt))
+        if record.onsetAt.flatMap(CalendarDay.init) == onsetAt { return .unchanged }
+        return .set(RecordsDateFormat.onsetWireValue(for: onsetAt))
     }
 
     /// Trim free-text; an empty result becomes `nil` (no value).

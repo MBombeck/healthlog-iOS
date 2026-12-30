@@ -428,8 +428,8 @@ struct SWRCoordinatorTests {
         #expect(cached?.value.value == 42)
     }
 
-    @Test("Epoch mismatch drops persistence but still yields the fetched fresh value")
-    func epochMismatchStillYieldsFreshToConsumer() async throws {
+    @Test("Epoch mismatch drops persistence and the value never reaches the consumer")
+    func epochMismatchYieldsNothingToConsumer() async throws {
         let cache = try SWRCache(modelContainer: SWRCache.makeInMemory())
         let coordinator = SWRCoordinator(cache: cache, reachability: StubReach(online: true))
         let gate = FetchGate()
@@ -444,7 +444,9 @@ struct SWRCoordinatorTests {
         await gate.release()
         let sequence = await drainTask.value
 
-        #expect(sequence == ["empty", "fresh(old-account)"])
+        // Up to #204 the consumer still got "fresh(old-account)" and wrote
+        // it into a store the sign-out had already cleared.
+        #expect(sequence == ["empty"])
         let cached: Cached<Payload>? = await coordinator.peek(.healthScore, as: Payload.self)
         #expect(cached == nil, "epoch mismatch must still prevent stale cache persistence")
     }

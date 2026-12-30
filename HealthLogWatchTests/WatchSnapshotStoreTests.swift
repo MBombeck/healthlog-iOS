@@ -113,4 +113,62 @@ struct WatchSnapshotStoreTests {
         store.clear()
         #expect(store.read() == nil)
     }
+
+    // MARK: - The person's zone (HealthLog #2279)
+
+    private func snapshot(zone: String?) -> WatchSnapshot {
+        WatchSnapshot(
+            doses: [], scheduledCount: 0, takenCount: 0, recentMoodScore: nil, signedIn: true,
+            generatedAt: Date(timeIntervalSince1970: 1_733_400_000), timeZoneIdentifier: zone
+        )
+    }
+
+    @Test("the profile's zone comes with the snapshot and leaves with the account")
+    func personZone() {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let zone = WatchPersonZone { nil }
+        let store = WatchSnapshotStore(url: url, personZone: zone)
+        store.write(snapshot(zone: "Asia/Tokyo"))
+        #expect(zone.current?.identifier == "Asia/Tokyo")
+
+        // Another process, such as the complication, learns it by reading.
+        let elsewhere = WatchPersonZone { WatchSnapshotStore(url: url, personZone: nil).read()?.timeZoneIdentifier }
+        #expect(elsewhere.current?.identifier == "Asia/Tokyo")
+
+        store.clear()
+        #expect(zone.current == nil)
+    }
+
+    @Test("a snapshot of an older phone build still reads, and the wrist keeps its own clock")
+    func withoutZone() throws {
+        let url = tempURL()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let old = #"{"doses":[],"scheduledCount":3,"takenCount":1,"moodCountToday":0,"signedIn":true,"generatedAt":"2026-12-01T08:00:00Z"}"#
+        try Data(old.utf8).write(to: url)
+        let zone = WatchPersonZone { "Asia/Tokyo" }
+        let read = try #require(WatchSnapshotStore(url: url, personZone: zone).read())
+        #expect(read.scheduledCount == 3)
+        #expect(read.timeZoneIdentifier == nil)
+        #expect(zone.current == nil)
+    }
+
+    @Test("a new zone draws every widget again, the same one none")
+    func reloads() {
+        let berlin = snapshot(zone: "Europe/Berlin")
+        #expect(WatchWidgetReload.kinds(from: berlin, to: snapshot(zone: "Asia/Tokyo")) == WatchWidgetKind.all)
+        #expect(WatchWidgetReload.kinds(from: berlin, to: berlin).isEmpty)
+    }
+
+    @Test("a dose is named by the clock of the profile")
+    func doseTime() throws {
+        let slot = Date(timeIntervalSince1970: 1_733_400_000) // 12:00 UTC
+        let times = try ["Asia/Tokyo", "Europe/Berlin"].map { name in
+            let zone = try #require(TimeZone(identifier: name))
+            return PersonZone.$pinned.withValue(zone) {
+                WatchValueDate.text(slot, at: slot, locale: Locale(identifier: "de_DE"))
+            }
+        }
+        #expect(times == ["21:00", "13:00"])
+    }
 }

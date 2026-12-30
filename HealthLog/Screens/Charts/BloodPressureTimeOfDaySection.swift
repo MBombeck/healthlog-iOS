@@ -106,13 +106,7 @@ struct BloodPressureTimeOfDaySection: View {
             FeatureDisabledCard(variant: .inline, reason: reason)
         case .failed:
             HLCard {
-                VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    Text("insights.bpTimeOfDay.error")
-                        .hlText(.factLabel)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HLButton(HLControlWord.retry.key, variant: .secondary) { attempt += 1 }
-                        .accessibilityIdentifier("insights.bpTimeOfDay.retry")
-                }
+                HLBlockFailure("insights.bpTimeOfDay.error", retryIdentifier: "insights.bpTimeOfDay.retry") { attempt += 1 }
             }
             .accessibilityIdentifier("insights.bpTimeOfDay.failed")
         case .absent:

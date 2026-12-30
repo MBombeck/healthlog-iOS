@@ -105,6 +105,12 @@ enum LogCustomMetricValue {
     /// taken as now rather than refused.
     static let futureTolerance: TimeInterval = 60
 
+    /// The value went out or waits in the outbox. Set by the app, whose
+    /// widgets and Watch show it (#369). `entryID` is the server's, or for
+    /// a waiting value the one a later change of it finds it by.
+    typealias Recorded = (_ entry: CustomMetricEntryCreate, _ metricID: String, _ entryID: String) async -> Void
+    @MainActor static var onRecorded: Recorded?
+
     @MainActor
     static func run(
         metric: CustomMetricEntity,
@@ -112,7 +118,8 @@ enum LogCustomMetricValue {
         date: Date?,
         note: String?,
         deps: IntentDependencies.Resolved,
-        now: Date = .now
+        now: Date = .now,
+        onRecorded: Recorded? = Self.onRecorded
     ) async -> Outcome {
         guard IntentDependencies.isSignedIn(deps) else { return .signedOut }
         guard value.isFinite else { return .invalidValue }
@@ -131,12 +138,16 @@ enum LogCustomMetricValue {
             measuredAt: ISO8601DateFormatter.fractional.string(from: sentAt),
             note: trimmed.isEmpty ? nil : trimmed
         )
+        let entryID = OutboxQueue.makeProvisionalEntityID()
         do {
-            try await deps.customMetricsRepo.createEntry(metricID: metric.id, body)
+            let saved = try await deps.customMetricsRepo.createEntry(metricID: metric.id, body, clientEntityId: entryID)
+            await onRecorded?(body, metric.id, saved.id)
             let shown = CustomMetricFormat.text(value: rounded, unit: metric.unit, decimals: metric.decimals)
             return .logged(name: metric.name, shown: shown)
         } catch let error as HLError {
-            return outcome(for: error)
+            let outcome = outcome(for: error)
+            if case .queued = outcome { await onRecorded?(body, metric.id, entryID) }
+            return outcome
         } catch {
             return .failed
         }

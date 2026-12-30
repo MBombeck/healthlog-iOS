@@ -66,14 +66,21 @@ enum LaunchSessionActivation {
     /// signal the launch step runs again, unless something else (a scene's
     /// `bootstrap()`) has resolved the session meanwhile.
     ///
+    /// - Parameter readServer: reads what the process could not read about its
+    ///   server (address, proxy headers) and says whether it can now. Runs
+    ///   before the launch step, so nothing starts without an address, and
+    ///   whoever resolved the session. A signal that finds the Keychain
+    ///   still shut waits for the next one.
     /// - Returns: the outcome of the second run, or `nil` when none ran.
     @discardableResult
     static func retryWhenProtectedDataArrives(
         _ signal: AsyncStream<Void>,
         authStore: AuthStore,
+        readServer: () async -> Bool = { true },
         run: () -> Outcome
     ) async -> Outcome? {
         for await _ in signal {
+            guard await readServer() else { continue }
             guard authStore.phase == .unknown else { return nil }
             HLLog.auth.notice("launch: protected data available, admitting the stored session again")
             return run()
@@ -118,14 +125,18 @@ enum LaunchSessionActivation {
             )
             let authStore = container.authStore
             let outcome = LaunchSessionActivation.run(authStore: authStore, steps: steps)
-            guard !outcome.sessionAdmitted, authStore.phase == .unknown else { return }
+            let sessionIsOpen = !outcome.sessionAdmitted && authStore.phase == .unknown
+            guard sessionIsOpen || container.environment.isAddressSealed else { return }
             let signal = LaunchSessionActivation.protectedDataSignal(
                 named: UIApplication.protectedDataDidBecomeAvailableNotification
             )
             Task {
-                await LaunchSessionActivation.retryWhenProtectedDataArrives(signal, authStore: authStore) {
-                    LaunchSessionActivation.run(authStore: authStore, steps: steps)
-                }
+                await LaunchSessionActivation.retryWhenProtectedDataArrives(
+                    signal,
+                    authStore: authStore,
+                    readServer: { await container.resolveSealedEnvironment() },
+                    run: { LaunchSessionActivation.run(authStore: authStore, steps: steps) }
+                )
             }
         }
     }

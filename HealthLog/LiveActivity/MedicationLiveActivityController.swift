@@ -64,6 +64,22 @@
         /// the Live Activity; an Activity left from another medication would
         /// keep counting a dose already taken elsewhere.
         func endAll(except medicationId: String, dismissalPolicy: ActivityUIDismissalPolicy) async
+
+        /// The number of a plan ahead whose doses are read from the store now
+        /// (``MedicationAheadPlanner``).
+        func beginAheadPass() -> UInt64
+
+        /// Hands the next dose to iOS ahead of time and takes back what was
+        /// planned and no longer holds (#321).
+        func planAhead(_ ahead: MedicationLiveActivityPlan.Ahead) async
+    }
+
+    extension MedicationLiveActivityReconciling {
+        func beginAheadPass() -> UInt64 {
+            0
+        }
+
+        func planAhead(_: MedicationLiveActivityPlan.Ahead) async {}
     }
 
     @MainActor
@@ -99,6 +115,11 @@
         /// The relay's Activities are enumerated and reported before a wake
         /// decides about the app's own (device test 27.11.).
         var relayPass: (@MainActor () async -> Void)?
+        /// #321: the relay starts the Activities of this device's doses,
+        /// so the app plans none ahead beside them.
+        var serverStartsActivities: (@MainActor () -> Bool)?
+        /// Which pass of ``planAhead(_:)`` counts, and its order.
+        let aheadPlanner = MedicationAheadPlanner()
         /// One scheduled local state change per running Activity.
         private var transitionTasks: [String: Task<Void, Never>] = [:]
 
@@ -171,41 +192,15 @@
             // glance is hidden. Resolved here in the app process (the widget
             // extension can't read the app's UserDefaults), so the redacted
             // name travels in the attributes. Default OFF → real name shown.
-            let hideName = LockScreenPrivacy.hideMedicationName()
-            let displayName = hideName
-                ? String(localized: "Medication reminder")
-                : medicationName
-            let displayDose = hideName ? "" : doseText
-            let attributes = MedicationActivityAttributes(
-                medicationId: medicationId,
-                medicationName: displayName,
-                doseText: displayDose,
-                scheduledFireDate: scheduledFireDate,
-                intakeScheduledFor: scheduledFireDate
-            )
-            let initialState = MedicationActivityAttributes.ContentState(
-                status: .pending,
-                countdownTarget: scheduledFireDate,
-                isOverdue: isOverdue,
-                // Carry the user's resolved 12h/24h/auto preference (the
-                // SAME source the home-screen widget snapshot writer uses) so the
-                // Lock-Screen dose time renders through `HLTimeFormat`, never the
-                // raw device-locale clock. The widget process can't read the app's
-                // UserDefaults mirror, so the value must travel in the state.
-                timeFormatRaw: HLTimeFormat.current().rawValue,
-                verifiedUntil: verifiedUntil(medicationId: medicationId, slot: scheduledFireDate)
+            let shown = Self.shown(
+                medicationId: medicationId, name: medicationName, dose: doseText, slot: scheduledFireDate
             )
 
             do {
                 let activity = try Activity.request(
-                    attributes: attributes,
-                    content: ActivityContent(
-                        state: initialState,
-                        // Stale at `verifiedUntil`: the one render a suspended
-                        // app gets turns the Activity to "Check status".
-                        staleDate: staleDate(medicationId: medicationId, slot: scheduledFireDate)
-                    ),
-                    pushType: tokenSink == nil ? nil : .token
+                    attributes: Self.attributes(shown),
+                    content: openContent(medicationId: medicationId, slot: scheduledFireDate, isOverdue: isOverdue),
+                    pushType: pushType
                 )
                 HLLog.notifications.info("LiveActivity started med=\(medicationId, privacy: .private)")
                 observeUpdateToken(for: activity)
@@ -216,6 +211,56 @@
                 HLLog.notifications.error("LiveActivity request failed: \(error.localizedDescription)")
                 return nil
             }
+        }
+
+        /// The dose as the Lock Screen may show it: the generic label without a
+        /// dose while the person hides medication names (see above).
+        static func shown(medicationId: String, name: String, dose: String, slot: Date) -> MedicationLiveActivityPlan.Shown {
+            let hidesName = LockScreenPrivacy.hideMedicationName()
+            return MedicationLiveActivityPlan.Shown(
+                medicationId: medicationId,
+                slot: slot,
+                name: hidesName ? String(localized: "Medication reminder") : name,
+                dose: hidesName ? "" : dose
+            )
+        }
+
+        static func attributes(_ shown: MedicationLiveActivityPlan.Shown) -> MedicationActivityAttributes {
+            MedicationActivityAttributes(
+                medicationId: shown.medicationId,
+                medicationName: shown.name,
+                doseText: shown.dose,
+                scheduledFireDate: shown.slot,
+                intakeScheduledFor: shown.slot
+            )
+        }
+
+        /// The first content of an Activity of an open dose, started now or
+        /// planned ahead.
+        func openContent(
+            medicationId: String,
+            slot: Date,
+            isOverdue: Bool = false
+        ) -> ActivityContent<MedicationActivityAttributes.ContentState> {
+            let state = MedicationActivityAttributes.ContentState(
+                status: .pending,
+                countdownTarget: slot,
+                isOverdue: isOverdue,
+                // Carry the user's resolved 12h/24h/auto preference (the
+                // SAME source the home-screen widget snapshot writer uses) so the
+                // Lock-Screen dose time renders through `HLTimeFormat`, never the
+                // raw device-locale clock. The widget process can't read the app's
+                // UserDefaults mirror, so the value must travel in the state.
+                timeFormatRaw: HLTimeFormat.current().rawValue,
+                verifiedUntil: verifiedUntil(medicationId: medicationId, slot: slot)
+            )
+            // Stale at `verifiedUntil`: the one render a suspended app gets
+            // turns the Activity to "Check status".
+            return ActivityContent(state: state, staleDate: staleDate(medicationId: medicationId, slot: slot))
+        }
+
+        var pushType: PushType? {
+            tokenSink == nil ? nil : .token
         }
 
         // MARK: - Update
@@ -347,11 +392,17 @@
         /// ends first, its token leaves the registration afterwards, so the
         /// Lock Screen never waits for a request.
         func endDose(medicationId: String, slots: [Date], taken: Bool) async {
-            let ids = RelayDoseActivityAudit.ownActivities(showing: medicationId, slots: slots, among: runningDoseIDs())
+            // A dose taken before its time also takes back the Activity iOS
+            // holds for it (#321).
+            let ids = RelayDoseActivityAudit.ownActivities(
+                showing: medicationId, slots: slots, among: runningDoseIDs(includingPlanned: true)
+            )
             for id in ids {
                 guard let activity = activity(id: id) else { continue }
                 transitionTasks.removeValue(forKey: id)?.cancel()
-                if taken, case let .commit(confirmed) = MarkDoseFromLiveActivityIntent.step(for: activity.content.state) {
+                if activity.activityState == .pending {
+                    await activity.end(nil, dismissalPolicy: .immediate)
+                } else if taken, case let .commit(confirmed) = MarkDoseFromLiveActivityIntent.step(for: activity.content.state) {
                     await activity.end(ActivityContent(state: confirmed, staleDate: nil), dismissalPolicy: .after(.now + 2))
                 } else {
                     await activity.end(nil, dismissalPolicy: taken ? .after(.now + 2) : .immediate)
@@ -369,7 +420,7 @@
         /// (build 330). Called by the relay's observer after each pass.
         func yieldToRelay() async {
             guard let relayHolds else { return }
-            let yielding = runningDoseIDs().filter { relayHolds($0.dose.medicationId, $0.dose.slot) }.map(\.id)
+            let yielding = runningDoseIDs(includingPlanned: true).filter { relayHolds($0.dose.medicationId, $0.dose.slot) }.map(\.id)
             await endActivities(ids: yielding)
         }
 
@@ -384,9 +435,11 @@
         }
 
         /// End **all** running medication Activities (e.g. on sign-out /
-        /// account switch so no stale dose leaks across users).
+        /// account switch so no stale dose leaks across users). What is only
+        /// planned is ``planAhead(_:)``'s, which runs after every reconcile and
+        /// takes it back when its dose is gone.
         func endAll(dismissalPolicy: ActivityUIDismissalPolicy = .immediate) async {
-            for activity in Activity<MedicationActivityAttributes>.activities {
+            for activity in Activity<MedicationActivityAttributes>.activities where activity.activityState != .pending {
                 await forgetUpdateToken(activityID: activity.id)
                 await activity.end(nil, dismissalPolicy: dismissalPolicy)
             }
@@ -479,7 +532,7 @@
         /// it without Swift 6 flagging "sending 'activity' risks data
         /// races" (the value never leaves a MainActor region because it was
         /// never in one). `Activity.activities` is itself `nonisolated`.
-        private nonisolated func activity(id: String) -> Activity<MedicationActivityAttributes>? {
+        nonisolated func activity(id: String) -> Activity<MedicationActivityAttributes>? {
             Activity<MedicationActivityAttributes>.activities.first { $0.id == id }
         }
 
@@ -488,9 +541,15 @@
             runningDoseIDs().map(\.dose)
         }
 
-        private nonisolated func runningDoseIDs() -> [(id: String, dose: RelayDoseActivityAudit.DoseKey)] {
+        /// `includingPlanned`: also the ones iOS holds until their start date.
+        private nonisolated func runningDoseIDs(
+            includingPlanned: Bool = false
+        ) -> [(id: String, dose: RelayDoseActivityAudit.DoseKey)] {
             Activity<MedicationActivityAttributes>.activities
-                .filter { $0.activityState == .active || $0.activityState == .stale }
+                .filter {
+                    $0.activityState == .active || $0.activityState == .stale
+                        || (includingPlanned && $0.activityState == .pending)
+                }
                 .map { (
                     id: $0.id,
                     dose: RelayDoseActivityAudit.DoseKey(medicationId: $0.attributes.medicationId, slot: $0.attributes.intakeScheduledFor)

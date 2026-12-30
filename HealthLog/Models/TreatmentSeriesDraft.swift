@@ -12,8 +12,8 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
     public var kind = "THERAPY"
     /// `nil` is open-ended.
     public var plannedSessions: Int? = 6
-    public var startsOn: Date
-    public var validUntil: Date?
+    public var startsOn: CalendarDay
+    public var validUntil: CalendarDay?
     public var prescriberId: String?
     public var performerId: String?
     /// The one condition, for a server without
@@ -27,14 +27,14 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
     public static let titleLimit = 200
     public static let noteLimit = 4000
 
-    public init(editing: TreatmentSeriesDTO? = nil, today: Date = .now, calendar: Calendar = .current) {
-        startsOn = calendar.startOfDay(for: today)
+    public init(editing: TreatmentSeriesDTO? = nil, today: Date = .now, calendar: Calendar = .person) {
+        startsOn = CalendarDay(of: today, calendar: calendar)
         guard let series = editing else { return }
         title = series.title ?? ""
         kind = series.kind ?? "THERAPY"
         plannedSessions = series.plannedSessions
-        startsOn = series.startsOn.flatMap { Self.date($0, calendar: calendar) } ?? startsOn
-        validUntil = series.validUntil.flatMap { Self.date($0, calendar: calendar) }
+        startsOn = series.startsOn.flatMap(CalendarDay.init) ?? startsOn
+        validUntil = series.validUntil.flatMap(CalendarDay.init)
         prescriberId = series.prescriber?.id
         performerId = series.performer?.id
         episodeId = series.condition?.id
@@ -63,16 +63,23 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
 
     public static let conditionLimit = 100
 
+    /// An entry left the address book: both people let go of it, except where
+    /// the series already names it (``PractitionerEntry/choice(_:afterDeleting:original:)``).
+    mutating func forgetPractitioner(_ id: String, editing series: TreatmentSeriesDTO?) {
+        prescriberId = PractitionerEntry.choice(prescriberId, afterDeleting: id, original: series?.prescriber?.id)
+        performerId = PractitionerEntry.choice(performerId, afterDeleting: id, original: series?.performer?.id)
+    }
+
     /// `POST /api/treatment-series`. `multipleConditions` is whether the
     /// server names `care.treatment-series-conditions`: then the set goes as
     /// `episodeIds`, else the one condition as `episodeId`, never both.
-    public func createBody(calendar: Calendar = .current, multipleConditions: Bool = false) -> TreatmentSeriesWrite {
+    public func createBody(multipleConditions: Bool = false) -> TreatmentSeriesWrite {
         var body = TreatmentSeriesWrite()
         body.title = .set(trimmedTitle)
         body.kind = .set(kind)
         body.plannedSessions = plannedSessions.map { .set($0) } ?? .clear
-        body.startsOn = .set(Self.dayKey(startsOn, calendar: calendar))
-        if let validUntil { body.validUntil = .set(Self.dayKey(validUntil, calendar: calendar)) }
+        body.startsOn = .set(startsOn.key)
+        if let validUntil { body.validUntil = .set(validUntil.key) }
         if let prescriberId { body.prescriberId = .set(prescriberId) }
         if let performerId { body.performerId = .set(performerId) }
         if multipleConditions {
@@ -89,18 +96,15 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
     /// `original`. An unchanged condition set sends neither condition key.
     public func patch(
         against original: TreatmentSeriesDTO,
-        calendar: Calendar = .current,
         multipleConditions: Bool = false
     ) -> TreatmentSeriesWrite {
-        let before = TreatmentSeriesDraft(editing: original, calendar: calendar)
+        let before = TreatmentSeriesDraft(editing: original)
         var body = TreatmentSeriesWrite()
         if trimmedTitle != before.trimmedTitle { body.title = .set(trimmedTitle) }
         if kind != before.kind { body.kind = .set(kind) }
         if plannedSessions != before.plannedSessions { body.plannedSessions = Self.field(plannedSessions) }
-        let startKey = Self.dayKey(startsOn, calendar: calendar)
-        if startKey != Self.dayKey(before.startsOn, calendar: calendar) { body.startsOn = .set(startKey) }
-        let untilKey = validUntil.map { Self.dayKey($0, calendar: calendar) }
-        if untilKey != before.validUntil.map({ Self.dayKey($0, calendar: calendar) }) { body.validUntil = Self.field(untilKey) }
+        if startsOn != before.startsOn { body.startsOn = .set(startsOn.key) }
+        if validUntil != before.validUntil { body.validUntil = Self.field(validUntil?.key) }
         if prescriberId != before.prescriberId { body.prescriberId = Self.field(prescriberId) }
         if performerId != before.performerId { body.performerId = Self.field(performerId) }
         if multipleConditions {
@@ -116,65 +120,13 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
     }
 
     /// End the series today (`endedOn`), or reopen it (`null`).
-    public static func endBody(ended: Bool, today: Date = .now, calendar: Calendar = .current) -> TreatmentSeriesWrite {
+    public static func endBody(ended: Bool, today: Date = .now, calendar: Calendar = .person) -> TreatmentSeriesWrite {
         var body = TreatmentSeriesWrite()
-        body.endedOn = ended ? .set(dayKey(today, calendar: calendar)) : .clear
+        body.endedOn = ended ? .set(CalendarDay(of: today, calendar: calendar).key) : .clear
         return body
-    }
-
-    // MARK: - Day keys
-
-    /// `YYYY-MM-DD` of `date` in `calendar` (the day the person picked).
-    public static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-    }
-
-    /// Midnight of a `YYYY-MM-DD` key in `calendar`; `nil` for an unreadable key.
-    public static func date(_ key: String, calendar: Calendar = .current) -> Date? {
-        guard let parts = ReportWindow.dayComponents(key) else { return nil }
-        return calendar.date(from: parts)
     }
 
     private static func field<T>(_ value: T?) -> RecordPatchField<T> {
         value.map { .set($0) } ?? .clear
-    }
-}
-
-/// The session form (#195): when, how it went, and which series it
-/// belongs to. A new visit sends what the form holds; an edit sends what
-/// changed, and choosing no series sends `seriesId: null`.
-public struct SeriesVisitDraft: Equatable, Sendable {
-    /// The statuses a visit can have, in the web's order.
-    public static let statuses = ["PLANNED", "DONE", "CANCELLED", "NO_SHOW"]
-
-    public var occurredAt: Date
-    public var status: String
-    public var seriesId: String?
-
-    /// A new session: booked when it lies ahead, done otherwise.
-    public init(newIn seriesId: String?, at date: Date = .now, now: Date = .now) {
-        occurredAt = date
-        status = date > now ? "PLANNED" : "DONE"
-        self.seriesId = seriesId
-    }
-
-    public init(editing visit: EncounterDTO) {
-        occurredAt = visit.occurredAt
-        status = visit.status ?? "DONE"
-        seriesId = visit.series?.id
-    }
-
-    public func createBody(kind: String?) -> SeriesVisitCreate {
-        SeriesVisitCreate(occurredAt: occurredAt, status: status, kind: kind, seriesId: seriesId)
-    }
-
-    public func patch(against visit: EncounterDTO) -> SeriesVisitUpdate {
-        let before = SeriesVisitDraft(editing: visit)
-        var body = SeriesVisitUpdate()
-        if occurredAt != before.occurredAt { body.occurredAt = .set(occurredAt) }
-        if status != before.status { body.status = .set(status) }
-        if seriesId != before.seriesId { body.seriesId = seriesId.map { .set($0) } ?? .clear }
-        return body
     }
 }

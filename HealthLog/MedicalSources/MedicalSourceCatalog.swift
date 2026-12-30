@@ -81,6 +81,7 @@ public enum MedicalSourceCatalog {
             "https://www.who.int/publications/i/item/definition-and-diagnosis-of-diabetes-mellitus-and-intermediate-hyperglycaemia"
         ),
         make(.escNaspe1996Hrv, "ESC/NASPE HRV Standards 1996", 1996, "https://www.ahajournals.org/doi/10.1161/01.CIR.93.5.1043"),
+        make(.esh2021HomeBloodPressure, "ESH 2021 Home Blood Pressure", 2021, "https://pmc.ncbi.nlm.nih.gov/articles/PMC9904446/"),
         // ── iOS additions ──
         make(.benjaminiHochberg1995, "Benjamini & Hochberg 1995", 1995, "https://doi.org/10.1111/j.2517-6161.1995.tb02031.x"),
         make(.escEas2019Dyslipidaemia, "ESC/EAS 2019 Dyslipidaemias", 2019, "https://doi.org/10.1093/eurheartj/ehz455"),
@@ -124,6 +125,7 @@ public enum MedicalSourceCatalog {
         make(.appleIrregularRhythm, "Apple Support: Irregular rhythm notification", 2024, "https://support.apple.com/en-us/HT208931"),
         make(.appleWalkingSteadiness, "Apple Support: Walking Steadiness", 2024, "https://support.apple.com/en-us/102504"),
         make(.appleSleepApnea, "Apple Support: Sleep apnea notifications", 2024, "https://support.apple.com/en-us/120031"),
+        make(.appleHypertension, "Apple Support: Hypertension notifications", 2026, "https://support.apple.com/en-us/117296"),
         make(.studenski2011GaitSpeed, "Studenski 2011 (Gait Speed)", 2011, "https://doi.org/10.1001/jama.2010.1923"),
         make(.trinka2015StatusEpilepticus, "Trinka 2015 (ILAE Status Epilepticus)", 2015, "https://pubmed.ncbi.nlm.nih.gov/26336950/"),
         make(.niceNg217Epilepsies, "NICE NG217", 2022, "https://www.nice.org.uk/guidance/ng217"),

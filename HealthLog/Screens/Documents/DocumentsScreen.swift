@@ -16,15 +16,26 @@ struct DocumentsScreen: View {
     /// Behind the chosen page of the regular detail this page adds nothing
     /// to the one bar the detail has.
     @Environment(\.hlShellPlaceIsFront) private var isFront
+    @Environment(\.hlBesideHost) private var besideHost
 
     @State private var store: DocumentsStore?
-    /// The document whose preview stands beside the list. Screen state, not a
+    /// The document whose page stands beside the list. Screen state, not a
     /// second navigation stack: it survives a change of width and resolves to
     /// nothing once the document is gone from the list.
     @State private var paneSelection = HLPaneSelection<String>()
     @State private var searchText = ""
     @State private var selectionMode = false
     @State private var showUpload = false
+    /// Whether the page of the selected document stands beside the list: then
+    /// its actions join this screen's bar.
+    @State private var showsDetailBeside = false
+    /// What the page beside the list has open over the screen. Held here, not
+    /// in the page: the column leaves the tree when the window narrows.
+    @State private var pageSheet: DocumentPageSheet?
+    /// Files dropped on the page are on their way to the server.
+    @State private var isImportingDrop = false
+    /// A drop the server refused in part, for the upload sheet to explain.
+    @State private var failedDrop: DocumentImportReport?
     @State private var isEnabled = true
     @State private var searchDebounce: Task<Void, Never>?
     /// The bounded post-upload poll (see ``pollWhileProcessing()``).
@@ -40,11 +51,24 @@ struct DocumentsScreen: View {
         Group {
             if isModuleAvailable {
                 enabledBody
-                    .sheet(isPresented: $showUpload, onDismiss: startProcessingPollIfNeeded) {
+                    .sheet(isPresented: $showUpload, onDismiss: uploadSheetClosed) {
                         if let store {
-                            DocumentUploadSheet(store: store, preselectedEpisodeId: preselectedEpisodeId)
+                            DocumentUploadSheet(
+                                store: store,
+                                preselectedEpisodeId: preselectedEpisodeId,
+                                failedImport: failedDrop
+                            )
                         }
                     }
+                    .modifier(DocumentPagePresentation(sheet: $pageSheet, onDismiss: explainFailedDrop) { sheet in
+                        if let store {
+                            DocumentPagePresented(sheet: sheet, store: store) { ids in
+                                Task { await store.updateMetadata(id: sheet.document.id, .episodeIds(Array(ids))) }
+                            }
+                        }
+                    })
+                    // The questions stand beside the document they are about.
+                    .onChange(of: paneDocument?.id) { _, _ in questionsFollowDocument() }
                     // Asks for the bulk bar's delete; it hangs around the
                     // toolbar so the button in the bottom bar reaches it.
                     .hlDeleteConfirmation()
@@ -107,6 +131,13 @@ struct DocumentsScreen: View {
     /// multi-select and upload ended up live over the enable-CTA.
     private var enabledBody: some View {
         listBody
+            .modifier(DocumentDropUpload(
+                store: store,
+                episodeId: preselectedEpisodeId,
+                isEnabled: !selectionMode,
+                isImporting: $isImportingDrop,
+                onFinished: dropFinished
+            ))
             .navigationDestination(for: DocumentRoute.self) { route in
                 if let store {
                     DocumentDetailScreen(store: store, documentId: route.document.id, initialDocument: route.document)
@@ -126,7 +157,7 @@ struct DocumentsScreen: View {
     private var listBody: some View {
         // The pane stays while a new filter or search replaces the rows (the
         // phase then reads loading); it leaves only with the last row.
-        HLListDetail(detailAvailable: store.map { !$0.documents.isEmpty } ?? false) { layout in
+        HLListDetail(kind: .rows, detailAvailable: store.map { !$0.documents.isEmpty } ?? false) { layout in
             HLAsyncListScreen(
                 phase: phase,
                 refresh: { await store?.load() },
@@ -136,31 +167,20 @@ struct DocumentsScreen: View {
                 },
                 empty: {
                     SectionRootHeader("documents.list.title", inList: true)
+                    dropProgress
                     emptyRows
                 },
                 content: {
                     SectionRootHeader("documents.list.title", inList: true)
+                    dropProgress
                     if let store { loadedRows(store: store, layout: layout) }
                 }
             )
             .hlPageMargins()
+            .onChange(of: layout.isSideBySide, initial: true) { _, beside in showsDetailBeside = beside }
+            .hlHoldsPane($paneSelection, in: store?.documents.map(\.id) ?? [], while: layout.showsDetail)
         } detail: {
             detailPane
-        }
-    }
-
-    /// The selected document's preview beside the list, a quiet note while
-    /// none is selected or the selected one was deleted.
-    @ViewBuilder
-    private var detailPane: some View {
-        if let store, let id = paneSelection.resolved(in: store.documents.map(\.id)),
-           let document = store.documents.first(where: { $0.id == id })
-        {
-            DocumentPane(store: store, document: document)
-                // One preview per document: its bytes load once for it.
-                .id(document.id)
-        } else {
-            DocumentPanePlaceholder()
         }
     }
 
@@ -200,7 +220,7 @@ struct DocumentsScreen: View {
 
     @ViewBuilder
     private func loadedRows(store: DocumentsStore, layout: HLListDetailLayout.Resolution) -> some View {
-        let paneID = paneSelection.highlighted(isSideBySide: layout.isSideBySide, in: store.documents.map(\.id))
+        let paneID = layout.isSideBySide ? paneSelection.resolvedOrFirst(in: store.documents.map(\.id)) : nil
         if let message = store.lastError {
             Section { outcomeBanner(message, store: store) }
                 .hlFormRowSurface()
@@ -252,20 +272,41 @@ struct DocumentsScreen: View {
         if selectionMode {
             HLRowButton { store.toggleSelection(document.id) } label: { row }
         } else if layout.isSideBySide {
-            // Beside the preview a tap selects; the page opens from the pane.
+            // Beside the list a tap selects; the page changes in its column.
             HLRowButton { paneSelection.select(document.id) } label: { row }
                 .accessibilityAddTraits(paneID == document.id ? .isSelected : [])
-                .hlSwipeDelete(.confirmed(title: "documents.detail.deleteConfirm.title") {
-                    await deleteRow(document, store: store)
-                })
+                .hlRowActions(
+                    delete: .confirmed(title: "documents.detail.deleteConfirm.title") {
+                        await deleteRow(document, store: store)
+                    },
+                    share: rowShare(document, store: store)
+                )
+                .listRowBackground(row.rowBackground ?? HLSurface.secondary)
         } else {
             // A data row: the whole row opens the document, without a chevron.
             row
                 .hlRowLink(inList: true, value: DocumentRoute(document: document))
                 // A document takes its links and summary along: asked first.
-                .hlSwipeDelete(.confirmed(title: "documents.detail.deleteConfirm.title") {
-                    await deleteRow(document, store: store)
-                })
+                .hlRowActions(
+                    delete: .confirmed(title: "documents.detail.deleteConfirm.title") {
+                        await deleteRow(document, store: store)
+                    },
+                    share: rowShare(document, store: store)
+                )
+        }
+    }
+
+    /// The running upload of dropped files, over the rows.
+    @ViewBuilder
+    private var dropProgress: some View {
+        if isImportingDrop {
+            Section {
+                ProgressView("documents.upload.uploading")
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .accessibilityIdentifier("documents.drop.uploading")
+            }
         }
     }
 
@@ -365,6 +406,9 @@ struct DocumentsScreen: View {
     /// Two symbols in the bar, so the inline title stays centred like on
     /// every other pushed page: the list menu (selecting, then the filter)
     /// and adding outermost. While selecting, a single check mark ends it.
+    ///
+    /// Beside the list the selected document adds its own: asking it, and the
+    /// more menu with sharing and deleting.
     private var pageActions: HLTabHeaderActions {
         if selectionMode {
             return [
@@ -378,7 +422,7 @@ struct DocumentsScreen: View {
                 )
             ]
         }
-        var items: [HLTabHeaderAction] = []
+        var items = paneActions
         if let store {
             items.append(.filter(
                 label: "documents.filter.groupLabel",
@@ -431,8 +475,122 @@ struct DocumentsScreen: View {
         startProcessingPollIfNeeded()
     }
 
-    // MARK: - Bounded processing poll
+    private func enableAndReload() async {
+        _ = await container?.moduleGate.setEnabled(.inboundDocuments, enabled: true)
+        isEnabled = container?.moduleGate.isEnabled(.inboundDocuments) != false
+        await store?.load()
+    }
+}
 
+// MARK: - The document beside the list, and dropped files
+
+extension DocumentsScreen {
+    /// The selected document's page beside the list, the first of the list
+    /// while none is selected or the selected one is gone (#380).
+    @ViewBuilder
+    private var detailPane: some View {
+        if let store, let document = paneDocument {
+            DocumentDetailScreen(
+                store: store,
+                documentId: document.id,
+                initialDocument: document,
+                isEmbedded: true,
+                // Opening the list is not opening the document: only a chosen
+                // one is read for the search and the chat.
+                indexesOnOpen: paneSelection.selected == document.id,
+                externalSheet: $pageSheet
+            )
+            // One page per document: its file loads once, its fields start over.
+            .id(document.id)
+        } else {
+            Color.clear.background(HLSurface.primary)
+        }
+    }
+
+    /// The document beside the list: the selected one as far as the list
+    /// still holds it, else the first.
+    private var paneDocument: InboundDocument? {
+        guard let store, let id = paneSelection.resolvedOrFirst(in: store.documents.map(\.id)) else { return nil }
+        return store.documents.first { $0.id == id }
+    }
+
+    /// Another document came beside the list while the questions stand there:
+    /// they go on with that one, or close where it takes none.
+    private func questionsFollowDocument() {
+        guard showsDetailBeside, pageSheet?.page == .chat, let store else { return }
+        guard let document = paneDocument, canAsk(document, store: store) else {
+            pageSheet = nil
+            return
+        }
+        if document.id != pageSheet?.document.id {
+            pageSheet = .questions(about: document, repository: store.repository)
+        }
+    }
+
+    private func canAsk(_ document: InboundDocument, store: DocumentsStore) -> Bool {
+        document.hasContentIndex && DocumentDetailScreen.aiAssistEnabled(store: store, container: container)
+    }
+
+    /// The actions of the document beside the list; none while it stands alone.
+    private var paneActions: [HLTabHeaderAction] {
+        guard showsDetailBeside, let store, let document = paneDocument else { return [] }
+        return DocumentDetailScreen.actions(
+            document: document,
+            shareFile: shareFile(document, store: store),
+            canAsk: canAsk(document, store: store),
+            ask: { pageSheet = .questions(about: document, repository: store.repository) },
+            delete: { await deleteRow(document, store: store) }
+        ).items
+    }
+
+    /// The document's original to share; a read that fails says so in the
+    /// banner over the list.
+    private func shareFile(_ document: InboundDocument, store: DocumentsStore) -> DocumentShareFile {
+        DocumentShareFile(document: document, store: store) {
+            store.lastError = String(localized: "documents.detail.downloadError")
+        }
+    }
+
+    private func rowShare(_ document: InboundDocument, store: DocumentsStore) -> HLRowShare {
+        let file = shareFile(document, store: store)
+        return HLRowShare(file: file, named: file.filename)
+    }
+
+    // MARK: - Dropped files
+
+    /// One dropped file opens beside the list once it is stored. What was
+    /// refused waits in the upload sheet with its reason and a retry.
+    private func dropFinished(_ report: DocumentImportReport) {
+        if report.stored.count == 1, let file = report.stored.first {
+            paneSelection.select(file.id)
+        }
+        if report.outcome.failedCount > 0 {
+            failedDrop = report
+            explainFailedDrop()
+        }
+        startProcessingPollIfNeeded()
+    }
+
+    /// Opens the upload sheet on a refused drop, after any sheet of the
+    /// document page: one sheet at a time. Questions in their column are no
+    /// sheet, the refusal is said at once.
+    private func explainFailedDrop() {
+        guard failedDrop != nil, DocumentPageSheet.leavesPageFree(
+            pageSheet?.page,
+            showsColumn: besideHost?.showsColumn ?? false
+        ) else { return }
+        showUpload = true
+    }
+
+    private func uploadSheetClosed() {
+        failedDrop = nil
+        startProcessingPollIfNeeded()
+    }
+}
+
+// MARK: - Bounded processing poll
+
+extension DocumentsScreen {
     /// Hard cap on the post-upload poll — 15 attempts × 4 s ≈ 1 min of watching,
     /// well inside the 3-minute processing window. Bounded on BOTH ends: the
     /// window closes the chip, this cap closes the poll. Nothing here loops
@@ -464,13 +622,11 @@ struct DocumentsScreen: View {
             await store.load()
         }
     }
+}
 
-    private func enableAndReload() async {
-        _ = await container?.moduleGate.setEnabled(.inboundDocuments, enabled: true)
-        isEnabled = container?.moduleGate.isEnabled(.inboundDocuments) != false
-        await store?.load()
-    }
+// MARK: - Search and delete
 
+extension DocumentsScreen {
     private func debounceSearch(_ text: String) {
         searchDebounce?.cancel()
         searchDebounce = Task {

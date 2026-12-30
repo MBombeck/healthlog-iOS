@@ -151,6 +151,8 @@ struct DocumentSummaryDecodeTests {
         #expect(detail.summaryGeneratedAt == "2026-07-18T08:05:00.000Z")
         #expect(detail.document.isAiRead)
         #expect(detail.labFactCount == 2, "non-rejected OBSERVATION facts only — CONDITION and REJECTED excluded")
+        #expect(InboundDocumentDetail.confirmedLabFactCount(in: detail.facts) == 1, "only a confirmed value stands in Labs")
+        #expect(InboundDocumentDetail.pendingFacts(in: detail.facts).map(\.id) == ["f1", "f4"])
     }
 
     @Test("labFactCount is 0 without facts, so the Labs jump stays hidden")

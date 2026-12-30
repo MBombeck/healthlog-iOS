@@ -23,6 +23,10 @@
         /// read each type (iOS 27 limited history), asked in one go. A type
         /// without an entry reads as full access.
         func readWindows(typeIdentifiers: [String]) async -> [String: HealthReadWindow]
+
+        /// Whether Apple Health shows HealthLog any sample of the type in
+        /// `window` that HealthLog did not write itself.
+        func hasForeignSample(typeIdentifier: String, within window: HealthSampleDateWindow) async throws -> Bool
     }
 
     extension HealthSampleHistoryQuerying {
@@ -30,6 +34,11 @@
         /// before iOS 27.
         func readWindows(typeIdentifiers _: [String]) async -> [String: HealthReadWindow] {
             [:]
+        }
+
+        /// A double that does not model a missing permission has none.
+        func hasForeignSample(typeIdentifier _: String, within _: HealthSampleDateWindow) async throws -> Bool {
+            false
         }
     }
 
@@ -200,6 +209,8 @@
                 return Self.historyResult(0, 0, .deferred, nil, false)
             }
 
+            await reopenIfAllowedSince(history, key, &state, cutoff: cutoff, readable: readable, lease: lease)
+
             var tally = HistoryTally()
             let limits = (maxPages: maxPages, deadline: deadline)
             let walk = (history: history, readable: readable)
@@ -212,6 +223,33 @@
             let finished = state.isHistoryComplete(cutoff: cutoff, readable: readable)
                 && state.legacyWindow(cutoff: cutoff) == nil
             return tally.result(tally.retryPersisted ? .retryPersisted : .succeeded, nil, finished: finished)
+        }
+
+        /// A walk that ended without one foreign sample may have ended at a
+        /// missing permission. One cheap question per pass; once Apple Health
+        /// shows something, the type is walked again from now, once.
+        private func reopenIfAllowedSince(
+            _ history: any HealthSampleHistoryQuerying,
+            _ key: HealthSyncCursorKey,
+            _ state: inout HealthSampleSplitState,
+            cutoff: Date,
+            readable: HealthReadWindow,
+            lease: HealthSyncAuthenticatedLease
+        ) async {
+            guard state.foreignSeen == false, state.isHistoryComplete(cutoff: cutoff, readable: readable) else { return }
+            let floor = state.readableHistoryFloor(cutoff: cutoff, readable: readable)
+            let window = HealthSampleDateWindow(start: floor == .distantPast ? nil : floor, end: nil)
+            guard await (try? history.hasForeignSample(typeIdentifier: key.typeIdentifier, within: window)) == true else { return }
+            let now = clock.now()
+            let reopened = await cursors.updateSplit(for: key, requiring: lease) { split in
+                split.foreignSeen = true
+                split.reopenHistory(from: now)
+            }
+            guard reopened, let reread = await cursors.splitState(for: key) else { return }
+            state = reread
+            // A fixed source and a fixed phrase: no type, value, date or owner.
+            // swiftlint:disable:next hllog_public_privacy_interpolation
+            HLLog.healthKit.info("health history [\(key.source.rawValue, privacy: .public)] — readable since, walked again")
         }
 
         /// Backwards from `liveStart`, newest first, down to the floor. Returns
@@ -246,12 +284,13 @@
                 }
 
                 tally.samplesRead += step.samples.count
-                let outcome = await consumer.consumeHistory(step.samples, ofType: key.typeIdentifier, requiring: lease)
+                let outcome = await consumeHistoryPage(step.samples, ofType: key.typeIdentifier, requiring: lease)
                 tally.retryPersisted = tally.retryPersisted || outcome.durableRetryPersisted
                 let decision = await cursors.commitHistory(
                     page: outcome,
                     reachedBack: step.nextEnd,
                     inclusive: step.nextInclusive,
+                    foreignSeen: step.samples.contains(where: isForeign),
                     readFrom: state,
                     for: key,
                     requiring: lease
@@ -374,7 +413,7 @@
                     return tally.result(.failed, .nonterminalEntry)
                 }
                 tally.samplesRead += page.samples.count
-                let outcome = await consumer.consumeHistory(page.samples, ofType: key.typeIdentifier, requiring: lease)
+                let outcome = await consumeHistoryPage(page.samples, ofType: key.typeIdentifier, requiring: lease)
                 tally.retryPersisted = tally.retryPersisted || outcome.durableRetryPersisted
                 guard let newAnchor = page.newAnchor,
                       let blob = HealthKitAnchorArchive.encodeAnchor(newAnchor, label: key.source.rawValue) else
@@ -410,7 +449,7 @@
         /// inclusive, because more samples may share that instant; when a full
         /// page is entirely that one instant, the whole instant is read at once
         /// so the walk can step past it without losing any of it.
-        private func readHistoryStep(
+        func readHistoryStep(
             _ history: any HealthSampleHistoryQuerying,
             _ typeIdentifier: String,
             window: HealthSampleDateWindow,
@@ -428,7 +467,7 @@
             return HistoryStep(samples: samples, nextEnd: oldest, nextInclusive: true)
         }
 
-        private func interruption(
+        func interruption(
             lease: HealthSyncAuthenticatedLease,
             deadline: TimeInterval
         ) -> (disposition: HealthSyncDisposition, reason: HealthSyncHoldReason?)? {

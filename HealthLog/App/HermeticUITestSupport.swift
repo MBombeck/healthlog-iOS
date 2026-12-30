@@ -157,6 +157,13 @@
             isAuthenticatedBoot || isAuthJourneyBoot
         }
 
+        /// `-uitest-morning`: Home as it opens between five and twelve (dev
+        /// #361). Without it a hermetic run shows the usual order, whatever
+        /// the clock of the machine says. `nil` outside a hermetic run.
+        static var isMorning: Bool? {
+            isActive ? ProcessInfo.processInfo.arguments.contains("-uitest-morning") : nil
+        }
+
         /// **1.7 measurement seam.** `-uitest-latency-ms <n>` holds every
         /// fixture answer back by `n` milliseconds, a slow wire for timing
         /// "open to confirmed dose state". Zero without the argument.
@@ -176,12 +183,24 @@
         @MainActor
         static func seedAuthenticatedSession(keychain: KeychainStoring) {
             guard isAuthenticatedBoot else { return }
+            // An update run meets the session, the outbox key and the queue an
+            // earlier start left; purging them would test nothing.
+            if ProcessInfo.processInfo.arguments.contains("-uitest-keep-session") {
+                HermeticURLProtocol.activate()
+                return
+            }
             // Purge any residue from a previous run on a reused simulator first.
             try? keychain.removeAll()
             try? keychain.setString(seededBaseURL, forKey: KeychainKey.serverURL)
             try? keychain.setString("hermetic-bearer-token", forKey: KeychainKey.authToken)
             try? keychain.setString(seededUserID, forKey: KeychainKey.userID)
             try? keychain.setString(seededDisplayName, forKey: KeychainKey.userDisplayName)
+            // The sign-in's fixed end ten days ahead, for its notice (#307).
+            if ProcessInfo.processInfo.arguments.contains("-uitest-session-ending") {
+                let end = ISO8601DateFormatter().string(from: .now.addingTimeInterval(10 * 86400))
+                try? keychain.setString(end, forKey: KeychainKey.refreshTokenExpiresAt)
+                try? keychain.setString(end, forKey: KeychainKey.refreshTokenExpiryStalled)
+            }
             // Disable the biometric-lock gate (no enrolled biometric on CI sims).
             UserDefaults.standard.set(false, forKey: "hl.settings.biometricLock")
             // Mark the first-login banner consumed so the walkthrough lands on a
@@ -217,8 +236,8 @@
         /// wins over the persistent one), so this cannot disarm such a test.
         ///
         /// **A second residue of the same shape, and an honest limit on
-        /// what removing it buys.** `MarketingScreenshotsTest` taps
-        /// `healthkitConnectBanner.dismissButton` for a calmer hero shot;
+        /// what removing it buys.** A test that puts the Apple Health notice away
+        /// leaves a trace:
         /// `HKReadinessStore.dismissBanner()` persists
         /// `hl.healthkit.bannerDismissedAt.<token>` with a **24-hour** cooldown, and
         /// that class sorts before `Phase8AccessibilityUITests`. 08-23 measured the
@@ -269,16 +288,6 @@
         private static func purgePermissionPromptingResidue() {
             UserDefaults.standard.removeObject(forKey: "hl.settings.cycleTracking.optIn")
             HKReadinessStore.clearPersisted(for: seededUserID)
-            // The update-notice card is armed from the install
-            // sentinel, and a reused simulator's container carries one from
-            // every earlier run — so without this line the FIRST hermetic run
-            // on a new build would meet an armed card on the very Dashboard
-            // whose audit subject 12-12 made reproducible, and the pinned
-            // finding set would move. A hermetic boot is deterministic about
-            // the device; the seed records the `disarmed` decision outright
-            // (it runs inside the prologue's override step, BEFORE
-            // `recordLaunch` — which then honours it as first-decision-wins).
-            HealthKitUpdateNotice.disarm()
         }
 
         /// **Auth journey.** Seed the UNAUTHENTICATED auth-journey
@@ -332,11 +341,16 @@
         private static let perfTrace = Logger(subsystem: "hl.perf", category: "hermetic")
 
         override func startLoading() {
+            // A recorded run reads the body once, for the fixtures and the record.
+            let request = HermeticRecorder.folder == nil ? request : HermeticRecorder.withBody(request)
             let path = request.url?.path ?? "/"
             let perfMethod = request.httpMethod ?? "GET"
             // swiftlint:disable:next hllog_public_privacy_interpolation
             Self.perfTrace.notice("request \(perfMethod, privacy: .public) \(path, privacy: .public)")
             let answer = FixtureRouter.answer(for: request)
+            HermeticRecorder.record(
+                request, status: answer.status, contentType: answer.contentType, answer: answer.body, tail: answer.tail
+            )
             let fallbackURL = URL(string: HermeticUITestSupport.seededBaseURL) ?? URL(fileURLWithPath: "/")
             guard let response = HTTPURLResponse(
                 url: request.url ?? fallbackURL,

@@ -26,7 +26,9 @@
         private final class Flags: @unchecked Sendable {
             var cycle = false
             var nutrients = false
-            var collectedRequests = 0
+            var heightOpen = false
+            var mood = true
+            var collectedTypes: [Set<String>] = []
         }
 
         private static let user = "usr_firstsheet"
@@ -69,7 +71,9 @@
                 store.featureGates = HealthKitFeatureGates(
                     includesCycle: { flags.cycle },
                     nutrientsEnabled: { flags.nutrients },
-                    afterCollectedRequest: { flags.collectedRequests += 1 }
+                    profileHeightOpen: { flags.heightOpen },
+                    moodEnabled: { flags.mood },
+                    afterCollectedRequest: { flags.collectedTypes.append($0) }
                 )
             }
             return Harness(store: store, service: service, defaults: defaults)
@@ -201,8 +205,11 @@
             #expect(h.service.requests.count == 1, "one sheet for everything that was open")
             let request = try #require(h.service.requests.first)
             #expect(Self.identifiers(request.read) == pending)
-            #expect(request.write.isEmpty)
-            #expect(flags.collectedRequests == 1, "the feature importers are told")
+            #expect(
+                request.write == [HKQuantityType(.waistCircumference), HKObjectType.stateOfMindType()],
+                "waist (#374) and mood are the types asked for sharing"
+            )
+            #expect(flags.collectedTypes == [pending], "the feature importers are told")
             #expect(await h.store.pendingAnnouncedReadTypes().isEmpty)
             #expect(await !(h.store.requestAnnouncedReadAuthorization()))
             #expect(h.service.requests.count == 1)
@@ -226,6 +233,27 @@
             #expect(await h.store.pendingAnnouncedReadTypes().isEmpty)
         }
 
+        @Test("height is offered only while the profile has none, and only once (#297)")
+        func heightFollowsTheProfile() async throws {
+            let height = "HKQuantityTypeIdentifierHeight"
+            #expect(Self.identifiers(HealthKitFirstSheet.extraReadTypes(includingCycle: false)).contains(height))
+            #expect(HealthAccessTypeNaming.localizationKey(for: height) != nil)
+
+            let flags = Flags()
+            let h = try Self.harness(connected: true, status: .shouldRequest, flags: flags)
+            #expect(await !(h.store.pendingAnnouncedReadTypes().contains(height)))
+
+            flags.heightOpen = true
+            #expect(await h.store.pendingAnnouncedReadTypes().contains(height))
+            #expect(await h.store.requestAnnouncedReadAuthorization())
+            #expect(await !(h.store.pendingAnnouncedReadTypes().contains(height)))
+
+            HKReadinessStore.clearPersisted(for: Self.user, in: h.defaults)
+            let key = HKReadinessStore.announcedReadRequestedKeyPrefix(for: height)
+                + HKReadinessStore.partitionToken(for: Self.user)
+            #expect(!h.defaults.bool(forKey: key))
+        }
+
         @Test("module off: an installation from before is not asked for dietary types")
         func moduleOffIsLeftAlone() async throws {
             let h = try Self.harness(connected: true, status: .shouldRequest, flags: Flags())
@@ -246,7 +274,58 @@
             #expect(await h.store.requestAnnouncedReadAuthorization())
             let request = try #require(h.service.requests.first)
             #expect(h.service.requests.count == 1)
-            #expect(Set(request.write.map(\.identifier)) == Self.cycleTypes)
+            #expect(
+                Set(request.write.map(\.identifier))
+                    == Self.cycleTypes.union([
+                        HKQuantityTypeIdentifier.waistCircumference.rawValue,
+                        HKObjectType.stateOfMindType().identifier
+                    ])
+            )
+        }
+
+        @Test("waist read before: the card asks once more, for sharing it (#374)")
+        func waistIsAskedForSharingOnce() async throws {
+            let waist = HKQuantityTypeIdentifier.waistCircumference.rawValue
+            let h = try Self.harness(connected: true, status: .shouldRequest, flags: Flags())
+            #expect(await h.store.pendingAnnouncedReadTypes().contains(waist))
+            #expect(await h.store.requestAnnouncedReadAuthorization())
+            #expect(await !(h.store.pendingAnnouncedReadTypes().contains(waist)))
+
+            HKReadinessStore.clearPersisted(for: Self.user, in: h.defaults)
+            let key = HKReadinessStore.waistWriteRequestedKeyPrefix + HKReadinessStore.partitionToken(for: Self.user)
+            #expect(!h.defaults.bool(forKey: key))
+        }
+
+        @Test("ECG and mood never asked by iOS: the card names them, the request shares mood, once")
+        func ecgAndMoodRideTheCard() async throws {
+            let ecg = HKObjectType.electrocardiogramType().identifier
+            let mood = HKObjectType.stateOfMindType().identifier
+            #expect(HKReadinessStore.ecgIdentifier == ecg)
+            #expect(HealthKitServer144Types.stateOfMindRuntimeIdentifier == mood)
+
+            let flags = Flags()
+            let h = try Self.harness(connected: true, status: .shouldRequest, flags: flags)
+            #expect(await Set(h.store.pendingAnnouncedReadTypes()).isSuperset(of: [ecg, mood]))
+            #expect(await h.store.requestAnnouncedReadAuthorization())
+            let request = try #require(h.service.requests.first)
+            #expect(request.read.contains(HKObjectType.electrocardiogramType()))
+            #expect(request.write.contains(HKObjectType.stateOfMindType()))
+            #expect(flags.collectedTypes.first?.isSuperset(of: [ecg, mood]) == true, "the two syncs start")
+            #expect(await h.store.pendingAnnouncedReadTypes().isEmpty)
+
+            // Answered in the first sheet, or mood switched off: not asked.
+            let answered = try Self.harness(connected: true, status: .unnecessary, flags: Flags())
+            #expect(await answered.store.pendingAnnouncedReadTypes().isEmpty)
+            let without = Flags()
+            without.mood = false
+            let off = try Self.harness(connected: true, status: .shouldRequest, flags: without)
+            let pending = await off.store.pendingAnnouncedReadTypes()
+            #expect(pending.contains(ecg) && !pending.contains(mood))
+
+            await off.store.declineAnnouncedReadTypes()
+            HKReadinessStore.clearPersisted(for: Self.user, in: off.defaults)
+            let key = HKReadinessStore.announcedReadRequestedKeyPrefix(for: ecg) + HKReadinessStore.partitionToken(for: Self.user)
+            #expect(!off.defaults.bool(forKey: key))
         }
 
         @Test("\"Not now\" on the card: nothing is asked and the card stays away")
@@ -331,6 +410,23 @@
             #expect(writer.importStarts == 3)
         }
 
+        @Test("the workout distances are offered as one name, need no server, and are asked once (#377)")
+        func workoutDistances() async throws {
+            let distances = HealthKitWorkoutDistanceTypes.identifiers
+            #expect(Set(WorkoutHealthKitMapping.distanceIdentifiers.map(\.rawValue)).isSuperset(of: distances))
+            #expect(Self.identifiers(HealthKitService.defaultReadTypes).isSuperset(of: distances))
+            #expect(HealthAccessTypeNaming.groupedDisplayNames(for: distances).count == 1)
+
+            let h = try Self.harness(connected: true, status: .shouldRequest, flags: Flags())
+            #expect(await Set(h.store.pendingAnnouncedReadTypes()).isSuperset(of: distances))
+            #expect(await h.store.requestAnnouncedReadAuthorization())
+            #expect(await h.store.pendingAnnouncedReadTypes().isEmpty)
+        }
+    }
+
+    // MARK: - What the person reads
+
+    extension HealthKitFirstSheetTests {
         @Test("the card sentence names a family of types once")
         func groupedNames() {
             let names = HealthAccessTypeNaming.groupedDisplayNames(

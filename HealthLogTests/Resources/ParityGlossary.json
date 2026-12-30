@@ -104,7 +104,8 @@
     "allow": [
       { "locale": "en", "key": "Meds", "text": "meds", "reason": "Tab bar short form of Medications; the full name does not fit five tabs." },
       { "locale": "de", "key": "environment.movement.places", "text": "Besuch", "reason": "'Besuchte Orte' are places visited on a walk, not doctor's visits (the web allows day.movement.places for the same reason)." },
-      { "locale": "es", "key": "ppm", "text": "ppm", "reason": "Parts per million for indoor CO2, not a pulse unit." }
+      { "locale": "es", "key": "ppm", "text": "ppm", "reason": "Parts per million for indoor CO2, not a pulse unit." },
+      { "locale": "de", "key": "emergencyProfile.medicalID.footer", "text": "Notfallpass", "reason": "Apple's own German name of Medical ID in the Health app, not HealthLog's emergency card." }
     ],
     "anchors": [
       { "concept": "measurements", "key": "Measurements", "form": "name", "match": "exact" },

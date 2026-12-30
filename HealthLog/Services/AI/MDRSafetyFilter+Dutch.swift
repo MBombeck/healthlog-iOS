@@ -101,7 +101,7 @@ extension MDRSafetyFilter {
             // Row 14 — Drug-level interpretation (GROUND RULE 10/15 universal)
             Pattern(
                 regex: try! NSRegularExpression(
-                    pattern: #"\b((medicijn|geneesmiddel|bloed|piek|dal|plasma)spiegel\w*|werkzame[\s-]?stofspiegel\w*|"#
+                    pattern: #"\b((medicijn|geneesmiddel|(?<!-)bloed|piek|dal|plasma)spiegel\w*|werkzame[\s-]?stofspiegel\w*|"#
                         + #"spiegel\s+van\s+(je|jouw|uw|het)\s+(medicijn|geneesmiddel|middel|medicatie)|"#
                         + #"(nu|momenteel)\s+op\s+(zijn|haar|het)\s+(piek|hoogtepunt))\b"#,
                     options: .caseInsensitive

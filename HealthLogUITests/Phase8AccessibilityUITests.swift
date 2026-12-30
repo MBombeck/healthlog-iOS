@@ -219,14 +219,10 @@ final class Phase8AccessibilityUITests: XCTestCase {
         // Dashboard it happened to get and never said which, so a finding
         // derived from one run could not be reproduced by the next.
         //
-        // The banner is a single combined element: `.accessibilityElement(children:
-        // .combine)` merges its two buttons into the identifier
-        // `healthkitConnectBanner.connectButton-healthkitConnectBanner.dismissButton`,
-        // so *neither* child identifier resolves and a wait on
-        // `healthkitConnectBanner.connectButton` can only ever time out. Matching
-        // the shared prefix is what actually addresses the surface.
+        // The banner is the start page's one notice (#250), a row of the
+        // ask card with its own identifier.
         let banner = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier CONTAINS %@", "healthkitConnectBanner"))
+            .matching(NSPredicate(format: "identifier == %@", "dashboard.asks.row.apple_health"))
             .firstMatch
         // Read once, before any wait. "Is the subject already decided when the
         // Dashboard greeting lands?" is the question that separates a race from

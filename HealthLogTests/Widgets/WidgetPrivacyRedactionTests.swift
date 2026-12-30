@@ -29,8 +29,12 @@
 
         /// File and the least number of redacted values it must keep.
         static let floors: [(String, Int)] = [
-            ("HealthLogWidgets/ComplianceWidget.swift", 3),
-            ("HealthLogWidgets/NextDoseWidget.swift", 2),
+            // The Lock Screen sizes redact inside the shared blocks.
+            ("HealthLog/WidgetShared/WidgetBlocks.swift", 5),
+            // Every number of "My rings" and "My overview" is this one view.
+            ("HealthLog/WidgetShared/WidgetRingBlocks.swift", 1),
+            ("HealthLogWidgets/ComplianceWidget.swift", 2),
+            ("HealthLogWidgets/NextDoseWidget.swift", 1),
             ("HealthLogWidgets/HealthScoreWidget.swift", 1),
             ("HealthLogWidgets/MoodWidget.swift", 2)
         ]
@@ -41,7 +45,7 @@
             #expect(try Self.redactions(in: path) >= floor, "\(path) lost a .privacySensitive() redaction")
         }
 
-        @Test("the compliance widget redacts the ring, the dose line and the lock-screen gauge value")
+        @Test("the compliance widget redacts the ring and the dose line")
         func complianceRedactsEveryValue() throws {
             let source = try String(
                 contentsOf: Self.repoRoot().appendingPathComponent("HealthLogWidgets/ComplianceWidget.swift"),
@@ -49,7 +53,7 @@
             )
             // Each value-bearing view is followed by its redaction before the
             // next view starts.
-            for anchor in ["WidgetRing(", "Text(dosesLabel)", "Text(ringValue)"] {
+            for anchor in ["WidgetRing(", "Text(dosesLabel)"] {
                 let start = try #require(source.range(of: anchor), "missing \(anchor)")
                 let tail = source[start.upperBound...]
                 let redaction = try #require(tail.range(of: ".privacySensitive()"), "\(anchor) is not redacted")

@@ -263,6 +263,9 @@ struct LabsOCRCommitRequest: Encodable, Sendable, Hashable {
         let referenceText: String?
         let takenAt: String
         let biomarkerId: String?
+        /// `false` keeps the printed name from becoming another spelling of
+        /// the chosen marker; left out, the server remembers it (v1.43).
+        var rememberAlias: Bool?
 
         func encode(to encoder: Encoder) throws {
             var c = encoder.container(keyedBy: CodingKeys.self)
@@ -275,10 +278,12 @@ struct LabsOCRCommitRequest: Encodable, Sendable, Hashable {
             try c.encodeIfPresent(referenceText, forKey: .referenceText)
             try c.encode(takenAt, forKey: .takenAt)
             try c.encodeIfPresent(biomarkerId, forKey: .biomarkerId)
+            try c.encodeIfPresent(rememberAlias, forKey: .rememberAlias)
         }
 
         private enum CodingKeys: String, CodingKey {
             case analyte, value, valueText, unit, referenceLow, referenceHigh, referenceText, takenAt, biomarkerId
+            case rememberAlias
         }
     }
 

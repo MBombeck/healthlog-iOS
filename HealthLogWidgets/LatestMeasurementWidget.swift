@@ -1,23 +1,18 @@
 import SwiftUI
 import WidgetKit
 
-/// **v0.15 companion-#3 — latest-measurement glance widget.**
+/// **"My value"**: one reading of the person's choice on the Home and Lock
+/// Screen, the counterpart of the Watch's widget of the same name (#369).
 ///
-/// `systemSmall` + Lock-Screen `accessoryRectangular` + `accessoryInline`.
-/// Shows the most recent reading the app holds — the metric title, its
-/// pre-formatted value + unit, and a relative timestamp. The app formats the
-/// value through the canonical `MetricKindDescriptor` formatter + the user's
-/// unit preferences (see `WidgetSnapshot.LatestMeasurement.make`), so the
-/// widget shows the SAME string the dashboard tile renders. Reads the App Group
-/// snapshot — no network in the widget process, no recompute (server-first).
-/// Non-interactive: tapping opens the app to Insights.
+/// Shows the metric title, its value and unit as the app formats them (see
+/// `WidgetSnapshot.LatestMeasurement.make`, the string of the dashboard tile),
+/// when it was taken, and its trend where there is room. It reads the App Group
+/// snapshot only: no network in the widget process, nothing worked out here.
 ///
-/// **Configurable metric.** The person picks which metric the tile shows; the
-/// choice "Zuletzt erfasst" is the default and is the newest reading across all
-/// kinds, exactly what the tile showed before it became configurable. A widget
-/// placed earlier carries no choice, resolves to that default, and so renders
-/// as it did: the families it had are laid out as they were, with no trend.
-/// A picked metric adds a small daily trend to every family that has room.
+/// Three settings, none required: the metric ("last recorded" without one),
+/// the look, and where a tap leads. The kind and the families are the ones the
+/// widget had as "Latest measurement", so a placed one keeps its place, its
+/// reading and its look.
 struct LatestMeasurementWidget: Widget {
     var body: some WidgetConfiguration {
         AppIntentConfiguration(
@@ -25,7 +20,7 @@ struct LatestMeasurementWidget: Widget {
             intent: MeasurementWidgetIntent.self,
             provider: LatestMeasurementProvider()
         ) { entry in
-            LatestMeasurementWidgetView(entry: entry)
+            MyValueWidgetBody(entry: entry)
                 .containerBackground(LAColor.surface, for: .widget)
         }
         .configurationDisplayName(Text("widget.latest_measurement.title"))
@@ -68,22 +63,79 @@ struct LatestMeasurementProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: MeasurementWidgetIntent, in _: Context) async -> Timeline<LatestMeasurementEntry> {
         let now = Date.now
+        // An entry at midnight, so a clock time turns into "yesterday" with it.
+        let midnight = Calendar.person.nextDate(
+            after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime
+        )
         // Reload hourly so the relative-time line stays roughly current even if
         // the app never opens (the next-dose backstop cadence, reused).
         return Timeline(
-            entries: [entry(for: configuration, now: now)],
+            entries: [now, midnight].compactMap(\.self).map { entry(for: configuration, now: $0) },
             policy: .after(now.addingTimeInterval(60 * 60))
         )
     }
 
     private func entry(for configuration: MeasurementWidgetIntent, now: Date) -> LatestMeasurementEntry {
-        let snapshot = store.read() ?? .placeholder
-        return LatestMeasurementEntry(
-            date: now,
-            resolved: WidgetMetricSelection.resolve(snapshot: snapshot, choice: configuration.choice),
-            pickedTitle: configuration.choice == nil ? nil : configuration.metric?.title
+        let snapshot = store.readForDisplay() ?? .placeholder
+        let choice = configuration.choice
+        // Resolved again here: the stored setting is as old as its last edit.
+        let picked = choice.map { MeasurementMetricEntity(id: $0, snapshot: snapshot) }
+        var resolved = WidgetMetricSelection.resolve(snapshot: snapshot, choice: choice, pickedTitle: picked?.title, now: now)
+        let isModuleOff = choice.map { ModuleStateMirror().isValueOff($0) } ?? false
+        if isModuleOff {
+            resolved = .init(reading: nil, trend: [], followsLatest: false)
+        } else if choice == WidgetValueChoice.mood {
+            resolved = mood(resolved, now: now)
+        }
+        var entry = LatestMeasurementEntry(
+            date: now, resolved: resolved, pickedTitle: picked?.title, timeFormatRaw: snapshot.timeFormatRaw
+        )
+        entry.choice = choice
+        entry.pickedSymbol = picked?.symbol
+        entry.look = configuration.look
+        entry.tap = configuration.tap
+        entry.isModuleOff = isModuleOff
+        entry.emptyText = isModuleOff ? String(localized: "widget.value.off") : String(localized: "widget.value.none")
+        if let choice, WidgetValueChoice.isNamePrivate(choice) {
+            entry.generalTitle = String(localized: "widget.value.own_name")
+        }
+        return entry
+    }
+
+    /// The mood in the mood widget's own words, a tap on one of its faces
+    /// included. An entry of an earlier day stays and says its day.
+    private func mood(_ resolved: WidgetMetricSelection.Resolved, now: Date) -> WidgetMetricSelection.Resolved {
+        guard let mood = MoodProvider(store: store).entry(now: now).recentMood else {
+            return .init(reading: nil, trend: [], followsLatest: false)
+        }
+        return .init(
+            reading: WidgetSnapshot.LatestMeasurement(
+                kindRaw: WidgetValueChoice.mood, title: String(localized: "widget.mood.header"),
+                formattedValue: MoodGlyph.name(for: mood.score), unit: "", symbol: MoodGlyph.symbol(for: mood.score),
+                recordedAt: mood.loggedAt
+            ),
+            trend: resolved.trend,
+            followsLatest: false
         )
     }
 }
 
-// MARK: - Views
+// MARK: - View
+
+/// The reading, or the calm switched-off state of its module.
+private struct MyValueWidgetBody: View {
+    @Environment(\.widgetFamily) private var family
+    let entry: LatestMeasurementEntry
+
+    var body: some View {
+        if entry.isModuleOff, family != .accessoryInline {
+            WidgetModuleOffState(
+                module: entry.choice.flatMap(WidgetValueChoice.module(of:)).flatMap(ModuleKey.from(wireKey:)) ?? .mood,
+                title: Text(entry.pickedTitle ?? ""), symbol: entry.pickedSymbol ?? WidgetValueChoice.emptySymbol,
+                surface: .latestMeasurement
+            )
+        } else {
+            LatestMeasurementWidgetView(entry: entry)
+        }
+    }
+}

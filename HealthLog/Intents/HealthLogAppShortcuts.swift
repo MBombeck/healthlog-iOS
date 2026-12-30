@@ -119,6 +119,18 @@ struct HealthLogAppShortcuts: AppShortcutsProvider {
             shortTitle: "Check today’s adherence",
             systemImageName: "checklist"
         )
+        // The value READ intent: "What was my last blood pressure". Phrases in
+        // `AppShortcuts.xcstrings` like every other one here.
+        AppShortcut(
+            intent: GetLatestValueIntent(),
+            phrases: [
+                "What was my last \(\.$kind) in \(.applicationName)",
+                "Show my latest \(\.$kind) in \(.applicationName)",
+                "Get my latest value from \(.applicationName)"
+            ],
+            shortTitle: "intents.latestValue.title",
+            systemImageName: "text.magnifyingglass"
+        )
         // The per-medication READ intent ("Did I take
         // Lisinopril?"). The compliance query above answers the AGGREGATE
         // ("X of Y doses today"); this one answers about ONE medication by

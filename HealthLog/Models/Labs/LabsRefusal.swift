@@ -87,6 +87,16 @@ public enum LabsRefusal {
         }
     }
 
+    /// The sentence for a row a scan's commit left out (`skipped[].reason`).
+    /// A repeat needs none: the row carries its badge.
+    static func skippedSentence(reason: String) -> String? {
+        switch reason {
+        case "unit_mismatch": unitMismatchSentence(reason: "")
+        case "unknown_biomarker": String(localized: "labs.refusal.merged")
+        default: nil
+        }
+    }
+
     /// `true` for `labs.unit.unset`: the fix is the marker's unit.
     public static func isMarkerUnitUnset(_ error: Error) -> Bool {
         if case let HLError.server(_, code?, _) = error { return code == unitUnset }

@@ -219,10 +219,11 @@ struct WidgetMetricSelectionTests {
         )
         let resolved = WidgetMetricSelection.resolve(snapshot: snapshot, choice: nil)
         #expect(resolved.reading == latest)
-        for family in [WidgetMetricSelection.TrendFamily.small, .large, .accessoryRectangular] {
+        for family in [WidgetMetricSelection.TrendFamily.small, .accessoryRectangular] {
             #expect(!WidgetMetricSelection.drawsTrend(in: family, resolved: resolved), "\(family)")
         }
-        // The families added with the choice may draw it.
+        // The sizes with room draw it, large since #378.
+        #expect(WidgetMetricSelection.drawsTrend(in: .large, resolved: resolved))
         #expect(WidgetMetricSelection.drawsTrend(in: .medium, resolved: resolved))
         #expect(WidgetMetricSelection.drawsTrend(in: .extraLarge, resolved: resolved))
     }
@@ -259,6 +260,17 @@ struct WidgetMetricSelectionTests {
             nextDose: nil, compliance: .init(scheduled: 0, taken: 0), metricGlances: merged, generatedAt: Self.now
         )
         #expect(WidgetMetricSelection.resolve(snapshot: snapshot, choice: MetricKind.weight.rawValue).reading?.formattedValue == "72")
+    }
+
+    @Test("A kept glance takes the app's present name, not the one it was stored with")
+    func keptGlanceIsNamedAnew() {
+        let german = WidgetSnapshot.MetricGlance(
+            kindRaw: MetricKind.weight.rawValue, title: "Name of another language", symbol: "scalemass",
+            formattedValue: "72", unit: "kg", recordedAt: Self.now, trend: []
+        )
+        let merged = WidgetSnapshot.MetricGlance.merged(stored: [german], fresh: [], pageMayBeTruncated: true)
+        #expect(merged.map(\.title) == [String(localized: MetricKind.weight.descriptor.title)])
+        #expect(merged.first?.formattedValue == "72")
     }
 
     @Test("A complete page is the whole truth, so a kind it lacks goes away")

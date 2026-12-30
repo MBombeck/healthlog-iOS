@@ -38,7 +38,7 @@ struct WriteAheadRestartTests {
         let row = try #require(await after.snapshot.first, "the dose is on disk while its request is still out")
         #expect(row.kind == .takeMedication)
         #expect(row.idempotencyKey == left.key)
-        #expect(row.lastError == nil, "the server folds a dose by itself, so the row is held to no window")
+        #expect(OutboxReplayService.unconfirmedSince(row.lastError) != nil, "an undo has to know that the server may have it")
 
         let wire = WAWireLog()
         MockURLProtocol.install { req in
@@ -275,7 +275,7 @@ struct WriteAheadRestartTests {
         #expect(discards.all == [.init(kind: "createAllergy", reason: .responseUnreadable)])
     }
 
-    @Test("a dose whose request was cut off carries no note and still goes out, under its key, weeks later")
+    @Test("a dose whose request was cut off still goes out, under its key, weeks later")
     func cutOffDoseGoesOutAtAnyAge() async throws {
         let outbox = try OutboxQueue(inMemory: true, currentOwnerProvider: { WAFixture.owner })
         let cutOff = WAFailingAPI(error: .network(.writeCancelled))
@@ -285,7 +285,7 @@ struct WriteAheadRestartTests {
         }
         let key = try #require(cutOff.log.all.first?.key)
         let row = try #require(await outbox.snapshot.first)
-        #expect(row.lastError == nil, "the server folds a dose by itself")
+        #expect(OutboxReplayService.unconfirmedSince(row.lastError) != nil, "for its undo; the server folds a dose by itself")
 
         let wire = WAWireLog()
         MockURLProtocol.install { req in

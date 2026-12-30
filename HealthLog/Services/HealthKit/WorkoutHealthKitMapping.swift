@@ -194,7 +194,7 @@ import Foundation
                 ),
                 externalId: workout.uuid.uuidString,
                 series: series
-            )
+            ).withZones(of: workout)
         }
 
         /// The server's band for `elevationM` (`createWorkoutSchema`: −500…10 000 m).
@@ -328,19 +328,47 @@ import Foundation
             return Array(rows.prefix(WorkoutIngestDTO.maxSamplesPerWorkout))
         }
 
-        /// The distance quantity type depends on the activity (walking/running,
-        /// cycling, swimming, wheelchair, downhill snow sports). Probe the
-        /// common channels in priority order and return the first summed
-        /// distance the workout carries, in metres.
+        /// Every distance type a workout can carry, in the order they are tried.
+        static let distanceIdentifiers: [HKQuantityTypeIdentifier] = [
+            .distanceWalkingRunning,
+            .distanceCycling,
+            .distanceSwimming,
+            .distanceWheelchair,
+            .distanceDownhillSnowSports,
+            .distanceRowing,
+            .distancePaddleSports,
+            .distanceCrossCountrySkiing,
+            .distanceSkatingSports
+        ]
+
+        /// The distance type that belongs to an activity.
+        private static let distanceByActivity: [HKWorkoutActivityType: HKQuantityTypeIdentifier] = [
+            .cycling: .distanceCycling,
+            .handCycling: .distanceCycling,
+            .swimming: .distanceSwimming,
+            .wheelchairWalkPace: .distanceWheelchair,
+            .wheelchairRunPace: .distanceWheelchair,
+            .downhillSkiing: .distanceDownhillSnowSports,
+            .snowboarding: .distanceDownhillSnowSports,
+            .rowing: .distanceRowing,
+            .paddleSports: .distancePaddleSports,
+            .crossCountrySkiing: .distanceCrossCountrySkiing,
+            .skatingSports: .distanceSkatingSports
+        ]
+
+        /// The types to try for one activity: its own first, so a rowing
+        /// workout does not take the few metres walked to the boat, then the
+        /// others as before: apps older than the iOS 18 types wrote every
+        /// distance as walking. While the person has not answered for the own
+        /// type it reads as empty, and the walked metres are taken.
+        static func distanceIdentifiers(for activity: HKWorkoutActivityType) -> [HKQuantityTypeIdentifier] {
+            guard let own = distanceByActivity[activity] else { return distanceIdentifiers }
+            return [own] + distanceIdentifiers.filter { $0 != own }
+        }
+
+        /// The first summed distance the workout carries, in metres.
         private static func distanceMeters(from workout: HKWorkout, meterUnit: HKUnit) -> Double? {
-            let distanceIdentifiers: [HKQuantityTypeIdentifier] = [
-                .distanceWalkingRunning,
-                .distanceCycling,
-                .distanceSwimming,
-                .distanceWheelchair,
-                .distanceDownhillSnowSports
-            ]
-            for identifier in distanceIdentifiers {
+            for identifier in distanceIdentifiers(for: workout.workoutActivityType) {
                 if let sum = workout
                     .statistics(for: HKQuantityType(identifier))?
                     .sumQuantity()?

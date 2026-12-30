@@ -14,45 +14,48 @@ struct N2DiarySymptomEditorGuardTests {
         note: ""
     )
 
+    /// What a tap on back does with the page's draft: the rule of every form
+    /// (``HLSheetBar/closeStep(isDirty:isBusy:)``), carried by `hlConfirmBar`.
+    private func step(_ current: SymptomEventSheet.Draft, isWorking: Bool = false) -> HLSheetBar.CloseStep {
+        HLSheetBar.closeStep(isDirty: start != current, isBusy: isWorking)
+    }
+
     @Test func untouchedPageLeavesOnBack() {
-        #expect(SymptomEventSheet.backStep(initial: start, current: start, isWorking: false) == .leaves)
-        #expect(!SymptomEventSheet.holdsBack(initial: start, current: start, isWorking: false))
+        #expect(step(start) == .leaves)
     }
 
     @Test func chosenIntensityAsksOnBack() {
         var edited = start
         edited.intensity = 6
-        #expect(SymptomEventSheet.backStep(initial: start, current: edited, isWorking: false) == .asksFirst)
-        #expect(SymptomEventSheet.holdsBack(initial: start, current: edited, isWorking: false))
+        #expect(step(edited) == .asksFirst)
     }
 
     @Test func typedNoteAsksOnBack() {
         var edited = start
         edited.note = "Kopfschmerz am Abend"
-        #expect(SymptomEventSheet.backStep(initial: start, current: edited, isWorking: false) == .asksFirst)
+        #expect(step(edited) == .asksFirst)
     }
 
     @Test func movedTimeOrEpisodeAsksOnBack() {
         var moved = start
         moved.occurredAt = start.occurredAt.addingTimeInterval(-3600)
-        #expect(SymptomEventSheet.backStep(initial: start, current: moved, isWorking: false) == .asksFirst)
+        #expect(step(moved) == .asksFirst)
         var unlinked = start
         unlinked.episodeId = nil
-        #expect(SymptomEventSheet.backStep(initial: start, current: unlinked, isWorking: false) == .asksFirst)
+        #expect(step(unlinked) == .asksFirst)
     }
 
     @Test func savingPageStays() {
         var edited = start
         edited.intensity = 3
-        #expect(SymptomEventSheet.backStep(initial: start, current: edited, isWorking: true) == .locked)
-        #expect(SymptomEventSheet.backStep(initial: start, current: start, isWorking: true) == .locked)
-        #expect(SymptomEventSheet.holdsBack(initial: start, current: start, isWorking: true))
+        #expect(step(edited, isWorking: true) == .locked)
+        #expect(step(start, isWorking: true) == .locked)
     }
 
     @Test func revertedInputLeavesAgain() {
         var edited = start
         edited.intensity = 4
         edited.intensity = nil
-        #expect(SymptomEventSheet.backStep(initial: start, current: edited, isWorking: false) == .leaves)
+        #expect(step(edited) == .leaves)
     }
 }

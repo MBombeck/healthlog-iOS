@@ -41,9 +41,6 @@ public struct RecoveryPageLayout: Equatable, Sendable {
     /// current.
     static let trendSlots: [[MetricKind]] = [[.recoveryScore], [.dayStrain, .cardioLoad]]
 
-    /// The days a trend line and the current-reading rule look back.
-    public static let windowDays = 30
-
     public init(family: RecoveryInsightsDTO?) {
         let readings = (family?.items ?? []).compactMap { item -> Reading? in
             guard let kind = RecoveryInsightsRepository.familyOrder.first(where: {
@@ -67,26 +64,5 @@ public struct RecoveryPageLayout: Equatable, Sendable {
         } else {
             empty = .noWearable
         }
-    }
-
-    /// The kinds whose readings the trend cards need, in card order.
-    public var trendKinds: [MetricKind] {
-        trends.map(\.kind)
-    }
-
-    /// The last 30 days of `kind`'s readings as a dated line, oldest first.
-    /// The values are the server's readings unchanged; only the window and the
-    /// order are applied here.
-    public static func trendPoints(
-        from readings: [Measurement],
-        kind: MetricKind,
-        now: Date = .now,
-        calendar: Calendar = .current
-    ) -> [SeriesPoint] {
-        let cutoff = calendar.date(byAdding: .day, value: -windowDays, to: now) ?? .distantPast
-        return readings
-            .filter { $0.kind == kind && $0.recordedAt >= cutoff && $0.primaryValue.isFinite }
-            .sorted { $0.recordedAt < $1.recordedAt }
-            .map { SeriesPoint(id: $0.id, at: $0.recordedAt, value: $0.primaryValue, secondary: nil) }
     }
 }

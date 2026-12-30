@@ -30,12 +30,22 @@ public actor MDRSafetyFilter {
             self.label = label
             self.exemptions = exemptions
         }
+
+        /// What the shape does, read from its family: the label without the
+        /// language ("bare_prescriptive_nl"). A family that is neither advice
+        /// nor a possibility is a claim, the strict reading.
+        var force: Force {
+            let advice = ["prescriptive", "bare_recommend", "bare_prescriptive", "implicit_advice", "must_take_now"]
+            if label.hasPrefix("reflective") { return .possibility }
+            if label.hasPrefix("future_risk") { return .risk }
+            return advice.contains(where: label.hasPrefix) ? .advice : .claim
+        }
     }
 
-    /// 91-pattern matrix per R4 §5.1: the 25 German/English rows below, the
+    /// 137-pattern matrix per R4 §5.1: the 25 German/English rows below, the
     /// 19 Dutch twins in `MDRSafetyFilter+Dutch.swift`, the 24 Korean rows in
-    /// `MDRSafetyFilter+Korean.swift` and the 23 Spanish rows in
-    /// `MDRSafetyFilter+Spanish.swift`.
+    /// `MDRSafetyFilter+Korean.swift` and 23 rows each for Spanish, Russian and
+    /// Chinese in their own files.
     ///
     /// **Arithmetic, corrected in fix round 2.** The header used to say
     /// "20-pattern matrix (15 base rows from I-1 + 5 Mini-Coach extensions)".
@@ -50,9 +60,10 @@ public actor MDRSafetyFilter {
     /// twin, `prescriptive_nl`) → **44**. Korean (ko) added 19 twins and 5
     /// red-team rows → **68**. Spanish (es) added 19 twins and 4 rows for the
     /// shapes the Korean red-team found (dose by number, multiple or extra
-    /// pill, bare condition assertion, present-tense forecast) → **91**. Every
-    /// row runs on every text, so a new language can only make the filter
-    /// stricter.
+    /// pill, bare condition assertion, present-tense forecast) → **91**.
+    /// Russian (ru) and Chinese (zh-Hans) added 23 each → **137**. Every row
+    /// runs on every text it can read, so a new language can only make the
+    /// filter stricter.
     /// `MDRSafetyFilterExemptionsTests.matrixSizeUnchanged` pins the total.
     /// Each entry is annotated with the pattern row in the safety matrix so
     /// reviewers can cross-reference.
@@ -64,7 +75,7 @@ public actor MDRSafetyFilter {
     /// gaps the conversational surface re-opens that the briefing
     /// (one-shot, no user echo) didn't have.
     private static let patterns: [Pattern] =
-        basePatterns + dutchPatterns + koreanPatterns + spanishPatterns + russianPatterns
+        basePatterns + dutchPatterns + koreanPatterns + spanishPatterns + russianPatterns + chinesePatterns
 
     private static let basePatterns: [Pattern] = // swiftlint:disable force_try
         [
@@ -365,6 +376,10 @@ public actor MDRSafetyFilter {
         ]
     // swiftlint:enable force_try
 
+    /// Sentences already read and let through, in memory only. See
+    /// ``firstFinding(in:languages:planStep:clean:)``.
+    private var cleanSentences: Set<String> = []
+
     public init() {}
 
     /// Number of patterns in the matrix. Used by tests to verify the matrix
@@ -379,15 +394,22 @@ public actor MDRSafetyFilter {
         Set(patterns.map(\.matrixRow))
     }
 
-    /// Returns true if any forbidden pattern matches in the given text.
+    /// Returns true if the text says something the matrix forbids.
     /// Safe to call from anywhere (no PII surfaced — caller log is
     /// responsible).
-    public func containsForbiddenPattern(in text: String) -> Bool {
-        guard let pattern = firstCountingPattern(in: text, among: Self.patterns) else { return false }
+    ///
+    /// - Parameter planStep: the text is a step of a plan the person takes on
+    ///   ("then I go for a walk"). Naming a habit is the point there, so the
+    ///   habit rows stay out; dose, diagnosis and forecast count as ever.
+    public func containsForbiddenPattern(in text: String, planStep: Bool = false) -> Bool {
+        if cleanSentences.count > 500 { cleanSentences.removeAll() }
+        guard let finding = Self.firstFinding(
+            in: Reading(text), languages: AppLanguage.allCases, planStep: planStep, clean: &cleanSentences
+        ) else { return false }
         // Static regulatory-matrix metadata (row id + label) — never model/user text.
         // swiftlint:disable:next hllog_public_privacy_interpolation
         HLLog.api.error(
-            "MDRSafetyFilter blocked output (matrix row \(pattern.matrixRow, privacy: .public), label \(pattern.label, privacy: .public))"
+            "MDRSafetyFilter blocked output (matrix row \(finding.matrixRow, privacy: .public), label \(finding.label, privacy: .public))"
         )
         return true
     }
@@ -397,14 +419,14 @@ public actor MDRSafetyFilter {
     /// switch is exhaustive on purpose: a new ``AppLanguage`` case does not
     /// compile until it names its rows, and ``OnDeviceLanguageGate`` keeps
     /// every on-device feature off for a language whose list is empty.
-    /// ``containsForbiddenPattern(in:)`` still runs ALL rows on every text.
+    /// ``containsForbiddenPattern(in:)`` still runs ALL rows on every text; the
+    /// Chinese ones have nothing to read in a text without an ideograph.
     ///
-    /// `zh-Hans` is the first language that ships before its rows exist: it is
-    /// `pending` (scripts/l10n/languages.json) and answers nothing, so
-    /// ``OnDeviceLanguageGate/safetyCovers(_:)`` is false and every on-device
-    /// feature reports "not available" under a Chinese interface instead of
-    /// running on German or English rows. The Chinese rows are their own
-    /// change, reviewed on their own.
+    /// `zh-Hans` brings its rows before its Chinese prompt copy. The output
+    /// filter protects the external providers, so it uses them already; the
+    /// on-device path stays off until the prompts are written, which
+    /// ``OnDeviceLanguageGate/allows(_:modelSupports:)`` enforces through
+    /// ``AppLanguage/onDevicePromptCopyReady``.
     static func rows(for language: AppLanguage) -> [Pattern] {
         switch language {
         case .de, .en: basePatterns
@@ -412,7 +434,21 @@ public actor MDRSafetyFilter {
         case .ko: koreanPatterns
         case .es: spanishPatterns
         case .ru: russianPatterns
-        case .zhHans: []
+        case .zhHans: chinesePatterns
+        }
+    }
+
+    /// The words the shared rows (``clauseRows(for:)``) read in one language.
+    /// Exhaustive like ``rows(for:)``.
+    static func vocabulary(for language: AppLanguage) -> SafetyVocabulary {
+        switch language {
+        case .de: .german
+        case .en: .english
+        case .nl: .dutch
+        case .ko: .korean
+        case .es: .spanish
+        case .ru: .russian
+        case .zhHans: .chinese
         }
     }
 
@@ -420,85 +456,8 @@ public actor MDRSafetyFilter {
     /// language is guarded by its own rows, not by luck in another
     /// language's regex.
     func containsForbiddenPattern(in text: String, rowsOf language: AppLanguage) -> Bool {
-        firstCountingPattern(in: text, among: Self.rows(for: language)) != nil
-    }
-
-    private func firstCountingPattern(in text: String, among rows: [Pattern]) -> Pattern? {
-        guard !text.isEmpty else { return nil }
-        let range = NSRange(text.startIndex..., in: text)
-        // WO-171: an emergency or crisis referral anywhere in the text adds
-        // its sentence-scoped exemption to every row (see
-        // `emergencyReferral`). Checked once per text, not once per row.
-        let referral: Exemption? = Self.emergencyReferral.firstMatch(in: text, range: range) == nil
-            ? nil
-            : Self.emergencyReferralExemption
-        return rows.first { hasCountingMatch(of: $0, in: text, range: range, referral: referral) }
-    }
-
-    /// Does this pattern have a match that its exemption does not excuse?
-    ///
-    /// A pattern with no exemption keeps the exact behaviour
-    /// it had before — one `firstMatch` and done. Only the two exempted rows
-    /// pay for enumerating their matches, and they have to: a single text can
-    /// hold both an exempt occurrence and a real one ("Die Leitlinien empfehlen
-    /// unter 135/85 mmHg, und ich empfehle dir eine höhere Dosis"), so the
-    /// question is not "does the text match" but "is there a match left once
-    /// the excused ones are removed".
-    private func hasCountingMatch(of pattern: Pattern, in text: String, range: NSRange, referral: Exemption?) -> Bool {
-        let exemptions = pattern.exemptions + (referral.map { [$0] } ?? [])
-        guard !exemptions.isEmpty else {
-            return pattern.regex.firstMatch(in: text, range: range) != nil
-        }
-        let matches = pattern.regex.matches(in: text, range: range)
-        return matches.contains { match in
-            !exemptions.contains { isExcused(match: match, by: $0, in: text, range: range) }
-        }
-    }
-
-    private func isExcused(
-        match: NSTextCheckingResult,
-        by exemption: Exemption,
-        in text: String,
-        range: NSRange
-    ) -> Bool {
-        let sentence = Self.sentenceRange(around: match.range, in: text)
-        if let blockedBy = exemption.blockedBy,
-           blockedBy.firstMatch(in: text, range: sentence) != nil
-        {
-            return false
-        }
-        switch exemption.scope {
-        case .overlappingMatch:
-            // The flagged token must sit INSIDE the exempting phrase — the
-            // cited body is the subject of this very verb.
-            return exemption.phrase.matches(in: text, range: range).contains { candidate in
-                NSIntersectionRange(candidate.range, match.range).length > 0
-            }
-        case .sentence:
-            return exemption.phrase.firstMatch(in: text, range: sentence) != nil
-        }
-    }
-
-    /// The sentence the match sits in, bounded by `.`, `!`, `?` or a line
-    /// break. Deliberately crude — it only has to keep an exemption from
-    /// reaching over a full stop into the next claim, which is exactly the
-    /// case `handOffDoesNotExemptANeighbouringSentence` pins.
-    private static func sentenceRange(around match: NSRange, in text: String) -> NSRange {
-        let ns = text as NSString
-        let terminators = CharacterSet(charactersIn: ".!?\n\r")
-        var start = match.location
-        while start > 0 {
-            let scalar = ns.substring(with: NSRange(location: start - 1, length: 1))
-            if scalar.unicodeScalars.allSatisfy(terminators.contains) { break }
-            start -= 1
-        }
-        var end = match.location + match.length
-        while end < ns.length {
-            let scalar = ns.substring(with: NSRange(location: end, length: 1))
-            if scalar.unicodeScalars.allSatisfy(terminators.contains) { break }
-            end += 1
-        }
-        return NSRange(location: start, length: end - start)
+        var clean: Set<String> = []
+        return Self.firstFinding(in: Reading(text), languages: [language], planStep: false, clean: &clean) != nil
     }
 
     /// Scrub a briefing in place. If any text field contains a forbidden

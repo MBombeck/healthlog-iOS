@@ -59,8 +59,6 @@ struct HLTextField: View {
                         .autocorrectionDisabled(false)
                 }
             }
-            .font(.hlHeadline)
-            .foregroundStyle(HLText.primary)
             .hlFieldPlate()
         }
     }
@@ -70,7 +68,16 @@ public extension View {
     /// The field's plate: the recessed surface under a text or secure field
     /// that stands in a card, not in a form row. A bare field in a card was
     /// only its pale placeholder and did not read as a place to type.
+    /// The plate brings the typed text's role; a field that shows a large
+    /// figure sets its own font on the field.
     func hlFieldPlate() -> some View {
+        hlText(.fieldText).hlInsetPanel()
+    }
+
+    /// A recessed panel inside a card: a part that belongs together, set off
+    /// from the card around it. The same surface, room and corner as a
+    /// field's plate; never a second card.
+    func hlInsetPanel() -> some View {
         padding(HLSpace.md)
             .background(HLSurface.tertiary)
             .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))

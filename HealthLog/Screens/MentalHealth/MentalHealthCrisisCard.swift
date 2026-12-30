@@ -55,6 +55,8 @@ struct MentalHealthCrisisCard: View {
                 .padding(.vertical, HLSpace.sm)
         }
         .accessibilityElement(children: .contain)
+        // Keeps the App Store review prompt away for a week.
+        .onAppear { ReviewPromptCoordinator.live.noteHardMoment() }
     }
 
     /// "If you are in immediate danger, call {emergency} now." — emergency number

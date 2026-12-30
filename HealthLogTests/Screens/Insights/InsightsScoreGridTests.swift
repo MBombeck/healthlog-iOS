@@ -1,27 +1,16 @@
 import CoreGraphics
 @testable import HealthLog
+import SwiftUI
 import Testing
 
-/// The score tiles of the Insights overview: two on every phone as before,
-/// never three (the folded Duo stays at two, no tile over the fold of the
-/// open Duo), four where the readable width holds them, five in one row
-/// where five scores fit, one at an accessibility size.
+/// The derived values of the Insights overview (cardio fitness, vascular
+/// age, HRV balance) as metric tiles (#334): two on every phone as
+/// before, never three over the open Duo's fold, all three in one row where
+/// the readable page holds them, two from AX1 and one from AX3.
 @MainActor
 @Suite("Insights score grid")
 struct InsightsScoreGridTests {
     nonisolated static let widths: [CGFloat] = [320, 440, 466, 540, 669, 744, 834, 1032, 1133, 1376]
-
-    private static func grid(accessibility: Bool) -> HLTileGrid {
-        HLTileGrid(
-            minimumTileWidth: HLTileGrid.ringTileMinimumWidth,
-            maximumColumns: InsightsTileGrid.columnCount(
-                standard: InsightsScoreCardsBlock.maximumTileColumns,
-                isAccessibilitySize: accessibility
-            ),
-            evenColumns: true,
-            avoidsLoneTile: true
-        )
-    }
 
     /// The overview is a readable page: its content is the window less the
     /// margins, at most the readable width.
@@ -30,70 +19,72 @@ struct InsightsScoreGridTests {
     }
 
     @Test(
-        "columns per window width",
-        arguments: zip(widths, [2, 2, 2, 2, 4, 4, 4, 4, 4, 4])
+        "three values per window width: two on the phone and the open Duo, one row from the iPad mini",
+        arguments: zip(widths, [1, 2, 2, 2, 2, 3, 3, 3, 3, 3])
     )
-    func columns(window: CGFloat, expected: Int) {
-        let grid = Self.grid(accessibility: false)
-        let count = grid.columns(width: Self.content(window))
-        #expect(count == expected)
-        #expect(count.isMultiple(of: 2))
-        #expect(grid.tileWidth(width: Self.content(window)) <= HLLayout.tileMaxWidth)
+    func threeValues(window: CGFloat, expected: Int) {
+        let grid = InsightsScoreCardsBlock.grid(.large)
+        let width = Self.content(window)
+        #expect(grid.columns(width: width, itemCount: 3) == expected)
+        // Never a hole beside them: few tiles share the row.
+        if expected == 3 {
+            #expect(abs(grid.rowWidth(width: width, count: 3) - width) <= 0.5)
+        }
+    }
+
+    @Test("two values share the row wherever two columns stand", arguments: widths)
+    func twoValues(window: CGFloat) {
+        let grid = InsightsScoreCardsBlock.grid(.large)
+        let width = Self.content(window)
+        let count = grid.columns(width: width, itemCount: 2)
+        #expect(count == (width >= 2 * HLTileRole.metric.minimumWidth + HLLayout.tileGap ? 2 : 1))
     }
 
     @Test("on the phone (440) two tiles of 196 pt, split by the 16 pt tile gap")
     func phoneUnchanged() {
-        let grid = Self.grid(accessibility: false)
+        let grid = InsightsScoreCardsBlock.grid(.large)
         #expect(grid.columns(width: 408) == 2)
         #expect(grid.tileWidth(width: 408) == (408 - HLLayout.tileGap) / 2)
         #expect(grid.tileWidth(width: 408) == 196)
         #expect(grid.rowWidth(width: 408) == 408)
     }
 
-    @Test("one full-width column at an accessibility size", arguments: widths)
-    func accessibilityOneColumn(window: CGFloat) {
-        let grid = Self.grid(accessibility: true)
-        #expect(grid.columns(width: Self.content(window)) == 1)
-        #expect(grid.tileWidth(width: Self.content(window)) == Self.content(window))
+    @Test("two columns from AX1, one full-width column from AX3", arguments: widths)
+    func accessibility(window: CGFloat) {
+        let width = Self.content(window)
+        #expect(InsightsScoreCardsBlock.grid(.accessibility1).columns(width: width) <= 2)
+        let one = InsightsScoreCardsBlock.grid(.accessibility3)
+        #expect(one.columns(width: width) == 1)
+        #expect(one.tileWidth(width: width) == width)
     }
 
-    @Test(
-        "five scores: one row where the page holds five, else the even count as before",
-        arguments: zip(widths, [2, 2, 2, 2, 4, 5, 5, 5, 5, 5])
-    )
-    func fiveScores(window: CGFloat, expected: Int) {
-        let grid = Self.grid(accessibility: false)
-        let content = Self.content(window)
-        let count = grid.columns(width: content, itemCount: 5)
-        #expect(count == expected)
-        #expect(grid.tileWidth(width: content, count: count) >= HLTileGrid.ringTileMinimumWidth)
-    }
-
-    @Test("no lone tile where a count avoids it; even counts stay as they were")
-    func noLoneTile() {
-        let grid = Self.grid(accessibility: false)
-        // Four and six tiles on the 13-inch page keep four columns.
-        #expect(grid.columns(width: 720, itemCount: 4) == 4)
-        #expect(grid.columns(width: 720, itemCount: 6) == 4)
-        // The open Duo (637 pt) cannot hold five in a row; it keeps its even
-        // four rather than a tile over the fold.
-        #expect(grid.columns(width: 637, itemCount: 5) == 4)
-        #expect(HLTileGrid.leavesLoneTile(itemCount: 5, columns: 4))
-        #expect(!HLTileGrid.leavesLoneTile(itemCount: 5, columns: 5))
-        #expect(!HLTileGrid.leavesLoneTile(itemCount: 1, columns: 2))
-        // A grid that does not ask keeps the plain count.
-        let plain = HLTileGrid(minimumTileWidth: 132, maximumColumns: 5, evenColumns: true)
-        #expect(plain.columns(width: 720, itemCount: 5) == 4)
-    }
-
-    @Test(
-        "three scores keep the columns they had: even, never a row of three on a phone or the open Duo",
-        arguments: zip(widths, [2, 2, 2, 2, 4, 4, 4, 4, 4, 4])
-    )
-    func threeScores(window: CGFloat, expected: Int) {
-        let grid = Self.grid(accessibility: false)
-        let content = Self.content(window)
-        #expect(grid.columns(width: content, itemCount: 3) == expected)
-        #expect(grid.columns(width: content, itemCount: 3) == grid.columns(width: content))
+    @Test("the tiles show the server's delta and band, and nothing without them")
+    func models() throws {
+        func dto(_ metric: String, _ value: DerivedMetricDTO.Value?) -> DerivedMetricDTO {
+            DerivedMetricDTO(
+                metric: metric, status: value == nil ? "insufficient" : "ok", value: value,
+                coverage: .init(requiredInputs: 1, presentInputs: 1, historyDays: 30, missing: []),
+                confidence: value == nil ? nil : .init(score: 80, band: "high"),
+                provenance: .init(inputs: [], source: "DAY", windowDays: 30, computedAt: .now),
+                reason: value == nil ? "insufficient_components" : nil
+            )
+        }
+        let fitness = try #require(InsightsDerivedValueTileModel.make(dto("FITNESS_AGE", .init(fitnessAgeDeltaYears: -3.4))))
+        #expect(fitness.value == "3")
+        #expect(fitness.unit == String(localized: "yr younger"))
+        #expect(fitness.spokenLabel.hasPrefix(InsightsDerivedCopy.title(for: "FITNESS_AGE")))
+        let vascular = try #require(InsightsDerivedValueTileModel.make(dto("VASCULAR_AGE_DELTA", .init(score: 50, deltaYears: 2))))
+        #expect(vascular.value == "2")
+        #expect(vascular.unit == String(localized: "yr above"))
+        let level = try #require(InsightsDerivedValueTileModel.make(dto("VASCULAR_AGE_DELTA", .init(score: 50, deltaYears: 0.2))))
+        #expect(level.value == "0")
+        #expect(level.unit == String(localized: "yr in line"))
+        let hrv = try #require(InsightsDerivedValueTileModel.make(dto("HRV_BALANCE", .init(score: 50, band: "balanced"))))
+        #expect(hrv.value == String(localized: "hrvBalance.short.balanced"))
+        #expect(hrv.unit == nil)
+        // Nothing honest to show: no tile.
+        #expect(InsightsDerivedValueTileModel.make(dto("FITNESS_AGE", nil)) == nil)
+        #expect(InsightsDerivedValueTileModel.make(dto("HRV_BALANCE", .init(score: 50))) == nil)
+        #expect(InsightsDerivedValueTileModel.make(dto("READINESS", .init(score: 70))) == nil)
     }
 }

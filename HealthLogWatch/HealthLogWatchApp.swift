@@ -19,10 +19,14 @@ import SwiftUI
 @main
 struct HealthLogWatchApp: App {
     @State private var client: WatchConnectivityClient
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let client = WatchConnectivityClient()
         client.activate()
+        // #320: buttons on the watch face ask here.
+        WatchFaceRequests.take = { [client] in await client.takeFromFace($0) }
+        WatchFaceRequests.choose = { [client] in client.requestedChoice = $0 }
         _client = State(initialValue: client)
     }
 
@@ -30,6 +34,10 @@ struct HealthLogWatchApp: App {
         WindowGroup {
             WatchRootView()
                 .environment(client)
+        }
+        // #366: opening the app asks the phone for current data.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { client.requestFreshData() } else { client.stopRequestingData() }
         }
         .backgroundTask(.watchConnectivity) { [client] in
             await client.receivePendingContent()

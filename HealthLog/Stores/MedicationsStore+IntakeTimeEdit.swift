@@ -22,11 +22,13 @@ public extension MedicationsStore {
     /// ``MedicationsStore/updateIntake(medicationId:eventId:patch:)`` — this
     /// method adds only the bound check, so a nonsense instant costs no
     /// round-trip and reads the same copy the server would send back.
+    /// `slotAt` is the dose the entry counted for.
     @discardableResult
     func editIntakeTakenAt(
         medicationId: String,
         eventId: String,
         takenAt: Date,
+        slotAt: Date? = nil,
         now: Date = .now
     ) async -> WriteOutcome {
         guard takenAt <= now.addingTimeInterval(Self.takenAtFutureSkew),
@@ -43,7 +45,8 @@ public extension MedicationsStore {
         return await updateIntake(
             medicationId: medicationId,
             eventId: eventId,
-            patch: .init(takenAtField: .value(takenAt))
+            patch: .init(takenAtField: .value(takenAt)),
+            slotAt: slotAt
         )
     }
 

@@ -237,6 +237,9 @@ public final class CoachConversationStore {
         launchScope = scope
     }
 
+    /// What stands in the coach's field (``CoachComposer``).
+    public var composer = CoachComposer()
+
     /// **The in-flight turn task.** `send(_:)` /
     /// `respondToLastUserTurn(_:)` run their turn runner inside this held task so
     /// the view can cancel it on dismiss (``cancelInFlightTurn()``). Previously the
@@ -890,6 +893,7 @@ public final class CoachConversationStore {
         service.resetSession()
         serverConversationID = nil
         launchScope = nil
+        composer.clear()
         usingServerFallback = false
         usingBYO = false
         messageIndex.clear()

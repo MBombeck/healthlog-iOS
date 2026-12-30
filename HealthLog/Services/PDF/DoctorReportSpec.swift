@@ -235,6 +235,8 @@ public struct DoctorReportSpec: Sendable, Equatable {
         public struct Row: Sendable, Equatable, Identifiable {
             public let id: String
             public let name: String
+            /// As stored, for the FHIR file; the printed page words it in the
+            /// report's language (``DoctorReportStrings/dose(_:_:)``).
             public let dose: String
             public let treatmentClass: String?
             public let schedule: String
@@ -438,7 +440,7 @@ public struct DoctorReportSpec: Sendable, Equatable {
         /// calendar days in `calendar`'s zone; `nil` when none does, so the
         /// report carries no empty imaging section. The window is the one the
         /// report states (#1672: the table listed every exam ever recorded).
-        public func within(start: Date, end: Date, calendar: Calendar = .current) -> ImagingBlock? {
+        public func within(start: Date, end: Date, calendar: Calendar = .person) -> ImagingBlock? {
             let first = CalendarDate.key(forPicked: start, calendar: calendar)
             let last = CalendarDate.key(forPicked: end, calendar: calendar)
             let kept = exams.filter { exam in

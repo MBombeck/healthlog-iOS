@@ -21,20 +21,15 @@ extension MedicationsStore {
               let sessionLease = captureAuthenticatedSessionLease() else { return }
         undoCoordinator.enqueue(message: String(localized: "undo.medication.taken.elsewhere"), ttl: 8) { [weak self] in
             guard let self, sessionLease.isCurrent else { return }
-            // #191: only the take the person was offered, never a newer one.
-            // R1 (1): the key this device wrote with is the precondition, so
-            // the server refuses to remove a row someone else holds.
-            // The slot and the key go along: the take was noted in the shared
-            // ledger under both, and without them the next read folded the
-            // dose back as taken.
-            let writeKey = entry.idempotencyKey ?? intake.idempotencyKey
-            await deleteIntake(
-                medicationId: intake.medicationId,
-                eventId: intake.id,
-                expected: undoPrecondition(syncVersion: intake.syncVersion, idempotencyKey: writeKey),
-                slotAt: intake.doseState?.slotInstant ?? intake.scheduledAt,
-                writeKey: writeKey
+            // Only what this device wrote, by its own key; the row the list
+            // shows gives nothing but the place on screen.
+            guard let mark = entry.ownMark else { return }
+            let before = mark.before
+            let shown = MedicationIntake(
+                id: intake.id, medicationId: intake.medicationId, scheduledAt: before?.scheduledFor ?? intake.scheduledAt,
+                takenAt: before?.takenAt, status: before?.status ?? .pending, snoozedUntil: before?.snoozedUntil
             )
+            await undoOwnMark(mark, shown: shown, sessionLease: sessionLease)
         }
     }
 
@@ -48,15 +43,18 @@ extension MedicationsStore {
         for entry: ExternalTakeLog.Entry,
         in intakes: [MedicationIntake]
     ) -> MedicationIntake? {
-        let binding = entry.binding
-        guard !binding.isEmpty else { return nil }
+        guard let mark = entry.ownMark else { return nil }
         return intakes.first { intake in
             guard intake.medicationId == entry.medicationId,
                   intake.status == .taken,
                   !intake.isSynthesizedPlaceholder else { return false }
-            if let rowID = binding.rowID { return intake.id == rowID }
-            guard let key = binding.idempotencyKey, let rowKey = intake.idempotencyKey else { return false }
-            return rowKey == key
+            if let takenAt = mark.takenAt {
+                guard let shown = intake.takenAt, abs(shown.timeIntervalSince(takenAt)) < 1 else { return false }
+            }
+            if mark.keyIsOnRow, let rowKey = intake.idempotencyKey { return rowKey == mark.writeKey }
+            // The today list of most servers names no key: then the row it was
+            // written to, and the server checks the key.
+            return mark.rowId == intake.id
         }
     }
 }
@@ -80,6 +78,7 @@ extension MedicationsStore {
                 takenAt: restore.takenAt,
                 skipped: restore.skipped,
                 scheduledFor: event.scheduledFor,
+                doseTaken: event.doseTaken,
                 injectionSite: event.injectionSite.flatMap(InjectionSite.fromServerRawValue)
             )
             await afterRestore()

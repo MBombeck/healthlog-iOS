@@ -33,8 +33,7 @@ struct SettingsAboutScreen: View {
             linksCard
             supportCard
         }
-        .navigationTitle("About")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("About")
     }
 
     /// Apple Guideline 1.4.1 (medical-app safety):
@@ -128,6 +127,13 @@ struct SettingsAboutScreen: View {
                 SettingsLicensesScreen()
             }
             .accessibilityIdentifier("settings.about.licensesLink")
+            // #381 — the App Store's own page, not the system dialog: that
+            // one may stay away, and a tap has to do something.
+            linkRow(
+                title: "settings.about.rate",
+                url: Self.rateURL,
+                identifier: "settings.about.rateLink"
+            )
         }
     }
 
@@ -143,6 +149,9 @@ struct SettingsAboutScreen: View {
     private func statRow(label: LocalizedStringKey, value: String) -> some View {
         HLSettingsStatRow(label: Text(label), value: value)
     }
+
+    /// The App Store page with the rating form open.
+    static let rateURL = URL(string: "https://apps.apple.com/app/id6769501341?action=write-review")
 
     /// The in-product privacy policy of the **configured**
     /// instance. `/privacy` is a real server route, so this resolves to a live

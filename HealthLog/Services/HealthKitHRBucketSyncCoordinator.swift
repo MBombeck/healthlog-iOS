@@ -45,6 +45,23 @@ public extension HealthKitHRBucketSyncing {
 /// day logic is testable without a health store.
 public protocol HealthKitHRBucketReading: Sendable {
     func bucketRows(from: Date, to: Date) async throws -> [HealthKitHRBucketRow]
+
+    /// How far back an empty window means "no pulse there".
+    func readableWindow() async -> HealthReadWindow
+
+    /// Whether Apple Health shows any pulse HealthLog did not write itself, at
+    /// any time: the proof that reading is allowed.
+    func showsForeignPulse() async -> Bool
+}
+
+public extension HealthKitHRBucketReading {
+    func readableWindow() async -> HealthReadWindow {
+        .unlimited
+    }
+
+    func showsForeignPulse() async -> Bool {
+        false
+    }
 }
 
 /// The heart-rate sweep this process is running right now, for
@@ -110,6 +127,8 @@ enum HRBucketSweepActivityBoard {
     public actor HealthKitHRBucketSyncCoordinator {
         private let service: any HealthKitHRBucketReading
         private let uploader: MeasurementBatchUploader
+        /// Takes back a window whose pulse was deleted in Apple Health.
+        private let deletions: (any MeasurementDeletionReconciler)?
         private let keychain: KeychainStoring
         private let clock: @Sendable () -> Date
         /// `UserDefaults` is not `Sendable`, so it is injected behind a
@@ -118,6 +137,8 @@ enum HRBucketSweepActivityBoard {
         /// without the init crossing an isolation boundary with a non-Sendable
         /// value. The closure is invoked lazily inside the actor.
         private let defaultsProvider: @Sendable () -> UserDefaults
+        /// Which windows this very device sent.
+        private let sentHere: DayTotalLedger
 
         /// The sweep in flight, shared by every caller that arrives meanwhile.
         private var running: Run?
@@ -151,7 +172,7 @@ enum HRBucketSweepActivityBoard {
         /// How far back a sweep may reach for a day that never got buckets.
         /// One-time cost after an update from a build that lost days:
         /// at most ~144 rows per day, one request per day.
-        static let backfillDays = 90
+        static let backfillDays = HRBucketSyncLedger.sweepReach
 
         /// Days still open for corrections: today and yesterday (UTC). They are
         /// re-read on every sweep; older days settle after one complete read.
@@ -160,24 +181,28 @@ enum HRBucketSweepActivityBoard {
         public init(
             service: any HealthKitHRBucketReading,
             uploader: MeasurementBatchUploader,
+            deletions: (any MeasurementDeletionReconciler)? = nil,
             keychain: KeychainStoring,
             clock: @escaping @Sendable () -> Date = { Date() },
             defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard },
-            staleAfter: TimeInterval = HealthKitHRBucketSyncCoordinator.defaultStaleAfter
+            staleAfter: TimeInterval = HealthKitHRBucketSyncCoordinator.defaultStaleAfter,
+            sentHere: DayTotalLedger = .shared
         ) {
             self.service = service
             self.uploader = uploader
+            self.deletions = deletions
             self.keychain = keychain
             self.clock = clock
             self.defaultsProvider = defaultsProvider
             self.staleAfter = staleAfter
+            self.sentHere = sentHere
         }
 
         /// The UTC days one sweep reads, ascending.
         ///
         /// Bucket-regime days from `max(cutover day, today - backfillDays)`
         /// through today, minus raw-fallback days, minus settled days that are
-        /// neither open nor dirty.
+        /// neither open nor dirty nor waiting for a deletion to go out.
         nonisolated static func sweepDays(
             cutover: Date,
             now: Date,
@@ -190,7 +215,8 @@ enum HRBucketSweepActivityBoard {
             return (first ... today).filter { day in
                 guard !ledger.rawDays.contains(day), isBucketDay(day) else { return false }
                 let open = day > today - openDays
-                return open || ledger.dirtyDays.contains(day) || !ledger.settledDays.contains(day)
+                return open || ledger.dirtyDays.contains(day) || ledger.deletionDays.contains(day)
+                    || !ledger.settledDays.contains(day)
             }
         }
 
@@ -299,6 +325,13 @@ enum HRBucketSweepActivityBoard {
             }
             let now = startedAt
             let defaults = defaults
+            if let reset = HealthDataResetResync.owed(by: .heartRateBuckets, ownerID: userID, defaults: defaults) {
+                HRBucketSyncLedgerStore.update(userId: userID, defaults: defaults, now: now) {
+                    $0.startOver(today: HRBucketSyncLedger.day(of: now))
+                }
+                sentHere.forget(ownerID: userID, families: [.pulse])
+                reset.settle()
+            }
             // Arm + read the cutover boundary (per-day exclusivity anchor).
             let cutover = HRBucketCutoverStore.cutover(userId: userID, now: now, defaults: defaults)
             // End at the start of the CURRENT UTC 10-minute bucket — never
@@ -343,6 +376,11 @@ enum HRBucketSweepActivityBoard {
                 HRBucketSyncLedger.day(of: $0.bucketStartUTC)
             }
             var progress = SweepProgress()
+            if await !clearEmptied(
+                days, rows: byDay, between: cutover, and: currentBucketStart, userID: userID, now: now, generation: id
+            ) {
+                progress.failure = .uploadDeferred
+            }
             for day in days {
                 guard isCurrent(id), !Task.isCancelled else { return progress.accepted }
                 await sweep(day: day, rows: byDay[day] ?? [], userID: userID, now: now, generation: id, progress: &progress)
@@ -378,8 +416,11 @@ enum HRBucketSweepActivityBoard {
             let known = ledger.accepted[day] ?? [:]
             let changed = rows.filter { known[HRBucketSyncLedger.slot(of: $0.bucketStartUTC)] != HRBucketSyncLedger.fingerprint($0) }
             if !changed.isEmpty {
+                sentHere.notePulse(changed.map(\.bucketStartUTC), day: day, ownerID: userID, now: now)
                 do {
-                    try await uploader.upload(changed.map(Self.entry(for:)))
+                    try await uploader.upload(changed.map {
+                        HealthKitStatsComputedAt.stamp(Self.entry(for: $0), computedAt: now, defaults: defaults)
+                    })
                 } catch {
                     guard isCurrent(id) else { return }
                     let gate: HRBucketGate = Self.isTransient(error) ? .uploadDeferred : .uploadFailed
@@ -522,6 +563,103 @@ enum HRBucketSweepActivityBoard {
 
         static func lastBucketKey(for userID: String?) -> String {
             HRBucketCutoverStore.lastBucketKey(for: userID)
+        }
+    }
+
+    // MARK: - Deletions
+
+    extension HealthKitHRBucketSyncCoordinator {
+        /// Per day the windows this device sent and Apple Health holds no pulse
+        /// in any more; `nil` while the readable window is unknown.
+        private func emptiedWindows(
+            _ days: [Int],
+            rows: [Int: [HealthKitHRBucketRow]],
+            sent: [Int: HRBucketWindowSet],
+            deletionsReported: Int,
+            between cutover: Date,
+            and end: Date
+        ) async -> [Int: [Date]]? {
+            let window = await service.readableWindow()
+            guard window != .unknown else { return nil }
+            // Only pulse of another source proves that reading is allowed. Rows
+            // alone do not: HealthLog writes pulse itself, and an app sees its
+            // own samples without the permission. Unproven, a deletion speaks
+            // for as many windows as samples were deleted.
+            let canRead = await service.showsForeignPulse()
+            var emptied: [Int: [Date]] = [:]
+            for day in days {
+                let present = Set((rows[day] ?? []).map(\.bucketStartUTC))
+                guard let sent = sent[day] else { continue }
+                emptied[day] = (0 ..< HRBucketWindowSet.windowsPerDay)
+                    .map { HRBucketSyncLedger.start(ofDay: day).addingTimeInterval(Double($0) * HealthKitHRBucketRow.bucketSeconds) }
+                    .filter { start in
+                        let bucketEnd = start.addingTimeInterval(HealthKitHRBucketRow.bucketSeconds)
+                        return start >= cutover && bucketEnd <= end && !present.contains(start) && sent.contains(start)
+                            && !window.hidesAbsence(endingAt: bucketEnd)
+                    }
+            }
+            let isProven = canRead || emptied.values.reduce(0) { $0 + $1.count } <= deletionsReported
+            return isProven ? emptied : [:]
+        }
+
+        /// After a deletion in Apple Health: takes the windows back that the
+        /// server has and that now read empty. `false` when they are still owed;
+        /// the days stay marked and the next sweep tries again.
+        private func clearEmptied(
+            _ days: [Int],
+            rows: [Int: [HealthKitHRBucketRow]],
+            between cutover: Date,
+            and end: Date,
+            userID: String?,
+            now: Date,
+            generation id: UInt64
+        ) async -> Bool {
+            let defaults = defaults
+            let ledger = HRBucketSyncLedgerStore.load(userId: userID, defaults: defaults)
+            let marked = days.filter(ledger.deletionDays.contains)
+            guard let deletions, !marked.isEmpty else { return true }
+            guard let emptied = await emptiedWindows(
+                marked,
+                rows: rows,
+                sent: sentHere.pulseWindows(of: marked, ownerID: userID),
+                deletionsReported: ledger.deletionsReported,
+                between: cutover,
+                and: end
+            ) else { return false }
+            let ids = emptied.keys.sorted().flatMap { emptied[$0] ?? [] }.map {
+                HealthKitHRBucketRow(bucketStartUTC: $0, averageBpm: 0, minBpm: 0, maxBpm: 0).externalId
+            }
+            for start in stride(from: 0, to: ids.count, by: OutboxQueue.maxHealthKitDeletionIDs) {
+                guard isCurrent(id), keychain.getString(forKey: KeychainKey.userID) == userID else { return false }
+                do {
+                    try await deletions.reconcileEmptiedStats(
+                        Array(ids[start ..< min(start + OutboxQueue.maxHealthKitDeletionIDs, ids.count)]),
+                        computedAt: now
+                    )
+                } catch where HealthSampleDeletionForwarder.isRefusedForGood(error) {
+                    HLLog.healthKit.error("HR-BUCKET windows without pulse: the server refused the removal")
+                } catch {
+                    return false
+                }
+            }
+            guard isCurrent(id) else { return false }
+            for (day, starts) in emptied {
+                sentHere.removePulse(starts, day: day, ownerID: userID, now: now)
+            }
+            HRBucketSyncLedgerStore.update(userId: userID, defaults: defaults, now: now) { current in
+                for (day, starts) in emptied {
+                    for start in starts {
+                        // The same pulse can come back; it is new then.
+                        current.accepted[day]?[HRBucketSyncLedger.slot(of: start)] = nil
+                    }
+                }
+                // A deletion reported meanwhile keeps its marks.
+                if current.deletionsSeenAt == ledger.deletionsSeenAt {
+                    current.deletionDays.subtract(marked)
+                    current.deletionsReported = 0
+                }
+            }
+            return true
         }
     }
 

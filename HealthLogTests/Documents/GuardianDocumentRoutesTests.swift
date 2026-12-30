@@ -73,6 +73,9 @@ struct GuardianDocumentRoutesTests {
         #expect(APIClient.recordRoute(for: "/api/seizures/types", method: .get) == .section(.illness))
         #expect(APIClient.recordRoute(for: "/api/seizures/types", method: .post) == .manage(.illness))
         #expect(APIClient.recordRoute(for: "/api/settings/module-list-layout", method: .get) == .actor)
+        for path in ["/api/practitioners", "/api/practitioners/p1", "/api/practitioners/suggestions"] {
+            #expect(APIClient.recordRoute(for: path, method: .get) == .section(.profile), "\(path)")
+        }
     }
 
     @Test("Only MANAGE on a managed profile is a guardian; an adult's MANAGE delegate is not")
@@ -99,6 +102,15 @@ struct GuardianDocumentRoutesTests {
         let reader = try entry(level: "read", kind: "shared", canWrite: false)
         let shared = AccountAccess(accounts: [reader], active: reader, recordKind: .shared, canSwitch: true)
         #expect(!ManagedProfileContext.isGuardian(shared))
+    }
+
+    @Test("The owner and the guardian confirm what a document states; no other share does (#291)")
+    func reviewsFacts() throws {
+        #expect(AccountAccess.ownerOnly.reviewsDocumentFacts)
+        let guardian = try entry(level: "manage", kind: "managed")
+        #expect(AccountAccess(accounts: [guardian], active: guardian, recordKind: .managed, canSwitch: true).reviewsDocumentFacts)
+        let adult = try entry(level: "manage", kind: "shared")
+        #expect(!AccountAccess(accounts: [adult], active: adult, recordKind: .shared, canSwitch: true).reviewsDocumentFacts)
     }
 
     @Test("record-settings documents decodes the standard envelope; autoAiRead defaults off")

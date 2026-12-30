@@ -1,0 +1,433 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "metric": "READINESS",
+      "status": "ok",
+      "value": {
+        "score": 76,
+        "band": "green",
+        "components": [
+          {
+            "key": "rhr",
+            "value": 100,
+            "weight": 0.24390243902439024,
+            "observed": {
+              "value": 58,
+              "unit": "bpm",
+              "asOf": "2026-10-23T05:00:00.000Z"
+            },
+            "usual": {
+              "value": 59
+            },
+            "measure": "RESTING_HEART_RATE",
+            "label": "Resting heart rate"
+          },
+          {
+            "key": "hrv",
+            "value": 83,
+            "weight": 0.3048780487804878,
+            "observed": {
+              "value": 45,
+              "unit": "ms",
+              "asOf": "2026-10-23T04:30:00.000Z"
+            },
+            "usual": {
+              "value": 48
+            },
+            "measure": "HEART_RATE_VARIABILITY",
+            "label": "HRV"
+          },
+          {
+            "key": "sleep",
+            "value": 91,
+            "weight": 0.24390243902439024,
+            "observed": {
+              "value": 91,
+              "unit": "score",
+              "asOf": "2026-10-23"
+            },
+            "usual": {
+              "value": 94
+            },
+            "label": "Sleep"
+          },
+          {
+            "key": "respiratory",
+            "value": null,
+            "weight": 0,
+            "observed": null,
+            "usual": null,
+            "label": "Respiratory rate"
+          },
+          {
+            "key": "mood",
+            "value": 6,
+            "weight": 0.12195121951219512,
+            "observed": {
+              "value": 6,
+              "unit": "score",
+              "asOf": "2026-10-23"
+            },
+            "usual": null,
+            "label": "Mood stability"
+          },
+          {
+            "key": "load",
+            "value": null,
+            "weight": 0,
+            "observed": null,
+            "usual": null,
+            "label": "Training load"
+          },
+          {
+            "key": "sleepDebt",
+            "value": 40,
+            "weight": 0.08536585365853659,
+            "observed": {
+              "value": 145,
+              "unit": "min",
+              "asOf": "2026-10-23T12:00:00.000Z"
+            },
+            "usual": null,
+            "label": "Sleep debt"
+          },
+          {
+            "key": "temperature",
+            "value": null,
+            "weight": 0,
+            "observed": null,
+            "usual": null,
+            "measure": "BODY_TEMPERATURE_DEVIATION",
+            "label": "Temperature"
+          },
+          {
+            "key": "spo2",
+            "value": 100,
+            "weight": 0,
+            "observed": {
+              "value": 96,
+              "unit": "%",
+              "asOf": "2026-10-23T04:40:00.000Z"
+            },
+            "usual": {
+              "value": 97
+            },
+            "label": "Blood oxygen"
+          }
+        ],
+        "asOfDay": "2026-10-23",
+        "fresh": true,
+        "series": [
+          71
+        ]
+      },
+      "coverage": {
+        "requiredInputs": 7,
+        "presentInputs": 5,
+        "historyDays": 30,
+        "missing": [
+          "respiratory",
+          "load"
+        ]
+      },
+      "confidence": {
+        "score": 71,
+        "band": "medium"
+      },
+      "provenance": {
+        "inputs": [
+          "RESTING_HEART_RATE",
+          "HEART_RATE_VARIABILITY",
+          "SLEEP_DURATION",
+          "MOOD",
+          "SLEEP_DEBT"
+        ],
+        "source": "live",
+        "windowDays": 30,
+        "computedAt": "2026-10-23T12:00:00.000Z"
+      },
+      "reason": null,
+      "assessment": {
+        "text": "Today reads like a good day to take on a little more. Your readiness is 76 out of 100 today — in a good place. Carried mostly by your resting heart rate.",
+        "source": "deterministic",
+        "updatedAt": "2026-10-23T12:00:00.000Z"
+      },
+      "ai": {
+        "available": false,
+        "reason": "no_provider",
+        "onDeviceAllowed": true
+      },
+      "shortLabel": "Readiness",
+      "detail": {
+        "metric": "READINESS",
+        "day": "2026-10-23",
+        "today": "2026-10-23",
+        "score": 76,
+        "band": "green",
+        "coverage": {
+          "present": 5,
+          "required": 7
+        },
+        "comparison": {
+          "mean30": 76
+        },
+        "withheld": [],
+        "components": [
+          {
+            "key": "hrv",
+            "value": 83,
+            "weight": 0.3048780487804878,
+            "observed": {
+              "value": 45,
+              "unit": "ms",
+              "asOf": "2026-10-23T04:30:00.000Z",
+              "label": null
+            },
+            "usual": {
+              "value": 48
+            },
+            "valuesRoute": "/insights/hrv",
+            "label": "HRV"
+          },
+          {
+            "key": "rhr",
+            "value": 100,
+            "weight": 0.24390243902439024,
+            "observed": {
+              "value": 58,
+              "unit": "bpm",
+              "asOf": "2026-10-23T05:00:00.000Z",
+              "label": null
+            },
+            "usual": {
+              "value": 59
+            },
+            "valuesRoute": "/insights/resting-pulse",
+            "label": "Resting heart rate"
+          },
+          {
+            "key": "sleep",
+            "value": 91,
+            "weight": 0.24390243902439024,
+            "observed": {
+              "value": 91,
+              "unit": "score",
+              "asOf": "2026-10-23",
+              "label": null
+            },
+            "usual": {
+              "value": 94
+            },
+            "valuesRoute": "/insights/scores/sleep",
+            "label": "Sleep"
+          },
+          {
+            "key": "mood",
+            "value": 6,
+            "weight": 0.12195121951219512,
+            "observed": {
+              "value": 6,
+              "unit": "score",
+              "asOf": "2026-10-23",
+              "label": null
+            },
+            "usual": null,
+            "valuesRoute": "/insights/mood",
+            "label": "Mood stability"
+          },
+          {
+            "key": "sleepDebt",
+            "value": 40,
+            "weight": 0.08536585365853659,
+            "observed": {
+              "value": 145,
+              "unit": "min",
+              "asOf": "2026-10-23T12:00:00.000Z",
+              "label": null
+            },
+            "usual": null,
+            "valuesRoute": "/insights/sleep",
+            "label": "Sleep debt"
+          },
+          {
+            "key": "spo2",
+            "value": 100,
+            "weight": null,
+            "observed": {
+              "value": 96,
+              "unit": "%",
+              "asOf": "2026-10-23T04:40:00.000Z",
+              "label": null
+            },
+            "usual": {
+              "value": 97
+            },
+            "valuesRoute": "/insights/oxygen",
+            "label": "Blood oxygen"
+          }
+        ],
+        "days": [
+          {
+            "day": "2026-10-23",
+            "value": 76
+          }
+        ],
+        "method": {
+          "origin": "computed",
+          "inputs": [
+            {
+              "key": "rhr",
+              "weight": 0.2,
+              "window": {
+                "unit": "night",
+                "count": 1,
+                "against": 60
+              },
+              "label": "Resting heart rate"
+            },
+            {
+              "key": "hrv",
+              "weight": 0.25,
+              "window": {
+                "unit": "night",
+                "count": 1,
+                "against": 60
+              },
+              "label": "HRV"
+            },
+            {
+              "key": "sleep",
+              "weight": 0.2,
+              "window": {
+                "unit": "night",
+                "count": 1,
+                "against": null
+              },
+              "label": "Sleep"
+            },
+            {
+              "key": "mood",
+              "weight": 0.1,
+              "window": {
+                "unit": "day",
+                "count": 30,
+                "against": null
+              },
+              "label": "Mood stability"
+            },
+            {
+              "key": "respiratory",
+              "weight": 0.1,
+              "window": {
+                "unit": "day",
+                "count": 1,
+                "against": 30
+              },
+              "label": "Respiratory rate"
+            },
+            {
+              "key": "load",
+              "weight": 0.08,
+              "window": {
+                "unit": "day",
+                "count": 7,
+                "against": 42
+              },
+              "label": "Training load"
+            },
+            {
+              "key": "sleepDebt",
+              "weight": 0.07,
+              "window": {
+                "unit": "night",
+                "count": 5,
+                "against": null
+              },
+              "label": "Sleep debt"
+            },
+            {
+              "key": "temperature",
+              "weight": null,
+              "window": {
+                "unit": "day",
+                "count": 1,
+                "against": 30
+              },
+              "label": "Temperature"
+            },
+            {
+              "key": "spo2",
+              "weight": null,
+              "window": {
+                "unit": "day",
+                "count": 1,
+                "against": 30
+              },
+              "label": "Blood oxygen"
+            }
+          ],
+          "criteria": [
+            {
+              "range": {
+                "min": 70,
+                "max": 100
+              },
+              "band": "green"
+            },
+            {
+              "range": {
+                "min": 50,
+                "max": 69
+              },
+              "band": "yellow"
+            },
+            {
+              "range": {
+                "min": 0,
+                "max": 49
+              },
+              "band": "red"
+            }
+          ],
+          "minimum": {
+            "count": 2,
+            "of": 7
+          },
+          "standard": {
+            "name": "Plews et al. 2013, Sports Medicine",
+            "url": "https://doi.org/10.1007/s40279-013-0071-8"
+          },
+          "references": [
+            {
+              "key": "hrv",
+              "name": "Plews et al. 2012, Eur J Appl Physiol (RMSSD)",
+              "url": "https://doi.org/10.1007/s00421-012-2354-4"
+            },
+            {
+              "key": "load",
+              "name": "Gabbett 2016, Br J Sports Med",
+              "url": "https://doi.org/10.1136/bjsports-2015-095788"
+            },
+            {
+              "key": "sleepDebt",
+              "name": "Van Dongen et al. 2003, Sleep",
+              "url": "https://doi.org/10.1093/sleep/26.2.117"
+            },
+            {
+              "key": "temperature",
+              "name": "Smarr et al. 2020, Sci Rep",
+              "url": "https://doi.org/10.1038/s41598-020-78355-6"
+            },
+            {
+              "key": "spo2",
+              "name": "O'Driscoll et al. 2017, BTS oxygen guideline",
+              "url": "https://doi.org/10.1136/thoraxjnl-2016-209729"
+            }
+          ]
+        }
+      }
+    },
+    "error": null
+  }
+}

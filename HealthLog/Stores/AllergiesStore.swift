@@ -11,12 +11,11 @@ import Observation
 /// through `LogSanitizer.redact`; the PHI fields are never logged.
 ///
 /// **Deferred-delete undo (no restore endpoint).** The server soft-delete has no
-/// inverse, so a swipe-delete removes the row optimistically AND schedules the
-/// network `DELETE` to fire only after the undo window elapses. Tapping undo
-/// cancels the pending task and re-inserts the row in place — nothing reached the
-/// server, so the record (id + createdAt + encrypted PHI) is preserved exactly.
-/// Letting the window expire commits the delete (durably, via the outbox, on a
-/// retriable failure).
+/// inverse, so a swipe-delete removes the row at once and stores the delete in the
+/// outbox at once; only its request waits for the undo window (``UndoHold``).
+/// Undo takes the stored delete away and re-inserts the row in place: nothing
+/// reached the server, so the record (id + createdAt + encrypted PHI) is
+/// preserved exactly. Closing the app in the window keeps the delete.
 @MainActor
 @Observable
 public final class AllergiesStore {
@@ -24,17 +23,22 @@ public final class AllergiesStore {
     public private(set) var isLoading = false
     public private(set) var lastError: String?
 
-    /// The undo window (seconds) the optimistic delete defers the network call by.
+    /// The undo window an optimistic delete asks for, in seconds. The window it
+    /// gets is ``UndoCoordinator/Action/ttl``.
     public static let deleteUndoWindow: TimeInterval = 5
+    private let undoWindow: TimeInterval
 
     private let repository: AllergiesRepository
     private let undo: UndoCoordinator?
     private var isReloading = false
-    /// In-flight deferred deletes, keyed by record id, so a re-delete / undo /
-    /// logout can cancel the pending network call before it fires.
-    private var pendingDeletes: [String: Task<Void, Never>] = [:]
+    private let deletes = UndoableDeletes()
 
-    public init(repository: AllergiesRepository, undo: UndoCoordinator? = nil) {
+    public init(
+        repository: AllergiesRepository,
+        undo: UndoCoordinator? = nil,
+        undoWindow: TimeInterval = AllergiesStore.deleteUndoWindow
+    ) {
+        self.undoWindow = undoWindow
         self.repository = repository
         self.undo = undo
     }
@@ -52,12 +56,11 @@ public final class AllergiesStore {
         }
         do {
             let fetched = try await repository.list(includeInactive: includeInactive)
-            // A refresh during the undo window must NOT re-surface a row that
-            // is mid-deferred-delete: the pending DELETE still fires and the row
-            // would vanish on the next load, a confusing flicker. Filter out any id
-            // with a pending delete so the optimistic removal holds until the
-            // commit lands (or undo re-inserts it).
-            records = pendingDeletes.isEmpty ? fetched : fetched.filter { pendingDeletes[$0.id] == nil }
+            // A record whose delete is stored here and not yet at the server is
+            // still in the server's list: in the undo window, without a
+            // connection, and right after a restart. It stays away.
+            let going = await repository.waitingDeletes()
+            records = going.isEmpty ? fetched : fetched.filter { !going.contains($0.id) }
             lastError = nil
         } catch {
             applyError(error)
@@ -83,7 +86,7 @@ public final class AllergiesStore {
         // queued create so a later offline edit/delete of this record (which
         // targets the same optimistic id) is remapped to the server id when the
         // create replays, instead of 404-ing.
-        let clientEntityId = "optimistic-\(UUID().uuidString)"
+        let clientEntityId = OutboxQueue.makeProvisionalEntityID()
         do {
             let created = try await repository.create(body, clientEntityId: clientEntityId)
             await load()
@@ -122,71 +125,53 @@ public final class AllergiesStore {
     }
 
     /// Optimistically remove an allergy + surface a `HLUndoToast`. The row is
-    /// dropped from the in-memory list immediately; the server soft-delete is
-    /// DEFERRED until the undo window elapses (there is no restore endpoint, so we
-    /// must not hit the network until the user has had the chance to undo). Undo
-    /// cancels the pending delete and re-inserts the row in place.
+    /// dropped from the in-memory list and its delete stored immediately; the
+    /// request waits until the undo window elapses (there is no restore endpoint,
+    /// so we must not hit the network until the user has had the chance to undo).
+    /// Undo removes the stored delete and re-inserts the row in place.
     public func delete(_ record: AllergyDTO, undoMessage: String) {
         guard let index = records.firstIndex(where: { $0.id == record.id }) else { return }
         records.remove(at: index)
         lastError = nil
 
-        // Cancel any earlier pending delete for the same id (defensive — a
-        // re-delete before the first committed).
-        pendingDeletes[record.id]?.cancel()
-        let task = Task { @MainActor [weak self] in
-            let nanos = UInt64(Self.deleteUndoWindow * 1_000_000_000)
-            try? await Task.sleep(nanoseconds: nanos)
-            if Task.isCancelled { return }
-            await self?.commitDelete(record, originalIndex: index)
-        }
-        pendingDeletes[record.id] = task
-
-        undo?.enqueue(message: undoMessage, ttl: Self.deleteUndoWindow) { [weak self] in
-            await self?.cancelPendingDelete(record, originalIndex: index)
-        }
-    }
-
-    /// Undo path: cancel the deferred network delete (nothing reached the server)
-    /// and re-insert the row in place — the record is preserved losslessly.
-    private func cancelPendingDelete(_ record: AllergyDTO, originalIndex: Int) {
-        pendingDeletes[record.id]?.cancel()
-        pendingDeletes[record.id] = nil
-        if !records.contains(where: { $0.id == record.id }) {
-            records.insert(record, at: min(originalIndex, records.count))
-        }
-    }
-
-    /// Fire the deferred network delete once the undo window has elapsed. A
-    /// retriable failure was durably enqueued by the repo (replays at
-    /// reachability; soft-delete is tombstone-idempotent), so the row stays
-    /// removed. A genuine non-retriable failure restores the row + surfaces an
-    /// honest error.
-    private func commitDelete(_ record: AllergyDTO, originalIndex: Int) async {
-        pendingDeletes[record.id] = nil
-        do {
-            _ = try await repository.delete(id: record.id)
-        } catch let err as HLError where err.shouldPersistToOutbox {
-            // Durably queued — keep the optimistic removal; the outbox replays it.
-            return
-        } catch {
+        // The request waits exactly as long as the hint stands: the
+        // coordinator keeps it longer while VoiceOver runs.
+        let window = undo?.enqueue(message: undoMessage, ttl: undoWindow) { [weak self] in
+            await self?.takeBack(record, at: index)
+        }.ttl ?? undoWindow
+        deletes.start(record.id, for: window) { [repository] hold in
+            _ = try await repository.delete(id: record.id, after: hold)
+        } refused: { [weak self] error in
             if AllergiesRepository.isNotFound(error) { return } // already gone — benign
-            if !records.contains(where: { $0.id == record.id }) {
-                records.insert(record, at: min(originalIndex, records.count))
-            }
-            applyError(error)
+            self?.showAgain(record, at: index)
+            self?.applyError(error)
         }
+    }
+
+    /// Undo. A delete already on its way cannot be taken back, and the row
+    /// stays away instead of pretending it was.
+    private func takeBack(_ record: AllergyDTO, at index: Int) async {
+        guard await deletes.takeBack(record.id) else { return }
+        showAgain(record, at: index)
+    }
+
+    /// Puts a row back where it stood.
+    private func showAgain(_ record: AllergyDTO, at index: Int) {
+        guard !records.contains(where: { $0.id == record.id }) else { return }
+        records.insert(record, at: min(index, records.count))
+    }
+
+    /// Before a sign-out: a delete still in its undo window goes out.
+    func finishDeletes() async {
+        await deletes.sendNow()
     }
 
     // MARK: - Logout
 
-    /// Drop every in-memory snapshot + cancel pending deletes on logout so the
-    /// next user never inherits the previous user's allergies (PHI).
+    /// Drop every in-memory snapshot on logout so the next user never inherits
+    /// the previous user's allergies (PHI). A stored delete stays with its account.
     public func clearOnLogout() {
-        for task in pendingDeletes.values {
-            task.cancel()
-        }
-        pendingDeletes = [:]
+        deletes.postponeAll()
         records = []
         isLoading = false
         isReloading = false

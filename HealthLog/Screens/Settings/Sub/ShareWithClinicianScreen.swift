@@ -154,21 +154,15 @@ struct ShareWithClinicianScreen: View {
         // jederzeit, um den Zugriff sofort zu beenden."). Die Aussage bleibt
         // zweifach: erklärend in der Info-Karte und — unverkürzt — im
         // Bestätigungsdialog des Widerrufs, dem Ort der Handlung.
-        HLCard("Active links") {
-            if store.isLoading, store.links.isEmpty {
-                HStack { Spacer()
-                    ProgressView().controlSize(.small)
-                    Spacer()
-                }
-            } else if store.activeLinks.isEmpty {
-                HLEmptyNote("No active share links.")
-            } else {
-                VStack(spacing: HLSpace.md) {
-                    ForEach(store.activeLinks) { link in
-                        ShareLinkRow(link: link) {
-                            await store.revoke(id: link.id)
-                        }
-                    }
+        HLCard("Active links", layout: .rows) {
+            HLAccessList(
+                items: store.activeLinks,
+                isLoading: store.isLoading && store.links.isEmpty,
+                empty: "No active share links.",
+                emptyIdentifier: "settings.shareLinks.empty"
+            ) { link in
+                ShareLinkRow(link: link) {
+                    await store.revoke(id: link.id)
                 }
             }
         }
@@ -177,29 +171,31 @@ struct ShareWithClinicianScreen: View {
 
 // MARK: - Link row
 
-private struct ShareLinkRow: View {
+struct ShareLinkRow: View {
     let link: ShareLinkDTO
     let onRevoke: @MainActor () async -> Void
 
+    /// Name, then the end and how often it was opened. Revoking ends the
+    /// doctor's access and deletes no entry: the ladder asks with the
+    /// action's own words.
     var body: some View {
-        VStack(alignment: .leading, spacing: HLSpace.xs) {
-            Text(link.label)
-                .hlText(.rowTitle)
-            HStack(spacing: HLSpace.md) {
-                Label(expiryText, systemImage: "clock")
-                Label("\(link.accessCount)", systemImage: "eye")
-            }
-            .hlText(.footnote)
-            // Revoking ends the doctor's access and deletes no entry: the
-            // ladder asks with the action's own words.
-            HLDeleteButton(
-                "Revoke",
-                form: .row,
-                action: SettingsRevokeAction.shareLink(perform: onRevoke)
-            )
-            .accessibilityIdentifier("settings.shareLinks.revoke")
-        }
-        .padding(.vertical, HLSpace.xs)
+        HLAccessRow(
+            title: Text(verbatim: link.label),
+            detail: HLRowDetail.text([
+                expiryText,
+                Self.openedText(count: link.accessCount)
+            ]),
+            identifier: "settings.shareLinks.revoke",
+            revoke: SettingsRevokeAction.shareLink(perform: onRevoke)
+        )
+    }
+
+    /// Whether the practice has opened the link yet is what decides about a
+    /// revoke, so "not yet" is said as well.
+    static func openedText(count: Int) -> String {
+        count > 0
+            ? String(localized: "shareLink.row.opened \(count)")
+            : String(localized: "shareLink.row.neverOpened")
     }
 
     private var expiryText: String {

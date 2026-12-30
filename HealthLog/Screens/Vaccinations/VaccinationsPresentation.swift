@@ -64,6 +64,12 @@ enum VaccineCatalog {
         nameKeys[slug].map { String(localized: $0) }
     }
 
+    /// The single diseases an own vaccine can protect against, by name.
+    static func antigensByName() -> [(slug: String, name: String)] {
+        VaccineAntigen.slugs.compactMap { slug in name(slug).map { (slug, $0) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     /// The picker's entries, by name in the app's language.
     static func sortedByName() -> [(slug: String, name: String)] {
         slugs.compactMap { slug in name(slug).map { (slug, $0) } }
@@ -94,7 +100,7 @@ enum VaccinationsPresentation {
     }
 
     /// The day in the user's date style, on the day it states in every zone.
-    static func day(_ dose: Vaccination, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String {
+    static func day(_ dose: Vaccination, calendar: Calendar = .person, defaults: UserDefaults = .standard) -> String {
         HLDateFormat.calendarDate(dose.occurredAt, calendar: calendar, defaults: defaults)
     }
 
@@ -113,13 +119,48 @@ enum VaccinationsPresentation {
     }
 
     /// The row's one meta line: the day and the place in the series.
-    static func detail(_ dose: Vaccination, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String? {
+    static func detail(_ dose: Vaccination, calendar: Calendar = .person, defaults: UserDefaults = .standard) -> String? {
         HLRowDetail.joined([day(dose, calendar: calendar, defaults: defaults), seriesText(dose)])
     }
 
     /// The batch expiry day, only when the server sent one.
-    static func lotExpiry(_ dose: Vaccination, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String? {
+    static func lotExpiry(_ dose: Vaccination, calendar: Calendar = .person, defaults: UserDefaults = .standard) -> String? {
         dose.lotExpiry.map { HLDateFormat.calendarDate($0, calendar: calendar, defaults: defaults) }
+    }
+
+    /// The planned booster day, a moment on the person's own calendar.
+    static func boosterDay(_ renewal: VaccinationRenewal, calendar: Calendar = .person) -> String? {
+        RelatedRecordFormat.date(renewal.dueAt, calendar: calendar)
+    }
+
+    /// An interval in words: "10 Jahre", "6 Monate"; full years as years.
+    static func interval(months: Int, locale: Locale = .current) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        formatter.calendar = calendar
+        let years = months % 12 == 0
+        formatter.allowedUnits = years ? [.year] : [.month]
+        let parts = years ? DateComponents(year: months / 12) : DateComponents(month: months)
+        return formatter.string(from: parts) ?? String(months)
+    }
+
+    /// The reminder's own name: "Tetanus Auffrischung".
+    static func boosterLabel(_ dose: Vaccination) -> String {
+        String(localized: "vaccinations.booster.label \(title(dose))")
+    }
+
+    /// What an own vaccine protects against, by the catalogue's names.
+    static func protects(_ vaccine: Vaccination.CustomVaccineRef) -> String? {
+        let names = vaccine.components.compactMap(VaccineCatalog.name)
+        return names.isEmpty ? nil : names.formatted(.list(type: .and))
+    }
+
+    /// The filed documents a reader may see; one the grant does not reach
+    /// stays out, as on the web.
+    static func files(_ documents: [ImagingExamDocument]?) -> [ImagingLinkedFile] {
+        (documents ?? []).filter(\.isVisible).map(ImagingLinkedFile.init)
     }
 
     /// The doses by the year of their day, in the order given (newest first).
@@ -140,18 +181,9 @@ enum VaccinationsPresentation {
         }
     }
 
-    /// The earliest day the server takes (from 1900) up to today: a dose is
-    /// recorded after the fact.
-    static func pickerRange(calendar: Calendar = .current, now: Date = .now) -> ClosedRange<Date> {
-        let earliest = calendar.date(from: DateComponents(year: 1900, month: 1, day: 1, hour: 12)) ?? .distantPast
-        return earliest ... max(earliest, now)
-    }
-
     /// A printed expiry may lie years ahead, or long past on an old card.
-    static func expiryRange(calendar: Calendar = .current, now: Date = .now) -> ClosedRange<Date> {
-        let earliest = calendar.date(from: DateComponents(year: 1900, month: 1, day: 1, hour: 12)) ?? .distantPast
-        let latest = calendar.date(byAdding: .year, value: 20, to: now) ?? now
-        return earliest ... latest
+    static func expiryRange() -> ClosedRange<CalendarDay> {
+        CalendarDay.earliest ... CalendarDay().adding(.year, 20)
     }
 
     static func trimmed(_ text: String?) -> String? {

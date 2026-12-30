@@ -39,6 +39,7 @@ struct InsightsTargetBandEditorSheet: View {
     /// The account's display units. Fields, hints and bounds read in
     /// them; the save inverts to canonical (``ThresholdUnitAdapter``).
     @Environment(\.unitPreferences) private var unitPreferences
+    @Environment(\.hlPresentingSizeClass) private var presentingSizeClass
 
     @State private var drafts: [String: Draft] = [:]
     /// The seeded draft snapshot; `drafts != seededDrafts`
@@ -89,7 +90,9 @@ struct InsightsTargetBandEditorSheet: View {
                 .task {
                     if store.lastLoadedAt == nil { await store.load() }
                     seedDrafts()
-                    // Focus the first metric's Min field once seeded.
+                    // Focus the first metric's Min field once seeded, in a
+                    // bottom sheet only: the iPad's number pad covers a popover.
+                    guard HLSheet.focusesOnOpen(presentingSizeClass: presentingSizeClass) else { return }
                     try? await Task.sleep(for: HLSheet.focusDelay)
                     if let first = metrics.first {
                         focusedField = "target-editor.\(first.rawValue).min"
@@ -155,7 +158,7 @@ struct InsightsTargetBandEditorSheet: View {
                 )
                 Text(adapter.unit)
                     .hlText(.rowSubtitle)
-                    .frame(minWidth: 44, alignment: .leading)
+                    .frame(minWidth: HLHitTarget.minimum, alignment: .leading)
             }
             saveRow(metric: metric, draft: draft)
         } header: {
@@ -213,8 +216,7 @@ struct InsightsTargetBandEditorSheet: View {
 
     @ViewBuilder
     private func saveRow(metric: ThresholdMetric, draft: Draft) -> some View {
-        let adapter = metric.unitAdapter(unitPreferences)
-        let parsed = parsedBand(draft, adapter: adapter)
+        let parsed = parsedBand(draft, metric: metric)
         let isValid = parsed.flatMap { UserThresholdsStore.validate($0, for: metric) } != nil
         // N4 — dirty against the seeded text: an untouched lb draft shows
         // 159,61 for a stored 159,6147 and is no edit.
@@ -287,25 +289,42 @@ struct InsightsTargetBandEditorSheet: View {
         )
     }
 
-    /// The draft as typed (display unit), before inversion.
-    private func parsedDisplayBand(_ draft: Draft) -> ThresholdRange? {
-        guard let lo = Self.parse(draft.min), let hi = Self.parse(draft.max) else { return nil }
-        return ThresholdRange(min: lo, max: hi)
+    /// The draft inverted to the canonical band the store validates and saves.
+    /// A bound left as it opened keeps its stored value: the field shows it
+    /// converted and at two decimals.
+    private func parsedBand(_ draft: Draft, metric: ThresholdMetric) -> ThresholdRange? {
+        Self.canonicalBand(
+            draft,
+            seeded: seededDrafts[metric.rawValue],
+            stored: store.band(for: metric),
+            adapter: metric.unitAdapter(unitPreferences)
+        )
     }
 
-    /// The draft inverted to the canonical band the store validates and saves.
-    private func parsedBand(_ draft: Draft, adapter: ThresholdUnitAdapter) -> ThresholdRange? {
-        parsedDisplayBand(draft).map {
-            ThresholdRange(min: adapter.toCanonical($0.min), max: adapter.toCanonical($0.max))
+    nonisolated static func canonicalBand(
+        _ draft: Draft,
+        seeded: Draft?,
+        stored: ThresholdRange?,
+        adapter: ThresholdUnitAdapter
+    ) -> ThresholdRange? {
+        func bound(_ typed: String, _ prefilled: String?, _ kept: Double?) -> Double? {
+            RecordedNumber.entryValue(
+                typed: typed,
+                prefilled: prefilled ?? "",
+                stored: kept,
+                parsed: LocaleDecimalParser.parse(typed).map(adapter.toCanonical)
+            )
         }
+        guard let min = bound(draft.min, seeded?.min, stored?.min),
+              let max = bound(draft.max, seeded?.max, stored?.max) else { return nil }
+        return ThresholdRange(min: min, max: max)
     }
 
     /// A filled-in draft that does not parse into a band the store accepts.
     /// An empty or half-typed field is not an error yet.
     private func isOutOfBounds(_ draft: Draft, metric: ThresholdMetric) -> Bool {
         guard !draft.min.isEmpty, !draft.max.isEmpty else { return false }
-        let adapter = metric.unitAdapter(unitPreferences)
-        return parsedBand(draft, adapter: adapter).flatMap { UserThresholdsStore.validate($0, for: metric) } == nil
+        return parsedBand(draft, metric: metric).flatMap { UserThresholdsStore.validate($0, for: metric) } == nil
     }
 
     private func boundsHint(_ metric: ThresholdMetric) -> String {
@@ -317,13 +336,6 @@ struct InsightsTargetBandEditorSheet: View {
             Self.format(window.max),
             adapter.unit
         )
-    }
-
-    /// Locale-aware decimal parse — accepts both `,` and `.` as the decimal
-    /// separator so a DE keyboard ("72,5") and an EN one ("72.5") both work, and
-    /// grouped input ("1.234,5") parses correctly.
-    private static func parse(_ s: String) -> Double? {
-        LocaleDecimalParser.parse(s)
     }
 
     private static func format(_ value: Double) -> String {

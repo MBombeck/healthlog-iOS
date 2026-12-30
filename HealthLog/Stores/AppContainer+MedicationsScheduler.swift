@@ -81,6 +81,10 @@
                 if let scheduler = spezi.module(Scheduler.self) {
                     scheduler.manuallyScheduleNotificationRefresh()
                 }
+                // One dose, one reminder: a task planned anew may ring for a
+                // dose whose one-off is armed.
+                try? await _Concurrency.Task.sleep(for: MedicationReminderCover.refreshTakes)
+                await MedicationReminderCover.onPlanned?()
             }
         }
 

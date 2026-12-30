@@ -189,7 +189,7 @@
         }
 
         @Test("delivery before uploader attachment is retained and forwarded after composition")
-        func deliveryBeforeUploaderAttachmentIsRetained() async throws {
+        func deliveryBeforeUploaderAttachmentIsRetained() async {
             let api = CapturingAPI()
             let uploader = makeUploader(api: api)
             let standard = HealthLogStandard()
@@ -198,8 +198,7 @@
             let delivery = Task {
                 await standard.handleNewSamples([sample], ofType: SampleType.heartRateVariabilitySDNN)
             }
-            try await Task.sleep(for: .milliseconds(50))
-            #expect(api.entryCount == 0)
+            #expect(await stays { api.entryCount == 0 })
 
             await standard.attachUploader(uploader)
             await delivery.value

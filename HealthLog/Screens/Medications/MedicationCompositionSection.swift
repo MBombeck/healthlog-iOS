@@ -72,13 +72,11 @@ struct MedicationCompositionSection: View {
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 HLCardLabel("medications.composition.title")
-                Text("medications.composition.loadFailed")
-                    .hlText(.factLabel)
-                    .fixedSize(horizontal: false, vertical: true)
-                HLButton(HLControlWord.retry.key, variant: .secondary) {
-                    Task { await reload() }
-                }
-                .accessibilityIdentifier("medications.composition.retry")
+                HLBlockFailure(
+                    "medications.composition.loadFailed",
+                    retryIdentifier: "medications.composition.retry",
+                    retry: reload
+                )
             }
         }
     }

@@ -24,9 +24,16 @@ enum DoctorReportGlucoseDisplay {
         converts(kind, units: units) ? units.displayValue(canonical, kind: kind) : canonical
     }
 
-    /// The unit label the PDF prints next to a value of `kind`.
-    static func unit(for kind: MetricKind, units: UnitPreferences) -> String {
-        converts(kind, units: units) ? units.unitLabel(for: kind) : kind.unit
+    /// The unit label the PDF prints next to a value of `kind`, a unit that is a
+    /// word (insulin units, puffs) in the language of the report.
+    static func unit(for kind: MetricKind, units: UnitPreferences, locale: ReportLocale? = nil) -> String {
+        if converts(kind, units: units) { return units.unitLabel(for: kind) }
+        guard let locale else {
+            // No report, no report language.
+            // swiftlint:disable:next report_language
+            return kind.unit
+        }
+        return DoctorReportStrings.unit(kind, locale)
     }
 
     /// Fraction digits for a converted kind (whole mg/dL, one decimal mmol/L,

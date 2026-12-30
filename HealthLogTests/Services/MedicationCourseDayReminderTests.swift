@@ -73,14 +73,14 @@ import Testing
         @Test("a one-shot dose on the 14th is armed on the 14th, not the 13th")
         func oneShotOnItsDay() {
             let med = Self.medication(.oneShot, times: ["08:00"], startsOn: "2026-09-14", endsOn: "2026-09-14", oneShot: true)
-            let projections = MedicationsSchedulerModule.projections(for: med, now: Self.eveningBefore, timeZone: Self.newYork)
+            let projections = MedicationsSchedulerModule.projections(for: med, now: Self.eveningBefore, clock: .init(home: Self.newYork))
             #expect(projections.map { Self.localDay($0.schedule.start) } == ["2026-09-14 08:00"])
         }
 
         @Test("a daily course starting tomorrow arms its own days only, evening of the last day included")
         func boundedDailyCourse() {
             let med = Self.medication(.daily, times: ["08:00", "22:00"], startsOn: "2026-09-14", endsOn: "2026-09-16")
-            let projections = MedicationsSchedulerModule.projections(for: med, now: Self.eveningBefore, timeZone: Self.newYork)
+            let projections = MedicationsSchedulerModule.projections(for: med, now: Self.eveningBefore, clock: .init(home: Self.newYork))
             #expect(projections.allSatisfy { $0.schedule.recurrence == nil })
             #expect(projections.map { Self.localDay($0.schedule.start) } == [
                 "2026-09-14 08:00", "2026-09-14 22:00",
@@ -92,7 +92,7 @@ import Testing
         @Test("a running course far from its end keeps the repeating daily trigger")
         func longCourseStaysRepeating() {
             let med = Self.medication(.daily, times: ["08:00"], startsOn: "2026-09-01", endsOn: "2027-06-30")
-            let projections = MedicationsSchedulerModule.projections(for: med, now: Self.eveningBefore, timeZone: Self.newYork)
+            let projections = MedicationsSchedulerModule.projections(for: med, now: Self.eveningBefore, clock: .init(home: Self.newYork))
             #expect(projections.map(\.slotKey) == ["e0-d-t0"])
             #expect(projections.first?.schedule.recurrence != nil)
         }
@@ -101,7 +101,7 @@ import Testing
         func repeatingTaskIsPurged() {
             let med = Self.medication(.daily, times: ["08:00", "22:00"], startsOn: "2026-09-14", endsOn: "2026-09-16")
             let desired = MedicationsSchedulerModule.desiredTaskIDs(
-                for: [med], now: Self.eveningBefore, timeZone: Self.newYork
+                for: [med], now: Self.eveningBefore, clock: .init(home: Self.newYork)
             )
             let olderBuild: Set = [
                 MedicationsSchedulerModule.taskID(medicationID: "med-ny", slotKey: "e0-d-t0"),
@@ -123,9 +123,11 @@ import Testing
         @Test("the critical alarm of a course starting tomorrow is its first dose, not a daily alarm from tonight")
         func criticalAlarmBoundedCourse() {
             let med = Self.medication(.daily, times: ["08:00"], startsOn: "2026-09-14", endsOn: "2026-09-16")
-            let planned = CriticalMedAlarmRouting.plannedAlarms(for: med, now: Self.eveningBefore, timeZone: Self.newYork)
+            let planned = CriticalMedAlarmRouting.plannedAlarms(
+                for: med, now: Self.eveningBefore, timeZone: Self.newYork, deviceTimeZone: Self.newYork
+            )
             #expect(planned.count == 1)
-            guard case let .fixed(at) = planned.first else {
+            guard case let .fixed(at, _) = planned.first else {
                 Issue.record("expected a fixed alarm, got \(String(describing: planned.first))")
                 return
             }

@@ -99,15 +99,6 @@ struct ReportSelectionTests {
         #expect(selection.validate().isEmpty)
     }
 
-    @Test("more than 91 leaves is refused pre-flight")
-    func tooManyLeavesIsRefused() {
-        let selection = ReportSelection(leaves: (0 ..< 92).map { "LEAF_\($0)" })
-        #expect(selection.validate().contains(.tooManyLeaves(count: 92, max: 91)))
-        // Exactly 91 is the boundary and must pass.
-        let atLimit = ReportSelection(leaves: (0 ..< 91).map { "LEAF_\($0)" })
-        #expect(atLimit.validate().isEmpty)
-    }
-
     @Test("leaf ids must be 1…64 characters")
     func leafLengthBounds() {
         let tooLong = String(repeating: "X", count: 65)

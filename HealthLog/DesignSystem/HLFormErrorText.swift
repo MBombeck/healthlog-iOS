@@ -28,5 +28,8 @@ struct HLFormErrorText: View {
         // The glyph is a redundant visual cue; VoiceOver reads the message.
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("Error: \(message)"))
+        // It turns up under a tap on the check mark at the top; the focus
+        // stays there.
+        .hlAnnounces(String(localized: "Error: \(message)"), urgent: true)
     }
 }

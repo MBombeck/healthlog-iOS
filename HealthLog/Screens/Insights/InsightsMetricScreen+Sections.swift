@@ -53,17 +53,33 @@ extension InsightsMetricScreen {
         if canEditTargetBand {
             items.append(.settings(
                 label: "Adjust target range",
-                identifier: "insights.metric.targetEdit.\(kind.rawValue)"
-            ) {
-                presentTargetEditor = true
-            })
+                identifier: "insights.metric.targetEdit.\(kind.rawValue)",
+                isPresented: $presentTargetEditor,
+                // The targets are read again, so the target panel and the
+                // Insights tiles repaint against the new band.
+                onDismiss: { Task { await insightsTargetsStore.refresh() } },
+                content: { targetEditor }
+            ))
         }
         if appContainer.offersCoach {
             items.append(.coach(identifier: "insights.metric.coach.\(kind.rawValue)") {
-                presentAskCoach = true
+                coachLaunch = pageLaunch
             })
         }
         return HLTabHeaderActions(items)
+    }
+
+    /// The target range editor, titled with the localized metric name, never
+    /// the server's English `targetItem.label`.
+    @ViewBuilder
+    private var targetEditor: some View {
+        if targetItem != nil {
+            InsightsTargetBandEditorSheet(
+                metrics: editableTargetMetrics,
+                titleText: kind.displayName,
+                currentValues: editorCurrentValues
+            )
+        }
     }
 
     // MARK: - 30 Tage Durchschnitt status card (C4 — ONE canonical card)
@@ -173,13 +189,12 @@ extension InsightsMetricScreen {
 
     /// The per-metric Coach circle hands off this page's
     /// metric (a localized opener + wire scope so the first server turn narrows the
-    /// snapshot). A correlation card overrides both with the pair-specific
-    /// seed/scope it set before presenting. `coachScopeSource == nil` (a metric
-    /// with no server scope source) falls back to the default all-source snapshot.
-    var askCoachSheet: some View {
-        AskCoachSheet(
-            seed: coachSeedOverride ?? AskCoachSheet.metricSeed(for: kind),
-            launchScope: coachScopeOverride ?? kind.coachScopeSource.map { CoachLaunchScope(metric: $0) }
+    /// snapshot). `coachScopeSource == nil` (a metric with no server scope
+    /// source) falls back to the default all-source snapshot.
+    private var pageLaunch: CoachLaunch {
+        CoachLaunch(
+            seed: AskCoachSheet.metricSeed(for: kind),
+            scope: kind.coachScopeSource.map { CoachLaunchScope(metric: $0) }
         )
     }
 
@@ -196,11 +211,7 @@ extension InsightsMetricScreen {
         let panel = CorrelationsPanel(
             digest: digest,
             pairs: pairs,
-            onAskCoach: { pair in
-                coachSeedOverride = pair.coachSeed
-                coachScopeOverride = pair.coachLaunchScope
-                presentAskCoach = true
-            }
+            onAskCoach: { coachLaunch = CoachLaunch($0) }
         )
         return panel.hasAnyCard ? panel : nil
     }
@@ -247,6 +258,8 @@ extension InsightsMetricScreen {
                 // zoom-morph destination; `nil` on the pager/tile surfaces falls
                 // through to the `HeroStrip` no-op branch.
                 HeroStrip(store: store, matchedNamespace: matchedNamespace)
+                    // Beside the statistics it grows to their end.
+                    .layoutPriority(-1)
             }
         }
     }
@@ -303,8 +316,7 @@ extension InsightsMetricScreen {
     /// "the range → this day".
     ///
     /// Pulse-only: every other metric page never constructs the block and
-    /// therefore never fires the read. The block owns its own load + states
-    /// from there.
+    /// therefore never fires the read (``IntradayDayLoad``, on the page).
     @ViewBuilder
     var intradayPulseBlock: some View {
         if IntradayPulseBlock.isAvailable(for: kind) {
@@ -320,7 +332,7 @@ extension InsightsMetricScreen {
     @ViewBuilder
     var intradayVitalBlock: some View {
         if let vital = IntradayVitalBlock.kind(for: kind, featureKeys: ServerFeatureKeys.observed.value) {
-            IntradayVitalBlock(kind: vital)
+            IntradayVitalBlock(kind: vital, store: intradayVitalStore)
         }
     }
 
@@ -405,7 +417,7 @@ extension InsightsMetricScreen {
                 summary: store.activePartOfDay == nil
                     ? MetricPeriodSummary.Model.resolve(store: store, units: settingsStore.unitPreferences)
                     : nil,
-                context: chartContext
+                context: drawnChartContext
             )
         }
     }
@@ -419,32 +431,8 @@ extension InsightsMetricScreen {
     /// comparison of the loaded points, neutral. Self-suppresses when there is
     /// nothing to show.
     private var rangeDelta: MetricRangeDelta? {
-        guard let change = store.rangeChange else { return nil }
-        switch change.basis {
-        case .firstToLastDay:
-            let units = store.effectiveUnits(settingsStore.unitPreferences)
-            return MetricRangeDelta(
-                source: .server(
-                    delta: store.convertDelta(change.delta, units: units),
-                    unit: store.displayUnit(units: units),
-                    sentiment: change.sentiment ?? .neutral
-                ),
-                range: store.range
-            )
-        case .priorWindow:
-            let units = store.effectiveUnits(settingsStore.unitPreferences)
-            return MetricRangeDelta(
-                source: .priorWindow(
-                    delta: store.displayDelta(of: change, units: units),
-                    unit: store.displayUnit(of: change, units: units),
-                    trend: change.trend ?? .unknown
-                ),
-                range: store.range
-            )
-        case .priorHalf:
-            guard let points = store.displaySeries?.points, !points.isEmpty else { return nil }
-            return MetricRangeDelta(source: .ownComparison(points), range: store.range)
-        }
+        MetricRangeDelta.Source(store: store, preferences: settingsStore.unitPreferences)
+            .map { MetricRangeDelta(source: $0, range: store.range) }
     }
 
     // MARK: - Target item (drives the header gear + range-delta polarity)

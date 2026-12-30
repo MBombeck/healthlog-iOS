@@ -100,7 +100,7 @@ public enum HLDateFormat: String, CaseIterable, Sendable {
     /// through `Date.FormatStyle` with the resolved ``formattingLocale`` so the
     /// field order follows the server pick while the device timezone governs
     /// the calendar day.
-    public func formatDate(_ date: Date, style: Style = .abbreviated, timeZone: TimeZone = .current) -> String {
+    public func formatDate(_ date: Date, style: Style = .abbreviated, timeZone: TimeZone = .person) -> String {
         var format = Self.formatStyle(for: style).locale(locale(for: style))
         format.timeZone = timeZone
         return date.formatted(format)
@@ -139,9 +139,16 @@ public enum HLDateFormat: String, CaseIterable, Sendable {
             dateOrder: locale(for: style),
             timeFormat: HLTimeFormat.current(defaults: defaults)
         )
-        return date.formatted(
-            Self.formatStyle(for: style, includeTime: true).locale(locale)
-        )
+        var format = Self.formatStyle(for: style, includeTime: true).locale(locale)
+        format.timeZone = .person
+        return date.formatted(format)
+    }
+
+    /// The locale of a date with its month and weekday spelled out and its
+    /// time, both in the person's chosen form, for a text that picks its own
+    /// parts (``HLReadingHeroStyle``).
+    func spelledDateTimeLocale(defaults: UserDefaults = .standard) -> Locale {
+        Self.dateTimeLocale(dateOrder: locale(for: .complete), timeFormat: HLTimeFormat.current(defaults: defaults))
     }
 
     /// Compose the date-order locale with the time pref's hour cycle. `AUTO`
@@ -210,7 +217,7 @@ public enum HLDateFormat: String, CaseIterable, Sendable {
         _ date: Date,
         relativeTo now: Date = Date(),
         locale: Locale = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         appendingYearIfNeeded(
             date,
@@ -227,7 +234,7 @@ public enum HLDateFormat: String, CaseIterable, Sendable {
     static func shortDayMonth(
         _ date: Date,
         language: AppLanguage = .current,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         let locale = language.formattingLocale
         let formatter = DateFormatter()
@@ -253,10 +260,12 @@ public enum HLDateFormat: String, CaseIterable, Sendable {
         _ date: Date,
         base: Date.FormatStyle,
         relativeTo now: Date = Date(),
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         let sameYear = calendar.component(.year, from: date)
             == calendar.component(.year, from: now)
-        return date.formatted(sameYear ? base : base.year())
+        var form = sameYear ? base : base.year()
+        form.timeZone = calendar.timeZone
+        return date.formatted(form)
     }
 }

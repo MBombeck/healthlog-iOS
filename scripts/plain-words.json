@@ -1,0 +1,268 @@
+{
+  "areas": [
+    "HealthLog/App",
+    "HealthLog/Components",
+    "HealthLog/DesignSystem",
+    "HealthLog/Intents",
+    "HealthLog/LiveActivity",
+    "HealthLog/Screens/Capture",
+    "HealthLog/Screens/Charts",
+    "HealthLog/Screens/Dashboard",
+    "HealthLog/Screens/GLP1",
+    "HealthLog/Screens/Insights",
+    "HealthLog/Screens/Measure",
+    "HealthLog/Screens/Measurements",
+    "HealthLog/Screens/Medications",
+    "HealthLog/Screens/Mood",
+    "HealthLog/Screens/Notifications",
+    "HealthLog/Screens/Onboarding",
+    "HealthLog/Screens/Workouts",
+    "HealthLog/WidgetShared",
+    "HealthLog/Models/DashboardHeroItemKind.swift",
+    "HealthLog/Models/MetricKindDescriptor+Catalog.swift",
+    "HealthLog/Models/MetricKindDescriptor+ServerHealthTypes.swift",
+    "HealthLog/Services/AuthService.swift",
+    "HealthLog/Services/AuthService+WireDTOs.swift",
+    "HealthLog/Services/FeatureTips.swift",
+    "HealthLog/Services/OidcCallback.swift",
+    "HealthLog/Services/PasskeyService.swift",
+    "HealthLog/Stores/AppRouter+ModuleOff.swift",
+    "HealthLog/Stores/AuthStore+PasskeyLoginFailure.swift",
+    "HealthLog/Stores/AuthStore+PasswordLoginFailure.swift",
+    "HealthLog/Stores/AuthStore+WebHandoffLogin.swift",
+    "HealthLog/Stores/HKReadinessStore.swift",
+    "HealthLog/Stores/HKReadinessStore+Surface.swift",
+    "HealthLog/Stores/MedicationsStore.swift",
+    "HealthLog/Stores/WorkoutsStore.swift",
+    "HealthLog/Util/HLError.swift"
+  ],
+  "technicalFiles": [
+    "HealthLog/App/HermeticFixtures*",
+    "HealthLog/DesignSystem/HLBuildingBlockGallery*",
+    "*Diagnostics*",
+    "HealthLog/Screens/Notifications/ChannelTestFailureRow.swift",
+    "HealthLog/Screens/Notifications/EmailChannelCard.swift",
+    "HealthLog/Screens/Notifications/NtfyChannelCard.swift",
+    "HealthLog/Screens/Notifications/TelegramChannelCard.swift",
+    "HealthLog/Screens/Notifications/WebhookChannelCard.swift"
+  ],
+  "words": [
+    "\\bserver",
+    "\\bsync",
+    "\\brelay",
+    "\\btokens?\\b",
+    "\\bAPIs?\\b",
+    "\\bstatus\\b",
+    "\\bend(?:points?|punkte?n?)\\b",
+    "\\bpayload",
+    "\\binstan(?:ce|z)",
+    "\\bbackend",
+    "\\bcache",
+    "\\bHTTPS?\\b",
+    "\\bJSON\\b",
+    "\\bURLs?\\b",
+    "\\bhosts?\\b",
+    "\\bpush",
+    "\\bproxy",
+    "\\btimeout"
+  ],
+  "allowedIn": {
+    "HealthLog/Screens/Onboarding/*": {
+      "words": [
+        "server"
+      ],
+      "reason": "The person types the address of their own server here and signs in to it; there is no other word for it."
+    },
+    "HealthLog/App/RootView.swift": {
+      "words": [
+        "server"
+      ],
+      "reason": "The person types the address of their own server here and signs in to it; there is no other word for it."
+    },
+    "HealthLog/Services/AuthService*.swift": {
+      "words": [
+        "server"
+      ],
+      "reason": "The person types the address of their own server here and signs in to it; there is no other word for it."
+    },
+    "HealthLog/Services/OidcCallback.swift": {
+      "words": [
+        "server"
+      ],
+      "reason": "The person types the address of their own server here and signs in to it; there is no other word for it."
+    },
+    "HealthLog/Services/PasskeyService.swift": {
+      "words": [
+        "server"
+      ],
+      "reason": "The person types the address of their own server here and signs in to it; there is no other word for it."
+    },
+    "HealthLog/Stores/AuthStore+*.swift": {
+      "words": [
+        "server"
+      ],
+      "reason": "The person types the address of their own server here and signs in to it; there is no other word for it."
+    },
+    "HealthLog/DesignSystem/AISource*.swift": {
+      "words": [
+        "server"
+      ],
+      "reason": "Says where the data goes before the person chooses an AI; the choice depends on it."
+    }
+  },
+  "allowed": {
+    "Wheelchair pushes": {
+      "words": [
+        "push"
+      ],
+      "reason": "Everyday word: how a wheelchair is moved."
+    },
+    "visit.form.status": {
+      "words": [
+        "status"
+      ],
+      "reason": "Everyday word on the visit form: planned or done."
+    },
+    "push.serverdiag.title": {
+      "words": [
+        "server"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "push.serverdiag.reminders.server": {
+      "words": [
+        "server"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "push.serverdiag.silent": {
+      "words": [
+        "push"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "push.diag.class.alert": {
+      "words": [
+        "push"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "push.diag.class.silent": {
+      "words": [
+        "push"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "Encrypted pushes": {
+      "words": [
+        "push"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "Relay": {
+      "words": [
+        "relay"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "Push relay": {
+      "words": [
+        "push",
+        "relay"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "Instance": {
+      "words": [
+        "instan"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "Stop pushes from this server": {
+      "words": [
+        "push",
+        "server"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "Stop pushes from this server works even when the server does not respond.": {
+      "words": [
+        "push",
+        "server"
+      ],
+      "reason": "Advanced diagnostics only."
+    },
+    "So your server can tell you about doses and changes and end the Live Activity, notifications can travel through the HealthLog relay to Apple. The relay is run by the HealthLog project maintainer, not by whoever runs your server.": {
+      "words": [
+        "server",
+        "relay"
+      ],
+      "reason": "The full consent text behind \"Details\" in Settings: it has to name who passes the messages on."
+    },
+    "Content is encrypted so that only this device can read it. The relay and Apple can still see when your server sends you something, which can show when you take medication. Apple can link these times to your Apple Account.": {
+      "words": [
+        "server",
+        "relay"
+      ],
+      "reason": "The full consent text behind \"Details\" in Settings: it has to name who passes the messages on."
+    },
+    "pushRelay.consent.reminders": {
+      "words": [
+        "server",
+        "relay"
+      ],
+      "reason": "The full consent text behind \"Details\" in Settings: it has to name who passes the messages on."
+    },
+    "pushRelay.settings.sameService": {
+      "words": [
+        "relay"
+      ],
+      "reason": "First line behind \"Details\" in Settings: joins the word of the bound consent text to the name on the page."
+    },
+    "notifications.webhook.format.generic.footer": {
+      "words": [
+        "json",
+        "relay"
+      ],
+      "reason": "Settings of a webhook, for the person who sets one up."
+    },
+    "notifications.webhook.format.gotify.footer": {
+      "words": [
+        "url",
+        "server",
+        "token"
+      ],
+      "reason": "Settings of a webhook, for the person who sets one up."
+    },
+    "onboarding.registration.setup.body": {
+      "words": [
+        "token"
+      ],
+      "reason": "First account of a new server: names the setting its operator wrote down."
+    },
+    "Only https:// is supported (no http://).": {
+      "words": [
+        "http"
+      ],
+      "reason": "The form of the address the person types."
+    },
+    "https:// is added automatically. Self-signed certificates are currently not supported.": {
+      "words": [
+        "https"
+      ],
+      "reason": "The form of the address the person types."
+    },
+    "error.detail.decoding %@": {
+      "words": [
+        "server"
+      ],
+      "reason": "Diagnostics detail of an error, not the sentence the person reads."
+    },
+    "error.detail.serverNotConfigured": {
+      "words": [
+        "server"
+      ],
+      "reason": "Diagnostics detail of an error, not the sentence the person reads."
+    }
+  }
+}

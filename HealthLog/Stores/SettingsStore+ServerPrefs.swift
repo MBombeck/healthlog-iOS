@@ -87,7 +87,13 @@ extension SettingsStore {
 
         // (2b) #115 1.5 — the resolved account zone. Adopted before anything
         // else awaits again so every day key cut after this read uses it.
-        adoptAccountTimeZone(prefs.timezone)
+        if prefs.timezoneSet == false {
+            await fillUnsetAccountTimeZone(mayWrite: prefs.isOwnRecord, sessionLease: sessionLease)
+            guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        } else {
+            defaults.removeObject(forKey: Self.accountTimeZoneUnsetKey)
+            adoptAccountTimeZone(prefs.timezone)
+        }
         // (2b') Server 1.51 (#216) — the first day of the week. An older
         // server sends neither field, which leaves both mirrors empty.
         HLWeekStart.record(weekStart: prefs.weekStart, weekStartDay: prefs.weekStartDay, defaults: defaults)
@@ -208,10 +214,7 @@ extension SettingsStore {
     /// profile value stays the fallback for an older server whose `/me` omits
     /// the field.
     public var resolvedProfileTimeZone: TimeZone {
-        for raw in [accountTimeZoneIdentifier, profile?.timezone] {
-            if let raw, let zone = TimeZone(identifier: raw) { return zone }
-        }
-        return .current
+        knownAccountTimeZone ?? .current
     }
 
     /// Adopt the `/me` zone when this device can resolve it, and push it to the
@@ -228,10 +231,12 @@ extension SettingsStore {
     /// zone and the zones it said "No" to belong to the account that is
     /// leaving.
     func clearAccountUnitAndZone() {
+        defaults.removeObject(forKey: Self.profileHeightSettledKey)
         glucoseUnit = .mgdL
         defaults.removeObject(forKey: Self.glucoseUnitDefaultsKey)
         defaults.removeObject(forKey: Self.glucoseUnitMigratedKey)
         accountTimeZoneIdentifier = nil
+        defaults.removeObject(forKey: Self.accountTimeZoneUnsetKey)
         onProfileTimeZoneChange?(resolvedProfileTimeZone)
         AccountTimeZonePrompt.forget(in: defaults)
         HLWeekStart.forget(defaults: defaults)
@@ -260,6 +265,14 @@ extension SettingsStore {
     func glucoseUnitDidChange() {
         defaults.set(glucoseUnit.rawValue, forKey: Self.glucoseUnitDefaultsKey)
         onGlucoseUnitChange?(glucoseUnit)
+    }
+
+    nonisolated static let bloodPressureUnitDefaultsKey = "hl.settings.bpUnit"
+
+    /// Keeps the picked unit, and tells the watch, which enters in it (#365).
+    func bloodPressureUnitDidChange(from previous: BloodPressureUnit) {
+        defaults.set(bloodPressureUnit.rawValue, forKey: Self.bloodPressureUnitDefaultsKey)
+        if bloodPressureUnit != previous { onAccountUnitsChange?(unitPreferences) }
     }
 
     /// Mirror-write helper for the glucose unit (the property's `didSet` writes
@@ -557,7 +570,7 @@ public extension SettingsStore {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
         guard TimeZone(identifier: identifier) != nil else { return false }
         let previous = accountTimeZoneIdentifier
-        guard knownAccountTimeZone?.identifier != identifier else { return true }
+        guard accountTimeZoneIsUnset || knownAccountTimeZone?.identifier != identifier else { return true }
         setAccountTimeZoneMirror(identifier)
         error = nil
         do {
@@ -565,6 +578,7 @@ public extension SettingsStore {
             let stored = try await repo.setAccountTimeZone(identifier)
             try sessionLease.requireCurrent()
             setAccountTimeZoneMirror(TimeZone(identifier: stored) != nil ? stored : identifier)
+            defaults.removeObject(forKey: Self.accountTimeZoneUnsetKey)
             return true
         } catch {
             guard authenticatedEffectIsCurrent(sessionLease) else { return false }
@@ -572,6 +586,27 @@ public extension SettingsStore {
             self.error = (error as? HLError) ?? .unknown(String(describing: error))
             return false
         }
+    }
+
+    /// **A profile without a zone takes this device's, once** (HealthLog
+    /// #2279). It counts here at once, so the first entry and its day share a
+    /// zone and no entry waits for the write. The write only fills: a zone set
+    /// meanwhile, by a person or another device, comes back as the answer and
+    /// is adopted. Without a connection the next `/me` tries again.
+    private func fillUnsetAccountTimeZone(mayWrite: Bool, sessionLease: AuthenticatedSessionLease) async {
+        let device = TimeZone.current.identifier
+        defaults.set(true, forKey: Self.accountTimeZoneUnsetKey)
+        setAccountTimeZoneMirror(device)
+        guard mayWrite else { return }
+        do {
+            try sessionLease.requireCurrent()
+            let stored = try await repo.fillAccountTimeZone(device)
+            try sessionLease.requireCurrent()
+            // A zone picked by hand while this was under way stands.
+            guard accountTimeZoneIsUnset, accountTimeZoneIdentifier == device else { return }
+            defaults.removeObject(forKey: Self.accountTimeZoneUnsetKey)
+            adoptAccountTimeZone(stored)
+        } catch {}
     }
 
     private func setAccountTimeZoneMirror(_ identifier: String?) {

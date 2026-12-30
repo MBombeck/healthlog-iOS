@@ -187,7 +187,7 @@ enum HermeticFixtures {
     /// array; singular routes decode an empty object. Both are valid empty
     /// states for the corresponding decoders.
     ///
-    /// One named exception, because "valid" is the whole promise of this
+    /// Two named exceptions, because "valid" is the whole promise of this
     /// helper: `/api/analytics?slice=summaries` decodes
     /// `MeasurementAvailabilityDTO`, whose `summaries` key is REQUIRED — the
     /// bare `{}` default was a decoder trap, and every hermetic boot's
@@ -197,6 +197,11 @@ enum HermeticFixtures {
     /// and a resolved-empty read says nothing (statement nil).
     private static func emptyArrayOrObject(forPath path: String) -> String {
         if path.hasPrefix("/api/analytics") { return #"{"summaries":{}}"# }
+        // The same trap: the discovery answer's four keys are required, so
+        // `{}` read as a failed load. This is an account without a pair.
+        if path == "/api/insights/correlations" {
+            return #"{"discovered":[],"pairsTested":0,"fdrQ":0.1,"minPairs":20}"#
+        }
         let listSuffixes = [
             "all",
             "cycles",

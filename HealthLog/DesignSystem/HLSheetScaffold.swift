@@ -232,12 +232,24 @@ public struct HLSheetScaffold<Content: View>: View {
     /// leaves by a swipe down, a tap beside it or the VoiceOver escape, and
     /// its bar carries no cross.
     private let showsCloseButton: Bool
+    /// The way out of what stands beside the page, in the column or in the
+    /// sheet it became (``HLCloseBeside``). Handed in by the content itself,
+    /// never read from the environment: a sheet opened from there leaves on
+    /// its own.
+    private let closeBeside: HLCloseBeside?
+    /// The column's own "more", where the content's bar items would land in
+    /// the bar of the page beside it.
+    private let besideMenu: HLBesideMenu?
     private let content: Content
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.hlOpenedAsPopover) private var openedAsPopover
+    @Environment(\.hlPresentingSizeClass) private var presentingSizeClass
     @State private var runner = HLSheetActionRunner()
     @State private var exit = HLSheetExit()
     @State private var asksBeforeDiscard = false
+    /// Input on a page pushed inside this sheet (``HLPushedInput``).
+    @State private var pushedInput = HLPushedInput()
     /// Z6 — tells the shell a page sheet is open (``HLSheetPresence``).
     @Environment(\.hlSheetPresence) private var sheetPresence
     @State private var presenceID = UUID()
@@ -254,9 +266,13 @@ public struct HLSheetScaffold<Content: View>: View {
         onClose: (@MainActor () -> Void)? = nil,
         showsCloseButton: Bool = true,
         detent: Binding<PresentationDetent>? = nil,
+        closeBeside: HLCloseBeside? = nil,
+        besideMenu: HLBesideMenu? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.showsCloseButton = showsCloseButton
+        self.closeBeside = closeBeside
+        self.besideMenu = besideMenu
         titleText = Text(title)
         self.size = size
         self.action = action
@@ -285,9 +301,12 @@ public struct HLSheetScaffold<Content: View>: View {
         onClose: (@MainActor () -> Void)? = nil,
         showsCloseButton: Bool = true,
         detent: Binding<PresentationDetent>? = nil,
+        closeBeside: HLCloseBeside? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.showsCloseButton = showsCloseButton
+        self.closeBeside = closeBeside
+        besideMenu = nil
         titleText = Text(verbatim: title)
         self.size = size
         self.action = action
@@ -307,9 +326,40 @@ public struct HLSheetScaffold<Content: View>: View {
     }
 
     public var body: some View {
+        Group {
+            if closeBeside?.standsInColumn == true {
+                column
+            } else {
+                sheet
+            }
+        }
+        .onAppear { sheetPresence?.opened(presenceID, isBeside: closeBeside != nil) }
+        .onDisappear { sheetPresence?.closed(presenceID) }
+    }
+
+    /// Beside the page: the head stands in the column itself. The window has
+    /// one bar for the page and its column, so a stack of its own here would
+    /// put its cross and its title over the page.
+    private var column: some View {
+        VStack(spacing: 0) {
+            HLBesideHeader(title: titleText, closeIdentifier: closeIdentifier, isBusy: isWorking, menu: besideMenu) { close() }
+            content
+                .hlSheetStack()
+                .environment(\.hlIsDetailColumn, false)
+                .scrollContentBackground(.hidden)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(HLSurface.primary.ignoresSafeArea())
+        .hlDiscardGuard(isDirty: isDirty, isSaving: isWorking, isPresented: $asksBeforeDiscard) { leave() }
+    }
+
+    private var sheet: some View {
         NavigationStack {
             content
                 .hlSheetStack()
+                // A sheet opened from a detail column is a page of its own again:
+                // it names itself in its bar and goes back after a save.
+                .environment(\.hlIsDetailColumn, false)
                 .environment(\.defaultMinListRowHeight, HLLayout.rowPitch)
                 .scrollContentBackground(.hidden)
                 .background(HLSurface.primary.ignoresSafeArea())
@@ -324,19 +374,29 @@ public struct HLSheetScaffold<Content: View>: View {
                 // Only then: on every other sheet the system's escape stays.
                 .modifier(HLSheetEscape(isOn: !showsCloseButton) { close() })
                 .hlDiscardGuard(
-                    isDirty: isDirty,
+                    isDirty: isDirty || pushedInput.isHeld,
                     isSaving: isWorking,
                     isPresented: $asksBeforeDiscard
                 ) { leave() }
         }
+        // On the stack, so a pushed page finds it too.
+        .environment(\.hlPushedInput, pushedInput)
         .modifier(HLScaffoldPresentation(size: size, detent: detent))
-        .onAppear { sheetPresence?.opened(presenceID) }
-        .onDisappear { sheetPresence?.closed(presenceID) }
+    }
+
+    /// Whether the cross stands: never on a sheet that is only a choice, and
+    /// not in a popover that only shows something.
+    private var hasCross: Bool {
+        showsCloseButton && HLSheetBar.showsClose(for: action.kind) && HLAnchoredPopover.showsClose(
+            kind: action.kind,
+            isPopover: openedAsPopover && presentingSizeClass == .regular,
+            reportsClose: onClose != nil
+        )
     }
 
     @ToolbarContentBuilder
     private var bar: some ToolbarContent {
-        if showsCloseButton, HLSheetBar.showsClose(for: action.kind) {
+        if hasCross {
             ToolbarItem(placement: .cancellationAction) {
                 Button(role: .close) { close() }
                     .accessibilityLabel(HLSheetBar.closeLabel(for: action.kind, own: closeWord))
@@ -377,7 +437,7 @@ public struct HLSheetScaffold<Content: View>: View {
         Task {
             if await runner.run(action) {
                 exit.confirmed()
-                dismiss()
+                go()
             }
         }
     }
@@ -385,15 +445,24 @@ public struct HLSheetScaffold<Content: View>: View {
     /// Leaves without confirming and tells the caller.
     private func leave() {
         exit.closed(onClose)
-        dismiss()
+        go()
     }
 
     private func confirm() {
         Task {
             if await runner.run(action) {
                 exit.confirmed()
-                dismiss()
+                go()
             }
+        }
+    }
+
+    /// Goes: out of the column beside the page, or as the sheet it is.
+    private func go() {
+        if let closeBeside {
+            closeBeside()
+        } else {
+            dismiss()
         }
     }
 }
@@ -402,18 +471,34 @@ public extension View {
     /// The confirm of a page pushed inside a sheet (an edit page under a
     /// form): the check mark at the trailing edge with the action's spoken
     /// word, run once at a time, the page goes back when `perform` returns
-    /// `true`. The system back button stays at the leading edge, so the page
-    /// needs no "Save" in words and no own back.
+    /// `true`. The page needs no "Save" in words and no own back.
     ///
-    /// `hidesUntilChanged`: on a settings page that is not a form, a grey
-    /// check mark with nothing to save read as a button without a purpose;
-    /// there it appears with the first change.
+    /// `isDirty`: whether the page holds input that going back would lose.
+    /// There is no default on purpose: back cannot ask, so while this is true
+    /// the cross of a sheet takes its place and asks first, by the rule of
+    /// ``HLSheetBar/closeStep(isDirty:isBusy:)``. `isBusy` is for work the
+    /// page started itself.
     func hlConfirmBar(
         _ action: HLSheetAction,
         identifier: String = HLSheetBar.confirmIdentifier,
-        hidesUntilChanged: Bool = false
+        backIdentifier: String = HLSheetBar.closeIdentifier,
+        isDirty: Bool,
+        isBusy: Bool = false
     ) -> some View {
-        modifier(HLConfirmBarModifier(action: action, identifier: identifier, hidesUntilChanged: hidesUntilChanged))
+        modifier(HLConfirmBarModifier(
+            action: action, identifier: identifier, backIdentifier: backIdentifier, isDirty: isDirty, isBusy: isBusy
+        ))
+    }
+
+    /// The confirm of a settings page that is not a form: a grey check mark
+    /// with nothing to save read as a button without a purpose, so it appears
+    /// with the first change. The page has a change exactly while the action
+    /// is enabled, and then going back asks like on a form.
+    func hlConfirmBarOnceChanged(
+        _ action: HLSheetAction,
+        identifier: String = HLSheetBar.confirmIdentifier
+    ) -> some View {
+        modifier(HLConfirmBarModifier(action: action, identifier: identifier, hidesUntilChanged: true))
     }
 }
 
@@ -421,6 +506,11 @@ public extension View {
 struct HLConfirmBarModifier: ViewModifier {
     let action: HLSheetAction
     let identifier: String
+    var backIdentifier = HLSheetBar.closeIdentifier
+    /// Input that going back would lose; `nil` reads it from the action
+    /// (``hasUnsavedChanges(isEnabled:isRunning:hidesUntilChanged:)``).
+    var isDirty: Bool?
+    var isBusy = false
     var hidesUntilChanged = false
 
     /// Whether the bar shows the confirm at all: always for a form, on a
@@ -430,31 +520,95 @@ struct HLConfirmBarModifier: ViewModifier {
     }
 
     @Environment(\.dismiss) private var dismiss
+    /// Beside its list the page stays after a save: going back would close
+    /// the list with it.
+    @Environment(\.hlIsDetailColumn) private var isDetailColumn
+    /// `false` at the root of a detail column, where there is no way back.
+    @Environment(\.isPresented) private var isPresented
+    @Environment(\.hlPushedInput) private var pushedInput
     @State private var runner = HLSheetActionRunner()
+    @State private var asksBeforeDiscard = false
+    @State private var pageID = UUID()
+
+    /// Whether a list beside the page has to ask before it shows another one.
+    /// Only a page whose confirm appears with the first change can say so: a
+    /// form's confirm is enabled without one.
+    nonisolated static func hasUnsavedChanges(isEnabled: Bool, isRunning: Bool, hidesUntilChanged: Bool) -> Bool {
+        hidesUntilChanged && (isEnabled || isRunning)
+    }
+
+    private var holdsInput: Bool {
+        isDirty ?? Self.hasUnsavedChanges(
+            isEnabled: action.isEnabled && action.confirmLabel != nil,
+            isRunning: runner.isRunning,
+            hidesUntilChanged: hidesUntilChanged
+        )
+    }
+
+    private var isWorking: Bool {
+        isBusy || runner.isRunning
+    }
+
+    private var backStep: HLSheetBar.CloseStep {
+        HLSheetBar.closeStep(isDirty: holdsInput, isBusy: isWorking)
+    }
+
+    /// Whether the system back button and its swipe give way to the cross.
+    /// The system back cannot ask first; it returns once there is nothing to
+    /// lose.
+    nonisolated static func holdsBack(step: HLSheetBar.CloseStep, isPresented: Bool, isDetailColumn: Bool) -> Bool {
+        (isPresented || !isDetailColumn) && step != .leaves
+    }
+
+    private var holdsBack: Bool {
+        Self.holdsBack(step: backStep, isPresented: isPresented, isDetailColumn: isDetailColumn)
+    }
 
     func body(content: Content) -> some View {
-        content.toolbar {
-            if let spoken = action.confirmLabel,
-               Self.showsConfirm(isEnabled: action.isEnabled, isRunning: runner.isRunning, hidesUntilChanged: hidesUntilChanged)
-            {
-                ToolbarItem(placement: .confirmationAction) {
-                    if runner.isRunning {
-                        ProgressView()
-                    } else {
-                        Button(role: .confirm) { confirm() }
-                            .accessibilityLabel(spoken)
-                            .accessibilityIdentifier(identifier)
-                            .disabled(!action.isEnabled)
-                    }
-                }
-                .hlVisibilityPriority(.primary)
+        content
+            .preference(key: HLUnsavedChangesKey.self, value: isDetailColumn && (holdsInput || runner.isRunning))
+            // A save under way counts too: a link must not close the sheet
+            // before the answer is in.
+            .onChange(of: backStep != .leaves) { _, holds in pushedInput?.set(pageID, holds: holds) }
+            .onAppear { pushedInput?.set(pageID, holds: backStep != .leaves) }
+            .onDisappear { pushedInput?.set(pageID, holds: false) }
+            .navigationBarBackButtonHidden(holdsBack)
+            // The page goes with its stack when a link arrives, so it does not
+            // close itself on one.
+            .hlDiscardGuard(isDirty: holdsInput, isSaving: isWorking, isPresented: $asksBeforeDiscard, closesForLinks: false) {
+                dismiss()
             }
-        }
+            .toolbar {
+                if holdsBack {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(role: .close) { if backStep == .asksFirst { asksBeforeDiscard = true } }
+                            .accessibilityLabel(HLSheetBar.closeLabel(for: action.kind))
+                            .accessibilityIdentifier(backIdentifier)
+                            .disabled(isWorking)
+                    }
+                    .hlVisibilityPriority(.primary)
+                }
+                if let spoken = action.confirmLabel,
+                   Self.showsConfirm(isEnabled: action.isEnabled, isRunning: runner.isRunning, hidesUntilChanged: hidesUntilChanged)
+                {
+                    ToolbarItem(placement: .confirmationAction) {
+                        if runner.isRunning {
+                            ProgressView()
+                        } else {
+                            Button(role: .confirm) { confirm() }
+                                .accessibilityLabel(spoken)
+                                .accessibilityIdentifier(identifier)
+                                .disabled(!action.isEnabled)
+                        }
+                    }
+                    .hlVisibilityPriority(.primary)
+                }
+            }
     }
 
     private func confirm() {
         Task {
-            if await runner.run(action) {
+            if await runner.run(action), !isDetailColumn {
                 dismiss()
             }
         }

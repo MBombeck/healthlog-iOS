@@ -19,7 +19,7 @@ import XCTest
 /// Late frames on the simulator: the app writes the gap between its frames
 /// (`HitchProbe`, `-uitest-hitch-probe`) and the test marks the start and
 /// end of every gesture beside it (`<case>.frames`, `<case>.marks` in
-/// `TEST_RUNNER_HL_HITCH_DIR`, else `/tmp/hl-hitch-probe`), so a script can
+/// `TEST_RUNNER_HL_HITCH_DIR`, else ``TestOutput``), so a script can
 /// count the late frames of each gesture on any build.
 @MainActor
 final class InsightsScrollPerformanceUITests: XCTestCase {
@@ -156,7 +156,7 @@ final class InsightsScrollPerformanceUITests: XCTestCase {
 
     /// The directory the app's frame log and the marks go into.
     private static var hitchDirectory: String {
-        ProcessInfo.processInfo.environment["HL_HITCH_DIR"] ?? "/tmp/hl-hitch-probe"
+        TestOutput.directory("hl-hitch-probe", override: "HL_HITCH_DIR").path
     }
 
     private var hitchBase: String {

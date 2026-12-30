@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The page behind a related row. It resolves the record from the
+/// The page behind a related row or a search hit. It resolves the record from the
 /// list the app already holds (instant), else reads that one record, then shows
 /// the same detail screen its own list opens. While reading it shows a spinner;
 /// a record that is gone, a module that is off and a failed read each get their
@@ -9,6 +9,7 @@ struct RelatedRecordDestination: View {
     let link: RelatedLink
 
     @Environment(\.appContainer) private var container
+    @Environment(AuthStore.self) private var authStore: AuthStore?
     @State private var phase: RelatedRecordPhase = .loading
     @State private var attempt = 0
 
@@ -42,6 +43,18 @@ struct RelatedRecordDestination: View {
                     glp1LocalRepo: container.glp1LocalRepo,
                     therapyLogRepo: container.medicationTherapyLogRepo,
                     profileTimeZoneProvider: container.medicationsStore.profileTimeZoneProvider
+                )
+            }
+        case let .visit(id):
+            if let store = container?.visitsStore {
+                VisitDetailScreen(store: store, visitID: id)
+            }
+        case let .vaccination(id):
+            if let store = container?.vaccinationsStore {
+                VaccinationDetailScreen(
+                    store: store,
+                    doseID: id,
+                    permissions: VaccinationPermissions(active: authStore?.activeSharedRecord)
                 )
             }
         case let .disabled(reason):
@@ -92,6 +105,10 @@ enum RelatedRecordPhase {
     case document(InboundDocument)
     case episode(IllnessEpisodeDTO)
     case medication(Medication)
+    /// The visit's page reads the visit itself.
+    case visit(String)
+    /// The dose's page reads the dose itself.
+    case vaccination(String)
     case disabled(String?)
     case notFound
     case failed
@@ -124,7 +141,8 @@ extension RelatedLink.Kind {
         case .document: .inboundDocuments
         case .conditionEpisode: .illness
         case .medication: .medications
-        case .encounter, .vaccination: nil
+        case .vaccination: .vaccinations
+        case .encounter: nil
         }
     }
 }
@@ -148,8 +166,10 @@ enum RelatedRecordResolver {
         case .medication:
             if let row = container.medicationsStore.medications.first(where: { $0.id == id }) { return .medication(row) }
             return try await .medication(container.medicationsRepo.medication(id: id))
-        case .encounter, .vaccination:
-            return .notFound
+        case .encounter:
+            return .visit(id)
+        case .vaccination:
+            return .vaccination(id)
         }
     }
 }

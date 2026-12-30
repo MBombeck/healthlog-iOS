@@ -22,6 +22,12 @@ struct SettingsScreen: View {
     @Environment(\.appContainer) private var container
 
     @State private var refreshTick: Int = 0
+    /// The page beside the list in a regular window.
+    @State private var selection = HLPaneSelection<HubRow>()
+    /// The page beside the list holds changes it has not saved.
+    @State private var pageHasUnsavedChanges = false
+    /// The row that waits for the answer to "Discard changes?".
+    @State private var rowAfterDiscard: HubRow?
     /// v0.6.0.8 Issue #10 fix A — drives the top-level "Mitteilungen
     /// aktivieren" call-out. Only the `denied` / `notDetermined` states
     /// render a card; once the user grants permission the call-out
@@ -40,20 +46,28 @@ struct SettingsScreen: View {
         // würde was nachgeladen" on back. Relying on the host stack (like every
         // other Settings sub-screen, which own NO body NavigationStack) gives one
         // consistent back-stack and one navigation bar across the transition.
-        Form {
-            if notificationAuthorizationStatus.needsCallout {
-                notificationsCalloutSection
-            }
-            // Sign-out + Delete-account moved out of this hub
-            // into `SettingsAccountScreen` (Settings → Account). They are
-            // account-lifecycle actions, not hub navigation, so they now
-            // live next to the profile they govern.
-            // The hub's sync footer is gone: the sync state has no
-            // bearing on a list of settings, and the symbol beside the avatar
-            // already carries it. The success haptic still confirms a pull.
-            hubSection
+        //
+        // Beside the list in a regular window (#349): the rows keep the
+        // sidebar's width, the chosen page stands on the right. What such a
+        // page opens is pushed over both, on the same stack.
+        HLListDetail(kind: .navigation) { layout in
+            hub(layout)
+        } detail: {
+            selectedRow.destination
+                .id(selectedRow)
         }
-        .hlPageMargins()
+        .onPreferenceChange(HLUnsavedChangesKey.self) { [$pageHasUnsavedChanges] hasChanges in
+            $pageHasUnsavedChanges.wrappedValue = hasChanges
+        }
+        // The question every form asks before input is lost.
+        .hlConfirmDestructive(
+            Text("form.discard.confirm.title"),
+            presenting: $rowAfterDiscard,
+            message: { _ in Text("form.discard.confirm.message") },
+            confirm: Text("form.discard.confirm.discard"),
+            cancel: Text("form.discard.confirm.keep"),
+            action: { row in selection.select(row) }
+        )
         .navigationTitle("Settings")
         // A page under More: inline, like every other sub-page.
         .navigationBarTitleDisplayMode(.inline)
@@ -64,9 +78,6 @@ struct SettingsScreen: View {
             await hkReadiness.refresh()
             if aiProviderStore.config == nil { await aiProviderStore.load() }
             await refreshNotificationStatus()
-        }
-        .hlRefresh(in: .list) {
-            await refresh()
         }
         // Success-haptic confirms the pull-to-refresh round-trip
         // completed (parallel to Apple Mail / Health pull-to-refresh confirm tick).
@@ -80,6 +91,37 @@ struct SettingsScreen: View {
         // auto-hides once a load clears the store error.
         .hlErrorBannerOverlay(error: refreshError) {
             Task { await refresh() }
+        }
+    }
+
+    /// The page beside the list: the row the person chose, Account until then.
+    private var selectedRow: HubRow {
+        selection.resolvedOrFirst(in: HubRow.allCases) ?? .account
+    }
+
+    private func choose(_ row: HubRow) {
+        guard row != selectedRow else { return }
+        guard pageHasUnsavedChanges else { return selection.select(row) }
+        rowAfterDiscard = row
+    }
+
+    private func hub(_ layout: HLListDetailLayout.Resolution) -> some View {
+        Form {
+            if notificationAuthorizationStatus.needsCallout {
+                notificationsCalloutSection
+            }
+            // Sign-out + Delete-account moved out of this hub
+            // into `SettingsAccountScreen` (Settings → Account). They are
+            // account-lifecycle actions, not hub navigation, so they now
+            // live next to the profile they govern.
+            // The hub's sync footer is gone: the sync state has no
+            // bearing on a list of settings, and the symbol beside the avatar
+            // already carries it. The success haptic still confirms a pull.
+            hubSection(layout)
+        }
+        .hlPageMargins()
+        .hlRefresh(in: .list) {
+            await refresh()
         }
     }
 
@@ -183,23 +225,33 @@ struct SettingsScreen: View {
     /// usage frequency. Monochrome icon-chips with the single
     /// `Color.accentColor` accent, per PA2 §17: rainbow-tinted rows read as
     /// "clicky-bunt".
-    private var hubSection: some View {
+    private func hubSection(_ layout: HLListDetailLayout.Resolution) -> some View {
         Section {
             ForEach(HubRow.allCases) { row in
-                // #153 follow-up — a value on the More stack,
-                // resolved in `MoreScreen`, so the page comes back after the
-                // privacy shield rebuilt the window.
-                NavigationLink(value: row) {
-                    HLSettingsRow(
-                        icon: row.icon,
-                        title: LocalizedStringKey(row.title),
-                        subtitle: row.subtitle.map { LocalizedStringKey($0) }
-                    )
-                }
-                .accessibilityIdentifier(row.accessibilityIdentifier)
+                hubRow(row, layout: layout)
+                    .accessibilityIdentifier(row.accessibilityIdentifier)
             }
         }
         .hlFormRowSurface()
+    }
+
+    @ViewBuilder
+    private func hubRow(_ row: HubRow, layout: HLListDetailLayout.Resolution) -> some View {
+        let content = HLSettingsRow(
+            icon: row.icon,
+            title: LocalizedStringKey(row.title),
+            subtitle: row.subtitle.map { LocalizedStringKey($0) }
+        )
+        if layout.isSideBySide {
+            let isSelected = row == selectedRow
+            HLRowButton { choose(row) } label: { content }
+                .hlPaneRow(isSelected: isSelected)
+        } else {
+            // #153 follow-up — a value on the More stack,
+            // resolved in `MoreScreen`, so the page comes back after the
+            // privacy shield rebuilt the window.
+            NavigationLink(value: row) { content }
+        }
     }
 
     // MARK: - Konto
@@ -236,14 +288,14 @@ enum HubRow: String, CaseIterable, Identifiable {
     case notifications
     case dashboard
     case integrations
-    /// BLE device pairing. Sits right after Integrations (Apple Health /
-    /// Withings) since "what's connected to my account" reads as one cluster.
-    case devices
     /// Siri & Shortcuts discovery surface. Sits after Devices
     /// ("what's connected") and before Source priority: it's about how the OS
     /// reaches the app (voice / Shortcuts / Spotlight), a system-integration
     /// concern adjacent to Integrations and Devices.
     case siri
+    /// How widgets, the watch's controls and double tap are set up. Beside
+    /// Siri: both are ways into the app from outside it.
+    case widgets
     /// MCP connector. Sits in the "what's connected to my
     /// account" cluster, right after Siri: it is the surface where a user sees
     /// and cuts an external assistant's live access to their record.
@@ -279,15 +331,13 @@ enum HubRow: String, CaseIterable, Identifiable {
         switch self {
         case .account: "person.crop.circle.fill"
         case .integrations: "link.circle.fill"
-        // Same glyph `SettingsDevicesScreen` uses internally so the
-        // hub→detail transition reads continuous.
-        case .devices: "dot.radiowaves.left.and.right"
         case .notifications: "bell.fill"
         // Matches the Personalisierung card icon inside
         // SettingsDashboardScreen so the hub→detail transition reads as one
         // continuous surface.
         case .dashboard: "paintpalette.fill"
         case .siri: "mic.fill"
+        case .widgets: "applewatch"
         // The "who can reach my data" pair. `powerplug`
         // matches the web MCP card's plug glyph; `key.fill` matches the web
         // API-token card.
@@ -317,12 +367,12 @@ enum HubRow: String, CaseIterable, Identifiable {
         switch self {
         case .account: "Account"
         case .integrations: "Integrations"
-        case .devices: "Devices"
         case .notifications: "Notifications"
         // The sub-screen hosts the visual configuration (layout,
         // Erscheinungsbild picker, tile editor), so it is named for that.
         case .dashboard: "Appearance"
         case .siri: "Siri & Shortcuts"
+        case .widgets: "settings.widgets.title"
         case .mcp: "MCP connector"
         case .apiTokens: "API tokens"
         // The row is priority-only (the cross-source ladder); the per-type
@@ -375,10 +425,10 @@ enum HubRow: String, CaseIterable, Identifiable {
         // The five U7 nils, written. Each names what the screen
         // behind it actually contains, checked against that screen rather than
         // guessed: R7 outranks brevity.
-        case .devices: "Paired devices, add new"
         case .notifications: "Reminders, channels, delivery"
         case .dashboard: "Tiles, rings, Insights layout"
         case .siri: "Voice logging, phrases, automations"
+        case .widgets: "settings.widgets.subtitle"
         case .mcp: "Connected assistants, tokens"
         case .apiTokens: "See and revoke API access"
         case .sources: "Which source wins per metric"
@@ -422,8 +472,8 @@ enum HubRow: String, CaseIterable, Identifiable {
         switch self {
         case .account: SettingsAccountScreen(routesByValue: true)
         case .integrations: SettingsIntegrationsScreen()
-        case .devices: SettingsDevicesScreen()
         case .siri: SettingsSiriShortcutsScreen()
+        case .widgets: SettingsWidgetsScreen()
         case .mcp: SettingsMcpScreen()
         case .apiTokens: SettingsApiTokensScreen()
         case .notifications: SettingsNotificationsScreen()

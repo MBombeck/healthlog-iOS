@@ -15,7 +15,7 @@ extension AppleHealthIntegrationDetailScreen {
     }
 }
 
-private struct HistoryCatchUpCard: View {
+struct HistoryCatchUpCard: View {
     let store: HealthHistoryCatchUpStore
     /// Before the first sync "0 of 36 complete" reads like a failure; the
     /// card says the count follows the next sync instead.
@@ -37,6 +37,13 @@ private struct HistoryCatchUpCard: View {
                     ProgressView(value: Double(overview.finishedCount), total: Double(overview.totalCount))
                 }
 
+                if hasSynced || store.isRunning, let open = Self.openTypes(store.overview) {
+                    Text(open)
+                        .hlText(.footnote)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("settings.applehealth.history.open")
+                }
+
                 if !(store.overview?.isFinished ?? false) || store.isRunning {
                     Text("settings.applehealth.history.note")
                         .hlText(.footnote)
@@ -47,7 +54,8 @@ private struct HistoryCatchUpCard: View {
                             ? "settings.applehealth.history.stop"
                             : "settings.applehealth.history.sync_all",
                         systemImage: store.isRunning ? "stop.circle" : "arrow.down.circle",
-                        variant: .secondary
+                        variant: .secondary,
+                        width: .fitted
                     ) {
                         if store.isRunning {
                             store.stop()
@@ -62,10 +70,35 @@ private struct HistoryCatchUpCard: View {
         .task { await store.refresh() }
     }
 
+    static func pauseText(_ reason: HealthUploadPauseReason?) -> String {
+        switch reason {
+        case .timeout: String(localized: "settings.applehealth.history.stalled.timeout")
+        case .busy: String(localized: "settings.applehealth.history.stalled.busy")
+        case .offline: String(localized: "settings.applehealth.history.stalled.offline")
+        case .rejected: String(localized: "settings.applehealth.history.stalled.rejected")
+        case nil: String(localized: "settings.applehealth.history.stalled")
+        }
+    }
+
+    /// The types whose history is still open, the first few by name; the
+    /// diagnostics page has the rest with their dates. `nil` when none is.
+    static func openTypes(_ overview: HealthHistoryOverview?) -> String? {
+        let open = overview?.types.filter { !$0.isFinished }.map(\.typeIdentifier) ?? []
+        var names = HealthAccessTypeNaming.groupedDisplayNames(for: open)
+        guard !names.isEmpty else { return nil }
+        if names.count > namedTypes + 1 {
+            let more = names.count - namedTypes
+            names = names.prefix(namedTypes) + [String(localized: "settings.applehealth.history.open.more \(more)")]
+        }
+        return String(localized: "settings.applehealth.history.open \(names.formatted(.list(type: .and)))")
+    }
+
+    private static let namedTypes = 5
+
     private var statusText: String {
         switch store.phase {
         case .stalled:
-            return String(localized: "settings.applehealth.history.stalled")
+            return Self.pauseText(store.pauseReason)
         case .cancelled where !(store.overview?.isFinished ?? false):
             return String(localized: "settings.applehealth.history.cancelled")
         default:

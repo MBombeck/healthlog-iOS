@@ -18,16 +18,13 @@
     /// unconstrained `Text` answers by *breaking the line* — here at the "/" —
     /// and the two-line stack overflows the 92 pt ring onto the caption.
     ///
-    /// **Fix round 1 — the accessibility sizes.** The value font is
-    /// `side × fontRatio` with `fontRatio` a `@ScaledMetric(relativeTo: .title)`,
-    /// so at accessibility type sizes the number nearly doubles while the ring
-    /// stays 92 pt. Forbidding the wrap without giving the value room to shrink
-    /// only trades one unreadable render for another: "11/…" says as little
-    /// about an eleven-dose day as "11/1" over "1" did. These cases drive the
-    /// size through SwiftUI (`.dynamicTypeSize`), which is what `@ScaledMetric`
-    /// reads — a UIKit `traitOverrides.preferredContentSizeCategory` moves
-    /// `.hlCaption` but leaves `fontRatio` at its default, so it cannot reach
-    /// this defect at all.
+    /// **Fix round 1 — the accessibility sizes.** The caption grows with the
+    /// text size while the ring stays 92 pt, and forbidding the wrap without
+    /// giving the value room to shrink only trades one unreadable render for
+    /// another: "11/…" says as little about an eleven-dose day as "11/1" over
+    /// "1" did. These cases drive the size through SwiftUI
+    /// (`.dynamicTypeSize`), which is what the app's text and its scaled
+    /// metrics read.
     ///
     /// **Why a hosted window and not `ImageRenderer`.** The first cut of this
     /// suite measured `ImageRenderer` output and stayed green against the
@@ -110,8 +107,6 @@
             .frame(width: Self.canvas.width, height: Self.canvas.height, alignment: .top)
             .background(Color.white)
             .environment(\.colorScheme, .light)
-            // `@ScaledMetric` reads this; the UIKit trait override does not
-            // reach it. Fix round 1.
             .dynamicTypeSize(typeSize)
 
             let bounds = CGRect(origin: .zero, size: Self.canvas)
@@ -254,14 +249,10 @@
 
         /// Best-effort PNG export for human review — never fails the test.
         private static func writePNG(_ image: UIImage, named name: String) {
-            let directory = ProcessInfo.processInfo.environment["HLRING_RENDER_DIR"]
-                ?? FileManager.default.temporaryDirectory.appendingPathComponent("hlring-issue6").path
+            let directory = TestOutput.directory("hlring-issue6", override: "HLRING_RENDER_DIR")
             guard let data = image.pngData() else { return }
-            try? FileManager.default.createDirectory(
-                atPath: directory,
-                withIntermediateDirectories: true
-            )
-            let url = URL(fileURLWithPath: directory).appendingPathComponent("\(name).png")
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let url = directory.appendingPathComponent("\(name).png")
             guard (try? data.write(to: url)) != nil else { return }
             print("HLRingValueLayoutTests: wrote \(url.path)")
         }

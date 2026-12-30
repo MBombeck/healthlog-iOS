@@ -6,9 +6,34 @@ struct HLStatCell: Identifiable, Equatable, Sendable {
     let value: String
     /// `nil` or empty draws no unit line.
     var unit: String?
+    /// One quiet line under the figure, for what belongs to it alone (the
+    /// usual range under the usual value).
+    var note: String?
 
     var id: String {
         label
+    }
+}
+
+extension HLStatCell {
+    /// A cell for a number with its unit, written as ``HLValueText`` writes
+    /// it. A length of time or a clock time has no ``HLUnit``: it comes as
+    /// finished text in `value`.
+    init(
+        label: String,
+        value: Double,
+        unit: HLUnit,
+        fractionDigits: ClosedRange<Int>? = nil,
+        note: String? = nil,
+        locale: Locale = .current
+    ) {
+        let parts = HLValueFormat.parts(value, unit: unit, fractionDigits: fractionDigits, locale: locale)
+        self.init(
+            label: label,
+            value: parts.number,
+            unit: (parts.leading + parts.trailing).trimmingCharacters(in: .whitespaces),
+            note: note
+        )
     }
 }
 
@@ -23,6 +48,14 @@ struct HLStatCell: Identifiable, Equatable, Sendable {
 /// line whole instead of falling apart into syllables. From the accessibility
 /// sizes on the cells stand two by two and their text wraps instead of
 /// shrinking, so nothing is cut.
+///
+/// Cells that carry a word or a length of time instead of a short number
+/// ("Avg heart rate", "7 h 12 min") take `minimumCellWidth:`
+/// ``HLLayout/statCellWideMinWidth``: two or three stand side by side on a
+/// phone, and no cell is left alone in the last row where one column fewer
+/// closes it. A word needs more room than a number: from the accessibility
+/// sizes on such a cell is ``HLLayout/statCellWideLargeTypeMinWidth`` wide at
+/// least, and from AX3 on it has the row to itself, as in ``HLAdaptiveGrid``.
 struct HLStatGrid: View {
     /// One row of cells under an optional heading.
     struct Section: Identifiable, Equatable, Sendable {
@@ -35,15 +68,19 @@ struct HLStatGrid: View {
     }
 
     let sections: [Section]
+    /// The narrowest a cell gets before the row breaks.
+    let minimumCellWidth: CGFloat
 
     /// One row, optionally under a heading.
-    init(cells: [HLStatCell], title: String? = nil) {
+    init(cells: [HLStatCell], title: String? = nil, minimumCellWidth: CGFloat = HLLayout.statCellMinWidth) {
         sections = [Section(title: title, cells: cells)]
+        self.minimumCellWidth = minimumCellWidth
     }
 
     /// Several rows, each under its heading (systolic over diastolic).
     init(sections: [Section]) {
         self.sections = sections
+        minimumCellWidth = HLLayout.statCellMinWidth
     }
 
     /// From the accessibility sizes on the cells stand two by two.
@@ -60,14 +97,24 @@ struct HLStatGrid: View {
     /// Cells per row at a measured `width`, through the same column rule as
     /// ``HLAdaptiveGrid``: as many as fit, never more than ``columns(for:at:)``.
     /// Unmeasured (`nil`) it is ``columns(for:at:)``.
-    static func columns(for count: Int, at size: DynamicTypeSize, width: CGFloat?) -> Int {
-        let maximum = columns(for: count, at: size)
+    static func columns(
+        for count: Int,
+        at size: DynamicTypeSize,
+        width: CGFloat?,
+        minimum: CGFloat = HLLayout.statCellMinWidth
+    ) -> Int {
+        let holdsWords = minimum >= HLLayout.statCellWideMinWidth
+        let maximum = holdsWords
+            ? HLAdaptiveGrid.maximumColumns(max(1, count), at: size)
+            : columns(for: count, at: size)
         guard let width else { return maximum }
         return HLAdaptiveGrid.columns(
             width: width,
-            minimum: HLLayout.statCellMinWidth,
+            count: count,
+            minimum: holdsWords && stacks(size) ? max(minimum, HLLayout.statCellWideLargeTypeMinWidth) : minimum,
             maximum: maximum,
-            spacing: HLLayout.statCellGap
+            spacing: HLLayout.statCellGap,
+            avoidsLoneTile: true
         )
     }
 
@@ -113,7 +160,7 @@ struct HLStatGrid: View {
 
     /// A `Grid`, so every cell of a row takes the height of the tallest.
     private func row(_ cells: [HLStatCell]) -> some View {
-        let columns = Self.columns(for: cells.count, at: dynamicTypeSize, width: width)
+        let columns = Self.columns(for: cells.count, at: dynamicTypeSize, width: width, minimum: minimumCellWidth)
         let rows = Self.rows(cells, columns: columns)
         return Grid(alignment: .top, horizontalSpacing: HLLayout.statCellGap, verticalSpacing: HLLayout.statCellGap) {
             ForEach(rows.indices, id: \.self) { index in
@@ -155,9 +202,9 @@ struct HLStatTile: View {
         value.split(separator: "\n", omittingEmptySubsequences: false).count
     }
 
-    /// What VoiceOver reads: label, value, unit.
+    /// What VoiceOver reads: label, value, unit, note.
     static func spokenText(_ cell: HLStatCell) -> String {
-        [cell.label, cell.value, cell.unit].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
+        [cell.label, cell.value, cell.unit, cell.note].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " ")
     }
 
     var body: some View {
@@ -175,6 +222,10 @@ struct HLStatTile: View {
             if let unit = cell.unit, !unit.isEmpty {
                 Text(unit).hlText(.compactUnit)
                     .lineLimit(wraps ? nil : 1).minimumScaleFactor(wraps ? 1 : 0.7)
+            }
+            if let note = cell.note, !note.isEmpty {
+                Text(note).hlText(.compactUnit)
+                    .lineLimit(wraps ? nil : Self.labelLineLimit).minimumScaleFactor(wraps ? 1 : 0.7)
             }
         }
         .multilineTextAlignment(.center)

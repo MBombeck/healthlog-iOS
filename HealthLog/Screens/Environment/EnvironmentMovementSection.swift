@@ -11,6 +11,9 @@ import SwiftUI
 /// navigation: the section lives in the screen's own list.
 struct EnvironmentMovementSection: View {
     let store: MovementStore
+    /// Runs after a retry, so the screen can settle whether the weather
+    /// stands on its own.
+    let afterRetry: () async -> Void
 
     var body: some View {
         switch store.phase {
@@ -28,6 +31,10 @@ struct EnvironmentMovementSection: View {
             Section {
                 note("environment.movement.notConnected")
                     .accessibilityIdentifier("environment.movement.notConnected")
+                HLLinkButton("environment.movement.connect", alignment: .leading, destination: {
+                    ConnectionScreen(provider: .dawarich)
+                })
+                .accessibilityIdentifier("environment.movement.connect")
             } header: {
                 header
             }
@@ -56,21 +63,12 @@ struct EnvironmentMovementSection: View {
     }
 
     /// The selected day's stored weather below "Unterwegs" (server 1.51,
-    /// #246), as the web's day view shows it: values as sent, a `null`
-    /// left out, the server's flags as plain text. No block, no section.
+    /// #246), as the web's day view shows it. No block, no section.
     @ViewBuilder
     private var weatherSection: some View {
         if let weather = store.weather, weather.hasContent {
             Section {
-                ForEach(Self.weatherRows(weather)) { row in
-                    HLSettingsStatRow(label: Text(row.label), value: row.value)
-                        .accessibilityIdentifier("environment.weather.row.\(row.id)")
-                }
-                let flags = Self.weatherFlags(weather)
-                if !flags.isEmpty {
-                    HLEmptyNote(Text(verbatim: flags.joined(separator: "\n")))
-                        .accessibilityIdentifier("environment.weather.flags")
-                }
+                EnvironmentWeatherRows(weather: weather)
             } header: {
                 HLSectionHeader("environment.weather.section")
             }
@@ -133,7 +131,10 @@ struct EnvironmentMovementSection: View {
                 .foregroundStyle(HLText.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HLButton(HLControlWord.retry.key, variant: .secondary) {
-                Task { await store.retry() }
+                Task {
+                    await store.retry()
+                    await afterRetry()
+                }
             }
             .accessibilityIdentifier("environment.movement.retry")
         }
@@ -223,19 +224,19 @@ extension EnvironmentMovementSection {
     }
 
     /// The server's flags as plain lines, in the web's order. A pollen kind
-    /// this build does not name is shown as sent.
+    /// this build does not name is left out.
     nonisolated static func weatherFlags(_ weather: DayWeather) -> [String] {
         var lines: [String] = []
         if weather.flags.hotNight { lines.append(String(localized: "environment.weather.flag.hotNight")) }
-        if !weather.flags.highPollen.isEmpty {
-            let kinds = weather.flags.highPollen.map(pollenName).joined(separator: ", ")
+        let kinds = weather.flags.highPollen.compactMap(pollenName).joined(separator: ", ")
+        if !kinds.isEmpty {
             lines.append(String(localized: "environment.weather.flag.highPollen \(kinds)"))
         }
         if weather.flags.veryPoorAir { lines.append(String(localized: "environment.weather.flag.veryPoorAir")) }
         return lines
     }
 
-    nonisolated static func pollenName(_ kind: String) -> String {
+    nonisolated static func pollenName(_ kind: String) -> String? {
         switch kind {
         case "alder": String(localized: "environment.weather.pollen.alder")
         case "birch": String(localized: "environment.weather.pollen.birch")
@@ -243,7 +244,7 @@ extension EnvironmentMovementSection {
         case "mugwort": String(localized: "environment.weather.pollen.mugwort")
         case "olive": String(localized: "environment.weather.pollen.olive")
         case "ragweed": String(localized: "environment.weather.pollen.ragweed")
-        default: kind
+        default: nil
         }
     }
 

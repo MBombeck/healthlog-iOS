@@ -10,12 +10,17 @@ import SwiftUI
 extension SettingsHKSyncDiagnosticsScreen {
     @ViewBuilder
     var heldWritesCard: some View {
-        if !heldGroups.isEmpty || rearmedCount != nil {
+        if !heldGroups.isEmpty || rearmedCount != nil || !syncState.unsentEntries.isEmpty {
             // Why these rows wait is in the (i).
             HLCard("settings.hkdiag.held_title") {
                 VStack(alignment: .leading, spacing: HLSpace.md) {
                     ForEach(heldGroups, id: \.self) { group in
                         heldRow(group)
+                    }
+                    if !syncState.unsentEntries.isEmpty {
+                        // Doses, readings and moods can be looked at one by one.
+                        HLSettingsActionRow(title: "sync.unsent.open", presents: .push) { UnsentEntriesScreen() }
+                            .accessibilityIdentifier("settings.hkdiag.unsentEntries")
                     }
                     if !heldGroups.isEmpty {
                         HLSettingsActionRow(
@@ -56,6 +61,8 @@ extension SettingsHKSyncDiagnosticsScreen {
             String(localized: "settings.hkdiag.held_reason_not_recorded")
         case .retryBudgetExhausted:
             String(localized: "settings.hkdiag.held_reason_budget")
+        case .unconfirmedTooLong:
+            String(localized: "settings.hkdiag.held_reason_unconfirmed")
         }
     }
 

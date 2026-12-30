@@ -31,7 +31,7 @@ struct MedicationHeroSection: View {
     /// Server-profile timezone for the next-dose projection (threaded from the
     /// detail screen so the hero reads through the SAME recurrence engine the
     /// list card + reminders use). Defaults to `.current` for previews.
-    var profileTimeZone: TimeZone = .current
+    var profileTimeZone: TimeZone = .person
     /// The newest take the history on the same page shows. The medication
     /// row's `lastTakenAt` can lag behind it; the hero never reads "—" above
     /// a history full of takes.
@@ -39,6 +39,8 @@ struct MedicationHeroSection: View {
     /// The dose the server resolved as current (`complianceDisplay.currentDose`,
     /// #191); `nil` before the compliance read and from an older server.
     var currentDose: ComplianceCurrentDose?
+    /// What is known to be taken or skipped (``MedicationNextDose``).
+    var settledDoses: [MedicationSettledDose] = []
     /// Opens the editor at the plan, for a mirrored medication without one
     /// (HealthLog #1865). `nil` shows the note without the way.
     var onSetUpSchedule: (() -> Void)?
@@ -194,8 +196,8 @@ struct MedicationHeroSection: View {
     /// would otherwise remind (MED-PLUS, v1.42.2 `remindersActive`), "erinnert
     /// nicht" in the same line.
     static func subtitle(_ medication: Medication) -> String {
-        guard medication.saysNoReminders else { return medication.dose }
-        let dose = medication.dose.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard medication.saysNoReminders else { return medication.shownDose }
+        let dose = medication.shownDose.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !dose.isEmpty else { return String(localized: "med.hero.noReminders") }
         return String(localized: "med.hero.dose.noReminders \(dose)")
     }
@@ -219,9 +221,10 @@ struct MedicationHeroSection: View {
 
     private var nextValue: String {
         let now = Date.now
-        guard let next = Self.nextDose(
+        guard let next = MedicationNextDose.next(
             medication: medication,
             currentDose: currentDose,
+            settled: settledDoses,
             timeZone: profileTimeZone,
             now: now
         ) else {
@@ -229,36 +232,6 @@ struct MedicationHeroSection: View {
         }
         let wording = Self.nextWording(slot: next, medication: medication, currentDose: currentDose, now: now)
         return Self.nextLine(next, wording: wording, now: now)
-    }
-
-    /// **The next dose is the server's where the server sends one** (server
-    /// 1.50.0, #205; the web's detail page reads `nextDueAt`).
-    ///
-    /// 1. The medication's `nextDueAt` while it lies ahead, and while it
-    ///    lies behind with `nextDueOverdue`: the open slot past its on-time
-    ///    window.
-    /// 2. A `nextDueAt` that lies behind without the flag is, since server
-    ///    #1641, the open slot inside its on-time window: due now. The
-    ///    compliance block's `currentDose.targetAt` names the same slot and
-    ///    is the fresher read once the dose was resolved, so it goes first
-    ///    (`medication.current-dose-open-slot`); without it the slot itself
-    ///    stands.
-    /// 3. A server that names no current dose, or sent no `nextDueAt`: the
-    ///    local recurrence rule, as before.
-    nonisolated static func nextDose(
-        medication: Medication,
-        currentDose: ComplianceCurrentDose?,
-        timeZone: TimeZone,
-        now: Date,
-        serverNamesDose: Bool = MedicationCapabilities.isOpen(.currentDoseOpenSlot)
-    ) -> Date? {
-        if let due = medication.nextDueAt, due > now || medication.hasOpenOverdueDose {
-            return due
-        }
-        if serverNamesDose, let slot = currentDose?.targetAt ?? medication.nextDueAt {
-            return slot
-        }
-        return MedicationCard.computeNextDose(medication: medication, timeZone: timeZone, now: now)
     }
 
     private func frequencyLabel(_ freq: GLP1DrugCatalog.InjectionFrequency) -> String {
@@ -368,6 +341,7 @@ struct IntakeHistorySection: View {
         let rows = visibleIntakes
         Group {
             HLSectionHeader("History", rank: .area)
+            HLZoneNote()
             if rows.isEmpty {
                 HLCard { HLEmptyNote(Text(emptyLabel)) }
             } else {
@@ -430,10 +404,10 @@ struct IntakeHistorySection: View {
     /// `takenAt` floor — so a value that cannot be saved cannot be picked.
     private func timeEditor(for event: PaginatedIntakeEvent) -> some View {
         VStack(alignment: .leading, spacing: HLSpace.sm) {
-            DatePicker(
+            HLDatePicker(
                 selection: $draftTime,
                 in: Date.now.addingTimeInterval(-MedicationsStore.takenAtMaxAge) ... Date.now,
-                displayedComponents: [.date, .hourAndMinute]
+                kind: .moment(stored: event.takenAt)
             ) {
                 HLRowTitle("med.history.edit_time.label")
             }

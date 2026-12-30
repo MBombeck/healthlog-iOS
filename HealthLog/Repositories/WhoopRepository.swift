@@ -22,7 +22,7 @@ import Foundation
 ///
 /// The connect flow is intentionally **not** here: it is browser-only by design
 /// (server-brokered 3-leg OAuth) — the View opens `/api/whoop/connect` in the
-/// system browser directly, no API round-trip (mirrors `WithingsRepository`).
+/// system browser directly, no API round-trip (as ``ConnectionRepository``'s sign-ins).
 ///
 /// **clientSecret handling:** the secret is sent **once** via `PUT` and the
 /// server stores it encrypted. It is never persisted client-side and never
@@ -31,7 +31,7 @@ import Foundation
 ///
 /// **Idempotency:** `sync` is a POST carrying an `Idempotency-Key`; the
 /// `idempotencyKey:` overload makes the key visible at the call site (mirrors
-/// `WithingsRepository.sync`). The credentials `PUT` is a single user-initiated
+/// `ConnectionRepository.sync`). The credentials `PUT` is a single user-initiated
 /// upsert and rides the default key. `disconnect` / `test` / `resume` are POSTs
 /// with default keys; `DELETE` is idempotent on the path. No dedicated outbox
 /// `Kind` is wired — these are user-initiated, low-rate Settings actions, not

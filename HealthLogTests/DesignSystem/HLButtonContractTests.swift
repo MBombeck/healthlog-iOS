@@ -130,6 +130,24 @@ struct HLButtonContractTests {
         #expect(onboarding.height == HLLayout.onboardingButtonHeight)
     }
 
+    @Test("a fitted button is 320 wide on a wide page and keeps the whole width on the phone")
+    func fittedWidth() throws {
+        func marker(_ button: some View, page: CGFloat?, card: CGFloat) throws -> CGFloat {
+            try DesignContractMeasure.markerFrame(
+                in: button.overlay(DesignContractMeasure.marker).environment(\.hlPageContentWidth, page),
+                width: card
+            ).frame.width
+        }
+        let fitted = HLButton("Save", variant: .secondary, width: .fitted) {}
+        #expect(try marker(fitted, page: 720, card: 688) == 320)
+        #expect(try marker(fitted, page: 408, card: 376) == 376)
+        #expect(try marker(fitted, page: nil, card: 376) == 376)
+        #expect(try marker(HLButton("Save", variant: .secondary) {}, page: 720, card: 688) == 688)
+        // The red button beside it follows the same rule.
+        let disconnect = HLDeleteButton(form: .page, width: .fitted, action: .undoable {})
+        #expect(try marker(disconnect, page: 720, card: 688) == 320)
+    }
+
     @Test("a retired restrained button cannot grow back into a slab")
     func restrainedStaysAtFloor() {
         #expect(HLButton.height(variant: .restrained, size: .large, onboarding: true) == HLHitTarget.minimum)

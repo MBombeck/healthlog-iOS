@@ -67,7 +67,7 @@ public enum MedicationWindowStatus: Equatable, Sendable {
     ///   - now: the instant to evaluate (injectable for tests).
     ///   - timeZone: the wall-clock timezone for the per-minute arithmetic.
     ///     Defaults to `.current` to match the card's existing surfaces
-    ///     (`computeNextDose`, compliance). FOLLOW-UP: thread the server
+    ///     (`MedicationNextDose`, compliance). FOLLOW-UP: thread the server
     ///     profile IANA TZ like the recurrence engine's `Context.timeZone`.
     ///   - thresholds: the operator's late / missed grace past the window
     ///     end. Defaults to the stored server pair (#303), so the card, the

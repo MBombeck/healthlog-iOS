@@ -89,7 +89,7 @@ enum SeizurePresentation {
 
     /// "10 mg buccal" for a rescue dose.
     static func doseLine(_ dose: SeizureRescueDoseDTO) -> String? {
-        let amount = dose.doseAmount.map { HLNumberFormat.decimal($0, maximumFractionDigits: 2) }
+        let amount = dose.doseAmount.map { RecordedNumber.text($0) }
         let withUnit = [amount, dose.doseUnit].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         return HLRowDetail.joined([withUnit.isEmpty ? nil : withUnit, dose.route?.label])
     }

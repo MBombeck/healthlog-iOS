@@ -247,6 +247,9 @@ public actor MiniCoachService {
                     HLLog.api.error("MiniCoachService: safety filter refused output")
                     let refusal = MiniCoachPrompt.refusalCopy(locale: locale)
                     await history.record(userAsk: ask, assistantReply: nil)
+                    // The refusal names no number, so an emergency the answer
+                    // named is shown instead of it.
+                    if let notice = CrisisGateNotice.forWithheldAnswer(raw) { return .crisisGate(notice) }
                     return .refusedBySafetyFilter(refusal)
                 }
                 // UI-Standard R15 — die Antwort geht unverändert heraus.

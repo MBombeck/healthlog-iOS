@@ -1,0 +1,38 @@
+{
+  "workouts": [
+    {
+      "sportType": "running",
+      "startedAt": "2026-05-20T08:00:00.000Z",
+      "endedAt": "2026-05-20T08:45:00.000Z",
+      "source": "APPLE_HEALTH",
+      "externalId": "a",
+      "heartRateZones": {
+        "source": "user",
+        "zones": [
+          {
+            "zone": 1,
+            "highBpm": 136.84,
+            "seconds": 310.4
+          },
+          {
+            "zone": 2,
+            "lowBpm": 136.84,
+            "highBpm": 147.6,
+            "seconds": 820
+          },
+          {
+            "zone": 3,
+            "lowBpm": 147.6,
+            "highBpm": 158.4,
+            "seconds": 940
+          },
+          {
+            "zone": 4,
+            "lowBpm": 158.4,
+            "seconds": 0
+          }
+        ]
+      }
+    }
+  ]
+}

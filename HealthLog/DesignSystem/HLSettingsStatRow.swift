@@ -11,18 +11,29 @@ import SwiftUI
 /// A value that is an identifier (a host, a bundle id, a token) passes
 /// `isIdentifier: true`: it then breaks only after its punctuation
 /// (``HLIdentifierText``), in the same ink.
+///
+/// `wrapsLabel: true` lets the label take a second line beside a value the
+/// person wrote, which can be long, instead of cutting it.
 struct HLSettingsStatRow: View {
     let label: Text
     let value: String
     let tint: Color
     let isIdentifier: Bool
+    let wrapsLabel: Bool
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(label: Text, value: String, tint: Color = HLText.secondary, isIdentifier: Bool = false) {
+    init(label: Text, value: String, tint: Color = HLText.secondary, isIdentifier: Bool = false, wrapsLabel: Bool = false) {
         self.label = label
         self.value = value
         self.tint = tint
         self.isIdentifier = isIdentifier
+        self.wrapsLabel = wrapsLabel
+    }
+
+    private var configuration: HLRowConfiguration {
+        var configuration = HLRowConfiguration.stat
+        configuration.limitsLines = !wrapsLabel
+        return configuration
     }
 
     var body: some View {
@@ -30,7 +41,7 @@ struct HLSettingsStatRow: View {
             title: label,
             subtitle: nil,
             indicator: .hidden,
-            configuration: .stat,
+            configuration: configuration,
             leading: { EmptyView() },
             trailing: { valueText(alignment: dynamicTypeSize.isAccessibilitySize ? .leading : .trailing) }
         )

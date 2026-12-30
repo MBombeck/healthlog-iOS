@@ -394,19 +394,44 @@ struct OutboxHealthKitBatchReplayTests {
         #expect(await queueB.snapshot.isEmpty)
     }
 
-    // MARK: - Device-forwarder compatibility
+    // MARK: - A monitor reading queued before the pairing was removed
 
-    @Test("the device-forwarder conformance still enqueues the same payload shape")
-    func deviceForwarderConformanceIsUnchanged() async throws {
+    /// #316 — up to 1.7.4 a paired monitor's reading that could not be sent
+    /// was queued under a key the queue made up. The update must still send it.
+    @Test("a monitor reading the old version queued still reaches the server after the update")
+    func queuedMonitorReadingSurvivesTheRemoval() async throws {
         let outbox = try OutboxQueue(inMemory: true, currentOwnerProvider: { "user-a" })
+        let rows = ["sys", "dia"].map { part in
+            HealthKitBatchEntryDTO(
+                hkIdentifier: part == "sys" ? "HKQuantityTypeIdentifierBloodPressureSystolic" :
+                    "HKQuantityTypeIdentifierBloodPressureDiastolic",
+                value: part == "sys" ? 117 : 76,
+                unit: "mmHg",
+                startDate: Date(timeIntervalSince1970: 1_755_000_000),
+                endDate: Date(timeIntervalSince1970: 1_755_000_000),
+                externalId: "omron-bpm:9B0B1C1E-0000-4000-8000-000000000001:\(part)",
+                deviceType: .other
+            )
+        }
+        try await outbox.enqueue(.init(
+            kind: .syncHealthKitSample,
+            payload: JSONEncoder.hlBatch.encode(HealthKitBatchPayload(entries: rows, syncTrigger: nil))
+        ))
 
-        try await outbox.enqueueBatch(Self.entries, encoder: .hlBatch)
+        let recorder = Recorder()
+        MockURLProtocol.install { request in
+            if request.targets("/api/measurements/batch") {
+                recorder.record(key: request.value(forHTTPHeaderField: "Idempotency-Key"), body: nil)
+            }
+            return (
+                HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                Self.acceptedBody
+            )
+        }
+        await makeReplay(api: makeAPI(), outbox: outbox, currentUser: { "user-a" }).runOnce()
 
-        let op = try #require(await outbox.snapshot.first)
-        #expect(op.kind == .syncHealthKitSample)
-        #expect(op.ownerUserID == "user-a", "the enqueue chokepoint still stamps the live owner")
-        let decoded = try JSONDecoder.hlDefault.decode(HealthKitBatchPayload.self, from: op.payload)
-        #expect(decoded.entries.count == 2)
+        #expect(recorder.recordedKeys.count == 1)
+        #expect(await outbox.snapshot.isEmpty)
     }
 }
 

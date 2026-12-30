@@ -1,0 +1,24 @@
+{
+  "data": {
+    "processed": 2,
+    "inserted": 1,
+    "updated": 0,
+    "unchanged": 0,
+    "skipped": 1,
+    "meals": [
+      {
+        "index": 0,
+        "status": "skipped",
+        "reason": "unwritable"
+      },
+      {
+        "index": 1,
+        "status": "inserted",
+        "id": "cmy1zqgui001czzzk2j26q2eb",
+        "state": "5ZyykGCiJ7-CmNfzo9sw9m"
+      }
+    ],
+    "deletes": []
+  },
+  "error": null
+}

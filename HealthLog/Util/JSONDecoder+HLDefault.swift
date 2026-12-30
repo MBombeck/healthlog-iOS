@@ -28,13 +28,7 @@ extension JSONDecoder.DateDecodingStrategy {
         .custom { decoder in
             let container = try decoder.singleValueContainer()
             let raw = try container.decode(String.self)
-            if let date = ISO8601DateFormatter.fractional.date(from: raw) {
-                return date
-            }
-            if let date = ISO8601DateFormatter.plain.date(from: raw) {
-                return date
-            }
-            if let date = DateFormatter.hlDayKey.date(from: raw) {
+            if let date = WireDate.instantOrDayKey(raw) {
                 return date
             }
             throw DecodingError.dataCorruptedError(
@@ -54,14 +48,136 @@ extension JSONDecoder.DateDecodingStrategy {
         .custom { decoder in
             let container = try decoder.singleValueContainer()
             let raw = try container.decode(String.self)
-            if let date = ISO8601DateFormatter.fractional.date(from: raw) {
-                return date
-            }
-            if let date = ISO8601DateFormatter.plain.date(from: raw) {
+            if let date = WireDate.instant(raw) {
                 return date
             }
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Invalid ISO8601 date: \(raw)")
         }
+    }
+}
+
+/// Reads the dates the server and the cache write.
+///
+/// `ISO8601DateFormatter` costs 57 to 140 µs per value, and a list of 400
+/// readings carries 1200 of them (#204). The spellings that actually
+/// arrive are read here digit by digit. Anything else goes to the formatters,
+/// so what they accept, what they refuse and what they return stays theirs.
+enum WireDate {
+    /// An instant with its milliseconds, as the server writes it.
+    static func exact(_ date: Date) -> String {
+        // The formatter cuts off; .123 held as .12299 would lose one.
+        ISO8601DateFormatter.fractional.string(from: date.addingTimeInterval(0.0004))
+    }
+
+    /// `ISO8601DateFormatter.fractional`, then `.plain`.
+    static func instant(_ raw: String) -> Date? {
+        fast(raw, dayKey: false) ?? formatterInstant(raw)
+    }
+
+    /// ``instant(_:)``, then the UTC day key `YYYY-MM-DD`.
+    static func instantOrDayKey(_ raw: String) -> Date? {
+        fast(raw, dayKey: true) ?? formatterInstant(raw) ?? DateFormatter.hlDayKey.date(from: raw)
+    }
+
+    private static func formatterInstant(_ raw: String) -> Date? {
+        ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw)
+    }
+
+    /// `nil` means "not one of the plain spellings", never "not a date".
+    static func fast(_ raw: String, dayKey: Bool) -> Date? {
+        var raw = raw
+        return raw.withUTF8 { parse($0, dayKey: dayKey) }
+    }
+
+    private static func parse(_ bytes: UnsafeBufferPointer<UInt8>, dayKey: Bool) -> Date? {
+        guard bytes.count >= 10,
+              bytes[4] == UInt8(ascii: "-"), bytes[7] == UInt8(ascii: "-"),
+              let century = pair(bytes, 0), let yearOfCentury = pair(bytes, 2),
+              let month = pair(bytes, 5), let day = pair(bytes, 8) else { return nil }
+        let year = century * 100 + yearOfCentury
+        // The formatters roll 30 February over and switch calendars in 1582;
+        // both stay with them.
+        guard year >= 1900, (1 ... 12).contains(month), day >= 1, day <= length(ofMonth: month, year: year) else {
+            return nil
+        }
+        let midnight = daysSince1970(year: year, month: month, day: day) * 86400
+        if bytes.count == 10 {
+            return dayKey ? date(milliseconds: midnight * 1000) : nil
+        }
+
+        guard bytes.count >= 20, bytes[10] == UInt8(ascii: "T"),
+              bytes[13] == UInt8(ascii: ":"), bytes[16] == UInt8(ascii: ":"),
+              let hour = pair(bytes, 11), let minute = pair(bytes, 14), let second = pair(bytes, 17),
+              hour < 24, minute < 60, second < 60 else { return nil }
+        var index = 19
+        var milliseconds = 0
+        if bytes[index] == UInt8(ascii: ".") {
+            index += 1
+            let start = index
+            // The formatter cuts after the third digit and does not round.
+            while index < bytes.count, let digit = digit(bytes[index]) {
+                switch index - start {
+                case 0: milliseconds += digit * 100
+                case 1: milliseconds += digit * 10
+                case 2: milliseconds += digit
+                default: break
+                }
+                index += 1
+            }
+            guard (1 ... 9).contains(index - start) else { return nil }
+        }
+        guard let offset = offset(bytes, at: index) else { return nil }
+        let seconds = midnight + hour * 3600 + minute * 60 + second - offset
+        return date(milliseconds: seconds * 1000 + milliseconds)
+    }
+
+    /// `Z` or `±HH:MM`, up to the last byte, in seconds east of UTC.
+    private static func offset(_ bytes: UnsafeBufferPointer<UInt8>, at index: Int) -> Int? {
+        guard index < bytes.count else { return nil }
+        if bytes[index] == UInt8(ascii: "Z") {
+            return bytes.count == index + 1 ? 0 : nil
+        }
+        let sign: Int
+        switch bytes[index] {
+        case UInt8(ascii: "+"): sign = 1
+        case UInt8(ascii: "-"): sign = -1
+        default: return nil
+        }
+        guard bytes.count == index + 6, bytes[index + 3] == UInt8(ascii: ":"),
+              let hours = pair(bytes, index + 1), let minutes = pair(bytes, index + 4),
+              hours < 24, minutes < 60 else { return nil }
+        return sign * (hours * 3600 + minutes * 60)
+    }
+
+    private static func digit(_ byte: UInt8) -> Int? {
+        let value = Int(byte) - 48
+        return (0 ... 9).contains(value) ? value : nil
+    }
+
+    private static func pair(_ bytes: UnsafeBufferPointer<UInt8>, _ index: Int) -> Int? {
+        guard let tens = digit(bytes[index]), let ones = digit(bytes[index + 1]) else { return nil }
+        return tens * 10 + ones
+    }
+
+    private static func length(ofMonth month: Int, year: Int) -> Int {
+        switch month {
+        case 2: (year % 4 == 0 && year % 100 != 0) || year % 400 == 0 ? 29 : 28
+        case 4, 6, 9, 11: 30
+        default: 31
+        }
+    }
+
+    /// Days since 1 January 1970 in the Gregorian calendar, counted in years
+    /// that start in March, so the leap day is the last day of its year.
+    private static func daysSince1970(year: Int, month: Int, day: Int) -> Int {
+        let shifted = month <= 2 ? year - 1 : year
+        let dayOfYear = (153 * (month > 2 ? month - 3 : month + 9) + 2) / 5 + day - 1
+        return shifted * 365 + shifted / 4 - shifted / 100 + shifted / 400 + dayOfYear - 719_468
+    }
+
+    /// The same arithmetic as the formatters, so the last bit is the same too.
+    private static func date(milliseconds: Int) -> Date {
+        Date(timeIntervalSinceReferenceDate: Double(milliseconds) / 1000 - Date.timeIntervalBetween1970AndReferenceDate)
     }
 }
 

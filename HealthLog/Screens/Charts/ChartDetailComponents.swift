@@ -23,108 +23,66 @@ struct HeroStrip: View {
     /// user's chosen unit (kg→lb, mmHg→kPa), matching the dashboard. Glucose is
     /// already server-converted on the series payload (passed through).
     @Environment(\.unitPreferences) private var settingsUnits
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// Glucose pinned to the unit the series arrived in.
     private var units: UnitPreferences {
         store.effectiveUnits(settingsUnits)
     }
 
-    /// How far the one-line hero value may shrink before it would wrap.
-    static let valueMinimumScaleFactor: CGFloat = 0.5
-
-    /// Day, date and time of the latest reading, the weekday in the case
-    /// it takes inside a sentence.
-    static var dateFormat: Date.FormatStyle {
-        Date.FormatStyle(capitalizationContext: .middleOfSentence).weekday(.wide).day().month().hour().minute()
-    }
-
-    /// From the AX text sizes on, the delta chip sits below the value.
-    static func stacksDeltaChip(_ size: DynamicTypeSize) -> Bool {
-        size.isAccessibilitySize
-    }
-
     var body: some View {
-        HLCard {
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                // The only caller (`lastMeasurementBlock`) mounts the
-                // strip only with a latest point, so the empty and spinner
-                // branches it used to carry could never show.
-                if let latest = store.latestPoint {
-                    readyContent(latest: latest)
-                }
+        // The only caller (`lastMeasurementBlock`) mounts the strip only with
+        // a latest point, so there is no empty or loading form of it.
+        if let latest = store.latestPoint {
+            ReadingBackgroundDisclosure(
+                background: store.headlineReading.flatMap {
+                    ReadingBackground($0, namesSource: true, explainsLock: false)
+                },
+                isCard: true
+            ) { note in
+                hero(latest, note: note)
             }
+        }
+    }
+
+    private func hero(_ latest: SeriesPoint, note: ReadingBackgroundNote?) -> some View {
+        HLReadingHero(
+            number: formattedValue(latest),
+            // Glucose from the server's unit at source; weight and
+            // pressure in the account's unit, the value converted to
+            // match. A duration ("7 Std. 12 Min.") names its units itself.
+            unit: MetricDurationFormat.unit(store.displayUnit(units: units), kind: store.kind),
+            date: Text(verbatim: HLReadingHeroStyle.dateText(for: latest.at)),
+            zoom: matchedNamespace.map {
+                HLReadingHeroZoom(id: DashboardMatchedGeometryID.value(for: store.kind), namespace: $0)
+            }
+        ) {
+            changeChip
+        } details: {
+            readingDetails(latest)
+            note
+        }
+    }
+
+    /// 1.5 VERDICTS — the server's change and verdict when it sends them, else
+    /// (older server) the own comparison in neutral. The delta and its label
+    /// both convert for the re-unitable weight/BP families (purely
+    /// multiplicative; glucose series deltas are already in the user's unit).
+    @ViewBuilder
+    private var changeChip: some View {
+        if let change = store.rangeChange {
+            HeroDeltaChip(
+                delta: store.displayDelta(of: change, units: units),
+                unit: store.displayUnit(of: change, units: units),
+                sentiment: change.sentiment,
+                basis: change.basis,
+                kind: store.kind,
+                symbol: change.symbol,
+                fractionDigits: units.detailFractionDigits(for: store.kind)
+            )
         }
     }
 
     @ViewBuilder
-    private func readyContent(latest: SeriesPoint) -> some View {
-        // The delta tick is pinned to the TOP of the value row
-        // (`.top` alignment), NOT baseline-aligned to the large-title number.
-        // The canonical 30-day status card's classification chip lives in its
-        // header row top, so pinning this tick to the top of the Letzte-Messung
-        // card's first row puts BOTH ticks at the SAME vertical position across
-        // the two stacked cards (operator C3: the ticks must line up).
-        // The value never breaks inside the number. A BP pair
-        // ("128/93") wrapped into "12 / 8/9 / 3" at a large text size, because
-        // the value had no line limit and the delta chip took the row's width.
-        // One line, scaled down when needed; from the accessibility sizes on,
-        // the chip moves BELOW the value instead of beside it. `AnyLayout` keeps
-        // the value's identity (and its matched-geometry zoom) across the switch.
-        let stacked = Self.stacksDeltaChip(dynamicTypeSize)
-        let row = stacked
-            ? AnyLayout(VStackLayout(alignment: .leading, spacing: HLSpace.xs))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: HLSpace.xs))
-        row {
-            HStack(alignment: .firstTextBaseline, spacing: HLSpace.xs) {
-                // The page's one large figure, in the hero fonts of
-                // `HLValueText`; the value arrives formatted (pressure pair,
-                // converted unit), so the text sets those fonts itself.
-                Text(formattedValue(latest)) // W-IMPL-MOTION-POLISH destination ↓
-                    .hlText(.heroValue)
-                    .lineLimit(1)
-                    // Shrink (only when it must) rather than wrap.
-                    .minimumScaleFactor(Self.valueMinimumScaleFactor)
-                    .layoutPriority(1)
-                    .matchedTileGeometry(
-                        id: DashboardMatchedGeometryID.value(for: store.kind),
-                        in: matchedNamespace
-                    )
-                // Unit-aware label: glucose mg/dL|mmol/L from the
-                // server unit-at-source; weight/BP flipped to the user's chosen
-                // unit on-device (the value is converted to match).
-                // A duration ("7 Std. 12 Min.") names its units itself.
-                let unit = MetricDurationFormat.unit(store.displayUnit(units: units), kind: store.kind)
-                if !unit.isEmpty {
-                    Text(unit)
-                        .hlText(.valueUnit)
-                        .lineLimit(1)
-                        .fixedSize()
-                }
-            }
-            if !stacked {
-                Spacer(minLength: HLSpace.xs)
-            }
-            if let change = store.rangeChange {
-                // 1.5 VERDICTS — the server's change and verdict when it sends
-                // them, else (older server) the own comparison in neutral.
-                // The delta + its label both convert for the
-                // re-unitable weight/BP families (purely multiplicative; glucose
-                // series deltas are already in the user's unit).
-                HeroDeltaChip(
-                    delta: store.displayDelta(of: change, units: units),
-                    unit: store.displayUnit(of: change, units: units),
-                    sentiment: change.sentiment,
-                    basis: change.basis,
-                    kind: store.kind,
-                    symbol: change.symbol
-                )
-                .fixedSize()
-            }
-        }
-        // The weekday as inside a sentence: "zondag" in Dutch, like the
-        // start page, never "Zondag".
-        Text(latest.at, format: Self.dateFormat)
-            .hlText(.rowSubtitle)
+    private func readingDetails(_ latest: SeriesPoint) -> some View {
         SleepSplitCaption(split: store.latestRawMeasurement?.sleepSplit) // Night and naps of a sleep day
         // Pulse pressure and mean pressure come from this reading, so
         // they sit with it as one line. What they mean, their typical values
@@ -140,15 +98,8 @@ struct HeroStrip: View {
         // "Vor 1 Jahr" baseline + delta, sourced
         // verbatim from `avg30LastYear`. Hidden when the server has no
         // year-old window (user onboarded < 1y ago).
-        if let lastYear = store.avg30LastYear {
-            // The year-over-year baseline + delta come from the
-            // analytics SUMMARY (canonical for every family, incl. glucose), so
-            // convert both and use the summary label.
-            YearOverYearRow(
-                baseline: store.convertSummaryValue(lastYear, units: units),
-                delta: store.deltaVsLastYear.map { store.convertSummaryValue($0, units: units) },
-                unit: store.summaryDisplayUnit(units: units)
-            )
+        if let comparison = store.yearComparison(units: units) {
+            YearOverYearRow(comparison: comparison)
         }
     }
 
@@ -258,7 +209,7 @@ struct ChartCard: View {
     @Environment(\.colorScheme) private var colorScheme
 
     /// The card's width and the visible height of the page, for the chart
-    /// height of a wide window (``MetricChartHeight``).
+    /// height of a wide window (``HLChartStyle/height(_:visibleHeight:width:)``).
     @State private var cardWidth: CGFloat = 0
 
     var body: some View {
@@ -298,7 +249,7 @@ struct ChartCard: View {
                         // A wide window gives the chart a share of the
                         // visible height; the phone keeps the fixed height.
                         .containerRelativeFrame(.vertical) { length, _ in
-                            MetricChartHeight.height(visibleHeight: length, width: cardWidth)
+                            HLChartStyle.height(.main, visibleHeight: length, width: cardWidth)
                         }
                         // Dim the populated chart while a reload is in flight
                         // so a range change reads as "updating", never frozen.
@@ -312,13 +263,16 @@ struct ChartCard: View {
                         // The dimmed chart is decorative during a reload — let
                         // VoiceOver announce the loading state instead of reading
                         // out the stale (about-to-change) data series.
-                        .accessibilityValue(store.chartCardIsLoading ? Text(String(localized: "Loading")) : Text(""))
+                        .accessibilityValue(
+                            store.chartCardIsLoading
+                                ? Text(String(localized: "Loading"))
+                                : Text(verbatim: store.chartAgeCaption() ?? "")
+                        )
                         // A11Y (1.5) — the chart is what opens full screen. On
                         // the card the button trait reached every line in it,
                         // so the headline and the comparison line read as
                         // buttons too, each with a hit area of one text line.
-                        .accessibilityAddTraits(.isButton)
-                        .accessibilityHint(Text(String(localized: "Double-tap to open the chart full screen")))
+                        .fullscreenChartTraits()
                     if let marks = contextMarks {
                         ChartContextParts(marks: marks, plot: plotSpan, showCycle: $showCyclePhases)
                     }
@@ -341,14 +295,13 @@ struct ChartCard: View {
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { cardWidth = $0 }
-            .contentShape(Rectangle())
-            .onTapGesture { onTapChart() }
+            .fullscreenChartTap { onTapChart() }
             // One container with a name, so a UI test finds the card that
             // opens full screen instead of tapping where it ought to be.
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("chart.card")
             // Zoom-morph source for the fullscreen cover (iOS 18+).
-            .matchedTransitionSource(id: zoomSourceID, in: zoomNamespace)
+            .matchedTransitionSource(id: AnyHashable(zoomSourceID), in: zoomNamespace)
         case .singlePoint:
             // Series landed but only one point — Apple-Health "Need more
             // data" copy. Independent of dataState (which may still be
@@ -507,7 +460,8 @@ struct ChartCard: View {
                     descriptor: ChartsAccessibility.makeDescriptor(
                         for: store.chartCardAccessibilitySeries(units: units),
                         kind: kind,
-                        unit: store.displayUnit(units: units)
+                        unit: store.displayUnit(units: units),
+                        fractionDigits: units.detailFractionDigits(for: kind)
                     )
                 )
             )

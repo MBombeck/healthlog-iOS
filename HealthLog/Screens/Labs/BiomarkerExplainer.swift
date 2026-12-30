@@ -39,7 +39,7 @@ enum BiomarkerExplainer {
 
     /// The auto-explainer for a known catalogue marker, matched by name, or `nil`.
     static func catalogExplainer(forName name: String) -> String? {
-        guard let slug = slug(forName: name) else { return nil }
+        guard let slug = slug(ofMarkerNamed: name) else { return nil }
         // Build the `LocalizationValue` from a COMPLETE key string (not an
         // interpolation) so the lookup is a literal key rather than a
         // parameterized format. We only look up slugs we authored (the
@@ -65,6 +65,29 @@ enum BiomarkerExplainer {
         guard !key.isEmpty else { return nil }
         return nameToSlug[key]
     }
+
+    /// The slug of a marker in the person's own list. Beyond
+    /// ``slug(forName:)`` it knows the name the catalogue gave the marker in
+    /// the app's language, so a marker made from "Глюкоза натощак" keeps its
+    /// explanation and its sources. The lab scan does not ask here: a name on
+    /// paper that says nothing about fasting is not the fasting value.
+    static func slug(ofMarkerNamed name: String, seedNames: [String: String] = currentSeedNames) -> String? {
+        slug(forName: name) ?? seedNames[normalize(name)]
+    }
+
+    /// Normalized seed name → slug for the seeds that have an explanation.
+    static func seedNames(_ name: (BiomarkerSeed) -> String) -> [String: String] {
+        // The Russian names up to 1.7.3 did not say "fasting". A marker made
+        // then keeps its name, which is the person's text.
+        var table = ["Глюкоза": "fasting-glucose", "Инсулин": "fasting-insulin", "СРБ (С-реактивный белок)": "hs-crp"]
+            .reduce(into: [String: String]()) { $0[normalize($1.key)] = $1.value }
+        for seed in BiomarkerSeedCatalog.all where seed.hasExplainer {
+            table[normalize(name(seed).replacingOccurrences(of: "\u{00A0}", with: " "))] = seed.slug
+        }
+        return table
+    }
+
+    static let currentSeedNames = seedNames(\.markerName)
 
     /// The canonical display name for a catalogue slug (the de-primary first
     /// alias, e.g. `ldl` → "LDL-Cholesterin"), or `nil` for an unknown slug.

@@ -32,9 +32,11 @@ struct SleepInsightsBlock: View {
                 SleepStageCompositionCard(breakdown: breakdown, rangeDays: rangeDays)
             }
             if store.loadFailed {
-                Text("sleep.rhythm.error")
-                    .hlText(.rowSubtitle)
-                    .fixedSize(horizontal: false, vertical: true)
+                HLCard {
+                    HLBlockFailure("sleep.rhythm.error") {
+                        await store.load(repo: appContainer?.sleepInsightsRepo, force: true)
+                    }
+                }
             }
         }
         .task { await store.load(repo: appContainer?.sleepInsightsRepo) }

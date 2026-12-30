@@ -72,6 +72,7 @@ public extension MeasurementsStore {
             let saved = try await repo.create(local)
             try lease.requireCurrent()
             noteWriteSettled()
+            FeatureTips.noteReading(kind)
             // Survive a concurrent `load()` that replaced `recent`
             // during the `await repo.create`. If the optimistic temp row is
             // gone, the server-saved row would otherwise vanish from the cache
@@ -121,9 +122,10 @@ public extension MeasurementsStore {
                 recent.removeAll { $0.id == local.id }
                 return (.failed(err), nil)
             }
+            FeatureTips.noteReading(kind)
             // Durably enqueued in the Outbox — the local row stands and will
             // replay; report `.queued` so the watch shows "will sync."
-            return (.queued, nil)
+            return (.queued, local)
         } catch {
             guard authenticatedEffectIsCurrent(lease) else { return (.failed(.canceled), nil) }
             let wrapped = HLError.unknown(String(describing: error))
@@ -151,20 +153,52 @@ public extension MeasurementsStore {
         ).outcome
     }
 
-    /// #191 QoL — the capture sheet's variant: the server's row on `.success`,
-    /// so the receipt can offer Undo for exactly that row. `nil` for a queued
-    /// or failed write (a queued row has no server id to delete yet).
-    func captureReturningSaved(
+    /// The capture sheet's variant. A reading that waits for a connection is
+    /// captured as much as one the server has: it stands in the list and goes
+    /// out by itself. Read as a failure it kept the sheet open, and every
+    /// further tap added the reading once more.
+    func captureEntry(
         kind: MetricKind,
         value: MeasurementValue,
         note: String?,
         glucoseContext: GlucoseContext? = nil,
         recordedAt: Date = .now
-    ) async -> Measurement? {
+    ) async -> CapturedReading {
         let result = await captureReturningOutcome(
             committing: kind, value: value, note: note, glucoseContext: glucoseContext, recordedAt: recordedAt
         )
-        return result.outcome == .success ? result.saved : nil
+        switch (result.outcome, result.saved) {
+        case let (.success, row?): return .saved(row)
+        case let (.queued, row?): return .queued(row)
+        case let (.failed(error), _): return .failed(error)
+        default: return .failed(.unknown(String(localized: "Save failed. Please try again.")))
+        }
+    }
+
+    /// What became of one captured reading.
+    enum CapturedReading {
+        /// The server's row.
+        case saved(Measurement)
+        /// The row that stands in the list until the outbox has sent it. Its
+        /// delete withdraws the waiting create.
+        case queued(Measurement)
+        case failed(HLError)
+
+        var outcome: MedicationsStore.WriteOutcome {
+            switch self {
+            case .saved: .success
+            case .queued: .queued
+            case let .failed(error): .failed(error)
+            }
+        }
+
+        /// The row the list shows, `nil` when nothing was kept.
+        var row: Measurement? {
+            switch self {
+            case let .saved(row), let .queued(row): row
+            case .failed: nil
+            }
+        }
     }
 
     /// Insert into the newest-first ``recent`` list at the position `recordedAt`

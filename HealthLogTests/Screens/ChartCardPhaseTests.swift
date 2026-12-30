@@ -91,7 +91,6 @@ struct ChartCardLoadingHonestyTests {
             kind: kind,
             measurementsRepo: MeasurementsRepository(api: server, outbox: OutboxQueue(inMemory: true)),
             insightsRepo: MetricInsightsRepository(api: server),
-            resolveLocale: { "de" },
             preLoadHook: preLoadHook
         )
     }

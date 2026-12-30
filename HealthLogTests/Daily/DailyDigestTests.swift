@@ -240,7 +240,9 @@
             clock.value += 10 * 60
             await store.refreshIfStale()
             #expect(reads == 2, "an aged digest is renewed")
+            #expect(store.isReadToday)
             clock.value += 24 * 60 * 60
+            #expect(!store.isReadToday, "yesterday's scores decide nothing about today's row")
             await store.refreshIfStale(minimumInterval: .infinity)
             #expect(reads == 3, "a new profile day is renewed whatever the age")
             #expect(store.digest != nil)

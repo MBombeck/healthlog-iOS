@@ -30,10 +30,14 @@ public struct ExternalTakeLog: Sendable {
     public struct Binding: Sendable, Equatable {
         public let rowID: String?
         public let idempotencyKey: String?
+        /// The version the write's own answer named. An edit since then keeps
+        /// the key, so the key alone would take back the edited take.
+        public let syncVersion: Int?
 
-        public init(rowID: String?, idempotencyKey: String?) {
+        public init(rowID: String?, idempotencyKey: String?, syncVersion: Int? = nil) {
             self.rowID = rowID?.isEmpty == false ? rowID : nil
             self.idempotencyKey = idempotencyKey?.isEmpty == false ? idempotencyKey : nil
+            self.syncVersion = syncVersion
         }
 
         /// Whether there is anything to find the row by.
@@ -52,7 +56,7 @@ public struct ExternalTakeLog: Sendable {
             idempotencyKey: String
         ) -> Binding? {
             guard let error else {
-                return Binding(rowID: receipt?.rowID, idempotencyKey: idempotencyKey)
+                return Binding(rowID: receipt?.rowID, idempotencyKey: idempotencyKey, syncVersion: receipt?.syncVersion)
             }
             if error is MedicationAlreadyTaken { return nil }
             if let hlError = error as? HLError, hlError.shouldPersistToOutbox {
@@ -72,6 +76,11 @@ public struct ExternalTakeLog: Sendable {
         public let rowID: String?
         /// The idempotency key the take went out under.
         public let idempotencyKey: String?
+        /// What the take wrote, where the surface knows it (the wrist): the
+        /// instant, the key and what the row said before.
+        public let mark: UnansweredIntake?
+        /// See ``Binding/syncVersion``.
+        public let syncVersion: Int?
 
         public init(
             medicationId: String,
@@ -79,7 +88,9 @@ public struct ExternalTakeLog: Sendable {
             source: Source,
             at: Date,
             rowID: String? = nil,
-            idempotencyKey: String? = nil
+            idempotencyKey: String? = nil,
+            mark: UnansweredIntake? = nil,
+            syncVersion: Int? = nil
         ) {
             self.medicationId = medicationId
             self.scheduledFor = scheduledFor
@@ -87,10 +98,23 @@ public struct ExternalTakeLog: Sendable {
             self.at = at
             self.rowID = rowID
             self.idempotencyKey = idempotencyKey
+            self.mark = mark
+            self.syncVersion = syncVersion
         }
 
         public var binding: Binding {
-            Binding(rowID: rowID, idempotencyKey: idempotencyKey)
+            Binding(rowID: rowID, idempotencyKey: idempotencyKey, syncVersion: syncVersion)
+        }
+
+        /// What the undo has to prove. `nil` without a key of its own (the
+        /// wrist, up to 1.8.0): such a take is never offered.
+        var ownMark: UnansweredIntake? {
+            if let mark { return mark }
+            guard let idempotencyKey else { return nil }
+            return UnansweredIntake(
+                medicationId: medicationId, writeKey: idempotencyKey, rowId: rowID, slotAt: scheduledFor, isAnswered: rowID != nil,
+                syncVersion: syncVersion
+            )
         }
     }
 
@@ -113,29 +137,23 @@ public struct ExternalTakeLog: Sendable {
         scheduledFor: Date,
         source: Source,
         binding: Binding?,
+        mark: UnansweredIntake? = nil,
         now: Date = .now
     ) {
         guard let binding, !binding.isEmpty else { return }
-        locked { recordUnlocked(medicationId: medicationId, scheduledFor: scheduledFor, source: source, binding: binding, now: now) }
+        locked {
+            append(Entry(
+                medicationId: medicationId, scheduledFor: scheduledFor, source: source, at: now,
+                rowID: binding.rowID, idempotencyKey: binding.idempotencyKey, mark: mark,
+                syncVersion: binding.syncVersion
+            ))
+        }
     }
 
-    private func recordUnlocked(
-        medicationId: String,
-        scheduledFor: Date,
-        source: Source,
-        binding: Binding,
-        now: Date
-    ) {
+    private func append(_ entry: Entry) {
         var entries = read()
-        entries.removeAll { $0.medicationId == medicationId && abs($0.scheduledFor.timeIntervalSince(scheduledFor)) < 1 }
-        entries.append(Entry(
-            medicationId: medicationId,
-            scheduledFor: scheduledFor,
-            source: source,
-            at: now,
-            rowID: binding.rowID,
-            idempotencyKey: binding.idempotencyKey
-        ))
+        entries.removeAll { $0.medicationId == entry.medicationId && abs($0.scheduledFor.timeIntervalSince(entry.scheduledFor)) < 1 }
+        entries.append(entry)
         write(Array(entries.suffix(Self.capacity)))
     }
 

@@ -20,6 +20,8 @@ struct UnifiedSharingScreen: View {
     /// VISIT — the next visit's window, preset by "visit.next.report" on
     /// "Nächster Termin"; `nil` from every other door.
     let presetWindow: ReportWindow?
+    /// The visit behind the window, whose open questions go in (#311).
+    let visit: EncounterDTO?
 
     @Environment(BackendAvailability.self) private var backend
     @Environment(DoctorReportStore.self) private var serverReportStore
@@ -37,9 +39,14 @@ struct UnifiedSharingScreen: View {
     /// have been a silent feature loss on the PDF path.
     @State private var practiceStore: ReportPracticeNameStore?
 
-    init(preselectedForm: UnifiedSharingStore.OutputForm? = nil, presetWindow: ReportWindow? = nil) {
+    init(
+        preselectedForm: UnifiedSharingStore.OutputForm? = nil,
+        presetWindow: ReportWindow? = nil,
+        visit: EncounterDTO? = nil
+    ) {
         self.preselectedForm = preselectedForm
         self.presetWindow = presetWindow
+        self.visit = visit
     }
 
     var body: some View {
@@ -55,7 +62,7 @@ struct UnifiedSharingScreen: View {
                 // on the surface that hands the document over.
                 HealthExportDisclaimerCard()
             } else {
-                ProgressView().frame(maxWidth: .infinity)
+                HLCard { HLBlockLoading(rows: 4) }
             }
         }
         .navigationTitle("sharing.unified.title")
@@ -78,8 +85,19 @@ struct UnifiedSharingScreen: View {
                     capabilities: ServerCapabilitiesRepository(api: api)
                 )
             }
+            let isFirstRead = store?.phase == .idle
             await store?.load()
+            if isFirstRead { await loadVisits() }
         }
+    }
+
+    /// The visits whose questions can go in. Asked for only while the server
+    /// has them.
+    private func loadVisits() async {
+        guard let store, store.offersVisitQuestions else { return }
+        if let visit, visit.hasOpenQuestions { store.offerVisitQuestions(of: visit) }
+        guard let api = container?.api, let found = try? await EncountersRepository(api: api).upcoming() else { return }
+        store.takeReportVisits(found.upcoming)
     }
 
     // MARK: - 1. What
@@ -90,6 +108,23 @@ struct UnifiedSharingScreen: View {
         // question.
         HLCard("sharing.unified.what.title") {
             UnifiedSharingSelectionSection(store: store)
+            visitRow(store)
+        }
+    }
+
+    /// Which visit the questions are for, while they are ticked: two visits
+    /// are two doctors.
+    @ViewBuilder
+    private func visitRow(_ store: UnifiedSharingStore) -> some View {
+        if let chosen = store.visitQuestionsEncounterID {
+            HLFormPicker(
+                "related.kind.encounter",
+                selection: Binding(get: { chosen }, set: { store.reportVisitID = $0 }),
+                options: store.reportVisits.map(\.id)
+            ) { id in
+                Text(verbatim: store.reportVisits.first { $0.id == id }?.title ?? "")
+            }
+            .accessibilityIdentifier("sharing.unified.visit")
         }
     }
 
@@ -129,7 +164,7 @@ struct UnifiedSharingScreen: View {
     }
 
     /// The look-back as an interval ending now.
-    static func lookBack(days: Int, now: Date = .now, calendar: Calendar = .current) -> DateInterval? {
+    static func lookBack(days: Int, now: Date = .now, calendar: Calendar = .person) -> DateInterval? {
         guard let start = calendar.date(byAdding: .day, value: -days, to: now) else { return nil }
         return DateInterval(start: calendar.startOfDay(for: start), end: now)
     }
@@ -263,13 +298,13 @@ struct UnifiedSharingScreen: View {
         // the most) is the picker's range now, not a footer under it.
         // "Ablauf" over "Läuft ab" named it twice; the row alone.
         return HLCard {
-            DatePicker(
+            HLDatePicker(
                 selection: Binding(
                     get: { store.expiresAt ?? Date.now },
                     set: { store.expiresAt = $0 }
                 ),
                 in: Self.expiryRange(),
-                displayedComponents: .date
+                kind: .day
             ) {
                 HLRowTitle("Expires")
             }
@@ -279,7 +314,7 @@ struct UnifiedSharingScreen: View {
 
     /// Tomorrow to ``UnifiedSharingStore/maxExpiryDays`` from now: the dates
     /// the server accepts for a link's expiry.
-    static func expiryRange(now: Date = .now, calendar: Calendar = .current) -> ClosedRange<Date> {
+    static func expiryRange(now: Date = .now, calendar: Calendar = .person) -> ClosedRange<Date> {
         let first = calendar.date(byAdding: .day, value: 1, to: now) ?? now
         let last = calendar.date(byAdding: .day, value: UnifiedSharingStore.maxExpiryDays, to: now) ?? first
         return first ... max(first, last)

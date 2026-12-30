@@ -21,10 +21,13 @@ import XCTest
 ///   `UICTContentSizeCategoryAccessibilityXXXL`, the largest).
 /// - `HL_SWEEP_DISPLAY` — names the display of the run (``SweepDisplay``): the
 ///   PNGs land in `HL_SWEEP_OUT/<display>`, a name ending in `-ax5` launches at
-///   the largest text size, `portrait` or `landscape` in it sets the device
+///   the largest text size (`-ax3` at the third accessibility size), `portrait` or `landscape` in it sets the device
 ///   orientation, and a named display is light unless it ends in `-dark`. The explicit variables below still win.
 /// - `HL_SWEEP_APPEARANCE` — `light` launches with the app's light
 ///   appearance (Settings → Aussehen); the default is the app's dark one.
+///
+/// - `HL_SWEEP_RECORD` — `1` writes the accessibility tree and the requests
+///   beside each picture (``ScreenRecord``).
 ///
 /// World: the hermetic marketing boot (`-uitest-marketing`, three medications,
 /// four wellness scores) plus the sweep overlay (`-uitest-sweep`, readings for
@@ -50,14 +53,26 @@ final class QASweepScreenshotsTest: XCTestCase {
         UITestLanguage(environmentValue: env["HL_SWEEP_LANG"])
     }
 
+    /// What every launch of the sweep carries: the language and, in a
+    /// recorded run, where the app writes its requests.
+    var baseArguments: [String] {
+        language.launchArguments + (record?.launchArguments ?? [])
+    }
+
+    /// The accessibility tree and the requests beside each picture, on request.
+    var record: ScreenRecord? {
+        ScreenRecord(environment: env, folder: outputDir)
+    }
+
     var isXXL: Bool {
-        env["HL_SWEEP_XXL"] == "1" || display.isAX5
+        env["HL_SWEEP_XXL"] == "1" || display.isAX5 || display.isAX3
     }
 
     /// The content size category of an `isXXL` launch.
     var xxlCategory: String {
-        env["HL_SWEEP_XXL_SIZE"]
-            ?? (display.isAX5 ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryAccessibilityXXL")
+        if let explicit = env["HL_SWEEP_XXL_SIZE"] { return explicit }
+        if display.isAX5 { return "UICTContentSizeCategoryAccessibilityXXXL" }
+        return display.isAX3 ? "UICTContentSizeCategoryAccessibilityXL" : "UICTContentSizeCategoryAccessibilityXXL"
     }
 
     var app = XCUIApplication()
@@ -84,6 +99,8 @@ final class QASweepScreenshotsTest: XCTestCase {
             at: URL(fileURLWithPath: outputDir),
             withIntermediateDirectories: true
         )
+        let (environment, folder) = (env, outputDir)
+        try MainActor.assumeIsolated { try ScreenRecord(environment: environment, folder: folder)?.begin() }
         // Remember the orientation, so a landscape run does not leave the
         // simulator turned for the next test; a display without a statement is
         // photographed upright.
@@ -276,7 +293,7 @@ final class QASweepScreenshotsTest: XCTestCase {
         guard openSettings() else { return }
         shotPair("06-settings-hub")
         let hub = [
-            "account", "notifications", "dashboard", "integrations", "devices", "siri", "mcp",
+            "account", "notifications", "dashboard", "integrations", "siri", "widgets", "mcp",
             "apiTokens", "sources", "ai", "serverSync", "export", "healthScore", "modules", "advanced", "about"
         ]
         for row in hub {
@@ -293,7 +310,7 @@ final class QASweepScreenshotsTest: XCTestCase {
             if row == "account" { profileWalk() }
             if row == "integrations" { appleHealthWalk() }
             if row == "about" { licensesWalk() }
-            goBack()
+            leaveDetail(of: "settings.hub.\(row)")
             settle(1)
         }
     }
@@ -434,7 +451,7 @@ final class QASweepScreenshotsTest: XCTestCase {
         if let zone = env["HL_SWEEP_TZ"], !zone.isEmpty {
             app.launchEnvironment["TZ"] = zone
         }
-        var arguments = language.launchArguments + ["-uitest-phase8", "insightsAccessibility"]
+        var arguments = baseArguments + ["-uitest-phase8", "insightsAccessibility"]
             + (marketing ? ["-uitest-marketing"] : []) + [
                 "-uitest-sweep",
                 "-hl.healthkit.requestedAt.hermetic-user", "true",
@@ -453,6 +470,7 @@ final class QASweepScreenshotsTest: XCTestCase {
         settle(8)
         dismissOverlays()
         answerHealthAccess()
+        bringWindowToDisplay()
     }
 }
 
@@ -482,10 +500,11 @@ extension QASweepScreenshotsTest {
             note("05: no workout row")
             return
         }
+        let row = first.identifier
         first.tap()
         settle(3)
         shotPair("05-more-workouts-detail")
-        goBack()
+        leaveDetail(of: row)
         settle(1)
     }
 }

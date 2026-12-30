@@ -125,6 +125,40 @@
             }
         }
 
+        /// iPhone B from a backup in which this account had answered on iPhone A.
+        @Test("a phone set up from a backup reads once its own Apple Health calls the sheet answered, and not before", arguments: [
+            (Optional(false), false), (nil, false), (true, true)
+        ])
+        func restoredPhone(isAnsweredHere: Bool?, reads: Bool) async throws {
+            let restored = try installation { defaults in
+                defaults.set(true, forKey: HKReadinessStore.requestedKey(for: Self.account))
+                defaults.set(1.0, forKey: HKReadinessStore.lastSyncedKey(for: Self.account))
+                HealthKitAnchorDeviceBinding.reconcile(defaults: defaults, keychain: InMemoryKeychain())
+                HealthKitAnchorDeviceBinding.reconcile(defaults: defaults, keychain: InMemoryKeychain())
+            }
+            let all = Set(Health.read.map(\.identifier)).union([HKQuantityType(.bodyMass).identifier])
+            restored.health.state.withLock { $0.answered = isAnsweredHere.map { $0 ? all : [] } }
+            #expect(!restored.reads)
+            #expect(!restored.store.migrateRequestedMarkerFromGrants(), "launch adopts nothing")
+            await restored.store.refresh()
+            #expect(restored.reads == reads)
+            #expect(restored.noted == (reads ? 1 : 0), "the importers start with it")
+            #expect(restored.store.shouldShowDashboardBanner == !reads, "otherwise the dashboard offers the sheet")
+        }
+
+        @Test("another account on that phone is asked for itself")
+        func otherAccountOnARestoredPhone() async throws {
+            let restored = try installation { defaults in
+                defaults.set(true, forKey: HKReadinessStore.requestedKey(for: "someone-else"))
+                HealthKitAnchorDeviceBinding.reconcile(defaults: defaults, keychain: InMemoryKeychain())
+                HealthKitAnchorDeviceBinding.reconcile(defaults: defaults, keychain: InMemoryKeychain())
+            }
+            let all = Set(Health.read.map(\.identifier)).union([HKQuantityType(.bodyMass).identifier])
+            restored.health.state.withLock { $0.answered = all }
+            await restored.store.refresh()
+            #expect(!restored.reads)
+        }
+
         /// An installation as the update finds it: `prepare` plants what the
         /// earlier build left in its defaults.
         private func installation(

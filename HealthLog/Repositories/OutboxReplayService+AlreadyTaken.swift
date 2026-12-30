@@ -35,4 +35,13 @@ public extension OutboxReplayService {
             await notifier(already)
         }
     }
+
+    /// The kinds that note a dose in the ledger while they wait.
+    internal static let doseKinds: Set<OutboxQueue.Operation.Kind> = [.takeMedication, .logMedicationIntake, .updateIntake]
+
+    /// #366 — whether the write was to change a take into a skip.
+    internal func replacedTake(_ op: OutboxQueue.Operation) -> Bool {
+        struct Intent: Decodable { let replacesTake: Bool? }
+        return (try? decoder.decode(Intent.self, from: op.payload))?.replacesTake == true
+    }
 }

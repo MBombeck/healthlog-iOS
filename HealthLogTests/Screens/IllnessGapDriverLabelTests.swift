@@ -38,12 +38,12 @@ struct IllnessGapDriverLabelTests {
         for (type, key) in expected {
             let label = IllnessVitalLabel.label(for: type)
             #expect(label == String(localized: key), "\(type)")
-            #expect(!label.hasPrefix("illness.vital."), "\(type) key missing in the catalog")
+            #expect(label?.hasPrefix("illness.vital.") == false, "\(type) key missing in the catalog")
         }
     }
 
-    @Test("An unknown driver string falls back to a title-cased rendering")
+    @Test("An unknown driver string has no label, so no sentence names it")
     func unknownDriverFallback() {
-        #expect(IllnessVitalLabel.label(for: "SOME_FUTURE_METRIC") == "Some Future Metric")
+        #expect(IllnessVitalLabel.label(for: "SOME_FUTURE_METRIC") == nil)
     }
 }

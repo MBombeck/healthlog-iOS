@@ -119,6 +119,11 @@ enum TodayMorningPresentation {
             ))
         }
         let hints = MedicationDigestFilter.visible(digest.rail, state: medicationState).map(ToDoEntry.hint)
+        // A day without a dose has no fact, and last evening's may be open.
+        if !toDoFacts(digest).contains(where: MedicationDigestFilter.isMedicationFact), medicationLine.isFromLastEvening {
+            let row = ToDoRow(title: String(localized: "Medications"), detail: medicationLine.text(), isMedications: true)
+            return [.fact(row)] + facts + hints
+        }
         return facts + hints
     }
 
@@ -191,7 +196,7 @@ enum TodayMorningPresentation {
     /// ("Werte vom 24.11."), so the empty face is never left unexplained.
     static func lines(
         for card: DailyMorning.Card,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         language: AppLanguage = .current
     ) -> [String] {
         let lines = card.lines.map(\.text).filter { !$0.isEmpty }
@@ -262,13 +267,14 @@ enum TodayMorningPresentation {
 
     /// The narrowest a card gets beside another: the ring's column, the gap
     /// and a line of text. Two cards stand side by side from the page's
-    /// side-by-side width on (``HLLayout/sideBySideMinimum``); every phone
-    /// and the open Duo keep one under the other.
-    static let cardMinimumWidth: CGFloat = (HLLayout.sideBySideMinimum - HLLayout.cardGap) / 2
+    /// tiles-first width on (``HLLayout/todayTilesFirstMinimum``); every
+    /// phone and the open Duo keep one under the other.
+    static let cardMinimumWidth: CGFloat = (HLLayout.todayTilesFirstMinimum - HLLayout.cardGap) / 2
 
     /// The grid of the cards at a text size: two at most, one from AX3 on.
-    static func grid(_ size: DynamicTypeSize) -> HLTileGrid {
-        HLTileGrid(
+    /// A single card takes the row (``HLAdaptiveGrid``: few tiles share it).
+    static func grid(_ size: DynamicTypeSize) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(
             minimumTileWidth: cardMinimumWidth,
             maximumColumns: HLAdaptiveGrid.maximumColumns(2, at: size),
             maximumTileWidth: nil,

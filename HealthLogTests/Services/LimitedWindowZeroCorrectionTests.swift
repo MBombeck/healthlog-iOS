@@ -111,14 +111,14 @@ import Testing
         @Test("nutrients: a remembered day before the window start keeps its total, an unknown window sends no 0")
         func nutrientLedgerHonoursTheWindow() throws {
             let defaults = try #require(UserDefaults(suiteName: "nutrient-window-\(UUID().uuidString)"))
-            let ledger = NutrientMacroDayLedger(defaults: defaults, partition: "p")
-            ledger.remember(
+            let ledger = NutrientDayTotals(defaults: defaults, ledger: .onDevice(), ownerID: "p")
+            ledger.rememberStored(
                 [
                     NutrientIntakeEntryDTO(day: "2026-11-15", nutrient: .protein, unit: "g", amount: 50),
                     NutrientIntakeEntryDTO(day: "2026-11-18", nutrient: .protein, unit: "g", amount: 60),
                     NutrientIntakeEntryDTO(day: "2026-11-15", nutrient: .water, unit: "ml", amount: 500)
                 ],
-                oldestDay: "2026-10-01"
+                now: Date(timeIntervalSince1970: 1_795_000_000)
             )
             let read = [
                 NutrientIntakeEntryDTO(day: "2026-11-19", nutrient: .protein, unit: "g", amount: 30),

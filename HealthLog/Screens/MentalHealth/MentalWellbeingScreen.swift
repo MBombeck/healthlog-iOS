@@ -134,9 +134,7 @@ struct MentalWellbeingScreen: View {
             HLSectionHeader("mentalHealth.choosePrompt", rank: .area)
 
             if store.isLoading, store.history.isEmpty {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 160)
-                    .accessibilityLabel(Text("mentalHealth.history.chartTitle"))
+                HLCard { HLBlockLoading(rows: 3) }
             } else if store.lastError != nil, store.history.isEmpty {
                 historyError {
                     await store.load()
@@ -263,7 +261,7 @@ private struct MentalHealthInstrumentCard: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("mentalHealth.card.\(segment)")
                 }
-                HLTileActions(actions)
+                HLTileActions(actions, subject: String(localized: String.LocalizationValue(facts.titleKey)))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

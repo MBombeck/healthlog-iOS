@@ -149,7 +149,7 @@ struct HLReferenceLineStyle: Equatable {
     }
 
     func accessibilityValue(unit: String) -> String {
-        let number = HLValueFormat.number(line.value, fractionDigits: 0 ... 1)
+        let number = RecordedNumber.limitText(line.value, fractionDigits: 1)
         let value = unit.isEmpty ? number : "\(number) \(unit)"
         return line.shownLabel.isEmpty ? value : "\(value), \(line.shownLabel)"
     }

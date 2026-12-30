@@ -58,6 +58,9 @@ public enum HLTextRole: String, CaseIterable, Sendable {
     case factValue
     /// Running text: a day sentence, a summary.
     case prose
+    /// What the person types into a field on a plate (`hlFieldPlate()`), and
+    /// the words of a conversation with the Coach.
+    case fieldText
     /// A note inside a card or under a control.
     case note
     /// Sources and legal lines at the foot of a card.
@@ -112,6 +115,7 @@ public enum HLTextRole: String, CaseIterable, Sendable {
         case .factLabel: HLTextRoleSpec(.subheadline, .regular, .secondary)
         case .factValue: HLTextRoleSpec(.subheadline, .regular, .primary)
         case .prose: HLTextRoleSpec(.subheadline, .regular, .primary)
+        case .fieldText: HLTextRoleSpec(.body, .regular, .primary)
         case .note: HLTextRoleSpec(.footnote, .regular, .secondary, before: HLSpace.xs)
         case .footnote: HLTextRoleSpec(.caption, .regular, .tertiary, before: HLSpace.xs)
         case .chartAxis: HLTextRoleSpec(.caption, .regular, .secondary)

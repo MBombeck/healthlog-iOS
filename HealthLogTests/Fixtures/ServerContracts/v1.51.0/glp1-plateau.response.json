@@ -1,0 +1,16 @@
+{
+  "data": {
+    "plateau": {
+      "medicationId": "cm0example0000000000000001",
+      "drug": "Trulicity",
+      "doseValue": 7.5,
+      "doseUnit": "mg",
+      "doseSince": "2026-11-20",
+      "daysOnDose": 34,
+      "weightDeltaKg": -0.2,
+      "readingsCount": 9
+    },
+    "windowDays": 21
+  },
+  "error": null
+}

@@ -38,6 +38,9 @@ extension AppContainer {
         accountTimeZone: TimeZone = .current,
         onSchedulingFailures: (@MainActor @Sendable (Set<String>) -> Void)? = nil
     ) -> [Medication] {
+        #if DEBUG
+            criticalAlarmPassProbe?(medications)
+        #endif
         #if canImport(AlarmKit)
             let authorized = CriticalMedAlarmService.shared.isAuthorized
             let (alarmMeds, unMeds) = CriticalMedAlarmRouting.route(
@@ -64,9 +67,12 @@ extension AppContainer {
                     accountTimeZone: accountTimeZone
                 )
                 onSchedulingFailures?(outcome.failedMedicationIDs)
+                MedicationReminderCover.alarms = outcome.armed
+                await MedicationReminderCover.onPlanned?()
             }
             return unMeds
         #else
+            MedicationReminderCover.alarms = [:]
             return medications
         #endif
     }
@@ -77,15 +83,21 @@ extension AppContainer {
     /// (static attributes) ends and the reconcile starts it again under the
     /// new label, and the same reconcile re-arms the critical alarms and has
     /// Spezi plan its reminders anew (that refresh replaces every pending
-    /// request). The relay Live Activity has its own lifecycle.
+    /// request). The widgets read the switch when they draw, so they only
+    /// have to draw again; the watch face gets it with the snapshot. The relay Live Activity has its own lifecycle.
     @MainActor
     static func applyLockScreenPrivacyChange(
         endMedicationLiveActivities: @MainActor () async -> Void,
-        replan: @MainActor () -> Void
+        replan: @MainActor () -> Void,
+        redrawWidgets: @MainActor () -> Void
     ) async {
+        redrawWidgets()
         await endMedicationLiveActivities()
         replan()
     }
+
+    /// The widgets that name a medication.
+    static let medicationNamingWidgets = [WidgetKind.nextDose, WidgetKind.overview]
 
     @MainActor
     func applyLockScreenPrivacyChange() async {
@@ -96,11 +108,23 @@ extension AppContainer {
             endMedicationLiveActivities: {
                 #if canImport(ActivityKit)
                     await controller.endAll(dismissalPolicy: .immediate)
+                    await controller.forgetPlanned()
                 #endif
             },
-            replan: { [medicationsStore] in medicationsStore.reconcileSpeziSchedulerIfAvailable() }
+            replan: { [medicationsStore] in medicationsStore.reconcileSpeziSchedulerIfAvailable() },
+            redrawWidgets: { [watchSession] in
+                Self.medicationNamingWidgets.forEach(WidgetTimelineReloader.live.reload)
+                watchSession.pushCurrentCoalesced()
+            }
         )
     }
+
+    #if DEBUG
+        /// Test seam: the medications of every pass on its way to AlarmKit.
+        /// The pass cancels each alarm and snooze of a medication not among
+        /// them.
+        @MainActor static var criticalAlarmPassProbe: (([Medication]) -> Void)?
+    #endif
 
     /// The last critical-alarm reconcile started, which waits for every
     /// earlier one (``reconcileCriticalAlarms(medications:alarmEnabled:resolvedSlots:accountTimeZone:onSchedulingFailures:)``).

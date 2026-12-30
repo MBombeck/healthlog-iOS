@@ -162,8 +162,9 @@ struct IllnessInsightsScreen: View {
         return HLDateFormat.monthYear(month, locale: locale, calendar: ProfileDay.utcCalendar)
     }
 
+    /// The type is the person's choice; the count keeps its row.
     private func typeLabel(_ key: String) -> String {
-        IllnessType(rawValue: key)?.localizedLabel ?? key.capitalized
+        IllnessType(rawValue: key)?.localizedLabel ?? ServerName.readable(key)
     }
 
     /// The first letter in lower case, the rest as written: the English vital
@@ -179,10 +180,10 @@ struct IllnessInsightsScreen: View {
         if type.uppercased() == "FUNCTIONAL_IMPACT" {
             return String(localized: "illness.insights.typicalGap.driver.symptom")
         }
+        guard let label = IllnessVitalLabel.label(for: type) else { return nil }
         let template = String(localized: "illness.insights.typicalGap.driver")
         // The name sits mid-sentence: English writes it in lower case
         // ("Across episodes, resting heart rate tends..."), German keeps the noun.
-        let label = IllnessVitalLabel.label(for: type)
         let keepsCapital = AppLanguage.current == .de
         return String(format: template, keepsCapital ? label : Self.midSentence(label))
     }

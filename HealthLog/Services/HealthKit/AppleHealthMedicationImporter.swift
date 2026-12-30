@@ -123,6 +123,19 @@ public actor AppleHealthMedicationImporter {
         self.deletesRouteOpen = deletesRouteOpen
     }
 
+    /// Brings the ledger to where this sweep may start.
+    private func establish(_ ledger: AppleHealthDoseLedger, requiring lease: HealthSyncAuthenticatedLease) throws {
+        // One-shot fold of the legacy date watermark. The legacy key itself
+        // is read, never written and never deleted — it is this plan's
+        // rollback material.
+        try ledger.seedFromDateCursorIfNeeded(registry.doseCursor(), requiring: lease)
+        guard let reset = HealthDataResetResync.owed(
+            by: .appleMedicationImport, ownerID: lease.ownerID, defaults: registry.defaults
+        ) else { return }
+        try ledger.startOver(requiring: lease)
+        reset.settle()
+    }
+
     /// Run one full sweep. Returns a summary the tests assert against.
     ///
     /// - Parameter maxDoseChunks: **W3 (1.3)** — the most bulk chunks this
@@ -155,10 +168,7 @@ public actor AppleHealthMedicationImporter {
         }
         let ledger = AppleHealthDoseLedger(storage: ledgerStorage, key: ledgerKey, clock: clock)
         do {
-            // One-shot fold of the legacy date watermark. The legacy key itself
-            // is read, never written and never deleted — it is this plan's
-            // rollback material.
-            try ledger.seedFromDateCursorIfNeeded(registry.doseCursor(), requiring: lease)
+            try establish(ledger, requiring: lease)
         } catch {
             HLLog.healthKit.error("APPLE-MED sync refused — dose ledger could not be established")
             return .zero

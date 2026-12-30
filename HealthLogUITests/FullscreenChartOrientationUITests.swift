@@ -54,9 +54,9 @@ final class FullscreenChartOrientationUITests: XCTestCase {
         return condition()
     }
 
-    /// Blood pressure page by link, then a tap on the chart card. The chart's
-    /// scrub gesture takes a tap on the plot, so the card is tapped in its
-    /// leading padding, left of the plot.
+    /// Blood pressure page by link, then a tap on the chart card in its
+    /// leading padding, left of the plot. The tap on the plot itself is
+    /// ``ChartTapUITests``.
     private func openFullscreenChart() {
         AdaptiveShell.open("healthlog://insights/blood-pressure")
         let window = AdaptiveShell.windowFrame(in: app)

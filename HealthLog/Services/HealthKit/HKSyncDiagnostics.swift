@@ -428,6 +428,7 @@ public final class HKSyncDiagnostics {
         samplesSkipped: Int = 0,
         samplesParked: Int = 0,
         samplesHandedOff: Int = 0,
+        samplesDirect: Int = 0,
         anchorAdvanced: Bool,
         at date: Date = Date()
     ) {
@@ -437,6 +438,7 @@ public final class HKSyncDiagnostics {
         stats.samplesSkippedTotal += samplesSkipped
         stats.samplesParkedTotal += samplesParked
         stats.samplesHandedOffTotal += samplesHandedOff
+        stats.samplesDirectTotal += samplesDirect
         stats.lastObservationAt = date
         if anchorAdvanced {
             stats.lastAnchorAdvancedAt = date

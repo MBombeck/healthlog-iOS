@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!--
+    HealthLogWatch (watch app) Privacy Manifest.
+
+    Apple checks every binary on its own. The page of one ring (#370)
+    is built from the widget blocks, which write a time with `HealthLog/DesignSystem/HLTimeFormat.swift`,
+    which reads the 12- or 24-hour choice from UserDefaults, and the app keeps
+    when it last drew its widgets there: CA92.1, as in the host app's manifest.
+
+    The watch app collects nothing of its own. It shows what the iPhone sent
+    and hands entries to the iPhone.
+    -->
+    <key>NSPrivacyTracking</key>
+    <false/>
+    <key>NSPrivacyTrackingDomains</key>
+    <array/>
+    <key>NSPrivacyCollectedDataTypes</key>
+    <array/>
+    <key>NSPrivacyAccessedAPITypes</key>
+    <array>
+        <dict>
+            <key>NSPrivacyAccessedAPIType</key>
+            <string>NSPrivacyAccessedAPICategoryUserDefaults</string>
+            <key>NSPrivacyAccessedAPITypeReasons</key>
+            <array>
+                <string>CA92.1</string>
+            </array>
+        </dict>
+    </array>
+</dict>
+</plist>

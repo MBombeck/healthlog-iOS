@@ -51,6 +51,25 @@
             #expect(TodayAsksLayout.rowSpacing(.oneLine) < TodayAsksLayout.rowSpacing(.stacked))
         }
 
+        @Test("a card whose asks have one button each keeps room for one, so a short line stays beside it")
+        func loneButton() throws {
+            let refused = PushRelayRefusedActionCard.ask(.dose)
+            let lone = TodayAsksLayout.buttonsWidth([refused], buttonWidth: 76)
+            #expect(lone == 76)
+            #expect(TodayAsksLayout.form(
+                rowWidth: Self.row(window: 402), widestMeta: 180, pairWidth: lone, isAccessibilitySize: false
+            ) == .oneLine)
+            let paired = DailyAsk(
+                kind: "dose", tier: "due", itemKey: "dose", title: "Naproxen", body: "20:00",
+                actions: [
+                    .init(labelKey: "daily.action.take", intent: "take", href: nil),
+                    .init(labelKey: "daily.action.later", intent: "later", href: nil)
+                ]
+            )
+            try #require(paired.secondaryAction != nil)
+            #expect(TodayAsksLayout.buttonsWidth([refused, paired], buttonWidth: 76) == HLCompactActionPair.pairWidth())
+        }
+
         @Test("the text budget of the row, as decided for both clients")
         func askTextBudget() {
             #expect(HLAskRowBudget.titleCharacters == 14)
@@ -99,7 +118,8 @@
         /// Every `labelKey` an ask's action can carry (`asks.ts`, `buildAdminAsk`).
         nonisolated static let askLabelKeys = [
             "daily.action.logDose", "daily.action.later", "daily.action.open", "daily.action.reconnectShort",
-            "daily.action.answer", "daily.action.setUp", "admin.pushRelay.question.yes", "admin.pushRelay.question.no"
+            "daily.action.answer", "daily.action.setUp", "daily.action.signIn", "admin.pushRelay.question.yes",
+            "admin.pushRelay.question.no", "healthkit.newTypes.continue", "healthkit.newTypes.notNow"
         ]
 
         @Test(

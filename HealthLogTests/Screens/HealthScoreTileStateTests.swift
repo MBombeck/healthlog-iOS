@@ -88,7 +88,7 @@ struct HealthScoreTileStateTests {
         for score in [100, 67, 66, 34, 33, 0] {
             let s = HealthScore(score: score, band: nil, delta: nil)
             #expect(s.displayBand == nil, "score \(score) must not acquire a band")
-            let widget = try #require(WidgetSnapshot.HealthScoreGlance.make(from: s))
+            let widget = try #require(WidgetSnapshot.HealthScoreGlance.make(from: s, asOf: .now))
             #expect(widget.band == nil)
             let watch = try #require(WatchSnapshot.HealthScoreGlance.make(from: s))
             #expect(watch.band == nil)

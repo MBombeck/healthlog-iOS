@@ -138,7 +138,7 @@ struct RecordCard: View {
                     x: .value("Index", idx),
                     y: .value("Value", value)
                 )
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .foregroundStyle(tint)
                 .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineCap: .round, lineJoin: .round))
                 if idx == (record.peakIndex ?? -1) {
@@ -147,7 +147,7 @@ struct RecordCard: View {
                         y: .value("Value", value)
                     )
                     .symbol(.circle)
-                    .symbolSize(60)
+                    .symbolSize(HLChartStyle.latestPointSymbolSize)
                     .foregroundStyle(tint)
                 }
             }
@@ -326,7 +326,7 @@ private struct RecordMetricDestination: View {
         sparklineValues: [82, 81.5, 81.4, 81.2, 80.8, 80.6, 80.5, 80.1, 79.7, 79.2, 78.8, 78.5, 78.2],
         peakIndex: 12,
         previousValue: 79.7,
-        bucket: .month,
+        buckets: [.month, .year, .allTime],
         impressiveness: 0.7
     )
     return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: HLSpace.md) {

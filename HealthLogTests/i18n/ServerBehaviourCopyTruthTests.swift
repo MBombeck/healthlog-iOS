@@ -34,15 +34,13 @@ import Testing
 struct ServerBehaviourCopyTruthTests {
     // MARK: - Client-managed suppresses APNs only
 
-    /// The relay channels the v1.33.1 gate stopped suppressing. The footer has
-    /// to name them, because a user who used the switch as a blanket mute is
-    /// exactly the user who is now getting them again.
-    static let relayChannels: [(de: String, en: String)] = [
-        ("Telegram", "Telegram"),
-        ("ntfy", "ntfy"),
-        ("Webhook", "webhook"),
+    /// The channels outside the Apple push go on since v1.33.1. The footer has
+    /// to say so, because a user who used the switch as a blanket mute is
+    /// exactly the user who is now getting them again. Since #358 it names
+    /// the two everybody knows as examples and leaves the technical ones out.
+    static let namedChannels: [(de: String, en: String)] = [
         ("E-Mail", "email"),
-        ("Web Push", "Web Push")
+        ("Telegram", "Telegram")
     ]
 
     @Test("Vorsorge-Footer nennt die Kanäle, die der APNs-Gate nicht mehr stummschaltet")
@@ -54,7 +52,7 @@ struct ServerBehaviourCopyTruthTests {
         )
         let de = try #require(ParityCatalog.value(entry, language: "de"))
         let en = try #require(ParityCatalog.value(entry, language: "en"))
-        for channel in Self.relayChannels {
+        for channel in Self.namedChannels {
             #expect(
                 de.contains(channel.de),
                 "DE-Footer nennt \(channel.de) nicht — seit v1.33.1 liefert der Kanal wieder"
@@ -64,6 +62,8 @@ struct ServerBehaviourCopyTruthTests {
                 "EN footer omits \(channel.en) — the channel delivers again since v1.33.1"
             )
         }
+        #expect(de.contains("laufen weiter"), "DE-Footer sagt nicht, dass die anderen Wege weiterlaufen")
+        #expect(en.localizedCaseInsensitiveContains("carry on"), "EN footer does not say that the other ways carry on")
     }
 
     @Test("Vorsorge-Footer beschränkt die Unterdrückung ausdrücklich auf Apple-Push")
@@ -94,6 +94,69 @@ struct ServerBehaviourCopyTruthTests {
             en.localizedCaseInsensitiveContains("no reminder of its own"),
             "EN footer hides that the app schedules no local replacement"
         )
+    }
+
+    /// The footer stands under the switch in both positions, and off is the
+    /// default. Without its condition it reads as if reminders were gone now.
+    @Test("Vorsorge-Footer sagt, dass er nur bei eingeschaltetem Schalter gilt")
+    func measurementReminderFooterNamesItsCondition() throws {
+        let catalog = try ParityCatalog.load()
+        let entry = try #require(catalog.strings["measurement.reminder.footer"])
+        #expect(try #require(ParityCatalog.value(entry, language: "de")).hasPrefix("Ist das an"))
+        #expect(try #require(ParityCatalog.value(entry, language: "en")).hasPrefix("When this is on"))
+    }
+
+    // MARK: - What a notice must not leave out
+
+    /// A notice that is swiped away does not come back for its deadline, so
+    /// it says what the deadline means and where the step is set up.
+    @Test("Anmeldeschritt: Frist und Pflicht nennen den Browser und die Folge")
+    func secondStepNoticesNameTheConsequence() throws {
+        let catalog = try ParityCatalog.load()
+        func value(_ key: String, _ language: String) throws -> String {
+            let entry = try #require(catalog.strings[key], "\(key) fehlt")
+            return try #require(ParityCatalog.value(entry, language: language))
+        }
+        #expect(try value("mfaEnroll.grace.body %@", "de").contains("ohne ihn nicht mehr nutzen"))
+        #expect(try value("mfaEnroll.grace.body %@", "en").contains("can't use HealthLog without it"))
+        for key in ["mfaEnroll.grace.body %@", "mfaEnroll.required.body %@", "mfaEnroll.required.bodyNoDate"] {
+            #expect(try value(key, "de").contains("im Browser"), "\(key)")
+            #expect(try value(key, "en").contains("in the browser"), "\(key)")
+        }
+        // One name for one thing: the notice and the page behind it.
+        for key in [
+            "mfaEnroll.title",
+            "mfaEnroll.body",
+            "mfaEnroll.requiredSince %@",
+            "mfaEnroll.signOutNote",
+            "mfaEnroll.recheck.notYet"
+        ] {
+            #expect(try !value(key, "de").contains("Faktor"), "\(key)")
+            #expect(try !value(key, "en").contains("factor"), "\(key)")
+        }
+    }
+
+    /// The page around the bound consent text says "delivery service", the
+    /// text itself "relay". One line in front of it joins the two.
+    @Test("Zustelldienst: der Schalter nennt ihn, und „Details“ sagt, dass er im Text Relay heißt")
+    func deliveryServiceHasOneName() throws {
+        let catalog = try ParityCatalog.load()
+        let names = [
+            "de": ("Zustelldienst", "Relay"), "en": ("delivery service", "relay"), "nl": ("bezorgdienst", "relay"),
+            "es": ("servicio de entrega", "relé"), "ko": ("전달 서비스", "릴레이"),
+            "ru": ("служба доставки", "ретранслятор"), "zh-Hans": ("递送服务", "中继")
+        ]
+        let toggle = try #require(catalog.strings["Send through the HealthLog relay"])
+        let bridge = try #require(catalog.strings["pushRelay.settings.sameService"])
+        let consent = try #require(catalog.strings["pushRelay.consent.reminders"])
+        for (language, name) in names {
+            let label = try #require(ParityCatalog.value(toggle, language: language))
+            #expect(label.localizedCaseInsensitiveContains(name.0), "\(language)")
+            let line = try #require(ParityCatalog.value(bridge, language: language))
+            #expect(line.localizedCaseInsensitiveContains(name.0) && line.localizedCaseInsensitiveContains(name.1), "\(language)")
+            let text = try #require(ParityCatalog.value(consent, language: language))
+            #expect(text.localizedCaseInsensitiveContains(name.1), "\(language)")
+        }
     }
 
     @Test("Vorsorge-Schalter verspricht nicht länger schlicht „Erinnerungen“")

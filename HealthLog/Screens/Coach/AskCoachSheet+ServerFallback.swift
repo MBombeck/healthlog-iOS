@@ -252,7 +252,7 @@ private struct CoachSourceChoiceView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: HLSpace.lg) {
+            VStack(alignment: .leading, spacing: HLLayout.cardGap) {
                 heroLockup
                 Text(explanation)
                     .font(.hlBody)
@@ -269,8 +269,8 @@ private struct CoachSourceChoiceView: View {
                 }
                 Spacer(minLength: HLSpace.xl)
             }
-            .padding(.horizontal, HLSpace.lg)
-            .padding(.top, HLSpace.lg)
+            .padding(.horizontal, HLLayout.pageMargin)
+            .padding(.top, HLLayout.cardGap)
         }
         // The one step forward in the system bar at the bottom edge, which
         // brings the scroll edge under it. No "change this anytime in

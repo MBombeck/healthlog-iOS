@@ -105,6 +105,111 @@ custom_rules:
     message: "MDR boundary: clinical-recommendation verbs forbidden in GLP-1 surfaces per GROUND RULE 9. Defer all dose questions to the prescribing clinician."
     severity: error
 
+  # Two test runs on one Mac share `/tmp` (the simulator's is the host's) and
+  # two cases of one process share the temporary directory. A fixed folder in
+  # either lets one run clear or answer for the other.
+  shared_test_folder:
+    name: "Tests — no folder shared between runs"
+    regex: '"/(?:private/)?tmp(?:/|")|(?:temporaryDirectory\s*\.append(?:ingPathComponent|ing)\(\s*(?:(?:path|component)\s*:\s*)?|NSTemporaryDirectory\(\)\s*\+\s*)"[^"\\]*"'
+    included:
+      - "HealthLogTests/.*"
+      - "HealthLogUITests/.*"
+      - "HealthLogWatchTests/.*"
+    excluded:
+      - "HealthLogUITests/Support/TestOutput\\.swift"
+      - "HealthLogTests/Support/UITestSupportTests\\.swift"
+    message: "Ask TestOutput.directory(_:) for output someone looks at; put scratch files under a name with a UUID."
+    severity: error
+
+  # A test that sleeps and then looks is red on a busy machine without a fault,
+  # and slow on an idle one. `eventually` waits for the condition and `stays`
+  # says that nothing happened (`HealthLogTests/Support/Eventually.swift`).
+  # Only the sleep right before an expectation is meant: a stub that answers
+  # late, or a loop that polls, is no such wait.
+  fixed_wait_before_expectation:
+    name: "Tests: no fixed wait in front of an expectation"
+    regex: '^[ \t]*(?:try[?!]?\s+)?await\s+Task\.sleep\([^\n]*\)[ \t]*\n(?:[ \t]*(?://[^\n]*)?\n)*[ \t]*#(?:expect|require)\('
+    included:
+      - "HealthLogTests/.*"
+      - "HealthLogWatchTests/.*"
+    message: "Wait for the condition: `#expect(await eventually { … })`, or `#expect(await stays { … })` for 'nothing came of it'."
+    severity: error
+
+  # Swift 6 gives a closure literal the isolation of the place it is written
+  # in. Handed straight to one of these Objective-C calls and called from
+  # another thread, it traps, on a device only: the dictation crashed like that
+  # in the App Store build 1.5.0. Build the block in a `nonisolated static`
+  # function and hand that over (`CoachSpeechRecognizer.makeTapBlock`). The
+  # list holds the calls whose block is not Sendable and whose thread the
+  # system does not promise; add one here when the app starts to use it.
+  system_callback_literal:
+    name: "No closure literal at a system callback that may leave the main thread"
+    regex: '\b(?:installTap|recognitionTask|requestGeometryUpdate|SFSpeechRecognizer\.requestAuthorization)\s*(?:\((?:[^(){}]|\([^(){}]*\))*(?:\)\s*)?)?\{|\bcompletionWithItemsHandler\s*=\s*\{'
+    excluded:
+      - "HealthLogTests/.*"
+      - "HealthLogUITests/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "This block may be called off the main thread and would trap there. Build it in a `nonisolated static` function and pass that."
+    severity: error
+
+  # A value that is shown later needs the moment it was true, and that moment
+  # comes from where the value was read. A default of "now" turns yesterday's
+  # score from the cache into today's (#379).
+  value_age_default:
+    name: "The moment a value was read has no default"
+    regex: '\b(?:asOf|\w+AsOf|resolvedAt|readAt|fetchedAt|cachedAt|askedAt)\s*:\s*Date\??\s*=\s*(?:\.now|Date\.now|Date\(\)|\.init\(\))'
+    excluded:
+      - "HealthLogTests/.*"
+      - "HealthLogUITests/.*"
+      - "HealthLogWatchTests/.*"
+    message: "Let the caller say when the value was read. A default of now makes an old value look new."
+    severity: error
+
+  # A partial write of the widget snapshot keeps the stamp of the parts it
+  # did not read: a fresh one let an old dose count as current and took back
+  # the "taken" somebody had just tapped (#379).
+  widget_snapshot_stamp:
+    name: "A partial widget write keeps the snapshot's stamp"
+    regex: '\bgeneratedAt\s*:\s*(?:\.now|now|Date)\b'
+    included:
+      - "HealthLog/Services/WidgetSnapshotWriter.*\\.swift"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Only refresh(…) reads everything. A partial write passes `current.generatedAt` on."
+    severity: error
+
+  # `Medication.dose` is what the server stored ("2 tablets", in English for
+  # everyone). What a person reads is `shownDose`.
+  shown_dose:
+    name: "A dose on screen is `shownDose`"
+    regex: '(?<!")(?<!shown\()(?<!Strings\.dose\()\b(?:\w*[mM]edication|med|row)\??\.dose\b(?!\.isEmpty|")|\bdetail:\s*\\\.dose\b|\b\w*[mM]ed(?:ication)?s\.(?:m|compactM)ap\(\\\.dose\b'
+    included:
+      - "HealthLog/(?:App|Components|DesignSystem|FHIR|Intents|LiveActivity|Screens|Services|Spotlight|WatchConnectivity|WidgetShared)/.*"
+      - "HealthLogWidgets/.*"
+      - "HealthLogWatch/.*"
+      - "NotificationServiceExtension/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "`dose` is the stored text in English. Show `shownDose`; the edit form and data for other systems take the stored one, with the reason beside it."
+    severity: error
+
+  # The doctor's report has its own language, chosen for a reader who may not
+  # read the app's. A word in the app's language there is one the doctor cannot
+  # read, and the first dose worded that way was found by reading only.
+  report_language:
+    name: "The report is worded in its own language"
+    regex: '\.shownDose\b|\bString\(localized:(?![^\n]*bundle:)|\bMedicationDoseText\.shown\((?![^\n]*bundle:)|\bkind\.unit\b(?!\()'
+    included: "HealthLog/Services/PDF/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Read the word through `DoctorReportStrings` with the report's language, not the app's."
+    severity: error
+
   # Theme-2.0 color contract — Screen-Code muss durch HLColor/HLAccent
   # gehen statt SwiftUI's System-Color-Konstanten direkt zu referenzieren.
   # Verhindert Drift wie der v0.5.5.1-Operator-Befund "rote HK-Einladung
@@ -223,6 +328,15 @@ custom_rules:
     message: "Dynamic Type: `.system(size:)` pixel-locks the font against the Large setting and ignores Accessibility text sizes. Prefer a semantic HLFont token (.hlTitle1/2/3, .hlHeadline, .hlBody, .hlCallout, .hlSubhead, .hlFootnote, .hlCaption) or `.font(.system(.body, weight: .semibold))` so the call participates in Dynamic Type. If a fixed pixel size is genuinely required (icon inside a fixed-frame chip etc.), annotate with `// swiftlint:disable:next dynamic_type_bypass` and explain WHY in a comment."
     severity: error
 
+  # A share of a side kept as a scaled metric: the system rounds the value to
+  # whole pixels, so 0.22 was 1/3 on an iPhone and 0 on an iPad, and the
+  # number in a ring lost its size there (24 Dec 2026).
+  hl_no_scaled_share:
+    name: "No share of less than a point in a scaled metric"
+    regex: 'ScaledMetric[^\n]*=\s*(?:0?\.\d|1(?:\.0)?\s*/)'
+    message: "`@ScaledMetric` rounds to whole pixels: a share like 0.22 becomes 1/3 on an iPhone and 0 on an iPad. Keep the share as a constant and scale a length in points."
+    severity: error
+
   # Percent-format boundary (Build 8, item 8.9.4) — raw percent interpolation
   # (`"\(x)%"` / `"\(x) %"`, or the printf `%%` form) ships an ASCII-glued or
   # ordinary-space percent instead of the DIN-5008 narrow-no-break-space "83 %"
@@ -242,6 +356,78 @@ custom_rules:
       - "HealthLog/Screens/.*"
     message: "Percent format: raw `\"\\(x)%\"` / `\"\\(x) %\"` bypasses the DIN-5008 narrow-space rendering. Use HLNumberFormat.percent(_:) so the percent sign carries a U+202F narrow no-break space (\"83 %\")."
     severity: warning
+
+  # A lab number keeps the digits it was recorded with. Two fixed decimals
+  # printed "≤ 0.01" beside a troponin of 0.013 whose limit is 0.014, so a
+  # normal value read as raised, and TSH 0.004 as "0". The out-of-range
+  # notification and the scan review print lab numbers too.
+  lab_number_keeps_its_digits:
+    name: "Lab numbers — print through RecordedNumber"
+    regex: 'HLValueFormat\.number\(|\.formatted\(\)|\.fractionLength\('
+    included:
+      - "HealthLog/Screens/Labs/.*"
+      - "HealthLog/Services/ThresholdNudge/.*"
+      - "HealthLog/Stores/Lab.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A reading prints with RecordedNumber.text, a bound with RecordedNumber.limitText, a mean with RecordedNumber.statisticText."
+    severity: error
+
+  # A metric names its own decimals (waist to height 0.54, step length
+  # 0.71 m). A page that wrote "0 ... 1" itself showed 0.5 under a tile that
+  # said 0.54.
+  metric_number_names_its_kind:
+    name: "Metric pages — decimals come from the metric"
+    regex: 'fractionDigits: 0 \.\.\. [1-9]'
+    included:
+      - "HealthLog/Screens/Charts/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Use MetricValueFormatter for a value and UnitPreferences.detailFractionDigits(for:) for a change or a mean."
+    severity: error
+
+  # A request the router parks (a mood reminder, a widget score, a page link)
+  # comes out only once the app lock has decided. A view that watches the
+  # counter alone misses the moment the hold ends without a lock.
+  router_request_edge:
+    name: "Router requests — watch the edge, not the counter"
+    regex: 'onChange\(of: router\.(?:(?!insightsRoot)\w+RequestCount|\w+NoticeCount|pending(?:Score|MedicationLanding|InsightsMetricSlug))\b'
+    included:
+      - "HealthLog/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Use `router.edge(...)` (or `router.shellRequestEdge`), so a request held back by the app lock is picked up when the hold ends."
+    severity: error
+
+  # A status colour is an ink: it turns lighter in dark mode and with Increase
+  # Contrast, so white words on it fade exactly there (3.1:1 and 2.0:1).
+  status_ink_is_no_ground:
+    name: "Status colours — an ink is no ground"
+    regex: '\.(?:fill|background)\(HLColor\.statusBad\b(?!\.opacity)'
+    included:
+      - "HealthLog/.*"
+      - "HealthLogWidgets/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "White words stand on HLColor.statusBadFill. For a dot without words disable this line and say so."
+    severity: error
+
+  # What a widget draws follows "Hide medication name". `read()` carries the
+  # real names and is for a widget's own settings only.
+  widget_reads_for_display:
+    name: "Widgets — read the snapshot for display"
+    regex: '\bstore\.read\(\)'
+    included:
+      - "HealthLogWidgets/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "A widget draws from `store.readForDisplay()`, which leaves out medication names while the person hides them."
+    severity: error
 
   # ---------------------------------------------------------------------
   # UI-Standard E5 (`.planning/ux/STANDARD-ui.md` §4) — Bausteinsprache.
@@ -321,6 +507,19 @@ custom_rules:
       - "HealthLog/Screens/.*"
     message: "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap."
     severity: warning
+
+  # #294 — a reading rebuilt field by field loses what the initialiser does
+  # not know: the zone, the mirror flag, the night split and the origin were
+  # gone after every edit. The sign is not how the ids are spelled but that the
+  # source or the external id of another reading (or of a wire row) is handed
+  # on. The two translations from the wire carry `disable:next`.
+  hl_no_rebuilt_measurement:
+    name: "A changed reading is a changed copy"
+    regex: '\b(?:Measurement|Self)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*?\b(?:source: (?:\w+\.)*source|externalUUID: (?:\w+\.)*external(?:UUID|Id))\s*[,)]'
+    included:
+      - "HealthLog/.*"
+    message: "Copy the reading and change the copy (`var next = reading; next.note = …`). A second `init` drops the fields the server adds (zone, mirror flag, night split, origin)."
+    severity: error
 
   # R14 / E5 `hl_no_system_font_size` — bewusst KEINE eigene Regel: die
   # bestehende `dynamic_type_bypass` oben deckt exakt dasselbe Muster
@@ -424,7 +623,7 @@ custom_rules:
   # R7 — eine Karte, eigene Flächen nur für Markenflächen mit Begründung.
   hl_no_handmade_card:
     name: "C0 Karte: keine Eigenbau-Karte"
-    regex: 'RoundedRectangle\(cornerRadius: HLRadius\.(card|tile|lg|xl)'
+    regex: '(RoundedRectangle|\.rect)\(cornerRadius: HLRadius\.(card|tile|lg|xl)'
     included:
       - "HealthLog/Screens/.*"
     excluded_match_kinds:
@@ -507,6 +706,19 @@ custom_rules:
       - comment
       - doccomment
     message: "HLNumberFormat oder HLValueFormat benutzen, im View HLValueText. Locale, Einheit und fehlender Wert sind dort festgelegt."
+    severity: error
+
+  # Ein Eingabefeld öffnet mit jeder Stelle der gespeicherten Zahl. Mit dem
+  # gekürzten Lesetext geht beim Sichern die gekürzte Zahl zurück.
+  hl_entry_keeps_number:
+    name: "C0 Formular: Vorbelegung ohne Rundung"
+    regex: '(?<!let )\b\w*(?:[Tt]ext|String|[Aa]mount|[Dd]ose)\s*=\s*[^\n{]*(?:HLValueFormat\.number|HLNumberFormat\.decimal)\('
+    included:
+      - "HealthLog/Screens/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Mit RecordedNumber.entryText vorbelegen. Rundet das Feld mit Absicht, beim Sichern RecordedNumber.entryValue benutzen."
     severity: error
 
   # R14 — kein Bildschirm setzt ein eigenes Farbschema.
@@ -827,7 +1039,6 @@ custom_rules:
       - "HealthLog/Screens/Onboarding/.*"
       - "HealthLog/Screens/Cycle/CycleCalendarGrid\\.swift"
       - "HealthLog/Screens/Insights/Sub/SleepHypnogramScreen\\.swift"
-      - "HealthLog/Screens/Mood/MoodHeatmapSection\\.swift"
       - "HealthLog/Screens/PersonalRecords/RecordShareImage\\.swift"
     excluded_match_kinds:
       - comment
@@ -901,6 +1112,45 @@ custom_rules:
       - comment
       - doccomment
     message: "Eine Karte oder ein Hinweis schließt mit `HLDismissButton(label:action:)`: 44 pt, ein Kreuz, eigener gesprochener Name."
+    severity: error
+
+  # #253 — Punktgröße, Strich und Kurve eines Diagramms kommen aus
+  # HLChartStyle und HLChartGrid. Bestand ist null, daher Fehler.
+  hl_chart_mark_literals:
+    name: "Diagramm: Punkt, Strich und Kurve nur aus den Tokens"
+    regex: '\.symbolSize\([^()\n]*\b[0-9]|\.lineStyle\(\s*(?:[^()\n]*\n?\s*\? )?StrokeStyle\(\s*lineWidth: [0-9]|\.interpolationMethod\([^()\n]*(?<![A-Za-z])\.(?:linear|monotone|catmullRom|cardinal|step)'
+    included:
+      - "HealthLog/Screens/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Punktgröße: `HLChartStyle.pointSymbolSize`, `scatterSymbolSize` oder `latestPointSymbolSize`; Strich: `HLChartStyle.lineWidth`, `secondaryLineWidth` oder `HLChartGrid.thresholdWidth`; Kurve: `HLChartStyle.seriesInterpolation`."
+    severity: error
+
+  # Ein Tagesschlüssel der Leitung zählt gregorianische Jahre. Wer ihn aus
+  # `Calendar.current` selbst formatiert, schickt auf einem iPhone mit
+  # buddhistischem Kalender das Jahr 2569. Zwei Bausteine können es:
+  # `CalendarDate` (gewählter Tag) und `ProfileDay` (Tag eines Augenblicks).
+  # Ausgenommen ist nur, was selbst auf einem festen gregorianischen Kalender
+  # oder auf reinen Ziffern rechnet.
+  hl_wire_day_key:
+    name: "Tagesschlüssel nur über CalendarDate oder ProfileDay"
+    regex: '"%04d-%02d'
+    included:
+      - "HealthLog/.*"
+      - "HealthLogWatch/.*"
+      - "HealthLogWidgets/.*"
+    excluded:
+      - "HealthLog/Util/CalendarDate\\.swift"
+      - "HealthLog/Util/ProfileDay\\.swift"
+      - "HealthLog/App/HermeticFixtures.*"
+      - "HealthLog/Cache/BerlinDayKey\\.swift"
+      - "HealthLog/Models/Cycle/CyclePredictionEngine\\+Prediction\\.swift"
+      - "HealthLog/Models/LifeCircumstances/LifeFactValues\\.swift"
+      - "HealthLog/Models/Movement\\.swift"
+      - "HealthLog/Models/TimelineDay\\.swift"
+      - "HealthLog/Services/ReviewPrompt/ReviewPromptPolicy\\.swift"
+    message: "`CalendarDate.key(forPicked:)` für einen gewählten Tag, `ProfileDay.key(for:)` für den Tag eines Augenblicks. Beide zählen gregorianisch, egal welchen Kalender das iPhone führt."
     severity: error
 
   # i18n boundary (v0.8.0 W5): the German-leak guard is enforced by

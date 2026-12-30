@@ -7,9 +7,9 @@
 
     /// How Today stands at each width and in a short window: one column at
     /// every width, the tiles right under the hero from the side-by-side
-    /// width on, the tiles in as many columns as the width holds (up to
-    /// four), one full-width column on the phone, and a hero that keeps to
-    /// 320 pt where the window is shorter than 700 pt.
+    /// width on, the tiles in the module grid (one column under two modules,
+    /// at most three), one full-width column on the phone, and a hero that
+    /// keeps to 320 pt where the window is shorter than 700 pt.
     @MainActor
     @Suite("Today hero layout")
     struct TodayHeroLayoutTests {
@@ -33,8 +33,8 @@
         }
 
         @Test(
-            "the tiles take as many columns as the column holds, three or four on a wide iPad",
-            arguments: zip(widths, [1, 1, 1, 2, 2, 2, 3, 4, 4, 4])
+            "the tiles follow the module grid: one column under two modules, two, three on a wide iPad",
+            arguments: zip(widths, [1, 1, 1, 1, 2, 2, 2, 3, 3, 3])
         )
         func tileColumns(window: CGFloat, expected: Int) {
             let content = TodayLayout.contentWidth(windowWidth: window)
@@ -44,12 +44,12 @@
         @Test(
             "at the accessibility sizes at most two tile columns, from AX3 one",
             arguments: [
-                (DynamicTypeSize.large, 4), (.xxxLarge, 4), (.accessibility1, 2),
+                (DynamicTypeSize.large, 3), (.xxxLarge, 3), (.accessibility1, 2),
                 (.accessibility2, 2), (.accessibility3, 1), (.accessibility5, 1)
             ]
         )
         func columnsPerTextSize(size: DynamicTypeSize, maximum: Int) {
-            #expect(HLAdaptiveGrid.maximumColumns(4, at: size) == maximum)
+            #expect(HLAdaptiveGrid.maximumColumns(TodayLayout.tileMaximumColumns, at: size) == maximum)
             #expect(TodayLayout.textSizedGrid(size).maximumColumns == maximum)
             // The widest page: never more columns than the text size allows.
             #expect(TodayLayout.textSizedGrid(size).columns(width: 1376) <= maximum)
@@ -57,7 +57,7 @@
             #expect(HLAdaptiveGrid.maximumColumns(1, at: size) == 1)
         }
 
-        @Test("no tile falls under 240 pt and the row lines up with the cards of its column", arguments: widths)
+        @Test("no tile falls under one module and the row lines up with the cards of its column", arguments: widths)
         func tileRowFlush(window: CGFloat) {
             let content = TodayLayout.contentWidth(windowWidth: window)
             let gridWidth = content
@@ -92,7 +92,7 @@
         func rowsTakeTheTallestTile() throws {
             let height = try Self.gridHeight(width: 1000, heights: [40, 80, 60])
             #expect(abs(height - 80) <= 0.5)
-            let twoRows = try Self.gridHeight(width: 500, heights: [40, 80, 60])
+            let twoRows = try Self.gridHeight(width: 700, heights: [40, 80, 60])
             #expect(abs(twoRows - (80 + 60 + HLLayout.tileGap)) <= 0.5)
         }
 
@@ -141,15 +141,22 @@
 
         // MARK: - The one column
 
-        @Test("an even grid: no tile stands alone in the last row where fewer columns avoid it")
+        @Test("a closed grid: no tile stands alone in the last row where fewer columns avoid it")
         func noLoneTile() {
             let grid = TodayLayout.tileGrid
-            // Upright 13-inch iPad (1000 pt): five tiles in four columns would
-            // leave one alone; three per row instead.
-            #expect(grid.columns(width: 1000, itemCount: 5) == 3)
-            #expect(grid.columns(width: 1000, itemCount: 8) == 4)
-            // Upright 11-inch iPad (802 pt): seven tiles stay in three columns.
-            #expect(grid.columns(width: 802, itemCount: 6) == 3)
+            // 13-inch iPad across beside the sidebar (1024 pt): three columns.
+            // Seven leave one alone in three and in two: the last row leads.
+            #expect(grid.columns(width: 1024, itemCount: 7) == 3)
+            // Four leave one alone in three: two over two.
+            #expect(grid.columns(width: 1024, itemCount: 4) == 2)
+            // Eight leave one place: three columns stay.
+            #expect(grid.columns(width: 1024, itemCount: 8) == 3)
+            // Two tiles share the row of three, never a hole beside them.
+            #expect(grid.columns(width: 1024, itemCount: 2) == 2)
+            // Upright 11-inch iPad (802 pt): two modules.
+            #expect(grid.columns(width: 802, itemCount: 6) == 2)
+            // The open Duo across (919 pt) stays at two: no tile on the fold.
+            #expect(grid.columns(width: 919, itemCount: 6) == 2)
             // The phone keeps one column whatever the count.
             #expect(grid.columns(width: 408, itemCount: 7) == 1)
         }
@@ -172,12 +179,12 @@
             #expect(read - TodayHeroCard.ringColumnWidth < HLLayout.readableWidth)
         }
 
-        /// Across, the sidebar stands beside the page (from 1100 pt), so Today
+        /// Across, the sidebar stands beside the page (from 968 pt), so Today
         /// gets the detail column: the window minus the sidebar (320 pt on
         /// iPadOS 27, measured in the run-4 pictures).
         @Test(
-            "beside the sidebar: mini, 11 and 13 inch across get three, three and four tile columns",
-            arguments: zip([CGFloat(1133), 1210, 1376], [3, 3, 4])
+            "beside the sidebar: mini, 11 and 13 inch across get two, two and three tile columns",
+            arguments: zip([CGFloat(1133), 1210, 1376], [2, 2, 3])
         )
         func columnsBesideTheSidebar(window: CGFloat, expected: Int) {
             let detail = window - Self.sidebarWidth

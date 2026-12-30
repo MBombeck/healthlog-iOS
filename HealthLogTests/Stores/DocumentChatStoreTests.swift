@@ -107,6 +107,28 @@ struct DocumentChatStoreTests {
         #expect(store.didLoadHistory)
     }
 
+    @Test("the thread still loads when the view that asked for it goes: the questions moved into a sheet (#359)")
+    func historyOutlivesTheView() async {
+        let store = makeStore(StubChatAPIClient(
+            listJSON: #"""
+            {"conversations":[
+              {"id":"c-1","title":"Frage","createdAt":"z","updatedAt":"z","messageCount":1}
+            ],"nextCursor":null}
+            """#,
+            detailJSON: #"""
+            {"id":"c-1","title":"Frage","createdAt":"z","updatedAt":"z","messageCount":1,"summary":null,
+             "messages":[{"id":"m1","role":"user","content":"Was ist mein CRP?","createdAt":"z"}]}
+            """#
+        ))
+        let column = Task { await store.loadHistory() }
+        column.cancel()
+        // The sheet asks again and waits for the same read.
+        await store.loadHistory()
+        await column.value
+        #expect(store.messages.map(\.id) == ["m1"])
+        #expect(!store.isLoadingHistory)
+    }
+
     @Test("send is a no-op on empty input")
     func sendIgnoresEmpty() async {
         let store = makeStore(StubChatAPIClient(streamLines: []))
@@ -140,6 +162,8 @@ private final class StubChatAPIClient: APIClientProtocol, @unchecked Sendable {
     }
 
     func send<T: Decodable & Sendable>(_ request: APIRequest<T>) async throws -> T {
+        // As the real client: a cancelled caller gets no answer.
+        try Task.checkCancellation()
         // Route the history GET by whether a conversationId query is present: the
         // list call carries none, the detail call carries the resolved id. The stub
         // decodes the inner `data` object directly (bypassing the envelope strip).

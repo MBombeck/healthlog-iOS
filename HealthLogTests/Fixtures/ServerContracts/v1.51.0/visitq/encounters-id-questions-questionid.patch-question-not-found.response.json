@@ -1,0 +1,8 @@
+{
+  "data": null,
+  "error": "Question not found",
+  "meta": {
+    "errorCode": "encounter.question-not-found",
+    "requestId": "example"
+  }
+}

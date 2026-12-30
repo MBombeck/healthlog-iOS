@@ -31,11 +31,16 @@ import Foundation
 /// **Paint-safety.** Kicked off as retained utility work after the first authed
 /// SWR `.fresh` settles; the full-history walk never gates launch or first paint.
 public extension MeasurementsStore {
-    /// UserDefaults key prefix for the per-user run-once marker. Partitioned by
-    /// the same `HealthKitService.partitionToken` shape anchors use, so a logout
-    /// + re-login as a different user yields a fresh one-shot. The persisted
-    /// value is the completed schema version (an `Int`); a future code change can
-    /// bump `historicalBackfillSchemaVersion` to force every user to re-run.
+    /// UserDefaults key prefix for the run-once markers: one per account AND
+    /// kind. The value is the completed schema version (an `Int`), so a later
+    /// change can bump `historicalBackfillSchemaVersion` to run once more.
+    ///
+    /// Per kind, because the mirror skips a kind it may not write without a
+    /// word. The single mark per account it replaces was set the first time the
+    /// list loaded, also when Apple Health was still on "later", and the history
+    /// never followed. That old mark does not say what could be written, so it
+    /// counts for nothing: an existing account walks each allowed kind once
+    /// more, and the mirror skips every reading it finds.
     private static var historicalBackfillKeyPrefix: String {
         "hl.healthkit.historicalBackfill.v."
     }
@@ -79,45 +84,56 @@ public extension MeasurementsStore {
 
     /// Builds a marker from the owner captured before the task's first await.
     /// The live user provider is never consulted by suspended backfill work.
-    private static func historicalBackfillMarkerKey(ownerID: String) -> String {
-        historicalBackfillKeyPrefix + backfillPartitionToken(for: ownerID)
+    private static func historicalBackfillMarkerKey(kind: MetricKind, ownerID: String) -> String {
+        historicalBackfillKeyPrefix + "kind." + kind.rawValue + "." + backfillPartitionToken(for: ownerID)
     }
 
-    private func hasCompletedHistoricalBackfill(markerKey: String, target: Int) -> Bool {
-        let stored = backfillDefaults.integer(forKey: markerKey)
-        // `integer(forKey:)` returns 0 for an absent key — below v1, so the gate
-        // opens on first eligible launch.
-        return stored >= target
+    /// The kinds whose history has not been through for this account.
+    private func kindsOwingHistory(ownerID: String, target: Int) -> Set<MetricKind> {
+        // `integer(forKey:)` returns 0 for an absent key: below v1, so due.
+        MetricKind.serverMirrorWritableKinds.filter {
+            let key = Self.historicalBackfillMarkerKey(kind: $0, ownerID: ownerID)
+            return backfillDefaults.integer(forKey: key) < target && !HistoryMirrorRetry.waits(key, defaults: backfillDefaults)
+        }
     }
 
     /// **Trigger.** Called from the SWR `.fresh` arm right after the latest-page
-    /// mirror, already inside the HK-present guard. No-ops when the
-    /// per-user run-once marker is already set. Otherwise retains exactly one
-    /// utility task whose owner, marker key, and lease are immutable.
+    /// mirror, when the app comes to the front and after an answered permission
+    /// question. No-op when no kind owes its history. Otherwise retains exactly
+    /// one utility task whose owner, kinds, and lease are immutable. It asks
+    /// first which of the kinds may be written now; the others stay due, and
+    /// nothing is fetched for them.
     func runHistoricalHealthKitBackfillIfNeeded(healthKit: AnyHealthKitWriter) {
         guard historicalBackfillTask == nil else { return }
         guard let lease = captureAuthenticatedSessionLease() else { return }
-        let markerKey = Self.historicalBackfillMarkerKey(ownerID: lease.ownerID)
         let target = historicalBackfillTarget()
-        guard !hasCompletedHistoricalBackfill(markerKey: markerKey, target: target.version) else { return }
+        let due = kindsOwingHistory(ownerID: lease.ownerID, target: target.version)
+        guard !due.isEmpty else { return }
 
         let repo = repo
         let taskID = UUID()
         historicalBackfillTaskID = taskID
         historicalBackfillTask = Task(priority: .utility) { [weak self] in
-            guard let self else { return }
-            let cleanPass = await Self.performHistoricalBackfill(
-                repo: repo,
-                healthKit: healthKit,
-                lease: lease,
-                usesServerFlag: target.usesServerFlag
-            )
-            finishHistoricalBackfill(
+            // A phone that is still filling up: nothing is fetched, all stays due.
+            let isHeld = await (healthKit as? any HealthHistoryMirrorHolding)?.holdsHistoryMirror() == true
+            let kinds = isHeld ? [] : await healthKit.writableKinds(among: due)
+            let pass = if kinds.isEmpty {
+                HistoryMirrorPass.owed
+            } else {
+                await Self.performHistoricalBackfill(
+                    repo: repo,
+                    healthKit: healthKit,
+                    lease: lease,
+                    usesServerFlag: target.usesServerFlag,
+                    kinds: kinds
+                )
+            }
+            self?.finishHistoricalBackfill(
                 taskID: taskID,
-                markerKey: markerKey,
+                kinds: kinds,
                 version: target.version,
                 lease: lease,
-                cleanPass: cleanPass
+                pass: pass
             )
         }
     }
@@ -132,10 +148,10 @@ public extension MeasurementsStore {
 
     private func finishHistoricalBackfill(
         taskID: UUID,
-        markerKey: String,
+        kinds: Set<MetricKind>,
         version: Int,
         lease: AuthenticatedSessionLease,
-        cleanPass: Bool
+        pass: HistoryMirrorPass
     ) {
         defer {
             if historicalBackfillTaskID == taskID {
@@ -144,9 +160,16 @@ public extension MeasurementsStore {
             }
         }
         guard historicalBackfillTaskID == taskID,
-              cleanPass,
+              pass != .owed,
               authenticatedEffectIsCurrent(lease) else { return }
-        backfillDefaults.set(version, forKey: markerKey)
+        for kind in kinds {
+            let key = Self.historicalBackfillMarkerKey(kind: kind, ownerID: lease.ownerID)
+            // A save that fails without a reason in sight is tried again on
+            // other days, not for ever.
+            if pass == .saveFailed, HistoryMirrorRetry.noteFailure(key, defaults: backfillDefaults) { continue }
+            backfillDefaults.set(version, forKey: key)
+            HistoryMirrorRetry.clear(key, defaults: backfillDefaults)
+        }
     }
 
     /// Idempotently cancels and awaits the exact work handles retained by this
@@ -167,22 +190,23 @@ public extension MeasurementsStore {
     }
 
     /// Walks the full server history for every mirror-writable kind × eligible
-    /// source and hands the collected rows to the b198 mirror. Returns `true`
-    /// iff the fetch pass completed cleanly (the caller flips the run-once marker
-    /// only then); a `false` return leaves the marker unset so the next eligible
-    /// launch retries (the mirror is idempotent, so a partial pass is safe).
+    /// source and hands the collected rows to the b198 mirror. The caller flips
+    /// the run-once marker on `.done`; `.owed` leaves it unset so the next
+    /// eligible launch retries (the mirror is idempotent, so a partial pass is
+    /// safe), and `.saveFailed` does so a limited number of times.
     /// `nonisolated static` — runs entirely off the main actor on the detached
     /// task; takes no non-Sendable state.
     internal nonisolated static func performHistoricalBackfill(
         repo: MeasurementsRepository,
         healthKit: AnyHealthKitWriter,
         lease: AuthenticatedSessionLease,
-        usesServerFlag: Bool = false
-    ) async -> Bool {
+        usesServerFlag: Bool = false,
+        kinds: Set<MetricKind> = MetricKind.serverMirrorWritableKinds
+    ) async -> HistoryMirrorPass {
         var history: [Measurement] = []
         var fetchedKindCount = 0
         do {
-            for kind in MetricKind.serverMirrorWritableKinds.sorted(by: { $0.rawValue < $1.rawValue }) {
+            for kind in kinds.sorted(by: { $0.rawValue < $1.rawValue }) {
                 var kindHadRows = false
                 // MIRROR (1.5) — v3: one flag-filtered walk per kind; v2: one
                 // fetch per eligible source.
@@ -203,10 +227,10 @@ public extension MeasurementsStore {
                 if kindHadRows { fetchedKindCount += 1 }
             }
         } catch is CancellationError {
-            return false
+            return .owed
         } catch {
-            guard lease.isCurrent else { return false }
-            // A fetch failed — return `false` so the marker stays unset and the
+            guard lease.isCurrent else { return .owed }
+            // A fetch failed — still owed, so the marker stays unset and the
             // next eligible launch retries. The mirror is idempotent, so any rows
             // already written this pass are skipped on the retry. Localized error
             // only, no PHI.
@@ -214,7 +238,7 @@ public extension MeasurementsStore {
             HLLog.healthKit.warning(
                 "HK historical-backfill abgebrochen (Server-Fetch): \(error.localizedDescription, privacy: .public)"
             )
-            return false
+            return .owed
         }
 
         let eligibleCount = history.count
@@ -224,13 +248,18 @@ public extension MeasurementsStore {
         // condition for the run-once flip.
         do {
             try lease.requireCurrent()
-            let decided = await healthKit.mirrorServerMeasurements(history)
+            let outcome = if let writer = healthKit as? any BoundedServerMirrorWriting {
+                await writer.mirrorServerMeasurements(history, rowLimit: .max, isExpired: { false })
+            } else {
+                await ServerMirrorWriteOutcome(decided: healthKit.mirrorServerMeasurements(history))
+            }
             try lease.requireCurrent()
-            // The person's direction was not known, so the pass
-            // wrote nothing: stay due.
-            guard decided else { return false }
+            // The person's direction was not known, or the save failed for a
+            // reason that passes: stay due.
+            guard outcome.decided, !outcome.stopped, !outcome.failureIsTemporary else { return .owed }
+            guard !outcome.saveFailed else { return .saveFailed }
         } catch {
-            return false
+            return .owed
         }
 
         // Counts only — operator-grade, no PHI. (M = eligible historical rows
@@ -240,7 +269,7 @@ public extension MeasurementsStore {
         HLLog.healthKit.info(
             "HK historical-backfill abgeschlossen: \(eligibleCount, privacy: .public) infrage kommende Verlaufs-Messung(en) über \(fetchedKindCount, privacy: .public) Art(en) gespiegelt."
         )
-        return true
+        return .done
     }
 
     /// Per-user partition token for the run-once marker key. Mirrors the
@@ -262,5 +291,104 @@ public extension MeasurementsStore {
         let sanitized = String(String.UnicodeScalarView(filtered))
         guard !sanitized.isEmpty else { return "_anonymous" }
         return String(sanitized.prefix(64))
+    }
+}
+
+/// How one walk through the history ended.
+enum HistoryMirrorPass: Equatable, Sendable {
+    case done
+    case owed
+    case saveFailed
+}
+
+/// The limit on a history whose save keeps failing: a day between two tries,
+/// and after ``maxTries`` it counts as done. The newest page is mirrored on
+/// every load all the same.
+enum HistoryMirrorRetry {
+    static let maxTries = 5
+    static let pause: TimeInterval = 24 * 60 * 60
+
+    private static func failures(_ key: String, _ defaults: UserDefaults) -> [Double] {
+        defaults.array(forKey: key + ".failed") as? [Double] ?? []
+    }
+
+    static func waits(_ key: String, defaults: UserDefaults, now: Date = .now) -> Bool {
+        guard let last = failures(key, defaults).last else { return false }
+        return (0 ..< pause).contains(now.timeIntervalSince1970 - last)
+    }
+
+    /// Whether another try is left.
+    static func noteFailure(_ key: String, defaults: UserDefaults, now: Date = .now) -> Bool {
+        let all = failures(key, defaults) + [now.timeIntervalSince1970]
+        defaults.set(all, forKey: key + ".failed")
+        return all.count < maxTries
+    }
+
+    static func clear(_ key: String, defaults: UserDefaults) {
+        defaults.removeObject(forKey: key + ".failed")
+    }
+}
+
+// MARK: - What was changed or deleted elsewhere
+
+/// Readings deleted on the web or another device, and older ones changed there,
+/// for the copies in Apple Health.
+///
+/// The measurement list cannot tell: a deleted reading is simply not on it, and
+/// a reading from last year is on no page. The server keeps a list of what
+/// changed; this reads on from where it stopped last time. The first time it
+/// only notes "from now on", so an account's whole history is never pulled, and
+/// what was deleted elsewhere before that stays as it is.
+extension MeasurementsStore {
+    private static var changesCursorKeyPrefix: String {
+        "hl.healthkit.serverMirror.changes.v1."
+    }
+
+    /// Pages one visit reads at most; the next one goes on from there.
+    private static var changesPageLimit: Int {
+        10
+    }
+
+    func followServerChanges(healthKit: AnyHealthKitWriter, lease: AuthenticatedSessionLease) async {
+        guard let copies = healthKit as? any ServerDeletionMirroring, !DemoMode.isActive,
+              KnownServerVersion.isAtLeast(
+                  MeasurementsRepository.changesFromNowMinimumServerVersion,
+                  defaults: serverVersionDefaults
+              ),
+              await !healthKit.writableKinds(among: MetricKind.serverMirrorWritableKinds).isEmpty else { return }
+        let key = Self.changesCursorKeyPrefix + Self.backfillPartitionToken(for: lease.ownerID)
+        // On a new phone the mirror leaves out what is older than it
+        // (``HealthMirrorDeviceHold``) and says nothing. From the first page with
+        // a changed reading on the place stays, so the page comes again after the
+        // week; deletions are followed all the same.
+        let isWaiting = await (healthKit as? any HealthHistoryMirrorHolding)?.holdsHistoryMirror() ?? false
+        var place = backfillDefaults.string(forKey: key)
+        var keepsPlace = false
+        for _ in 0 ..< Self.changesPageLimit {
+            guard let page = try? await repo.measurementChanges(after: place),
+                  !Task.isCancelled, authenticatedEffectIsCurrent(lease) else { return }
+            if page.cursorExpired {
+                // Start over from now. Nothing is removed on a guess.
+                backfillDefaults.removeObject(forKey: key)
+                place = nil
+                keepsPlace = false
+                continue
+            }
+            if !page.deletedIDs.isEmpty {
+                let ids = page.deletedIDs
+                HealthKitCopyEditQueue.shared.enqueue { await copies.removeOwnCopies(serverIDs: ids) }
+                // The place is only noted once the removal is done or kept for later.
+                await HealthKitCopyEditQueue.shared.drain()
+            }
+            if !page.changed.isEmpty {
+                // Still owed: the next visit reads this page again.
+                guard await healthKit.mirrorServerMeasurements(page.changed) else { return }
+                if isWaiting { keepsPlace = true }
+            }
+            guard let cursor = page.cursor, authenticatedEffectIsCurrent(lease) else { return }
+            place = cursor
+            if !keepsPlace { backfillDefaults.set(cursor, forKey: key) }
+            guard page.hasMore else { return }
+        }
     }
 }

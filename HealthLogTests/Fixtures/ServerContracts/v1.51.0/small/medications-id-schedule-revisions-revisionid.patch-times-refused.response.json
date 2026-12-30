@@ -1,0 +1,11 @@
+{
+  "status": 422,
+  "body": {
+    "data": null,
+    "error": "The dose times of this era cannot be changed",
+    "meta": {
+      "errorCode": "medications.scheduleRevision.timesNotEditable",
+      "requestId": "aabc3ee2-7a65-48df-9456-b2665940adf7"
+    }
+  }
+}

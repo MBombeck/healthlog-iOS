@@ -57,6 +57,35 @@ import Foundation
             return summary
         }
 
+        /// Once per account, the days a deletion can still change
+        /// (``maxCatchUpDays``) go out again with the total Apple Health shows
+        /// now, if it is the one this phone offered last and the ledger does
+        /// not know it (``DayTotalLedger/needsConfirming(_:ownerID:)``). No
+        /// other day is touched: not one that changed, not one from before the
+        /// start the person chose.
+        func confirmPostedDays(requiring lease: HealthSyncAuthenticatedLease) async {
+            guard StatsDayTotalReplaces.isSent(defaults: defaultsProvider()),
+                  dayTotals.needsConfirming(.measurements, ownerID: lease.ownerID) else { return }
+            let now = clock()
+            let from = calendar.date(byAdding: .day, value: -Self.maxCatchUpDays, to: now) ?? now
+            // Nothing offered before: a new phone or account owes nothing.
+            let offered = try? await cache().postedDays(
+                ownerUserID: lease.ownerID,
+                fromDayKey: HealthKitStatisticsService.dayKey(for: from, calendar: calendar),
+                toDayKey: HealthKitStatisticsService.dayKey(for: now, calendar: calendar)
+            )
+            if offered?.isEmpty == true { return dayTotals.noteConfirmed(.measurements, ownerID: lease.ownerID) }
+            let read = await statisticsService.dailyRowsForAllDefaults(from: from, to: now)
+            let known = dayTotals.sums(.measurements, ownerID: lease.ownerID)
+            let unknown = read.rows.filter { row in
+                StatsDayTotalReplaces.identity(of: row.externalId)
+                    .map { known[DayTotalLedger.key(series: $0.series, day: $0.day)] == nil } == true
+            }
+            let summary = await process(unknown, requiring: lease, computedAt: now, resending: true)
+            guard summary.isComplete, read.failedTypes == 0 else { return }
+            dayTotals.noteConfirmed(.measurements, ownerID: lease.ownerID)
+        }
+
         func lastCompletedSweepEnd(ownerID: String) -> Date? {
             defaultsProvider().object(forKey: Self.lastSweepEndKey(ownerID: ownerID)) as? Date
         }
@@ -108,7 +137,7 @@ import Foundation
         /// Only for a type that still has rows elsewhere in the window: a type
         /// whose whole window reads empty although it had totals looks exactly
         /// like revoked read access, and nothing is sent for it (the rule the
-        /// nutrient macros follow, `NutrientMacroDayLedger`).
+        /// nutrient macros follow, `NutrientDayTotals`).
         ///
         /// H2 (1.7) — and only for days the read could see. Under a limited Apple
         /// Health window the read starts later than `from`; a day before that
@@ -123,6 +152,9 @@ import Foundation
             let sample = Dictionary(read.rows.map { ($0.hkIdentifier, $0) }, uniquingKeysWith: { first, _ in first })
             guard !sample.isEmpty else { return read }
             let present = Set(read.rows.map { $0.hkIdentifier + "|" + $0.dayKey })
+            // A day whose only total got no answer may stand there as well. The
+            // `0` names it, so a server that never got it loses nothing.
+            let unanswered = StatsDayTotalReplaces.unansweredDays(ledger: dayTotals, ownerID: ownerID, defaults: defaultsProvider())
             var corrected = read.rows
             for (identifier, model) in sample {
                 let zone = model.timeZoneIdentifier.flatMap(TimeZone.init(identifier:)) ?? calendar.timeZone
@@ -130,15 +162,17 @@ import Foundation
                 dayCalendar.timeZone = zone
                 let fromKey = HealthKitStatisticsService.dayKey(for: from, calendar: dayCalendar)
                 let toKey = HealthKitStatisticsService.dayKey(for: now, calendar: dayCalendar)
-                let posted = await (try? cache().postedDays(ownerUserID: ownerID, fromDayKey: fromKey, toDayKey: toKey)) ?? []
+                let cached = await (try? cache().postedDays(ownerUserID: ownerID, fromDayKey: fromKey, toDayKey: toKey)) ?? []
+                let posted = Set(cached.filter { $0.hkIdentifier == identifier }.map(\.dayKey))
+                    .union(unanswered[identifier, default: []].filter { $0 >= fromKey && $0 <= toKey })
                 let readFrom = read.unreadableBefore[identifier]
-                for day in posted where day.hkIdentifier == identifier && !present.contains(identifier + "|" + day.dayKey) {
-                    guard let dayStart = Self.dayStart(of: day.dayKey, calendar: dayCalendar) else { continue }
+                for day in posted.sorted() where !present.contains(identifier + "|" + day) {
+                    guard let dayStart = Self.dayStart(of: day, calendar: dayCalendar) else { continue }
                     if let readFrom, dayStart < readFrom { continue }
                     corrected.append(HealthKitDailyStatRow(
                         hkIdentifier: identifier,
                         dayStart: dayStart,
-                        dayKey: day.dayKey,
+                        dayKey: day,
                         value: 0,
                         unit: model.unit,
                         timeZoneIdentifier: model.timeZoneIdentifier

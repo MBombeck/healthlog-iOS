@@ -97,6 +97,63 @@
             #expect(foreground.requests.isEmpty, "a short background reloaded \(foreground.grouped)")
         }
 
+        /// The same walk against a server with every capability this build
+        /// knows. The walk above plays a 1.49 server, where the chart marks,
+        /// the series batch and the day curves are off, so three reads of
+        /// `/api/insights/context` within a quarter of a second (production,
+        /// 23.12.2026) never showed in it.
+        @Test("against a server with all current features no event asks twice for the same")
+        func currentServerAsksNothingTwice() async throws {
+            let rig = try await ScreenBudgetRig(
+                features: ServerFeatureKey.allCases.map(\.rawValue),
+                rewrite: Self.answeringChartContext
+            ) { InsightsContainerScreen() }
+            defer { rig.tearDown() }
+            let router = rig.container.appRouter
+            let stage = rig.stage
+
+            var events = try await [("open", rig.measureOpen())]
+            for kind in [MetricKind.bloodPressure, .weight, .sleep] {
+                let cost = try await rig.measure("first visit \(kind.rawValue)") { router.selectInsightsMetric(kind) }
+                events.append((kind.rawValue, cost))
+            }
+            _ = try await rig.measure("leave the tab") { stage.tab = 1 }
+            let tabReturn = try await rig.measure("return to the tab") { stage.tab = 0 }
+            rig.printReport("INSIGHTS-BUDGET current server")
+
+            for (name, cost) in events {
+                #expect(cost.repeated.isEmpty, "\(name) asked twice for \(cost.repeated)")
+            }
+            #expect(
+                events.contains { $0.1.requests.contains("GET /api/insights/context") },
+                "no page asked for its marks: the features did not reach the screen"
+            )
+            #expect(tabReturn.requests.isEmpty, "returning to the tab reloaded \(tabReturn.grouped)")
+        }
+
+        /// #204: a look of a third of a second used to throw every
+        /// request away, and the way back sent them all again.
+        @Test("a short look finishes loading; the way back asks for nothing it already asked for")
+        func shortLookIsNotThrownAway() async throws {
+            let rig = try await ScreenBudgetRig { InsightsContainerScreen() }
+            defer { rig.tearDown() }
+            let stage = rig.stage
+            try await Task.sleep(for: .milliseconds(300))
+            stage.tab = 1
+            let look = try await rig.measureOpen("short look")
+            let back = try await rig.measure("way back") { stage.tab = 0 }
+            rig.printReport("INSIGHTS-BUDGET short look")
+            #expect(look.requests.contains { $0.hasPrefix("GET /api/insights/comprehensive") })
+            let again = Set(look.requests).intersection(back.requests)
+            #expect(again.isEmpty, "asked again on the way back: \(again.sorted())")
+        }
+
+        /// The fixtures know no chart context; their catch-all is no object.
+        nonisolated static let answeringChartContext: @Sendable (String, Data) -> Data = { path, body in
+            guard path == ChartContextRepository.path else { return body }
+            return Data(#"{"data":{"today":"2026-12-23","medications":[],"illnesses":[],"cyclePhases":[]},"error":null}"#.utf8)
+        }
+
         /// #203 (server 1.50): the snapshot carries the score's pillars,
         /// so the whole `/api/analytics` answer is no longer read for them.
         @Test("a snapshot with pillars costs no /api/analytics read; without them the read stays")

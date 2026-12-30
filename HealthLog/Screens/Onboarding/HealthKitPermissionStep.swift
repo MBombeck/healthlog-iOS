@@ -49,7 +49,7 @@ struct HealthKitPermissionStep: View {
         // ("page feels broken"). Now: title + list + picker scroll inside a
         // `ScrollView`; the two CTAs are pinned in a bottom `safeAreaInset` so
         // they are always visible + tappable regardless of Dynamic Type.
-        ScrollView {
+        HLOnboardingPage {
             VStack(alignment: .leading, spacing: HLSpace.lg) {
                 VStack(alignment: .leading, spacing: HLSpace.md) {
                     // Canonical onboarding hero glyph (36pt / .semibold,
@@ -62,8 +62,7 @@ struct HealthKitPermissionStep: View {
                         .font(.hlIcon(HLIconSize.display))
                         .foregroundStyle(HLText.primary)
                     Text("Connect to Apple Health")
-                        .font(.hlTitle1)
-                        .foregroundStyle(HLText.primary)
+                        .hlOnboardingTitle()
                     Text("HealthLog reads values from Apple Health and writes your entries back. You stay in control per data type.")
                         .font(.hlBody)
                         .foregroundStyle(HLText.secondary)
@@ -127,7 +126,7 @@ struct HealthKitPermissionStep: View {
         .onDisappear { permission.invalidate() }
         // The pinned call to action rides the system's bottom bar, as on the
         // welcome step.
-        .hlBottomBar {
+        .hlBottomBar(columnWidth: HLLayout.onboardingColumnWidth) {
             VStack(spacing: HLSpace.sm) {
                 // A request that did not succeed is stated here and
                 // the step stays put. It used to call `onNext()` from its

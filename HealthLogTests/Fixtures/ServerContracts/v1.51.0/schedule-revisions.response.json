@@ -1,0 +1,131 @@
+{
+  "data": {
+    "currentSince": "2026-10-01T09:12:00.000Z",
+    "revisions": [
+      {
+        "id": "cm0example0000000000000011",
+        "validFrom": "2026-06-01T07:30:00.000Z",
+        "validUntil": "2026-10-01T09:12:00.000Z",
+        "source": "ARCHIVED",
+        "entries": [
+          {
+            "timesOfDay": [
+              "08:00"
+            ],
+            "label": null,
+            "dose": "5 mg",
+            "scheduleType": "SCHEDULED",
+            "rrule": "FREQ=WEEKLY;BYDAY=WE",
+            "rollingIntervalDays": null,
+            "daysOfWeek": "3",
+            "cyclicOnWeeks": null,
+            "cyclicOffWeeks": null
+          }
+        ]
+      },
+      {
+        "id": "cm0example0000000000000012",
+        "validFrom": "2026-05-01T07:30:00.000Z",
+        "validUntil": "2026-06-01T09:12:00.000Z",
+        "source": "ARCHIVED",
+        "entries": [
+          {
+            "timesOfDay": [
+              "08:00"
+            ],
+            "label": null,
+            "dose": "5 mg",
+            "scheduleType": "SCHEDULED",
+            "rrule": "FREQ=DAILY",
+            "rollingIntervalDays": null,
+            "daysOfWeek": null,
+            "cyclicOnWeeks": null,
+            "cyclicOffWeeks": null
+          },
+          {
+            "timesOfDay": [
+              "20:00"
+            ],
+            "label": null,
+            "dose": "5 mg",
+            "scheduleType": "SCHEDULED",
+            "rrule": null,
+            "rollingIntervalDays": 3,
+            "daysOfWeek": null,
+            "cyclicOnWeeks": null,
+            "cyclicOffWeeks": null
+          }
+        ]
+      },
+      {
+        "id": "cm0example0000000000000013",
+        "validFrom": "2026-04-01T07:30:00.000Z",
+        "validUntil": "2026-05-01T09:12:00.000Z",
+        "source": "ARCHIVED",
+        "entries": [
+          {
+            "timesOfDay": [
+              "08:00"
+            ],
+            "label": null,
+            "dose": "5 mg",
+            "scheduleType": "CYCLIC",
+            "rrule": "FREQ=DAILY",
+            "rollingIntervalDays": null,
+            "daysOfWeek": null,
+            "cyclicOnWeeks": 3,
+            "cyclicOffWeeks": 1
+          }
+        ]
+      },
+      {
+        "id": "cm0example0000000000000014",
+        "validFrom": "2026-03-01T07:30:00.000Z",
+        "validUntil": "2026-04-01T09:12:00.000Z",
+        "source": "ARCHIVED",
+        "entries": [
+          {
+            "timesOfDay": [],
+            "label": null,
+            "dose": "5 mg",
+            "scheduleType": "PRN",
+            "rrule": null,
+            "rollingIntervalDays": null,
+            "daysOfWeek": null,
+            "cyclicOnWeeks": null,
+            "cyclicOffWeeks": null
+          }
+        ]
+      },
+      {
+        "id": "cm0example0000000000000015",
+        "validFrom": "2026-02-01T07:30:00.000Z",
+        "validUntil": "2026-03-01T09:12:00.000Z",
+        "source": "ARCHIVED",
+        "entries": [
+          {
+            "timesOfDay": [
+              "08:00"
+            ],
+            "label": null,
+            "dose": "5 mg",
+            "scheduleType": "SCHEDULED",
+            "rrule": null,
+            "rollingIntervalDays": null,
+            "daysOfWeek": null,
+            "cyclicOnWeeks": null,
+            "cyclicOffWeeks": null
+          }
+        ]
+      },
+      {
+        "id": "cm0example0000000000000016",
+        "validFrom": "2026-01-01T07:30:00.000Z",
+        "validUntil": "2026-02-01T09:12:00.000Z",
+        "source": "ARCHIVED",
+        "entries": []
+      }
+    ]
+  },
+  "error": null
+}

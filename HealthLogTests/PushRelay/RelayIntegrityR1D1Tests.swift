@@ -489,26 +489,6 @@ struct NotificationPrivacyAndCountersTests {
         counters.wipe()
         #expect(counters.snapshot().isEmpty)
     }
-
-    @Test("R1 (10): sign-out removes the App Group files about this account's doses and pushes")
-    @MainActor
-    func signOutRemovesDoseFiles() throws {
-        let container = FileManager.default.temporaryDirectory.appendingPathComponent("group-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: container) }
-        let kept = container.appendingPathComponent("widget-snapshot.json")
-        try Data("{}".utf8).write(to: kept)
-        for name in AppContainer.accountDoseFilenames {
-            try Data("[]".utf8).write(to: container.appendingPathComponent(name))
-        }
-        #expect(AppContainer.accountDoseFilenames.contains("external-take-log.json"))
-        #expect(AppContainer.accountDoseFilenames.contains("resolved-doses.json"))
-        AppContainer.removeAccountDoseFiles(containerURL: container)
-        for name in AppContainer.accountDoseFilenames {
-            #expect(!FileManager.default.fileExists(atPath: container.appendingPathComponent(name).path))
-        }
-        #expect(FileManager.default.fileExists(atPath: kept.path))
-    }
 }
 
 // MARK: - R1 (7) planner

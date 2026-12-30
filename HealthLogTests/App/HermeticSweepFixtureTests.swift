@@ -41,6 +41,22 @@ struct HermeticSweepFixtureTests {
         #expect(!summary.metrics.isEmpty)
     }
 
+    /// `{}` is no discovery answer: the Insights block "Zusammenhänge" ended
+    /// in its read error in every sweep picture.
+    @Test("The relationships read as two pairs in the sweep and as none in the shared world")
+    func correlationsDecode() throws {
+        let sweep = try #require(SweepWorldFixtures.response(
+            forPath: "/api/insights/correlations", method: "GET", query: []
+        ))
+        let pairs = try JSONDecoder.hlDefault.decode(CorrelationDiscoveryResponse.self, from: sweep.body)
+        #expect(pairs.discovered.count == 2)
+
+        let shared = HermeticFixtures.response(forPath: "/api/insights/correlations", method: "GET")
+        let none = try JSONDecoder.hlDefault.decode(CorrelationDiscoveryResponse.self, from: shared.body)
+        #expect(none.discovered.isEmpty)
+        #expect(none.pairsTested == 0)
+    }
+
     /// The Assistant settings show the key row only for a provider the app can
     /// name; an unknown provider is the server-managed "External AI" state.
     @Test("The provider fixture is the account's own Anthropic key")

@@ -22,8 +22,7 @@ struct ChartDayStatsTests {
         return try ChartDetailStore(
             kind: .bloodPressure,
             measurementsRepo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-            insightsRepo: MetricInsightsRepository(api: api),
-            resolveLocale: { "de" }
+            insightsRepo: MetricInsightsRepository(api: api)
         )
     }
 

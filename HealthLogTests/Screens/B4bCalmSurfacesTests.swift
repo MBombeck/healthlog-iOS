@@ -93,7 +93,7 @@ struct B4bCalmSurfacesTests {
             decoder.dateDecodingStrategy = .iso8601
             let withings = HermeticFixtures.response(forPath: "/api/withings/status", method: "GET")
             #expect(withings.status == 200)
-            #expect(try decoder.decode(WithingsStatus.self, from: withings.body).connected == false)
+            #expect(try decoder.decode(ConnectionStatus.self, from: withings.body).connected == false)
             let whoop = HermeticFixtures.response(forPath: "/api/whoop/status", method: "GET")
             #expect(whoop.status == 200)
             let whoopStatus = try decoder.decode(WhoopStatus.self, from: whoop.body)

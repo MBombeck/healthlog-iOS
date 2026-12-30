@@ -3,15 +3,19 @@
 #
 # Reads every `skipped` reason `POST /api/measurements/batch` can answer with
 # from a HealthLog server checkout and compares it with
-# `MeasurementBatchAcceptanceTests.serverSkipReasonsV150`. A reason the server
+# `MeasurementBatchAcceptanceTests.serverSkipReasonsV151`. A reason the server
 # added and the app does not list would hold its whole page (M1, 1.7).
 #
 # Usage: scripts/check-server-skip-reasons.sh [server-repo] [ref]
-#   defaults: ~/Projects/HealthLog origin/release/v1.50.0
+#   defaults: ~/Projects/HealthLog origin/release/v1.51.0, the tag v1.51.0
+#   once that branch is gone
 set -euo pipefail
 
 server_repo="${1:-$HOME/Projects/HealthLog}"
-ref="${2:-origin/release/v1.50.0}"
+ref="${2:-origin/release/v1.51.0}"
+if [[ $# -lt 2 ]] && ! git -C "$server_repo" rev-parse -q --verify "$ref^{commit}" >/dev/null 2>&1; then
+    ref="v1.51.0"
+fi
 here="$(cd "$(dirname "$0")/.." && pwd)"
 test_file="$here/HealthLogTests/Core/MeasurementBatchAcceptanceTests.swift"
 
@@ -57,7 +61,7 @@ for item in server:
     # Anything else (a verdict variable) is covered by the hour-bucket table.
 
 text = open(test_file).read()
-block = re.search(r'serverSkipReasonsV150: Set<String> = \[(.*?)\]', text, re.S)
+block = re.search(r'serverSkipReasonsV151: Set<String> = \[(.*?)\]', text, re.S)
 pinned = set(re.findall(r'"([a-z_]+)"', block.group(1))) if block else set()
 
 missing = sorted(resolved - pinned)

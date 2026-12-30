@@ -19,7 +19,11 @@ extension WorkoutDetailView {
         if let server = workout.zones, !server.zones.isEmpty {
             let mapped = server.zones.compactMap { band -> HRZone? in
                 guard band.seconds > 0 else { return nil }
-                return HRZone(index: band.zone, label: zoneLabel(band.zone), seconds: band.seconds)
+                return HRZone(
+                    index: band.zone,
+                    label: zoneLabel(band.zone),
+                    seconds: band.seconds
+                )
             }
             .sorted { $0.index < $1.index }
             if !mapped.isEmpty { return mapped }

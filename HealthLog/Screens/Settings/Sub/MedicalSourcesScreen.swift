@@ -6,20 +6,13 @@ import SwiftUI
 /// first-launch disclaimer sheet. Lists every methodology paragraph and every
 /// reference in the catalog, grouped, each with a link to the original.
 struct MedicalSourcesScreen: View {
-    /// A sidebar tab root on a regular-width window, a page pushed onto More
-    /// everywhere else.
-    @Environment(\.hlIsTabRoot) private var isTabRoot
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The methodology paragraphs that are open.
     @State private var expandedMethods: Set<String> = []
 
     var body: some View {
         HLPage {
-            // As a tab root the page title is the tab header, like on every
-            // other tab; pushed, the bar names the page inline.
-            if isTabRoot {
-                HLTabHeader("sources.hub.title", titleIdentifier: "sources.hub.header.title")
-            }
+            SectionRootHeader("sources.hub.title")
             // The intro ("this page lists where every one of
             // them comes from") is gone; the title and the cards say it.
             // The disclaimer at the end stays (App Review 1.4.1).
@@ -32,8 +25,9 @@ struct MedicalSourcesScreen: View {
                 .hlText(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .navigationTitle(isTabRoot ? Text(verbatim: "") : Text("sources.hub.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        // A sidebar tab heads itself, a page pushed onto More takes the bar's
+        // title; both keep the system title, so the way back has a name.
+        .hlSectionRootTitle(Text("sources.hub.title"))
         .accessibilityIdentifier("sources.hub")
     }
 
@@ -76,13 +70,22 @@ struct MedicalSourcesScreen: View {
     }
 
     private func referencesSection(_ group: Group) -> some View {
-        let items = MedicalSourceCatalog.all.filter { group.contains($0.id) }
+        let items = Self.references(in: group, featureKeys: ServerFeatureKeys.storedValue())
         return HLCard(group.titleKey) {
             ForEach(items) { s in
                 HLSourceRow(name: s.name, year: s.year, caveatKey: s.caveatKey, url: s.url)
             }
         }
         .accessibilityIdentifier("sources.hub.group.\(group.rawValue)")
+    }
+
+    /// The references of a group. The one behind the blood pressure week alone
+    /// is listed with the server that has the week (#308).
+    nonisolated static func references(in group: Group, featureKeys: String?) -> [MedicalSource] {
+        MedicalSourceCatalog.all.filter {
+            group.contains($0.id)
+                && ($0.id != .esh2021HomeBloodPressure || ServerFeatureKeys.isOpen(.bloodPressureWeek, in: featureKeys))
+        }
     }
 
     private var learnSection: some View {
@@ -137,7 +140,8 @@ struct MedicalSourcesScreen: View {
                  .hirshkowitz2015NsfSleep, .cdc2024Sleep, .bts2017EmergencyOxygen, .niceNg115Copd, .rcp2017News2,
                  .escEas2019Dyslipidaemia, .eas2022Lpa, .kdigo2012Ckd, .jonklaas2014AtaThyroid, .holick2011VitaminD,
                  .pearson2003Crp, .who2020Ferritin, .who2024Haemoglobin, .acogCo6512015, .who2018Noise, .escNaspe1996Hrv,
-                 .trinka2015StatusEpilepticus, .niceNg217Epilepsies, .beniczky2025IlaeSeizures, .cdcSeizureFirstAid:
+                 .trinka2015StatusEpilepticus, .niceNg217Epilepsies, .beniczky2025IlaeSeizures, .cdcSeizureFirstAid,
+                 .esh2021HomeBloodPressure:
                 .guidelines
             case .abimLabReferenceRanges, .harris2004Omega3Index, .matthews1985HomaIr, .efsaDrv, .aceBodyFatStandards, .vatImagingThreshold:
                 .ranges
@@ -147,7 +151,7 @@ struct MedicalSourcesScreen: View {
                 .pharmacology
             case .benjaminiHochberg1995, .roenneberg2003Mctq, .wittmann2006SocialJetlag, .phillips2017Sri:
                 .methods
-            case .appleEcg, .appleIrregularRhythm, .appleWalkingSteadiness, .appleSleepApnea, .fda2024PulseOx:
+            case .appleEcg, .appleIrregularRhythm, .appleWalkingSteadiness, .appleSleepApnea, .appleHypertension, .fda2024PulseOx:
                 .devices
             case .stepsSaintMaurice2020, .tudorLocke2011Steps, .cdcNhanes, .aha2024Rhr, .statpearlsPulseOx,
                  .statpearlsPulsePressure, .statpearlsMap, .jgim2019Temperature, .alaRespiratoryRate, .watson1980Tbw,

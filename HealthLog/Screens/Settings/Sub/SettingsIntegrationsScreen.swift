@@ -1,17 +1,9 @@
 import SwiftUI
 
-/// Pure, data-driven per-provider connected-state derivation for the
-/// integrations list badges. Kept off the View so the predicate is unit-
-/// testable. `nil` ⇒ status not loaded yet (render the calm `.unknown` pill,
-/// never a false "Connected").
+/// WHOOP is connected only when the credentials are configured AND the OAuth
+/// link is live, mirroring `WhoopIntegrationStore.stage == .connected`. `nil`:
+/// not read yet, never a false "Connected". Kept off the view for its test.
 enum IntegrationConnectedState {
-    /// Withings is connected when the server status reports `connected`.
-    static func withings(_ status: WithingsStatus?) -> Bool? {
-        status.map(\.connected)
-    }
-
-    /// WHOOP is connected only when the credentials are configured AND the
-    /// OAuth link is live — mirrors `WhoopIntegrationStore.stage == .connected`.
     static func whoop(_ status: WhoopStatus?) -> Bool? {
         guard let status else { return nil }
         return (status.configured ?? false) && status.connected
@@ -20,17 +12,13 @@ enum IntegrationConnectedState {
 
 /// `/settings/integrations` — Integrationen. Ships the integrations with real
 /// connect/sync paths: Apple Health (pulled up from the legacy "Apple Health"
-/// section of the old monolithic SettingsScreen), Withings and WHOOP (each a
-/// full sub-screen).
+/// section of the old monolithic SettingsScreen) and the sources the server
+/// fetches from (``ConnectionScreen``, WHOOP with a page of its own).
 ///
 /// **No MoodLog integration.** The MoodLog placeholder PB3 once
 /// shipped here is permanently gone (operator: unused + confusing, handled
 /// elsewhere). Do NOT re-add a MoodLog integration row — mood lives in its own
 /// surface, not as a connectable provider on this page.
-///
-/// Withings has a dedicated full-screen sub (`WithingsIntegrationScreen`) —
-/// we route into it from a single nav row rather than duplicating its
-/// connect/sync/disconnect surface here.
 ///
 /// The Apple-Health-Import card (a permanently-disabled
 /// "Coming soon v0.6" placeholder pushing a no-op CTA screen) was REMOVED — it
@@ -39,23 +27,14 @@ enum IntegrationConnectedState {
 /// re-introduces the entry point wired to a working CTA.
 struct SettingsIntegrationsScreen: View {
     @Environment(HKReadinessStore.self) private var hkReadiness
-    @Environment(WithingsIntegrationStore.self) private var withings
+    @Environment(ConnectionStores.self) private var connections
     @Environment(WhoopIntegrationStore.self) private var whoop
-    // v1.18.7 web-parity (❌-7) — the four additional server-OAuth /
-    // self-hoster integrations whose data already flows server-side but had no
-    // iOS manage card. Each mirrors the Withings/WHOOP Store→Repo→Screen shape.
-    @Environment(OuraIntegrationStore.self) private var oura
-    @Environment(PolarIntegrationStore.self) private var polar
-    @Environment(FitbitIntegrationStore.self) private var fitbit
-    // v1.28.11 — Strava workout/activity connector.
-    @Environment(StravaIntegrationStore.self) private var strava
-    @Environment(NightscoutIntegrationStore.self) private var nightscout
     @Environment(\.appContainer) private var container
     @Environment(\.deviceProfile) private var deviceProfile
-    /// The `dawarich` entry of the consolidated status,
-    /// display only. `nil` until read, on a server that does not list it, and
-    /// after a failed read: the row then stays away.
-    @State private var dawarich: DawarichIntegrationPayload.Entry?
+    /// What the consolidated status lists, for the sources an older server
+    /// may not have. `nil` until read and after a failed read: their rows
+    /// then stay away.
+    @State private var listed: ListedConnections?
     @State private var refreshTick: Int = 0
     /// Whether the HealthKit sheet is answered, so the row and the Apple
     /// Health page state the same connection.
@@ -68,6 +47,10 @@ struct SettingsIntegrationsScreen: View {
     /// ran this view on every write to the user defaults.
     private var featureKeys: String? {
         ServerFeatureKeys.observed.value
+    }
+
+    private var fitbit: ConnectionStore {
+        connections[.fitbit]
     }
 
     private var overviewIsOpen: Bool {
@@ -100,12 +83,16 @@ struct SettingsIntegrationsScreen: View {
             } else if !overviewIsOpen || overviewModel.hasSettled {
                 providerCards
             }
+            if VendorMonitorPath.isOffered(
+                readsAppleHealth: HealthKitAvailabilityPolicy(idiom: deviceProfile.idiom).offersAuthorization
+            ) {
+                vendorMonitorCard
+            }
             if fitbit.showsRemovalNotice {
                 fitbitRemovalCard
             }
         }
-        .navigationTitle("Integrations")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Integrations")
         .task {
             // With the key the server's rows come first, so the page is not
             // blank while HealthKit answers.
@@ -153,15 +140,12 @@ struct SettingsIntegrationsScreen: View {
             await fitbit.loadStatus()
             return
         }
-        await withings.loadStatus()
         await whoop.loadStatus()
-        await oura.loadStatus()
-        await polar.loadStatus()
-        await fitbit.loadStatus()
-        await strava.loadStatus()
-        await nightscout.loadStatus()
+        for provider in Self.alwaysThere {
+            await connections[provider].loadStatus()
+        }
         if let api = container?.api {
-            dawarich = try? await MovementRepository(api: api).integrationEntry()
+            listed = try? await IntegrationOverviewRepository(api: api).listedConnections()
         }
     }
 
@@ -228,6 +212,22 @@ struct SettingsIntegrationsScreen: View {
     // into `AppleHealthIntegrationDetailScreen`; the import is no longer a peer
     // row on this list.
 
+    /// #317: every monitor whose own app writes to Apple Health works.
+    /// One calm row; the three steps are on the page it opens.
+    private var vendorMonitorCard: some View {
+        HLCard {
+            HLSettingsActionRow(
+                icon: "heart.text.square",
+                title: "devices.vendorApp.row.title",
+                subtitle: "devices.vendorApp.row.subtitle",
+                presents: .push,
+                // A value, so the page survives the privacy shield.
+                value: SettingsRoute.vendorMonitor
+            )
+            .accessibilityIdentifier("settings.integrations.vendorMonitorRow")
+        }
+    }
+
     // MARK: - Generic connected badge
 
     /// Data-driven connected badge shared by every server-backed integration
@@ -258,11 +258,6 @@ struct SettingsIntegrationsScreen: View {
         }
     }
 
-    /// Withings is connected when the server status reports `connected`.
-    private var withingsConnected: Bool? {
-        IntegrationConnectedState.withings(withings.status)
-    }
-
     /// WHOOP is connected when the credentials are configured AND the OAuth
     /// link is live — mirrors `WhoopIntegrationStore.stage == .connected`.
     private var whoopConnected: Bool? {
@@ -271,48 +266,42 @@ struct SettingsIntegrationsScreen: View {
 
     // MARK: - Services
 
-    /// **One list instead of seven cards.** Withings, WHOOP,
-    /// Oura, Polar, Fitbit, Nightscout (v1.18.7 web parity) and Strava
-    /// (v1.28.11, #46) each had a card of its own: title, an "Import … from
-    /// your … account" subtitle cut after one line, the status pill, and a
-    /// single "Open …" row. They are rows of one card now: the provider's
-    /// name, its state as text, the chevron. Each provider has a symbol of
-    /// its own (a scale for Withings, a strap's heart for WHOOP, a sports
-    /// watch for Polar), so no two rows look alike.
+    /// The sources every server with an app has. Google Health, Garmin and
+    /// Dawarich have a row only where the server lists them.
+    private static let alwaysThere: [ConnectionProvider] = [.withings, .oura, .polar, .fitbit, .strava, .nightscout]
+
+    /// **One list instead of seven cards**: a row per source with its name,
+    /// its state as text and the chevron.
     private var servicesCard: some View {
         HLCard("settings.integrations.services") {
-            serviceRow("Withings", icon: "scalemass.fill", identifier: "settings.integrations.withingsRow", route: .withings) {
-                connectedPill(isConnected: withingsConnected, health: withings.status?.health, failed: withings.error != nil)
-            }
-            serviceRow("WHOOP", icon: "bolt.heart.fill", identifier: "settings.integrations.whoopRow", route: .whoop) {
-                connectedPill(isConnected: whoopConnected, health: whoop.status?.health, failed: whoop.error != nil)
-            }
-            serviceRow("Oura", icon: "moon.fill", identifier: "settings.integrations.ouraRow", route: .oura) {
-                connectedPill(isConnected: oura.isConnected, health: oura.status?.health, failed: oura.error != nil)
-            }
-            serviceRow("Polar", icon: "stopwatch.fill", identifier: "settings.integrations.polarRow", route: .polar) {
-                connectedPill(isConnected: polar.isConnected, health: polar.status?.health, failed: polar.error != nil)
-            }
-            // After the turndown the row says so; an account
-            // that never had Fitbit is not offered the row at all. From
-            // server 1.48.0 Fitbit is gone from the list; the removal note
-            // below takes its place where the server asks for it.
-            if fitbit.isOffered {
-                serviceRow("Fitbit", icon: "figure.walk", identifier: "settings.integrations.fitbitRow", route: .fitbit) {
-                    if fitbit.isRetired {
-                        HLStatusPill(.disconnected(label: String(localized: "integration.fitbit.retired.pill")), form: .text)
-                    } else {
-                        connectedPill(isConnected: fitbit.isConnected, health: fitbit.status?.health, failed: fitbit.error != nil)
+            ForEach(IntegrationRoute.allCases, id: \.self) { route in
+                if let provider = route.provider {
+                    connectionRow(provider, route: route)
+                } else {
+                    serviceRow("WHOOP", key: "whoop", route: route) {
+                        connectedPill(isConnected: whoopConnected, health: whoop.status?.health, failed: whoop.error != nil)
                     }
                 }
             }
-            serviceRow("Strava", icon: "figure.outdoor.cycle", identifier: "settings.integrations.stravaRow", route: .strava) {
-                connectedPill(isConnected: strava.isConnected, health: strava.status?.health, failed: strava.error != nil)
+        }
+    }
+
+    /// After the turndown the Fitbit row says so; an account that never had
+    /// it is not offered the row. From server 1.48.0 the removal note below
+    /// takes its place where the server asks for it.
+    @ViewBuilder
+    private func connectionRow(_ provider: ConnectionProvider, route: IntegrationRoute) -> some View {
+        let store = connections[provider]
+        if Self.alwaysThere.contains(provider) {
+            if store.isOffered {
+                serviceRow(provider.displayName, key: provider.rawValue, route: route) {
+                    ConnectionPill(store: store, form: .text)
+                }
             }
-            serviceRow("Nightscout", icon: "drop.circle.fill", identifier: "settings.integrations.nightscoutRow", route: .nightscout) {
-                connectedPill(isConnected: nightscout.isConnected, health: nightscout.status?.health, failed: nightscout.error != nil)
+        } else if let entry = listed?.entry(provider) {
+            serviceRow(provider.displayName, key: provider.rawValue, route: route) {
+                connectedPill(isConnected: entry.connected, health: entry.health)
             }
-            dawarichRow
         }
     }
 
@@ -331,35 +320,24 @@ struct SettingsIntegrationsScreen: View {
         .accessibilityIdentifier("settings.integrations.fitbitRemovalNotice")
     }
 
-    /// Dawarich is connected on the web; the app shows
-    /// its state and nothing to tap. Its days appear under Environment.
-    @ViewBuilder
-    private var dawarichRow: some View {
-        if let dawarich {
-            HLSettingsRow(
-                icon: "location.circle.fill",
-                title: "Dawarich",
-                subtitle: dawarich.connected ? nil : "integration.dawarich.webOnly"
-            ) {
-                connectedPill(isConnected: dawarich.connected, health: dawarich.health)
-            }
-            .accessibilityIdentifier("settings.integrations.dawarichRow")
-        }
-    }
-
     /// One provider: chip, name, status pill, chevron into its detail screen.
     /// Pushed as a value (``IntegrationRoute``), resolved by
     /// ``IntegrationRouteDestination`` on the More stack, so the provider page
     /// comes back after the privacy shield.
     private func serviceRow(
-        _ name: LocalizedStringKey,
-        icon: String,
-        identifier: String,
+        _ name: String,
+        key: String,
         route: IntegrationRoute,
         @ViewBuilder pill: () -> some View
     ) -> some View {
-        HLSettingsActionRow(icon: icon, title: name, presents: .push, value: SettingsRoute.integration(route), trailing: pill)
-            .accessibilityIdentifier(identifier)
+        HLSettingsActionRow(
+            icon: IntegrationOverviewPresentation.icon(key),
+            title: LocalizedStringKey(name),
+            presents: .push,
+            value: SettingsRoute.integration(route),
+            trailing: pill
+        )
+        .accessibilityIdentifier("settings.integrations.\(key)Row")
     }
 
     // The legacy `statRow` helper was removed alongside the
@@ -374,21 +352,10 @@ struct IntegrationRouteDestination: View {
     let route: IntegrationRoute
 
     var body: some View {
-        switch route {
-        case .withings:
-            WithingsIntegrationScreen()
-        case .whoop:
+        if let provider = route.provider {
+            ConnectionScreen(provider: provider)
+        } else {
             WhoopIntegrationScreen()
-        case .oura:
-            OAuthIntegrationScreen<OuraIntegrationStore>(displayName: "Oura")
-        case .polar:
-            OAuthIntegrationScreen<PolarIntegrationStore>(displayName: "Polar")
-        case .fitbit:
-            OAuthIntegrationScreen<FitbitIntegrationStore>(displayName: "Fitbit")
-        case .strava:
-            OAuthIntegrationScreen<StravaIntegrationStore>(displayName: "Strava")
-        case .nightscout:
-            NightscoutIntegrationScreen()
         }
     }
 }

@@ -170,7 +170,8 @@ struct RelayEnvelopeRulesTests {
         )
         #expect(content.title == "Lisinopril")
         #expect(content.categoryIdentifier == "hl.secret")
-        #expect(content.threadIdentifier == "med-1")
+        #expect(content.threadIdentifier == "medication-cm_med_1", "one pile per medication, as for local reminders (#324)")
+        #expect(content.relevanceScore == NotificationGrouping.dose)
         #expect(content.interruptionLevel == .timeSensitive)
     }
 

@@ -22,6 +22,14 @@ enum TodayMedicationLine: Equatable {
     /// Nothing scheduled today, or nothing known yet: the server's own words stand.
     case none
 
+    /// A dose is named although today has none open.
+    var isFromLastEvening: Bool {
+        switch self {
+        case let .due(_, _, open), let .overdue(_, _, open): open == 0
+        case .allTaken, .none: false
+        }
+    }
+
     /// One medication as the line reads it.
     struct Candidate: Equatable {
         let name: String
@@ -30,14 +38,17 @@ enum TodayMedicationLine: Equatable {
         let nextDueOverdue: Bool
         /// The medication, so the line's dose can be taken from Home.
         var medicationId: String?
+        /// The dose "Taken" records (``MedicationTapDose``). The line names
+        /// this one and no other.
+        var tapSlot: Date?
+        var tapIsOverdue = false
     }
 
     /// Pure: the line for `candidates` (the medications with a dose open
-    /// today) and today's count. An overdue dose comes first, the earliest
+    /// today, or last evening's still to take: then nothing is "all taken") and today's count. An overdue dose comes first, the earliest
     /// one; else the earliest due or coming dose.
     static func resolve(candidates: [Candidate], state: MedicationTodayState, now: Date) -> TodayMedicationLine {
-        guard case let .confirmed(count) = state, count.scheduled > 0 else { return .none }
-        guard count.open > 0 else { return .allTaken }
+        guard case let .confirmed(count) = state else { return .none }
         let slots = candidates.compactMap { slot(of: $0, now: now) }
         if let overdue = slots.filter(\.overdue).min(by: { $0.time < $1.time }) {
             return .overdue(name: overdue.name, since: overdue.time, openToday: count.open)
@@ -45,14 +56,14 @@ enum TodayMedicationLine: Equatable {
         if let next = slots.min(by: { $0.time < $1.time }) {
             return .due(name: next.name, at: next.time, openToday: count.open)
         }
-        return .none
+        return count.scheduled > 0 && count.open == 0 ? .allTaken : .none
     }
 
     /// The medication whose dose the line names: the same choice as
     /// ``resolve(candidates:state:now:)``, so "Genommen" takes the dose the
     /// row shows. `nil` without an open dose.
     static func medicationId(candidates: [Candidate], state: MedicationTodayState, now: Date) -> String? {
-        guard case let .confirmed(count) = state, count.scheduled > 0, count.open > 0 else { return nil }
+        guard case .confirmed = state else { return nil }
         let slots = candidates.compactMap { candidate in slot(of: candidate, now: now).map { (candidate, $0) } }
         let pick = slots.filter(\.1.overdue).min { $0.1.time < $1.1.time } ?? slots.min { $0.1.time < $1.1.time }
         return pick?.0.medicationId
@@ -67,6 +78,14 @@ enum TodayMedicationLine: Equatable {
     /// One medication's open dose: the resolved dose where the server sent
     /// one, else its own slot. `nil` without an open dose.
     private static func slot(of candidate: Candidate, now: Date) -> Slot? {
+        if let tap = candidate.tapSlot {
+            let isTap: (Date?) -> Bool = { $0.map { abs($0.timeIntervalSince(tap)) < 60 } ?? false }
+            let phase = candidate.currentDose.flatMap { isTap($0.targetAt) ? MedicationHeroSection.livePhase($0, now: now) : nil }
+            let isOverdue = phase.map { $0 == .overdue }
+                ?? (candidate.tapIsOverdue || (candidate.nextDueOverdue && isTap(candidate.nextDueAt)))
+            let since = isOverdue && phase != nil ? candidate.currentDose?.overdueSince : nil
+            return Slot(name: candidate.name, time: since ?? tap, overdue: isOverdue)
+        }
         if let dose = candidate.currentDose, let target = dose.targetAt {
             switch MedicationHeroSection.livePhase(dose, now: now) {
             case .overdue:
@@ -103,19 +122,29 @@ enum TodayMedicationLine: Equatable {
 }
 
 extension MedicationsStore {
-    /// The medications with a dose open today, with what the server said
+    /// The medications with a dose open today or since last evening, with what the server said
     /// about their next dose.
     var todayMedicationCandidates: [TodayMedicationLine.Candidate] {
         guard case let .confirmed(count) = todayState else { return [] }
-        return medications
-            .filter { count.openMedicationIds.contains($0.id) }
+        let doses = settledDoses()
+        let open = count.openMedicationIds.union(openDosesOverMidnight().map(\.medicationId))
+        return settlingNextDose(of: medications.filter { open.contains($0.id) })
             .map { medication in
-                TodayMedicationLine.Candidate(
+                let tap = tapDose(for: medication).recorded
+                return TodayMedicationLine.Candidate(
                     name: medication.name,
-                    currentDose: complianceCardSnapshots[medication.id]?.currentDose,
+                    // A dose settled since the block was read is not the next.
+                    currentDose: complianceCardSnapshots[medication.id]?.currentDose.flatMap { dose in
+                        let done = dose.targetAt.map {
+                            MedicationNextDose.isSettled($0, of: medication, by: doses, timeZone: profileTimeZone, now: .now)
+                        }
+                        return done == true ? nil : dose
+                    },
                     nextDueAt: medication.nextDueAt,
                     nextDueOverdue: medication.hasOpenOverdueDose,
-                    medicationId: medication.id
+                    medicationId: medication.id,
+                    tapSlot: tap?.slotAt,
+                    tapIsOverdue: tap?.doseState?.phase(at: .now) == .overdue
                 )
             }
     }
@@ -126,8 +155,8 @@ extension MedicationsStore {
     }
 
     /// The dose "Genommen" on "To do today" takes: today's open dose of the
-    /// medication the line names, through the same choice the medication's
-    /// own page makes. `nil` where Home cannot take it in one step (an
+    /// medication the line names, or last evening's past midnight
+    /// (``MedicationTapDose``). `nil` where Home cannot take it in one step (an
     /// injection asks for its site, a medication without manual logging),
     /// then the intake sheet opens instead.
     func nextTakeableDose(now: Date = .now) -> MedicationIntake? {
@@ -135,6 +164,6 @@ extension MedicationsStore {
               let medication = medications.first(where: { $0.id == id }),
               MedicationDetailDoseActions.offersActions(medication),
               !medication.injectionSiteCaptureEnabled else { return nil }
-        return MedicationDetailDoseActions.openDose(medicationId: id, todayIntakes: todayIntakes, now: now)
+        return tapDose(for: medication, now: now).recorded
     }
 }

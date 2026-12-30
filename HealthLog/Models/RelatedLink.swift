@@ -10,15 +10,6 @@ public struct RelatedLink: Codable, Sendable, Hashable, Identifiable {
     public enum Kind: String, Codable, Sendable, Hashable {
         case labResult, encounter, document, conditionEpisode, medication, vaccination
 
-        /// Kinds with a page of their own in the app. A visit and a vaccination
-        /// have none, so their rows stand without a chevron.
-        public var opensInApp: Bool {
-            switch self {
-            case .labResult, .document, .conditionEpisode, .medication: true
-            case .encounter, .vaccination: false
-            }
-        }
-
         /// SF Symbol for the row, the same glyphs the kinds use elsewhere.
         public var icon: String {
             switch self {

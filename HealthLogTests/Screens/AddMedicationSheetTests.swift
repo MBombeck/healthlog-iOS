@@ -146,9 +146,23 @@ struct MedicationCadenceLogicTests {
     func encodeYearly() throws {
         var s = sub()
         // 2024-03-09
-        s.yearlyDate = try #require(calendar.date(from: DateComponents(year: 2024, month: 3, day: 9)))
-        let v = MedicationCadenceLogic.encode(.yearly, s, calendar: calendar)
+        s.yearlyDay = try #require(CalendarDay("2024-03-09"))
+        let v = MedicationCadenceLogic.encode(.yearly, s)
         #expect(v.rrule == "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=9")
+        // The server counts Gregorian months, whatever the phone shows.
+        for system in [Calendar.Identifier.islamicUmmAlQura, .persian, .buddhist, .japanese] {
+            var phone = Calendar(identifier: system)
+            phone.timeZone = calendar.timeZone
+            let opened = MedicationCadenceLogic.inferFromCadence(
+                .yearly(month: 3, day: 9), sub: sub(), now: .now, calendar: phone
+            )
+            #expect(MedicationCadenceLogic.encode(opened.kind, opened.sub).rrule == v.rrule, "\(system)")
+        }
+        // 29 February stays itself in a year without one.
+        let leap = MedicationCadenceLogic.inferFromCadence(
+            .yearly(month: 2, day: 29), sub: sub(), now: Date(timeIntervalSince1970: 1_800_000_000), calendar: calendar
+        )
+        #expect(leap.sub.yearlyDay.key == "2024-02-29")
     }
 
     @Test("rolling encodes rollingIntervalDays, no rrule")
@@ -168,7 +182,7 @@ struct MedicationCadenceLogicTests {
         var s = sub()
         s.cyclicOnWeeks = 3
         s.cyclicOffWeeks = 1
-        let v = MedicationCadenceLogic.encode(.cyclic, s, calendar: calendar)
+        let v = MedicationCadenceLogic.encode(.cyclic, s)
         #expect(v.rrule == nil && v.rollingIntervalDays == nil)
         #expect(v.cyclicOnWeeks == 3 && v.cyclicOffWeeks == 1)
     }
@@ -264,7 +278,7 @@ struct MedicationCadenceLogicTests {
         var s = sub()
         s.cyclicOnWeeks = 3
         s.cyclicOffWeeks = 1
-        let v = MedicationCadenceLogic.encode(.cyclic, s, calendar: calendar)
+        let v = MedicationCadenceLogic.encode(.cyclic, s)
         let dtos = MedicationCadenceLogic.buildSchedules(
             value: v,
             times: [TimeOfDay(hour: 9, minute: 0)],
@@ -306,7 +320,7 @@ struct MedicationCadenceLogicTests {
         endsOn: Date? = nil,
         grace: Int? = nil
     ) -> Bool {
-        let v = MedicationCadenceLogic.encode(kind, s, calendar: calendar)
+        let v = MedicationCadenceLogic.encode(kind, s)
         return MedicationCadenceLogic.isCadenceValid(
             value: v, times: times, startsOn: startsOn, endsOn: endsOn, graceMinutes: grace
         )

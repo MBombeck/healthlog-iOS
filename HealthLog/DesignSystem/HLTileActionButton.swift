@@ -20,7 +20,9 @@ enum HLTileAction {
         let minHeight: CGFloat
         /// Never larger than a card heading (`.hlHeadline`).
         let font: FontToken
-        /// Monochrome. Never the user's accent pick, never the primary ink.
+        /// Monochrome, never the user's accent pick: the content ink of a
+        /// secondary ``HLButton``. The grey of before read as switched off
+        /// on a wide card (#380).
         let ink: InkToken
         /// No `.tint` slab — the tile leads, the button does not.
         let hasFill: Bool
@@ -33,7 +35,7 @@ enum HLTileAction {
 
     /// Ink token identity.
     enum InkToken: String, Equatable, Sendable {
-        case textSecondary
+        case textPrimary
     }
 
     /// **The canonical tile-action shape.** Both twins render from this and the
@@ -46,7 +48,7 @@ enum HLTileAction {
     static let tokens = Tokens(
         minHeight: 44,
         font: .hlSubhead,
-        ink: .textSecondary,
+        ink: .textPrimary,
         hasFill: false
     )
 
@@ -59,6 +61,21 @@ enum HLTileAction {
     /// line.
     static func wrapsTitle(at typeSize: DynamicTypeSize) -> Bool {
         typeSize.isAccessibilitySize
+    }
+
+    /// What VoiceOver reads on an action: the title and the object it acts
+    /// on ("Take, Lisinopril 5 mg"). Several cards on one page offer the same
+    /// action, and in the list of buttons the title alone names none of them.
+    static func spokenLabel(title: String, subject: String?) -> String {
+        guard let subject, !subject.isEmpty else { return title }
+        return "\(title), \(subject)"
+    }
+
+    /// What Voice Control listens for: the full name first, then the title
+    /// the button shows.
+    static func inputLabels(title: String, subject: String?) -> [String] {
+        guard let subject, !subject.isEmpty else { return [title] }
+        return ["\(title) \(subject)", title]
     }
 
     /// One quick action at the foot of an object card (a medication, a
@@ -85,20 +102,31 @@ enum HLTileAction {
 /// The quick actions at the foot of an object card: two or three
 /// ``HLTileActionButton``s of equal width, stacked when a label would break
 /// (``HLTileActionRow``). This is the one way to build them; a single tile
-/// action outside such a row is a secondary ``HLButton``.
+/// action outside such a row is a secondary ``HLButton``. From two modules
+/// of page width on each action is at most ``HLLayout/actionMaxWidth`` wide,
+/// like a fitted ``HLButton``, and the row starts at the leading edge.
 struct HLTileActions: View {
     private let items: [HLTileAction.Item]
+    private let subject: String?
     private let spacing: CGFloat
+    @Environment(\.hlPageContentWidth) private var pageContentWidth
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(_ items: [HLTileAction.Item], spacing: CGFloat = HLSpace.sm) {
+    /// - Parameter subject: the name of the card's object, read after each
+    ///   title. `nil` only where the page shows a single object.
+    init(_ items: [HLTileAction.Item], subject: String?, spacing: CGFloat = HLSpace.sm) {
         self.items = items
+        self.subject = subject
         self.spacing = spacing
     }
 
     var body: some View {
-        HLTileActionRow(spacing: spacing) {
+        HLTileActionRow(
+            spacing: spacing,
+            maximumItemWidth: HLLayout.actionWidthLimit(pageContentWidth: pageContentWidth, dynamicTypeSize: dynamicTypeSize)
+        ) {
             ForEach(items) { item in
-                HLTileActionButton(item.title, icon: item.icon, action: item.action)
+                HLTileActionButton(item.title, icon: item.icon, subject: subject, action: item.action)
                     .modifier(HLOptionalIdentifier(identifier: item.identifier))
             }
         }
@@ -111,7 +139,7 @@ struct HLTileActions: View {
 /// not out-shout the tile it belongs to. Its tokens are written into the
 /// standard (`.planning/ux/STANDARD-ui.md`, R9 Amendment A1, 2026-08-23) and
 /// mirrored here: 44 pt height class, `.hlSubhead`, monochrome
-/// `HLText.secondary` ink, no fill, 1 pt hairline.
+/// `HLText.primary` ink (#380, `.secondary` before), no fill, 1 pt hairline.
 ///
 /// **Why this exists as a shared primitive rather than as good intentions.**
 /// The Vorsorge tiles were matched to the medication tiles twice — b210
@@ -130,8 +158,8 @@ struct HLTileActions: View {
 ///
 /// **Not `HLButton`.** `HLButton` is the full-width flow CTA
 /// (`.primary`/`.secondary`/`.destructive`). Its `.secondary` at `size:
-/// .compact` hits the height and the font of a tile action but paints
-/// `HLText.primary`, which fails the ink row of R9/E2-A1 — and reviving the
+/// .compact` hits the height of a tile action but sets its title in semibold,
+/// louder than a tile wants — and reviving the
 /// retired `.restrained` variant for this would raise
 /// `hl_button_legacy_variant` (38 → 41) and fail the `UIStandardBaseline`
 /// ratchet. A separate primitive is the shape that is correct *and* costs the
@@ -139,15 +167,18 @@ struct HLTileActions: View {
 struct HLTileActionButton: View {
     private let titleKey: LocalizedStringResource
     private let icon: String?
+    private let subject: String?
     private let action: () -> Void
 
     /// - Parameters:
     ///   - titleKey: catalogue resource; resolved once so the visible label and
     ///     the accessibility label cannot drift apart.
     ///   - icon: optional SF Symbol, rendered in the same monochrome ink.
-    init(_ titleKey: LocalizedStringResource, icon: String? = nil, action: @escaping () -> Void) {
+    ///   - subject: what the action is for, spoken after the title.
+    init(_ titleKey: LocalizedStringResource, icon: String? = nil, subject: String?, action: @escaping () -> Void) {
         self.titleKey = titleKey
         self.icon = icon
+        self.subject = subject
         self.action = action
     }
 
@@ -173,7 +204,7 @@ struct HLTileActionButton: View {
             .frame(minHeight: HLTileAction.tokens.minHeight)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, HLSpace.lg)
-            .foregroundStyle(HLText.secondary)
+            .foregroundStyle(HLText.primary)
             .clipShape(RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)
@@ -181,15 +212,16 @@ struct HLTileActionButton: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
+        .accessibilityLabel(Text(verbatim: HLTileAction.spokenLabel(title: label, subject: subject)))
+        .accessibilityInputLabels(HLTileAction.inputLabels(title: label, subject: subject).map { Text(verbatim: $0) })
     }
 }
 
 #Preview("HLTileActionButton") {
     VStack(spacing: HLSpace.md) {
         HStack(spacing: HLSpace.sm) {
-            HLTileActionButton("med.card.action.taken", icon: "checkmark") {}
-            HLTileActionButton("med.card.action.skipped", icon: "forward.end") {}
+            HLTileActionButton("med.card.action.taken", icon: "checkmark", subject: "Lisinopril") {}
+            HLTileActionButton("med.card.action.skipped", icon: "forward.end", subject: "Lisinopril") {}
         }
     }
     .padding()

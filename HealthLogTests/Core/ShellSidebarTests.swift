@@ -70,17 +70,30 @@ struct ShellSidebarTests {
     }
 
     /// Turned across after an upright start, the sidebar stayed folded away
-    /// (run 2 of P2): every iPad across stands it beside the page.
+    /// (run 2 of P2): every iPad across stands it beside the page. The line
+    /// is the module grid's: the sidebar and two modules (968 pt), so the
+    /// open Duo across (951) keeps it folded and the 13-inch upright (1032)
+    /// gets it beside the page.
     @Test(
-        "The sidebar stands beside the page from 1100 pt on, below it the system folds it away",
+        "The sidebar stands beside the page from 968 pt on, below it the system folds it away",
         arguments: zip(
-            [CGFloat(320), 440, 466, 540, 669, 744, 834, 1032, 1133, 1210, 1376],
-            [false, false, false, false, false, false, false, false, true, true, true]
+            [CGFloat(320), 440, 466, 540, 669, 744, 834, 951, 967, 968, 1032, 1133, 1210, 1376, 1770],
+            [false, false, false, false, false, false, false, false, false, true, true, true, true, true, true]
         )
     )
     func sidebarBesideTheWideWindow(width: CGFloat, beside: Bool) {
         #expect(ShellSplitLayout.isWide(width: width) == beside)
         #expect(ShellSplitLayout.visibility(isWide: beside) == (beside ? .all : .automatic))
+    }
+
+    @Test("beside the sidebar the page keeps two modules; the sidebar has its width range")
+    func sidebarLeavesTwoModules() {
+        #expect(ShellSplitLayout.besideMinimumWidth == HLLayout.sidebarBesideMinimum)
+        #expect(ShellSplitLayout.sidebarWidth == HLColumnWidth(minimum: 280, ideal: 320, maximum: 360))
+        let detail = ShellSplitLayout.besideMinimumWidth - ShellSplitLayout.sidebarWidth.ideal
+        #expect(HLLayout.stage(width: detail - 2 * HLLayout.pageMargin) == .pair)
+        // The open Duo across, sidebar folded: 919 pt of content, two modules.
+        #expect(HLLayout.stage(width: 951 - 2 * HLLayout.pageMargin) == .pair)
     }
 
     /// Review P2: an iPhone Pro Max or Air turned across under the full

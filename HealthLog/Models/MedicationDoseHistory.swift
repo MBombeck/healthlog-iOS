@@ -39,14 +39,31 @@ public struct MedicationDoseHistoryEnvelope: Codable, Sendable, Equatable {
     /// PRN-only / unscheduled medication (rows then carry ad-hoc takes only).
     public let hasExpectedSlots: Bool?
     public let rows: [MedicationDoseHistoryRow]
+    /// Only when asked for: the slots of the window from before the medication
+    /// was added that no dose answers. ``rows`` leaves them out, so they never
+    /// read as missed; a dose can still be recorded for one.
+    public let earlierSlots: [EarlierSlot]?
+
+    public struct EarlierSlot: Codable, Sendable, Equatable {
+        public let at: Date
+        /// The slot's `HH:mm` label, in the zone of the record.
+        public let timeOfDay: String
+
+        public init(at: Date, timeOfDay: String) {
+            self.at = at
+            self.timeOfDay = timeOfDay
+        }
+    }
 
     public init(
         from: Date,
         to: Date,
         family: String? = nil,
         hasExpectedSlots: Bool? = nil,
-        rows: [MedicationDoseHistoryRow]
+        rows: [MedicationDoseHistoryRow],
+        earlierSlots: [EarlierSlot]? = nil
     ) {
+        self.earlierSlots = earlierSlots
         self.from = from
         self.to = to
         self.family = family

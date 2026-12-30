@@ -43,12 +43,11 @@ struct SettingsHealthScoreScreen: View {
         HLPage {
             connectedBody
         }
-        .navigationTitle("Health Score")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Health Score")
         // Saving is the check mark in the bar like every other edit page,
         // not a large grey button under the switches. A refusal keeps the
         // page open with its explanation; a save goes back.
-        .hlConfirmBar(saveAction, identifier: "settings.healthScore.save", hidesUntilChanged: true)
+        .hlConfirmBarOnceChanged(saveAction, identifier: "settings.healthScore.save")
         .task {
             guard store == nil, let api = container?.api else { return }
             let created = HealthScoreConfigStore(repo: HealthScoreConfigRepository(api: api))

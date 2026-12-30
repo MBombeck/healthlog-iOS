@@ -354,33 +354,45 @@ import Testing
     /// Deleted cycle samples find their day, and only an emptied day goes.
     @Suite("Apple Health 1.7: cycle sample to day")
     struct CycleSampleDayMapTests {
-        @Test("an edit keeps the day; deleting the last sample empties it; unknown ids change nothing")
+        @Test("a deletion asks for its type to be rebuilt; the day is empty once no sample is left; unknown ids change nothing")
         func dayResolution() {
             var map = CycleSampleDayMap()
-            map.record([("flow-1", "2026-11-01"), ("symptom-1", "2026-11-01"), ("flow-2", "2026-11-02")])
-            #expect(map.removeDeleted(["flow-1"]).isEmpty, "the symptom keeps the day")
-            #expect(map.removeDeleted(["unknown"]).isEmpty)
-            #expect(map.removeDeleted(["symptom-1", "flow-2"]) == ["cycle-hk:2026-11-01", "cycle-hk:2026-11-02"])
-            #expect(map.dayBySample.isEmpty)
+            map.record([("flow-1", "2026-11-01")], identifier: CycleHealthKitMapping.menstrualFlow)
+            map.record([("symptom-1", "2026-11-01"), ("flow-2", "2026-11-02")])
+            let own: Set = ["flow-1", "symptom-1", "flow-2"]
+            map.removeDeleted(["flow-1"], sentHere: own)
+            #expect(map.pendingCorrections == ["2026-11-01": [CycleHealthKitMapping.menstrualFlow]])
+            #expect(!map.isEmptied("2026-11-01"), "the symptom keeps the day")
+            map.removeDeleted(["unknown"], sentHere: own)
+            map.removeDeleted(["symptom-1", "flow-2"], sentHere: own)
+            #expect(map.isEmptied("2026-11-01") && map.isEmptied("2026-11-02"))
+            #expect(map.pendingCorrections["2026-11-02"] == [CycleSampleDayMap.allTypes], "a sample of unknown type rebuilds the whole day")
         }
 
-        @Test("a deletion on a day that keeps a sample asks for that type's fields to be rebuilt")
-        func keptDayAsksForCorrection() throws {
+        @Test("a sample nobody can say this phone sent leaves its day alone")
+        func unprovenDeletion() throws {
             var map = CycleSampleDayMap()
-            map.record([("flow-1", "2026-11-01")], identifier: CycleHealthKitMapping.menstrualFlow)
-            map.record([("cramps-1", "2026-11-01")], identifier: "HKCategoryTypeIdentifierAbdominalCramps")
-            map.record([("legacy", "2026-11-03"), ("legacy-2", "2026-11-03")])
-            #expect(map.removeDeleted(["flow-1"]).isEmpty)
-            #expect(map.pendingCorrections == ["2026-11-01": [CycleHealthKitMapping.menstrualFlow]])
-            #expect(map.removeDeleted(["legacy"]).isEmpty)
-            #expect(map.pendingCorrections["2026-11-03"] == [CycleSampleDayMap.allTypes], "a sample of unknown type rebuilds the whole day")
-            #expect(map.removeDeleted(["cramps-1"]) == ["cycle-hk:2026-11-01"])
-            #expect(map.pendingCorrections["2026-11-01"] == nil, "an emptied day is deleted, not rebuilt")
+            map.record([("theirs", "2026-11-01"), ("ours", "2026-11-01")])
+            map.removeDeleted(["theirs"], sentHere: ["ours"])
+            #expect(map.pendingCorrections.isEmpty)
+            #expect(map.dayBySample == ["ours": "2026-11-01"])
 
             // A map written before the types were kept still reads, seeded.
             let old = Data(#"{"version":1,"seeded":true,"dayBySample":{"a":"2026-11-05"}}"#.utf8)
             let decoded = try JSONDecoder().decode(CycleSampleDayMap.self, from: old)
             #expect(decoded.seeded && decoded.dayBySample == ["a": "2026-11-05"] && decoded.typeBySample.isEmpty)
+            #expect(!decoded.notesSent && CycleSampleDayMap().notesSent, "only an earlier build's map has to be taken over")
+        }
+
+        @Test("a map filled from Apple Health after an update from before 1.7 lets a deletion wait, not vanish")
+        func seededMapIsTakenOver() {
+            var map = CycleSampleDayMap()
+            map.seed([(identifier: "flow", pairs: [(sample: "a", day: "2026-11-05")])])
+            #expect(map.seeded && !map.notesSent)
+            map.removeDeleted(["a"], sentHere: [])
+            #expect(map.pendingDeleted == ["a"] && map.dayBySample == ["a": "2026-11-05"])
+            map.removeDeleted([], sentHere: ["a"])
+            #expect(map.pendingCorrections["2026-11-05"] == ["flow"])
         }
 
         @Test("deletions the unseeded map could not judge wait and are judged once it can")
@@ -389,7 +401,8 @@ import Testing
             map.record([("a", "2026-11-06")], identifier: CycleHealthKitMapping.menstrualFlow)
             map.park(["a", "a", "unknown"])
             #expect(map.pendingDeleted == ["a", "unknown"])
-            #expect(map.removeDeleted([]) == ["cycle-hk:2026-11-06"])
+            map.removeDeleted([], sentHere: ["a"])
+            #expect(map.pendingCorrections.keys.sorted() == ["2026-11-06"])
             #expect(map.pendingDeleted.isEmpty)
         }
 
@@ -471,32 +484,35 @@ import Testing
         }
     }
 
-    /// Basal body temperature onto the day-log, and the cycle delete route.
-    @Suite("Apple Health 1.7: cycle temperature and deletions", .serialized, .mockURLSession)
-    struct CycleIngest17Tests {
-        private final class Calls: @unchecked Sendable {
-            private let lock = OSAllocatedUnfairLock(initialState: [(String, String, Data)]())
-            func add(_ req: URLRequest) {
-                let body = req.httpBody ?? ingest17Body(req) ?? Data()
-                lock.withLock { $0.append((req.httpMethod ?? "", req.url?.path ?? "", body)) }
-            }
+    /// The requests of one cycle test.
+    final class CycleIngestCalls: @unchecked Sendable {
+        private let lock = OSAllocatedUnfairLock(initialState: [(String, String, Data)]())
+        func add(_ req: URLRequest) {
+            let body = req.httpBody ?? ingest17Body(req) ?? Data()
+            lock.withLock { $0.append((req.httpMethod ?? "", req.url?.path ?? "", body)) }
+        }
 
-            var count: Int {
-                lock.withLock { $0.count }
-            }
+        var isEmpty: Bool {
+            lock.withLock(\.isEmpty)
+        }
 
-            func bodies(method: String, path: String) -> [Data] {
-                lock.withLock { calls in calls.filter { $0.0 == method && $0.1 == path }.map(\.2) }
-            }
+        func bodies(method: String, path: String) -> [Data] {
+            lock.withLock { calls in calls.filter { $0.0 == method && $0.1 == path }.map(\.2) }
+        }
 
-            var deletes: [[String]] {
-                lock.withLock { calls in
-                    calls.filter { $0.0 == "DELETE" && $0.1 == AppleHealthDeleteDomain.cycleDayLog.path }.compactMap {
-                        (try? JSONSerialization.jsonObject(with: $0.2) as? [String: [String]])?["externalIds"]
-                    }
+        var deletes: [[String]] {
+            lock.withLock { calls in
+                calls.filter { $0.0 == "DELETE" && $0.1 == AppleHealthDeleteDomain.cycleDayLog.path }.compactMap {
+                    (try? JSONSerialization.jsonObject(with: $0.2) as? [String: [String]])?["externalIds"]
                 }
             }
         }
+    }
+
+    /// Basal body temperature onto the day-log, and the cycle delete route.
+    @Suite("Apple Health 1.7: cycle temperature and deletions", .serialized, .mockURLSession)
+    struct CycleIngest17Tests {
+        private typealias Calls = CycleIngestCalls
 
         private static let sessions = AuthenticatedSessionLeaseRegistry()
 
@@ -515,10 +531,14 @@ import Testing
         private func makeImporter(
             suite: String,
             dir: URL,
-            health: @escaping @Sendable (HKSampleType) -> [HKSample] = { _ in [] }
+            sent: [(sample: String, day: String)] = [],
+            health: @escaping @Sendable (HKSampleType) -> [HKSample] = { _ in [] },
+            isSettled: @escaping @Sendable () -> Bool = { false }
         ) throws -> CycleHealthKitImporter {
             let (api, _) = MedFixtures.makeAPI()
             let repo = try CycleRepository(api: api, outbox: OutboxQueue(inMemory: true))
+            let sentHere = DayTotalLedger.onDevice()
+            sentHere.noteCycle(sent, type: "any", ownerID: MedFixtures.ownerID)
             return CycleHealthKitImporter(
                 store: HKHealthStore(),
                 repo: repo,
@@ -528,7 +548,9 @@ import Testing
                 sampleDays: CycleSampleDayStore(directory: dir),
                 rangeSamples: { type, from, to in
                     health(type).filter { $0.startDate >= from && $0.startDate < to }
-                }
+                },
+                sentHere: sentHere,
+                isSettledPhone: isSettled
             )
         }
 
@@ -597,7 +619,7 @@ import Testing
             let cramps = try #require(HKObjectType.categoryType(forIdentifier: .abdominalCramps))
             let day = try #require(ISO8601DateFormatter().date(from: "2026-10-31T23:00:00Z"))
             let symptom = HKCategorySample(type: cramps, value: 4, start: day, end: day.addingTimeInterval(86400))
-            let importer = try makeImporter(suite: suite, dir: dir) { type in
+            let importer = try makeImporter(suite: suite, dir: dir, sent: [("flow-1", "2026-11-01")]) { type in
                 type.identifier == cramps.identifier ? [symptom] : []
             }
             let token = HealthKitService.partitionToken(for: MedFixtures.ownerID)
@@ -656,70 +678,189 @@ import Testing
             }
         }
 
-        @Test("deletions parked while the map was unseeded go out once it is seeded")
-        func parkedDeletionsGoOut() async throws {
-            let calls = Calls()
+        /// The server's day-log as `GET` answers it; every other call succeeds.
+        private static func serve(_ rows: [String: String], to calls: Calls) {
             MockURLProtocol.install { req in
                 calls.add(req)
-                return (MedFixtures.ok(req), Data(#"{"data":{"deletedCount":1},"error":null}"#.utf8))
+                guard req.httpMethod == "GET" else { return (MedFixtures.ok(req), Data(#"{"data":{"deletedCount":1},"error":null}"#.utf8)) }
+                let day = rows.keys.first { req.url?.absoluteString.contains($0) == true }
+                let fields = day.flatMap { rows[$0] } ?? ""
+                let row = #"{"data":{"id":"row","date":"\#(day ?? "")","source":"APPLE_HEALTH","externalId":"cycle-hk:\#(day ?? "")"\#(fields)},"error":null}"#
+                return (MedFixtures.ok(req), Data(row.utf8))
             }
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cycle-p-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: dir) }
-            let suite = "test.ingest-17.\(UUID().uuidString)"
-            try KnownServerVersion.record(ServerVersionInfo(version: "1.48.0"), defaults: #require(UserDefaults(suiteName: suite)))
-            let importer = try makeImporter(suite: suite, dir: dir)
-            let token = HealthKitService.partitionToken(for: MedFixtures.ownerID)
-            var map = CycleSampleDayMap()
-            map.record([("a", "2026-11-07")], identifier: CycleHealthKitMapping.menstrualFlow)
-            CycleSampleDayStore(directory: dir).save(map, partitionToken: token)
-
-            // The seed failed: the page's deletion is parked, not dropped with the anchor.
-            #expect(await importer.parkDeletions(["a"]))
-            var seeded = CycleSampleDayStore(directory: dir).load(partitionToken: token)
-            #expect(seeded.pendingDeleted == ["a"])
-            seeded.seeded = true
-            CycleSampleDayStore(directory: dir).save(seeded, partitionToken: token)
-
-            try await importer.forwardDeletions([], requiring: Self.lease())
-            #expect(calls.deletes == [["cycle-hk:2026-11-07"]])
-            #expect(CycleSampleDayStore(directory: dir).load(partitionToken: token).pendingDeleted.isEmpty)
         }
 
-        @Test("a deleted last sample sends its day; the route closed keeps it until it opens")
-        func deletionsFollowTheRoute() async throws {
-            let calls = Calls()
-            MockURLProtocol.install { req in
-                calls.add(req)
-                return (MedFixtures.ok(req), Data(#"{"data":{"deletedCount":1},"error":null}"#.utf8))
-            }
+        /// A phone whose map holds one flow sample per id.
+        private func phone(
+            _ samples: [(sample: String, day: String)],
+            sent: [(sample: String, day: String)],
+            version: String = "1.48.0",
+            isFromEarlierBuild: Bool = false,
+            isSettled: @escaping @Sendable () -> Bool = { false }
+        ) throws -> (importer: CycleHealthKitImporter, map: () -> CycleSampleDayMap, dir: URL, defaults: UserDefaults) {
             let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cycle-d-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: dir) }
             let suite = "test.ingest-17.\(UUID().uuidString)"
-            let d = try #require(UserDefaults(suiteName: suite))
-            let importer = try makeImporter(suite: suite, dir: dir)
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            KnownServerVersion.record(ServerVersionInfo(version: version), defaults: defaults)
             let token = HealthKitService.partitionToken(for: MedFixtures.ownerID)
             var map = CycleSampleDayMap()
             map.seeded = true
-            map.record([("a", "2026-11-01"), ("b", "2026-11-01"), ("c", "2026-11-02")])
-            CycleSampleDayStore(directory: dir).save(map, partitionToken: token)
-            let lease = try Self.lease()
+            map.record(samples, identifier: CycleHealthKitMapping.menstrualFlow)
+            map.notesSent = !isFromEarlierBuild
+            let store = CycleSampleDayStore(directory: dir)
+            store.save(map, partitionToken: token)
+            return try (
+                makeImporter(suite: suite, dir: dir, sent: sent, isSettled: isSettled),
+                { store.load(partitionToken: token) },
+                dir,
+                defaults
+            )
+        }
 
-            // Old server: no route yet, the day waits.
-            await importer.forwardDeletions(["c"], requiring: lease)
+        @Test("a day goes only when this phone sent every sample of it, all are deleted, and the server holds nothing else")
+        func lastOwnSampleDeleted() async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-01": #","flow":"HEAVY""#], to: calls)
+            let samples = [("a", "2026-11-01"), ("b", "2026-11-01")]
+            let phone = try phone(samples, sent: samples)
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            try await phone.importer.forwardDeletions(["a"], requiring: Self.lease())
+            #expect(calls.deletes.isEmpty, "the other sample keeps the day")
+            try await phone.importer.forwardDeletions(["b"], requiring: Self.lease())
+            #expect(calls.deletes == [["cycle-hk:2026-11-01"]])
+            #expect(phone.map().pendingCorrections.isEmpty)
+        }
+
+        /// What the server has more is another phone's, or typed in.
+        @Test("a day that holds more at the server keeps it and loses only what was deleted", arguments: [
+            #","flow":"HEAVY","basalBodyTempC":36.5"#, #","flow":"HEAVY","note":"slept badly""#,
+            #","flow":"HEAVY","symptoms":[{"key":"headache"}]"#, #","flow":"HEAVY","sexualActivity":true"#
+        ])
+        func theServerHoldsMore(fields: String) async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-01": fields], to: calls)
+            let phone = try phone([("a", "2026-11-01")], sent: [("a", "2026-11-01")])
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            try await phone.importer.forwardDeletions(["a"], requiring: Self.lease())
             #expect(calls.deletes.isEmpty)
-            #expect(AppleHealthPendingDeletions.pending(.cycleDayLog, ownerID: lease.ownerID, defaults: d) == ["cycle-hk:2026-11-02"])
+            let patch = try #require(calls.bodies(method: "PATCH", path: "/api/cycle/day-logs/row").last)
+            let body = try #require(JSONSerialization.jsonObject(with: patch) as? [String: Any])
+            #expect(body["flow"] is NSNull)
+            #expect(Set(body.keys) == ["flow"], "nothing else is touched")
+        }
 
-            // 1.48.0: an edit (one of two samples) keeps its day, the waiting one goes.
-            KnownServerVersion.record(ServerVersionInfo(version: "1.48.0"), defaults: d)
-            await importer.forwardDeletions(["a"], requiring: lease)
+        /// A new iPhone with half an Apple Health: it read one sample of the day
+        /// for its map and did not send it.
+        @Test("without proof of having sent the sample the day stays, and nothing is asked")
+        func unprovenDeletionStays() async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-01": #","flow":"HEAVY""#], to: calls)
+            let phone = try phone([("a", "2026-11-01")], sent: [])
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            try await phone.importer.forwardDeletions(["a"], requiring: Self.lease())
+            #expect(calls.isEmpty)
+            #expect(phone.map().pendingCorrections.isEmpty)
+        }
+
+        @Test("a sample is noted as sent with its page")
+        func pageIsNoted() async throws {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cycle-n-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: dir) }
+            let importer = try makeImporter(suite: "test.ingest-17.\(UUID().uuidString)", dir: dir)
+            let sample = try temperature(36.5, at: "2026-11-01T05:10:00Z")
+            await importer.recordSampleDays([sample], identifier: CycleBasalTemperature.identifier, ownerID: MedFixtures.ownerID)
+            let sentHere = await importer.sentHere
+            #expect(sentHere.cycleSamples(ownerID: MedFixtures.ownerID) == [sample.uuid.uuidString])
+            #expect(sentHere.cycleSamples(ownerID: "other").isEmpty)
+        }
+
+        @Test("deletions parked while the map was unseeded go out once it is seeded")
+        func parkedDeletionsGoOut() async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-07": #","flow":"LIGHT""#], to: calls)
+            let phone = try phone([("a", "2026-11-07")], sent: [("a", "2026-11-07")])
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            // The seed failed: the page's deletion is parked, not dropped with the anchor.
+            #expect(await phone.importer.parkDeletions(["a"]))
+            #expect(phone.map().pendingDeleted == ["a"])
+            try await phone.importer.forwardDeletions([], requiring: Self.lease())
+            #expect(calls.deletes == [["cycle-hk:2026-11-07"]])
+            #expect(phone.map().pendingDeleted.isEmpty)
+        }
+
+        @Test("an older server without the delete route gets the day emptied")
+        func olderServerEmptiesTheDay() async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-01": #","flow":"HEAVY""#], to: calls)
+            let phone = try phone([("a", "2026-11-01")], sent: [("a", "2026-11-01")], version: "1.47.0")
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            try await phone.importer.forwardDeletions(["a"], requiring: Self.lease())
+            #expect(calls.deletes.isEmpty)
+            #expect(calls.bodies(method: "PATCH", path: "/api/cycle/day-logs/row").count == 1)
+        }
+
+        /// 1.7.3 or 1.8.0 on the same phone: a map without a word on who sent
+        /// the samples, an empty ledger, and anchors behind every sample.
+        @Test("after the update a sample an earlier build sent can still be deleted")
+        func updatedPhoneDeletes() async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-01": #","flow":"HEAVY""#, "2026-11-02": #","flow":"HEAVY""#], to: calls)
+            let phone = try phone(
+                [("a", "2026-11-01"), ("b", "2026-11-02")], sent: [], isFromEarlierBuild: true, isSettled: { true }
+            )
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            try await phone.importer.forwardDeletions(["a"], requiring: Self.lease())
+            #expect(calls.deletes == [["cycle-hk:2026-11-01"]])
+            #expect(phone.map().notesSent)
+            try await phone.importer.forwardDeletions(["b"], requiring: Self.lease())
+            #expect(calls.deletes.last == ["cycle-hk:2026-11-02"])
+        }
+
+        @Test("while the phone is not known to be the same the deletion waits, and nothing is asked")
+        func deletionWaitsForTheWeek() async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-01": #","flow":"HEAVY""#], to: calls)
+            let settled = OSAllocatedUnfairLock(initialState: false)
+            let phone = try phone(
+                [("a", "2026-11-01")], sent: [], isFromEarlierBuild: true, isSettled: { settled.withLock { $0 } }
+            )
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            AppleHealthPendingDeletions.keep(["cycle-hk:2026-11-03"], .cycleDayLog, ownerID: MedFixtures.ownerID, defaults: phone.defaults)
+            try await phone.importer.forwardDeletions(["a", "unknown"], requiring: Self.lease())
+            #expect(calls.isEmpty)
+            #expect(phone.map().pendingDeleted == ["a"])
+            #expect(AppleHealthPendingDeletions.pending(.cycleDayLog, ownerID: MedFixtures.ownerID, defaults: phone.defaults).count == 1)
+            settled.withLock { $0 = true }
+            try await phone.importer.forwardDeletions([], requiring: Self.lease())
+            #expect(calls.deletes.contains(["cycle-hk:2026-11-01"]))
+        }
+
+        @Test("a day an earlier build had put aside survives the update")
+        func pendingDaysSurvive() async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-02": #","flow":"HEAVY""#], to: calls)
+            let phone = try phone([], sent: [], isFromEarlierBuild: true, isSettled: { true })
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            AppleHealthPendingDeletions.keep(["cycle-hk:2026-11-02"], .cycleDayLog, ownerID: MedFixtures.ownerID, defaults: phone.defaults)
+            try await phone.importer.forwardDeletions([], requiring: Self.lease())
             #expect(calls.deletes == [["cycle-hk:2026-11-02"]])
-            #expect(AppleHealthPendingDeletions.pending(.cycleDayLog, ownerID: lease.ownerID, defaults: d).isEmpty)
+            #expect(AppleHealthPendingDeletions.pending(.cycleDayLog, ownerID: MedFixtures.ownerID, defaults: phone.defaults).isEmpty)
+            #expect(phone.map().pendingCorrections.isEmpty)
+        }
 
-            await importer.forwardDeletions(["b"], requiring: lease)
-            #expect(AppleHealthPendingDeletions.pending(.cycleDayLog, ownerID: lease.ownerID, defaults: d).isEmpty)
-            // The two deletes and the read of the day "a" left behind.
-            #expect(calls.count == 3)
-            #expect(calls.deletes.last == ["cycle-hk:2026-11-01"])
+        /// The map does not come along; what the settings carry is dropped.
+        @Test("a phone set up from a backup sends none of it, also once it is a week old")
+        func restoredPhoneSendsNothing() async throws {
+            let calls = Calls()
+            Self.serve(["2026-11-01": #","flow":"HEAVY""#, "2026-11-02": #","flow":"HEAVY""#], to: calls)
+            let phone = try phone([("a", "2026-11-01")], sent: [], isSettled: { true })
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            AppleHealthPendingDeletions.keep(["cycle-hk:2026-11-02"], .cycleDayLog, ownerID: MedFixtures.ownerID, defaults: phone.defaults)
+            HealthKitAnchorDeviceBinding.reconcile(defaults: phone.defaults, keychain: InMemoryKeychain())
+            HealthKitAnchorDeviceBinding.reconcile(defaults: phone.defaults, keychain: InMemoryKeychain())
+            #expect(AppleHealthPendingDeletions.pending(.cycleDayLog, ownerID: MedFixtures.ownerID, defaults: phone.defaults).isEmpty)
+            try await phone.importer.forwardDeletions(["a"], requiring: Self.lease())
+            #expect(calls.isEmpty)
         }
 
         @Test("cycle tracking off on the server keeps the day for later")
@@ -728,19 +869,10 @@ import Testing
                 let body = #"{"data":null,"error":{"message":"off"},"meta":{"errorCode":"cycle.disabled"}}"#
                 return (MedFixtures.status(403, req), Data(body.utf8))
             }
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("cycle-m-\(UUID().uuidString)")
-            defer { try? FileManager.default.removeItem(at: dir) }
-            let suite = "test.ingest-17.\(UUID().uuidString)"
-            let d = try #require(UserDefaults(suiteName: suite))
-            KnownServerVersion.record(ServerVersionInfo(version: "1.48.0"), defaults: d)
-            let importer = try makeImporter(suite: suite, dir: dir)
-            var map = CycleSampleDayMap()
-            map.seeded = true
-            map.record([("a", "2026-11-05")])
-            CycleSampleDayStore(directory: dir).save(map, partitionToken: HealthKitService.partitionToken(for: MedFixtures.ownerID))
-            let lease = try Self.lease()
-            await importer.forwardDeletions(["a"], requiring: lease)
-            #expect(AppleHealthPendingDeletions.pending(.cycleDayLog, ownerID: lease.ownerID, defaults: d) == ["cycle-hk:2026-11-05"])
+            let phone = try phone([("a", "2026-11-05")], sent: [("a", "2026-11-05")])
+            defer { try? FileManager.default.removeItem(at: phone.dir) }
+            try await phone.importer.forwardDeletions(["a"], requiring: Self.lease())
+            #expect(phone.map().pendingCorrections.keys.sorted() == ["2026-11-05"])
         }
 
         @Test("the importer's start and stop say whether the card may ask for the temperature")

@@ -53,7 +53,7 @@ struct InsightsContainerScreen: View {
     /// view-local `@State` (one per container instance) and delegates all the
     /// scroll↔selection glue into it. `internal` (not `private`) so the
     /// same-module `+Ordering` / `+GroupedPage` extensions can read its owned state.
-    @State var pager = InsightsPagerModel()
+    @State var pager: InsightsPagerModel
 
     /// Reduce-motion gate for the programmatic tap-jump scroll (passed into
     /// `pager.mirrorSelectionIntoScroll`). A swipe is always direct.
@@ -76,6 +76,12 @@ struct InsightsContainerScreen: View {
     /// all, that is enough for the strip to stop being silent about a
     /// composition it knows is incomplete.
     @State private var availabilityResolution = InsightsAvailabilityStatement.Resolution.pending
+
+    /// `pager`: the shell's, so the page stays when the shell is built anew
+    /// (``ShellPageMemory``); on its own the screen starts a fresh one.
+    init(pager: InsightsPagerModel = InsightsPagerModel()) {
+        _pager = State(initialValue: pager)
+    }
 
     var body: some View {
         // `@Bindable` so the strip + the pager's `.scrollPosition(id:)` can bind to
@@ -122,6 +128,11 @@ struct InsightsContainerScreen: View {
             // safe area (the open Duo's upright bar and clock) the stack's
             // own white showed. The canvas fills the window under it.
             .background(HLSurface.primary)
+            // Every page pins its own head on the canvas under the bar, so
+            // the bar needs no surface of its own. Beside the open sidebar
+            // the system drew one, lighter than the page (#380): it takes
+            // the pager, which runs sideways, for content under the bar.
+            .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
             // The pages know they stand in the pager (Cmd-R, the Period
             // menu); the strip context itself is drawn once, above.
             .environment(\.insightsInPager, true)
@@ -139,15 +150,15 @@ struct InsightsContainerScreen: View {
             }
         }
         .hlScreenBackground()
-        // Realize the current page + its immediate neighbours on first
-        // approach (initial appearance + every selection change).
+        // Realize the current page on first approach (initial appearance +
+        // every selection change), its neighbours a moment later.
         .onAppear {
             // Seed the frozen pager order before first layout, then realize.
             pager.reconcilePagerOrder(liveOrderedSelections: liveOrderedSelections)
-            pager.realizeWindow(around: pager.selection, pages: pagerPages)
+            pager.realizeWindow(around: pager.selection, pages: pagerPages, neighbours: false)
         }
         .onChange(of: pager.selection) { _, newValue in
-            pager.realizeWindow(around: newValue, pages: pagerPages)
+            pager.realizeWindow(around: newValue, pages: pagerPages, neighbours: false)
             // #39/W-NAVANIM — mirror tap / deep link into scroll.
             pager.mirrorSelectionIntoScroll(newValue, pages: pagerPages, reduceMotion: reduceMotion)
             // Timeout backstop. `scrollPosition(id:)` is NOT
@@ -163,6 +174,11 @@ struct InsightsContainerScreen: View {
                 try? await Task.sleep(for: .milliseconds(600))
                 pager.clearStaleProgrammaticScroll(generation: armed)
             }
+        }
+        .task(id: pager.selection) {
+            try? await Task.sleep(for: InsightsPagerModel.neighbourDelay)
+            guard !Task.isCancelled else { return }
+            pager.realizeWindow(around: pager.selection, pages: pagerPages)
         }
         // Reconcile the frozen order whenever the LIVE list changes
         // (availability latch hydration / layout edit). The reconcile defers any
@@ -226,21 +242,21 @@ struct InsightsContainerScreen: View {
         }
         // Each data-gated source reports when it has answered, so a
         // deep link to its page can land on the empty state (`settleSpecial`).
-        .hlFreshTask {
+        .hlFreshTask(outlivesView: true) {
             await Self.afterFirstScreen()
             let read = moodStore.entries.isEmpty
             if read { await moodStore.load() }
             if moodStore.error == nil { settleSpecial(.mood) }
             return !read || LoadFreshness.arrived(moodStore.error)
         }
-        .hlFreshTask {
+        .hlFreshTask(outlivesView: true) {
             await Self.afterFirstScreen()
             let read = medicationsStore.medications.isEmpty
             if read { await medicationsStore.load() }
             if medicationsStore.error == nil { settleSpecial(.medications) }
             return !read || LoadFreshness.arrived(medicationsStore.error)
         }
-        .hlFreshTask {
+        .hlFreshTask(outlivesView: true) {
             await Self.afterFirstScreen()
             guard workoutsStore.workouts.isEmpty else { return true }
             await workoutsStore.load()
@@ -248,7 +264,7 @@ struct InsightsContainerScreen: View {
         }
         // Warm the recovery family so the pill can light up before
         // first visit. Cloud-gated + SWR-deduped (no-op offline / already warm).
-        .hlFreshTask {
+        .hlFreshTask(outlivesView: true) {
             await Self.afterFirstScreen()
             guard recoveryStore.family == nil else { return true }
             await recoveryStore.load()
@@ -257,7 +273,7 @@ struct InsightsContainerScreen: View {
         // P8 (v0141 parity) — warm the ECG list so the data-gated pill can light
         // up without first visiting the page. Cloud-gated + SWR-deduped; a
         // gated-off read resolves to `nil` and the pill simply never appears.
-        .hlFreshTask {
+        .hlFreshTask(outlivesView: true) {
             await Self.afterFirstScreen()
             let read = ecgStore.list == nil
             if read { await ecgStore.load() }
@@ -283,7 +299,7 @@ struct InsightsContainerScreen: View {
         // v0.12 W0-1/W0-3 — inbound `.insights(metric:)` deep link. The router parks
         // the requested slug + bumps `insightsMetricRequestCount`; we map the slug
         // onto `selection` and let `.onChange(of: selection)` mirror the scroll.
-        .onChange(of: router.insightsMetricRequestCount) { _, _ in
+        .onChange(of: router.edge(router.insightsMetricRequestCount)) { _, _ in
             stageDeepLink()
         }
         // Cold-start-from-tap: the parked slug may already be set by the time this
@@ -346,8 +362,20 @@ struct InsightsContainerScreen: View {
         case let .flat(kind):
             metricPage(kind: kind)
         case let .special(special):
-            specialPage(special)
+            if pager.realizedSpecials.contains(special) {
+                specialPage(special)
+            } else {
+                unbuiltPage
+            }
         }
+    }
+
+    /// Off-window placeholder: keeps the page slot + tag alive without
+    /// building the page.
+    private var unbuiltPage: some View {
+        Color.clear
+            .background(HLSurface.primary.ignoresSafeArea())
+            .accessibilityHidden(true)
     }
 
     /// A metric page — W22-W2 web-mirror `InsightsMetricScreen`.
@@ -381,11 +409,7 @@ struct InsightsContainerScreen: View {
             .id(shown)
             .accessibilityIdentifier("insights.page.\(kind.rawValue)")
         } else {
-            // Off-window placeholder — keeps the page slot + tag alive without
-            // building a chart store.
-            Color.clear
-                .background(HLSurface.primary.ignoresSafeArea())
-                .accessibilityHidden(true)
+            unbuiltPage
         }
     }
 

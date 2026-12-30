@@ -101,27 +101,6 @@ public extension AppContainer {
         }
     }
 
-    /// Builds the @MainActor consent-gate closure used by the
-    /// chart-detail "Befunde" path (`ChartDetailStore`). The closure reads
-    /// the current provider lazily so a user who switches provider mid-
-    /// session hits the gate again automatically. Mirrors the wiring used
-    /// in `init` for `InsightsStore` + `DailyBriefingStore`. Returns the
-    /// permissive default `true` only when one of the dependencies is gone
-    /// — production wiring always sets both stores, so the permissive
-    /// branch is only ever hit during teardown.
-    ///
-    /// Extracted from `AppContainer.swift` in T-5 to keep the main file
-    /// under the swiftlint 600-line ceiling.
-    func makeAIConsentGate() -> @MainActor () -> Bool {
-        let consent = aiConsentStore
-        let providers = aiProviderStore
-        return { [weak consent, weak providers] in
-            guard let consent, let providers else { return true }
-            guard let config = providers.config else { return false }
-            return Self.hasRequiredServerAIConsent(config: config, consentStore: consent)
-        }
-    }
-
     /// S7 / QA3 BLOCKER 2 — builds the paired consent gates the `init` body
     /// wires onto `InsightsStore` / `DailyBriefingStore` (sync) and threads into
     /// `makeMetricInsights` (async). Closures moved VERBATIM from the prior

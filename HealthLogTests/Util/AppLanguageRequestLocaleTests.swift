@@ -72,7 +72,6 @@ struct AppLanguageRequestLocaleTests {
             ("HealthLog/Screens/Insights/InsightsScreen.swift", "let locale = AppLanguage.current.serverCode"),
             ("HealthLog/Screens/Insights/InsightsMetricScreen+Assessment.swift", "let locale = AppLanguage.current.serverCode"),
             ("HealthLog/Services/InsightsPrefetchService.swift", "AppLanguage.current.serverCode"),
-            ("HealthLog/Stores/ChartDetailStore.swift", "AppLanguage.current.serverCode"),
             // The PDF goes out in the chosen report language,
             // which starts as the interface language.
             ("HealthLog/Screens/Sharing/UnifiedSharingScreen.swift", "locale: store.reportLanguage.rawValue,"),

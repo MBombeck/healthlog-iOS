@@ -8,10 +8,9 @@ import Foundation
 /// `derivedTodayIntakes` (server-emitted unioned with synthesised
 /// placeholders); the timeline-mapping tests call it with fixtures.
 ///
-/// Shared by both targets (Foundation-only). The next dose reuses the same
-/// ``MedicationLiveActivityPlan/doseToSurface`` decision that drives the
-/// Live Activity, so the dose the banner shows and the dose the widget
-/// shows agree.
+/// Shared by both targets (Foundation-only). A due dose is read by the gates
+/// and the windows of ``MedicationLiveActivityPlan``, so the dose the banner
+/// shows and the dose the widget shows agree.
 ///
 /// **Why `derivedIntakes`, not the raw server intakes:** the derive step
 /// (`MedicationsStore.deriveTodayIntakes`) lives on the app-only store
@@ -22,10 +21,9 @@ public extension WidgetSnapshot {
     /// Build a snapshot from the medication universe + the already-derived
     /// today's-intakes the app renders.
     ///
-    /// - `nextDose` reuses ``MedicationLiveActivityPlan/doseToSurface`` so
-    ///   the widget surfaces exactly the dose the Live Activity would —
-    ///   soonest due / currently-overdue, active + notifications-on,
-    ///   not yet taken/skipped.
+    /// - `nextDose` follows ``surfacedDose(at:settled:)`` like every later
+    ///   frame: the dose the Live Activity shows while one is due, and one
+    ///   that is overdue but still to be taken after that.
     /// - `compliance` carries TWO things: the today-count (`scheduled`/`taken`
     ///   from the passed `derivedIntakes` — the literal "x/y doses" centre
     ///   label, matching the in-app today rows) PLUS the SERVER ledger
@@ -36,37 +34,31 @@ public extension WidgetSnapshot {
     ///   percent from the store's `complianceCardSnapshots`; `nil` when that
     ///   value hasn't loaded (cold/offline) → the ring falls back to the
     ///   today-count fraction.
+    /// - `resolvedElsewhere` are doses of other days that are done (a weekly
+    ///   dose taken a day early, last night's late dose). They are not in
+    ///   today's rows and not counted; without them the widget named them as
+    ///   open (#366).
     /// - `timeFormatRaw` is the app's resolved `HLTimeFormat` raw value so the
     ///   widget renders dose times with the SAME clock the app does.
     static func make(
         medications: [Medication],
         derivedIntakes: [MedicationIntake],
+        resolvedElsewhere: [MedicationIntake] = [],
         serverCompliancePercent: Int? = nil,
         recentMood: RecentMood? = nil,
         timeFormatRaw: String = "AUTO",
         now: Date = .now,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> WidgetSnapshot {
         // v1.39.1 — a medication kept as a record has no dose here.
         let derivedIntakes = MedicationIntake.excludingUntrackedMedications(derivedIntakes, medications: medications)
         let scheduled = derivedIntakes.count
         let taken = derivedIntakes.filter { $0.status == .taken }.count
 
-        let dose = MedicationLiveActivityPlan.doseToSurface(
-            medications: medications,
-            intakes: derivedIntakes,
-            now: now,
-            calendar: calendar
+        let open = openDoses(
+            medications: medications, intakes: derivedIntakes + resolvedElsewhere, now: now, calendar: calendar
         )
-
-        let next = dose.map { activity in
-            NextDose(
-                medicationId: activity.medicationId,
-                medicationName: activity.medicationName,
-                doseText: activity.doseText,
-                scheduledAt: activity.scheduledFireDate
-            )
-        }
+        let next = surfacedDose(among: open, at: now)
         return WidgetSnapshot(
             nextDose: next,
             compliance: ComplianceSummary(
@@ -76,10 +68,12 @@ public extension WidgetSnapshot {
             ),
             recentMood: recentMood,
             timeFormatRaw: timeFormatRaw,
-            upcomingDoses: upcomingOpenDoses(
+            upcomingDoses: bounded(open.filter { $0 != next }, at: now),
+            doseDetail: DoseDetail.make(
                 medications: medications,
-                intakes: derivedIntakes,
-                excluding: next,
+                countedIntakes: derivedIntakes,
+                intakes: derivedIntakes + resolvedElsewhere,
+                reminded: open,
                 now: now,
                 calendar: calendar
             ),
@@ -90,76 +84,147 @@ public extension WidgetSnapshot {
     /// How far ahead ``upcomingDoses`` looks: one day, so an evening
     /// snapshot carries the morning.
     static let upcomingHorizon: TimeInterval = 24 * 60 * 60
-    /// At most this many slots; a widget never needs more within a day.
-    static let upcomingLimit = 8
+    /// A bound against a broken plan, before and after now, far above what a
+    /// day holds. A slot cut off here is one no widget knows of: with eight,
+    /// the evening snapshot of someone with ten morning doses said "nothing
+    /// due" about the last two.
+    static let upcomingLimit = 64
+    /// How long a weekly dose can be taken after its time.
+    private static let overdueReach: TimeInterval = 4 * 24 * 60 * 60
 
-    /// M11 — the open slots after `now` within ``upcomingHorizon``, by the
-    /// same gates as ``MedicationLiveActivityPlan/doseToSurface`` (active,
-    /// notifications on, intake actions offered, owed, not yet resolved),
-    /// without the surfaced dose itself.
-    static func upcomingOpenDoses(
+    /// Every dose nobody took care of that can still be taken, and those of
+    /// the next day, soonest first; by the gates of
+    /// ``MedicationLiveActivityPlan/doseToSurface`` (active, notifications on,
+    /// intake actions offered, owed, not yet resolved). `withoutReminders`
+    /// asks for the medications the widget names only when it is set to one
+    /// of them.
+    static func openDoses(
         medications: [Medication],
         intakes: [MedicationIntake],
-        excluding surfaced: NextDose?,
+        withoutReminders: Bool = false,
         now: Date,
         calendar: Calendar
     ) -> [NextDose] {
-        let horizon = now.addingTimeInterval(upcomingHorizon)
+        let span = now.addingTimeInterval(-overdueReach) ... now.addingTimeInterval(upcomingHorizon)
         var doses: [NextDose] = []
         for medication in medications
-            where medication.countsAsActive && medication.notificationsEnabled && medication.offersIntakeActions
+            where medication.countsAsActive && medication.notificationsEnabled != withoutReminders && medication.offersIntakeActions
         {
             let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: calendar.timeZone, now: now)
             for entry in medication.schedule.entries {
-                for occurrence in MedicationRecurrenceEngine.occurrences(in: now ... horizon, entry: entry, context: context)
-                    where occurrence.at > now
-                    && MedicationLiveActivityPlan.isOwed(fire: occurrence.at, medication: medication)
+                for occurrence in slots(of: entry, in: span, context: context)
+                    where MedicationLiveActivityPlan.isOwed(fire: occurrence.at, medication: medication)
                     && !MedicationLiveActivityPlan.isResolved(
                         medicationId: medication.id,
                         scheduledFor: occurrence.at,
                         intakes: intakes,
                         calendar: calendar
                     )
+                    && !doses.contains(where: { $0.medicationId == medication.id && $0.scheduledAt == occurrence.at })
+                    && (occurrence.at > now || isKnownOpen(
+                        occurrence.at, entry: entry, medication: medication, intakes: intakes, now: now, calendar: calendar
+                    ))
                 {
-                    if let surfaced, surfaced.medicationId == medication.id,
-                       abs(surfaced.scheduledAt.timeIntervalSince(occurrence.at)) < 60 { continue }
-                    if doses.contains(where: { $0.medicationId == medication.id && $0.scheduledAt == occurrence.at }) {
-                        continue
-                    }
+                    let takeableUntil = MedicationLiveActivityPlan.takeableUntil(
+                        occurrence, entry: entry, medication: medication, intakes: intakes, context: context, calendar: calendar
+                    )
+                    guard now <= takeableUntil else { continue }
                     doses.append(NextDose(
                         medicationId: medication.id,
                         medicationName: medication.name,
-                        doseText: medication.dose,
-                        scheduledAt: occurrence.at
+                        doseText: medication.shownDose,
+                        scheduledAt: occurrence.at,
+                        openUntil: occurrence.graceUntil,
+                        takeableUntil: takeableUntil
                     ))
                 }
             }
         }
-        return Array(doses.sorted { $0.scheduledAt < $1.scheduledAt }.prefix(upcomingLimit))
+        // Stable for one minute: the medication earlier in the list goes first.
+        return doses.enumerated()
+            .sorted { ($0.element.scheduledAt, $0.offset) < ($1.element.scheduledAt, $1.offset) }
+            .map(\.element)
     }
 
-    /// M11 — the dose the next-dose widget names at `date`: the surfaced
-    /// ``nextDose`` while it is open, else the soonest open upcoming slot
-    /// whose surface window (``MedicationLiveActivityPlan/leadWindow`` ahead
-    /// of it, ``MedicationLiveActivityPlan/overdueGrace`` after) holds
-    /// `date`. `settled` says a tap already took care of a dose.
+    /// The plan's slots, and the one the server names as next due where the
+    /// phone's own rule for a sparse cadence may see another.
+    private static func slots(
+        of entry: ScheduleEntry, in span: ClosedRange<Date>, context: MedicationRecurrenceEngine.Context
+    ) -> [MedicationRecurrenceEngine.Occurrence] {
+        let planned = MedicationRecurrenceEngine.occurrences(in: span, entry: entry, context: context)
+        guard let due = context.serverNextDueAt, span.contains(due),
+              !planned.contains(where: { abs($0.at.timeIntervalSince(due)) < 60 }),
+              let named = MedicationRecurrenceEngine.nextOccurrence(after: due.addingTimeInterval(-1), entry: entry, context: context),
+              named.at == due else { return planned }
+        return planned + [named]
+    }
+
+    /// Whether a dose past its time is known to be open. Today's rows vouch
+    /// for the last hours. For an older one the server has to say so, or its
+    /// row does: a take of two days ago this phone never heard of would come
+    /// back as "overdue", with a button to take it again.
+    private static func isKnownOpen(
+        _ slot: Date, entry: ScheduleEntry, medication: Medication, intakes: [MedicationIntake], now: Date, calendar: Calendar
+    ) -> Bool {
+        if medication.isServerFlaggedOverdueSlot(slot) { return true }
+        let hasOpenRow = intakes.contains {
+            $0.medicationId == medication.id && $0.status != .taken && $0.status != .skipped
+                && calendar.isDate($0.doseState?.slotInstant ?? $0.scheduledAt, equalTo: slot, toGranularity: .minute)
+        }
+        if hasOpenRow { return true }
+        // The server's next due date has moved on: this one is settled.
+        if let due = medication.nextDueAt, due > slot.addingTimeInterval(60),
+           MedicationRecurrenceEngine.isSingleSlotCadence(entry.cadence, oneShot: medication.oneShot) { return false }
+        return now.timeIntervalSince(slot) <= MedicationLiveActivityPlan.overdueGrace + MedicationLiveActivityPlan.leadWindow
+    }
+
+    /// M11 — the dose the next-dose widget names at `date`, without those a
+    /// tap took care of (`settled`):
+    ///
+    /// 1. the soonest one that is due then (``NextDose/isDue(at:)``),
+    /// 2. else the latest one that is overdue and can still be taken,
+    /// 3. else none. What is said then, "Nothing due" or "Still open", is up to
+    ///    ``doseMoment(at:now:ledger:tap:calendar:)``.
+    ///
+    /// ``nextDose`` was due when the snapshot was written and gets no other
+    /// rule: a missed morning dose kept the widget from every later one.
     func surfacedDose(at date: Date, settled: (NextDose) -> Bool = { _ in false }) -> NextDose? {
-        if let nextDose, !settled(nextDose) { return nextDose }
-        return upcomingDoses.first { dose in
-            !settled(dose)
-                && date >= dose.scheduledAt.addingTimeInterval(-MedicationLiveActivityPlan.leadWindow)
-                && date <= dose.scheduledAt.addingTimeInterval(MedicationLiveActivityPlan.overdueGrace)
-        }
+        // #368: with the others that were due when this was written.
+        let doses = [nextDose].compactMap(\.self) + (doseDetail?.open ?? []) + upcomingDoses
+        return Self.surfacedDose(among: doses.filter { !settled($0) }, at: date)
     }
 
-    /// M11 — the moments after `now` at which ``surfacedDose(at:settled:)``
-    /// can change or a slot comes due: each upcoming slot's surface start and
-    /// its due time.
+    /// M11 — the moments after `now` at which
+    /// ``doseMoment(at:now:ledger:tap:calendar:)`` can say something else: for
+    /// every dose, with and without reminders, when it is named first, when
+    /// it is due, after its deadline, when it can no longer be taken and when
+    /// it no longer counts past midnight, and the end of trust in this
+    /// snapshot.
     func upcomingFrameDates(after now: Date) -> [Date] {
-        let dates = upcomingDoses.flatMap {
-            [$0.scheduledAt.addingTimeInterval(-MedicationLiveActivityPlan.leadWindow), $0.scheduledAt]
-        }
+        let dates = knownDoses.flatMap { dose in
+            [
+                dose.scheduledAt.addingTimeInterval(-MedicationLiveActivityPlan.leadWindow), dose.scheduledAt,
+                dose.surfaceDeadline.addingTimeInterval(1), dose.takeableUntil?.addingTimeInterval(1),
+                dose.countsPastMidnightUntil.addingTimeInterval(1)
+            ].compactMap(\.self)
+        } + [generatedAt.addingTimeInterval(WidgetTimelinePolicy.nextDoseStaleThreshold + 1)]
         return Array(Set(dates.filter { $0 > now })).sorted()
+    }
+}
+
+extension WidgetSnapshot {
+    /// `doses`, soonest first, within ``upcomingLimit`` on each side of `now`.
+    static func bounded(_ doses: [NextDose], at now: Date) -> [NextDose] {
+        Array(doses.filter { $0.scheduledAt <= now }.suffix(upcomingLimit) + doses.filter { $0.scheduledAt > now }.prefix(upcomingLimit))
+    }
+
+    /// The rule itself. The first of two doses at one time wins.
+    static func surfacedDose(among doses: [NextDose], at date: Date) -> NextDose? {
+        let due = doses.filter { $0.isDue(at: date) }
+        if let first = due.map(\.scheduledAt).min() { return due.first { $0.scheduledAt == first } }
+        let overdue = doses.filter { $0.isOverdue(at: date) }
+        let last = overdue.map(\.scheduledAt).max()
+        return overdue.first { $0.scheduledAt == last }
     }
 }
 
@@ -258,12 +323,13 @@ public extension WidgetSnapshot.HealthScoreGlance {
     /// the server-authoritative `displayBand` (the same band the in-app Dashboard
     /// tile + Insights surfaces colour the score by) verbatim — never recomputes
     /// the number. `nil` in → `nil` glance (no score loaded yet).
-    static func make(from score: HealthScore?, now: Date = .now) -> WidgetSnapshot.HealthScoreGlance? {
+    /// `asOf` is when the server gave it, not when it was drawn from the disk.
+    static func make(from score: HealthScore?, asOf: Date) -> WidgetSnapshot.HealthScoreGlance? {
         guard let score else { return nil }
         return WidgetSnapshot.HealthScoreGlance(
             score: score.score,
             band: score.displayBand?.rawValue,
-            resolvedAt: now,
+            resolvedAt: asOf,
             // v1.35.0 — mirrored, never derived. A missing flag on the
             // wire means the server did not say, and an untold flag must not
             // travel into the widget as a claim about the account.

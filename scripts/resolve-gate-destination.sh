@@ -21,12 +21,17 @@ _healthlog_gate_error() {
     return 1
 }
 
+# Resolving the packages is part of this call, so a failed download ends here
+# too. The end of xcodebuild's own message tells that from a bad destination.
 _healthlog_validate_gate_destination() {
-    xcodebuild \
+    local output
+    output="$(xcodebuild \
         -project "$_healthlog_gate_project" \
         -scheme "$_healthlog_gate_scheme" \
         -destination "$1" \
-        -showBuildSettings >/dev/null 2>&1
+        -showBuildSettings 2>&1)" && return 0
+    printf '%s\n' "$output" | tail -n 20 >&2
+    return 1
 }
 
 _healthlog_project_state() {

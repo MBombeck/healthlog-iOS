@@ -1,5 +1,6 @@
 import Foundation
 @testable import HealthLog
+import SwiftUI
 import Testing
 
 /// The metric page's head, bands and durations as pure rules.
@@ -53,19 +54,46 @@ struct F9CMetricPageTests {
         )
     )
     func heightPerWindow(window: CGFloat, grows: Bool) {
-        // The card spans the readable column of the page.
-        let card = min(HLLayout.readableWidth, window - 2 * HLLayout.pageMargin)
-        let height = MetricChartHeight.height(visibleHeight: 1200, width: card)
-        #expect(height == (grows ? 480 : HLChartStyle.heightRegular))
+        // The card spans the page's column.
+        let card = HLPage<EmptyView>.contentWidth(containerWidth: window, width: .surface)
+        let height = HLChartStyle.height(.main, visibleHeight: 1200, width: card)
+        #expect(height == (grows ? HLChartStyle.mainMaximumHeight : HLChartStyle.heightRegular))
     }
 
     @Test("the threshold is the side-by-side width less the margins")
     func heightThreshold() {
-        let edge = HLLayout.sideBySideMinimum - 2 * HLLayout.pageMargin
-        #expect(MetricChartHeight.height(visibleHeight: 1200, width: edge - 1) == HLChartStyle.heightRegular)
-        #expect(MetricChartHeight.height(visibleHeight: 1200, width: edge) == 480)
+        let edge = HLChartStyle.mainGrowthMinimumWidth
+        #expect(edge == 704)
+        #expect(HLChartStyle.height(.main, visibleHeight: 1200, width: edge - 1) == HLChartStyle.heightRegular)
+        #expect(HLChartStyle.height(.main, visibleHeight: 1200, width: edge) == 360)
         // Never below the regular height.
-        #expect(MetricChartHeight.height(visibleHeight: 300, width: 720) == HLChartStyle.heightRegular)
+        #expect(HLChartStyle.height(.main, visibleHeight: 300, width: 720) == HLChartStyle.heightRegular)
+    }
+
+    @Test(
+        "the main chart keeps its height below 704 and takes 40 % above, up to 360, at every width of the plan",
+        arguments: HLLayoutStageTests.widths
+    )
+    func mainHeightPerWidth(width: CGFloat) {
+        let height = HLChartStyle.height(.main, visibleHeight: 1000, width: width)
+        #expect(height == (width >= 704 ? 360 : 220))
+        // Under the cap the share decides.
+        #expect(HLChartStyle.height(.main, visibleHeight: 700, width: width) == (width >= 704 ? 280 : 220))
+    }
+
+    @Test("every other role has one height, whatever the page", arguments: HLLayoutStageTests.widths)
+    func fixedRoles(width: CGFloat) {
+        #expect(HLChartStyle.height(.side, visibleHeight: 1000, width: width) == 220)
+        #expect(HLChartStyle.height(.line, visibleHeight: 1000, width: width) == 36)
+        #expect(HLChartStyle.height(.course, visibleHeight: 1000, width: width) == 64)
+        // A call without a page gives the same height.
+        #expect(HLChartStyle.height(.side) == 220)
+    }
+
+    @Test("a main chart without a measured page keeps the regular height")
+    func unmeasuredMain() {
+        #expect(HLChartStyle.height(.main) == 220)
+        #expect(HLChartStyle.height(.main, visibleHeight: .infinity, width: 1000) == 220)
     }
 
     // MARK: - Target band

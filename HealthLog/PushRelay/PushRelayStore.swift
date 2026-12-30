@@ -24,6 +24,21 @@ public enum RelayUnavailableReason: Sendable, Equatable {
     case blocked
 }
 
+/// What a refused action on a notification asked for, so the notice can say
+/// what did not happen.
+enum RefusedNotificationAction: Int, Comparable, Sendable {
+    /// Anything else. The cases stand in the order of what matters more.
+    case other
+    /// "Later" on a reminder: no second reminder will come.
+    case snooze
+    /// Taken or skipped on a dose reminder: the dose is not entered.
+    case dose
+
+    static func < (lhs: Self, rhs: Self) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+}
+
 /// **#190 / #191 — the app side of sealed pushes and of the push relay.**
 ///
 /// Two things, kept apart:
@@ -53,8 +68,9 @@ final class PushRelayStore {
     private(set) var operatorTurnedOff = false
     /// The server refused: five relay devices per account are bound already.
     private(set) var deviceLimitReached = false
-    /// A tap on a notification the server did not confirm (cleared on view).
-    var unverifiedTapNotice = false
+    /// An action on a notification the server did not confirm, until the
+    /// person puts the notice away. Set through ``reportRefused(_:)``.
+    var refusedAction: RefusedNotificationAction?
     private(set) var cardAnswered = false
     /// "On" arrived with another device's backup and was taken back: the
     /// question says so (``settleConsentOfAnotherDevice(_:)``).
@@ -533,7 +549,7 @@ final class PushRelayStore {
         notOnThisDevice = false
         operatorTurnedOff = false
         deviceLimitReached = false
-        unverifiedTapNotice = false
+        refusedAction = nil
         lastRevokeConfirmed = nil
         needsReconnect = false
         signedInElsewhere = false

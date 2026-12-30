@@ -673,7 +673,7 @@
                         continue
                     }
                     let keyedWrite = code.contains("forKey: KeychainKey.userID")
-                        && !code.contains("get") && !code.contains("delete") && !code.contains("remove")
+                        && !code.contains("get") && !code.contains("readData") && !code.contains("delete") && !code.contains("remove")
                     let pendingWrite = code.contains("pendingWrites.append((KeychainKey.userID")
                     if keyedWrite || pendingWrite { writeSites.append("\(relative):\(index + 1)") }
                 }

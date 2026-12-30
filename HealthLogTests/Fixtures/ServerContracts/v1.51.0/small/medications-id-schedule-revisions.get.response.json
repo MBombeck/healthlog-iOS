@@ -1,0 +1,179 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "currentSince": "2026-09-01T08:00:00.000Z",
+      "revisions": [
+        {
+          "id": "cmy1e4hs00012onzk84chyk2a",
+          "validFrom": "2026-08-01T08:00:00.000Z",
+          "validUntil": "2026-09-01T08:00:00.000Z",
+          "source": "ARCHIVED",
+          "entries": [
+            {
+              "timesOfDay": [
+                "08:00"
+              ],
+              "label": "Morning",
+              "dose": null,
+              "scheduleType": "SCHEDULED",
+              "rrule": null,
+              "rollingIntervalDays": null,
+              "daysOfWeek": null,
+              "cyclicOnWeeks": null,
+              "cyclicOffWeeks": null,
+              "rhythmUnreadable": false
+            },
+            {
+              "timesOfDay": [
+                "20:00"
+              ],
+              "label": "Evening",
+              "dose": null,
+              "scheduleType": "SCHEDULED",
+              "rrule": null,
+              "rollingIntervalDays": null,
+              "daysOfWeek": "1,3,5",
+              "cyclicOnWeeks": null,
+              "cyclicOffWeeks": null,
+              "rhythmUnreadable": false
+            }
+          ]
+        },
+        {
+          "id": "cmy1e4hs00011onzkc63660qu",
+          "validFrom": "2026-07-01T08:00:00.000Z",
+          "validUntil": "2026-08-01T08:00:00.000Z",
+          "source": "ARCHIVED",
+          "entries": [
+            {
+              "timesOfDay": [
+                "08:00"
+              ],
+              "label": null,
+              "dose": null,
+              "scheduleType": "SCHEDULED",
+              "rrule": "every Wednesday",
+              "rollingIntervalDays": null,
+              "daysOfWeek": null,
+              "cyclicOnWeeks": null,
+              "cyclicOffWeeks": null,
+              "rhythmUnreadable": true
+            }
+          ]
+        },
+        {
+          "id": "cmy1e4hs00010onzkn5dkxk56",
+          "validFrom": "2026-06-01T08:00:00.000Z",
+          "validUntil": "2026-07-01T08:00:00.000Z",
+          "source": "ARCHIVED",
+          "entries": [
+            {
+              "timesOfDay": [
+                "08:00"
+              ],
+              "label": null,
+              "dose": null,
+              "scheduleType": "SCHEDULED",
+              "rrule": "FREQ=MONTHLY;BYDAY=1MO",
+              "rollingIntervalDays": null,
+              "daysOfWeek": null,
+              "cyclicOnWeeks": null,
+              "cyclicOffWeeks": null,
+              "rhythmUnreadable": false
+            }
+          ]
+        },
+        {
+          "id": "cmy1e4hs0000zonzkqnubr4o8",
+          "validFrom": "2026-05-01T08:00:00.000Z",
+          "validUntil": "2026-06-01T08:00:00.000Z",
+          "source": "ARCHIVED",
+          "entries": [
+            {
+              "timesOfDay": [
+                "08:00"
+              ],
+              "label": null,
+              "dose": null,
+              "scheduleType": "CYCLIC",
+              "rrule": "FREQ=DAILY",
+              "rollingIntervalDays": null,
+              "daysOfWeek": null,
+              "cyclicOnWeeks": 3,
+              "cyclicOffWeeks": 1,
+              "rhythmUnreadable": false
+            }
+          ]
+        },
+        {
+          "id": "cmy1e4hs0000yonzkx18ikr2p",
+          "validFrom": "2026-04-01T08:00:00.000Z",
+          "validUntil": "2026-05-01T08:00:00.000Z",
+          "source": "ARCHIVED",
+          "entries": [
+            {
+              "timesOfDay": [
+                "08:00"
+              ],
+              "label": null,
+              "dose": null,
+              "scheduleType": "SCHEDULED",
+              "rrule": null,
+              "rollingIntervalDays": null,
+              "daysOfWeek": "i2;1,3,5",
+              "cyclicOnWeeks": null,
+              "cyclicOffWeeks": null,
+              "rhythmUnreadable": false
+            }
+          ]
+        },
+        {
+          "id": "cmy1e4hs0000xonzkcfqk3zzp",
+          "validFrom": "2026-03-01T08:00:00.000Z",
+          "validUntil": "2026-04-01T08:00:00.000Z",
+          "source": "ARCHIVED",
+          "entries": [
+            {
+              "timesOfDay": [
+                "08:00"
+              ],
+              "label": null,
+              "dose": null,
+              "scheduleType": "SCHEDULED",
+              "rrule": null,
+              "rollingIntervalDays": 7,
+              "daysOfWeek": null,
+              "cyclicOnWeeks": null,
+              "cyclicOffWeeks": null,
+              "rhythmUnreadable": false
+            }
+          ]
+        },
+        {
+          "id": "cmy1e4hs0000wonzk6q3e2in4",
+          "validFrom": "2026-02-01T08:00:00.000Z",
+          "validUntil": "2026-03-01T08:00:00.000Z",
+          "source": "ARCHIVED",
+          "entries": [
+            {
+              "timesOfDay": [
+                "08:00"
+              ],
+              "label": null,
+              "dose": "10 mg",
+              "scheduleType": "SCHEDULED",
+              "rrule": "FREQ=WEEKLY;BYDAY=WE",
+              "rollingIntervalDays": null,
+              "daysOfWeek": null,
+              "cyclicOnWeeks": null,
+              "cyclicOffWeeks": null,
+              "rhythmUnreadable": false
+            }
+          ]
+        }
+      ]
+    },
+    "error": null
+  }
+}

@@ -455,11 +455,10 @@
         }
 
         @Test("on a pad nothing collects HealthKit: no sample collection installed, no sync pass runs")
-        func padCollectsNothing() async throws {
+        func padCollectsNothing() async {
             AppOwnedHealthCollection.removeSampleCollectionForTesting()
             let pad = makeContainer(DeviceProfile(idiom: .pad, model: "iPad"))
-            try await Task.sleep(for: .milliseconds(300))
-            #expect(!AppOwnedHealthCollection.hasSampleCollection)
+            #expect(await stays(for: .milliseconds(300)) { !AppOwnedHealthCollection.hasSampleCollection })
             let named = await pad.runHealthSyncPass(.foreground)
             #expect(named.isEmpty)
         }

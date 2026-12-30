@@ -133,17 +133,26 @@ enum RecordShareImage {
     /// of `RecordShareImage.render(...)`.
     struct RecordShareSheet: UIViewControllerRepresentable {
         let image: UIImage
-        let onComplete: () -> Void
+        let onComplete: @MainActor () -> Void
 
         func makeUIViewController(context: Context) -> UIActivityViewController {
             let controller = UIActivityViewController(
                 activityItems: [image],
                 applicationActivities: nil
             )
-            controller.completionWithItemsHandler = { _, _, _, _ in
-                onComplete()
-            }
+            controller.completionWithItemsHandler = Self.completionHandler(onComplete)
             return controller
+        }
+
+        /// UIKit does not say on which thread it calls the handler. Written at
+        /// the call it would belong to the main actor and trap anywhere else,
+        /// so it is built out here and goes back by itself.
+        nonisolated static func completionHandler(
+            _ onComplete: @escaping @MainActor () -> Void
+        ) -> UIActivityViewController.CompletionWithItemsHandler {
+            { _, _, _, _ in
+                Task { @MainActor in onComplete() }
+            }
         }
 
         func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}

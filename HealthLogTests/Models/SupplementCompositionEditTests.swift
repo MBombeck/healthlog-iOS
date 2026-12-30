@@ -521,8 +521,8 @@ struct SupplementCompositionEditTests {
         #expect(MedicationCompositionEditorModel.parseAmount("1.000,5", locale: Self.de) == nil, "ambiguous grouping is refused")
         #expect(MedicationCompositionEditorModel.parseAmount("abc", locale: Self.de) == nil)
         #expect(MedicationCompositionEditorModel.parseAmount("", locale: Self.de) == nil)
-        #expect(MedicationCompositionEditorModel.amountText(0.025, locale: Self.de) == "0,025")
-        #expect(MedicationCompositionEditorModel.amountText(1000, locale: Locale(identifier: "en_US")) == "1000")
+        #expect(RecordedNumber.entryText(0.025, locale: Self.de) == "0,025")
+        #expect(RecordedNumber.entryText(1000, locale: Locale(identifier: "en_US")) == "1000")
     }
 
     // MARK: - Images

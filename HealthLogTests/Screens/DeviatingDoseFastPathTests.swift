@@ -134,18 +134,18 @@
                 status: .pending
             )
 
-            let dispatched = ActiveMedicationsSection.resolveDispatchDose(
+            let dispatched = MedicationTapDose.resolve(
                 medicationId: medicationID,
-                todayIntakes: [morning, evening, upcoming],
+                rows: [morning, evening, upcoming],
                 now: Self.now
-            )
+            ).recorded
             #expect(dispatched?.id == "i-evening", "ITEM-A: the most recent already-due slot")
 
-            let nothingDueYet = ActiveMedicationsSection.resolveDispatchDose(
+            let nothingDueYet = MedicationTapDose.resolve(
                 medicationId: medicationID,
-                todayIntakes: [upcoming],
+                rows: [upcoming],
                 now: Self.now
-            )
+            ).recorded
             #expect(nothingDueYet?.id == "i-upcoming", "else the soonest upcoming one")
 
             let repo = try MedicationsRepository(

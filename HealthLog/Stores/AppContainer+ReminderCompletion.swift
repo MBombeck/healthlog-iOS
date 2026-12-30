@@ -8,21 +8,23 @@ extension AppContainer {
     /// which every store load, every mark, undo and rollback reaches.
     static func wireReminderCompletion(medicationsStore: MedicationsStore) {
         #if canImport(Spezi) && canImport(SpeziScheduler)
+            MedicationReminderCover.onPlanned = { [weak medicationsStore] in
+                guard let medicationsStore else { return }
+                await MedicationReminderCover.settle(medicationsStore: medicationsStore)
+            }
             let previous = medicationsStore.onIntakesDidChange
             medicationsStore.onIntakesDidChange = { [weak medicationsStore] in
                 previous?()
                 guard let medicationsStore else { return }
-                let intakes = medicationsStore.derivedTodayIntakes
+                // Before anything opens: a start must not remind of a dose
+                // taken before it.
+                let known = medicationsStore.knownForReopening()
                 // D3 #4: other days' resolved slots too.
                 MedicationReminderCompletion.completeReminders(
                     for: medicationsStore.allResolvedSlots,
                     accountTimeZone: medicationsStore.profileTimeZone
                 )
-                let plan = MedicationReminderReopen.advance(
-                    resolved: MedicationReminderReopen.resolvedSlots(in: intakes),
-                    open: MedicationReminderReopen.openSlots(in: intakes),
-                    now: .now
-                )
+                let plan = MedicationReminderReopen.advance(known, now: .now)
                 MedicationReminderReopen.apply(
                     plan,
                     medications: medicationsStore.medications,
@@ -69,6 +71,12 @@ extension AppContainer {
     static func wireResolvedBeyondToday(medicationsStore: MedicationsStore) {
         // M1: what is known outlives the process.
         medicationsStore.beyondTodayLedger = ResolvedBeyondTodayLedger()
+        medicationsStore.contract.doseDays = DoseDayLedger()
+        let previousIntakes = medicationsStore.onIntakesDidChange
+        medicationsStore.onIntakesDidChange = { [weak medicationsStore] in
+            previousIntakes?()
+            medicationsStore?.keepDoseDays()
+        }
         let previous = medicationsStore.onMedicationsListSettled
         medicationsStore.onMedicationsListSettled = { [weak medicationsStore] medications in
             previous?(medications)

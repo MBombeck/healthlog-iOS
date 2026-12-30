@@ -27,7 +27,7 @@ public struct NutrientOverviewRowDTO: Codable, Sendable, Equatable, Identifiable
     /// For a nameable code this is just ``nutrient``'s raw value. For a code
     /// this build cannot name it is the ONLY thing that distinguishes the row:
     /// ``NutrientCode/unknown`` is a bucket two different nutrients could share,
-    /// so the raw string is both the row's label fallback and its list identity.
+    /// so the raw string is the row's list identity. It is never its label.
     public let rawNutrient: String
     /// Canonical wire unit for this nutrient (`mg` | `ug` | `ml`) — read from the
     /// wire, not the client catalog, so a server unit change never desyncs.
@@ -44,6 +44,15 @@ public struct NutrientOverviewRowDTO: Codable, Sendable, Equatable, Identifiable
     public let latestBySource: NutrientAmountBySource?
     public let upperLimit: NutrientUpperLimit?
     public let latestAboveUpperLimit: Bool?
+    /// The nutrient's name in the answer's language (server 1.51); stands
+    /// for a code this build cannot name.
+    public let label: String?
+
+    /// The row's name: the app's own, else the server's, else the code as
+    /// words. The row is what the person ate or took, so it always stays.
+    public var displayName: String {
+        NutrientDisplay.name(for: nutrient, label: label, rawCode: rawNutrient) ?? ServerName.readable(rawNutrient)
+    }
 
     /// Keyed on the RAW code, not the case: two rows carrying two
     /// different unnameable codes are two rows, and a `ForEach` over the case
@@ -61,7 +70,8 @@ public struct NutrientOverviewRowDTO: Codable, Sendable, Equatable, Identifiable
         rawNutrient: String? = nil,
         latestBySource: NutrientAmountBySource? = nil,
         upperLimit: NutrientUpperLimit? = nil,
-        latestAboveUpperLimit: Bool? = nil
+        latestAboveUpperLimit: Bool? = nil,
+        label: String? = nil
     ) {
         self.nutrient = nutrient
         self.rawNutrient = rawNutrient ?? nutrient.rawValue
@@ -72,17 +82,18 @@ public struct NutrientOverviewRowDTO: Codable, Sendable, Equatable, Identifiable
         self.latestBySource = latestBySource
         self.upperLimit = upperLimit
         self.latestAboveUpperLimit = latestAboveUpperLimit
+        self.label = label
     }
 
     private enum CodingKeys: String, CodingKey {
         case nutrient, unit, latestDay, latestAmount, daysWithData
-        case latestBySource, upperLimit, latestAboveUpperLimit
+        case latestBySource, upperLimit, latestAboveUpperLimit, label
     }
 
     /// The raw code is decoded first and kept; the case is
     /// resolved from it. A code this build cannot name lands on
-    /// ``NutrientCode/unknown`` and the row survives, labelled by its raw code,
-    /// instead of being dropped by the lossy list wrapper with nothing said.
+    /// ``NutrientCode/unknown`` and the row survives with the server's
+    /// ``label``, if it sent one.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let raw = try c.decode(String.self, forKey: .nutrient)
@@ -95,6 +106,7 @@ public struct NutrientOverviewRowDTO: Codable, Sendable, Equatable, Identifiable
         latestBySource = (try? c.decodeIfPresent(NutrientAmountBySource.self, forKey: .latestBySource)).flatMap { $0 }
         upperLimit = (try? c.decodeIfPresent(NutrientUpperLimit.self, forKey: .upperLimit)).flatMap { $0 }
         latestAboveUpperLimit = (try? c.decodeIfPresent(Bool.self, forKey: .latestAboveUpperLimit)).flatMap { $0 }
+        label = (try? c.decodeIfPresent(String.self, forKey: .label)).flatMap { $0 }
     }
 
     /// Writes the RAW code back, never the case.
@@ -114,6 +126,7 @@ public struct NutrientOverviewRowDTO: Codable, Sendable, Equatable, Identifiable
         try c.encodeIfPresent(latestBySource, forKey: .latestBySource)
         try c.encodeIfPresent(upperLimit, forKey: .upperLimit)
         try c.encodeIfPresent(latestAboveUpperLimit, forKey: .latestAboveUpperLimit)
+        try c.encodeIfPresent(label, forKey: .label)
     }
 }
 

@@ -405,7 +405,8 @@ public enum DocumentUploadError: Error, Sendable, Equatable {
 /// How the upload sheet files every picked file. ``vault`` leaves kind and
 /// date to the server; ``imaging(day:)`` files the report and pictures of an
 /// imaging exam as kind `IMAGING` on the exam day, with `aiRead=defer`, as
-/// the web's exam sheet does (server 1.50).
+/// the web's exam sheet does (server 1.50); ``vaccination(day:)`` files a
+/// page of the vaccination card as `VACCINATION` on the dose's day.
 public struct DocumentUploadPreset: Sendable, Equatable {
     public let kind: DocumentKind?
     /// `YYYY-MM-DD`.
@@ -416,6 +417,10 @@ public struct DocumentUploadPreset: Sendable, Equatable {
 
     public static func imaging(day: String?) -> DocumentUploadPreset {
         DocumentUploadPreset(kind: .imaging, documentDate: day, defersAIRead: true)
+    }
+
+    public static func vaccination(day: String?) -> DocumentUploadPreset {
+        DocumentUploadPreset(kind: .vaccination, documentDate: day, defersAIRead: false)
     }
 
     public func draft(data: Data, filename: String, mimeType: String, episodeIds: [String] = []) -> DocumentUploadDraft {

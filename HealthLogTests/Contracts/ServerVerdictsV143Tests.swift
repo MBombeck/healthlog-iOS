@@ -293,8 +293,7 @@ struct ServerVerdictsPresentationTests {
         return try ChartDetailStore(
             kind: kind,
             measurementsRepo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-            insightsRepo: MetricInsightsRepository(api: api),
-            resolveLocale: { "en" }
+            insightsRepo: MetricInsightsRepository(api: api)
         )
     }
 
@@ -434,7 +433,7 @@ struct ServerVerdictsPresentationTests {
             .map { index, dto in
                 PersonalRecord(
                     id: "\(index)", base: dto, kind: index < 2 ? .vo2Max : .steps, sparklineValues: [], peakIndex: nil,
-                    previousValue: nil, bucket: .month, impressiveness: 0.5
+                    previousValue: nil, buckets: [.month, .year, .allTime], impressiveness: 0.5
                 )
             }
         let pairs = PersonalRecordsScreen.comparisonPairs(records, units: .standard)

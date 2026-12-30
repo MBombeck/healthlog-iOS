@@ -8,7 +8,8 @@ import SwiftUI
 /// when, then the counts as the server resolved them (took place, booked,
 /// cancelled, left), who ordered it, the condition and the note. Below: the
 /// sessions, oldest first, each with "Sitzung 3 von 6". "Sitzung hinzufügen"
-/// books or files one; a tap on a session edits its time, status and series.
+/// books or files one; a tap on a session edits it, both in the form every
+/// visit has (``VisitSheet``).
 /// Edit, end or reopen, and delete sit in the bar's menu. Nothing is counted
 /// here: every number and every status is the server's.
 struct TreatmentSeriesDetailScreen: View {
@@ -168,9 +169,13 @@ struct TreatmentSeriesDetailScreen: View {
             case let .edit(series):
                 TreatmentSeriesSheet(repository: repository, editing: series) { self.series = $0 }
             case let .newSession(series):
-                SeriesVisitSheet(repository: repository, editing: nil, seriesId: series.id, kind: series.kind)
+                if let visits = appContainer?.visitsStore {
+                    VisitSheet(store: visits, target: .new(seriesId: series.id, kind: series.kind))
+                }
             case let .session(visit):
-                SeriesVisitSheet(repository: repository, editing: visit, seriesId: visit.series?.id, kind: nil)
+                if let visits = appContainer?.visitsStore {
+                    VisitSheet(store: visits, target: .edit(visit.id))
+                }
             }
         }
     }

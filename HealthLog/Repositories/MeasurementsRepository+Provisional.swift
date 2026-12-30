@@ -51,8 +51,8 @@ extension MeasurementsRepository {
         case let .rewritten(payload):
             return try decoder.decode(Measurement.self, from: payload)
         case .absent:
-            if let serverID = await outbox.landedServerID(forEntity: localID) {
-                return try await update(id: serverID, patch: patch, kind: kind)
+            if let landed = await outbox.landedEntity(localID) {
+                return try await update(id: landed.id, patch: patch, kind: kind, diastolicId: landed.peerID)
             }
             // Nothing waits and nothing landed here: the edit has nowhere to go.
             throw HLError.server(status: 404, code: "measurement.notFound", message: "Not a stored measurement")
@@ -61,6 +61,7 @@ extension MeasurementsRepository {
                 id: localID,
                 patch: patch,
                 kind: kind,
+                // Filled in when the create lands (`applyEntityRemap`).
                 diastolicId: nil,
                 diastolicValue: patch.diastolic,
                 glucoseContext: patch.glucoseContext
@@ -73,6 +74,21 @@ extension MeasurementsRepository {
             }
             return original.applyingCreatePatch(patch)
         }
+    }
+
+    /// The diastolic row of the pair whose systolic row is `id`: the same
+    /// instant, the same source. `nil` when the server has none.
+    func diastolicRowID(ofPair id: String) async throws -> String? {
+        let read: APIRequest<MeasurementWireDTO> = .get("/api/measurements/\(id)")
+        let systolic = try await api.send(read)
+        let format = ISO8601DateFormatter.fractional
+        let list: APIRequest<MeasurementListWireResponse> = .get("/api/measurements", query: [
+            ("type", "BLOOD_PRESSURE_DIA"),
+            ("from", format.string(from: systolic.measuredAt.addingTimeInterval(-1))),
+            ("to", format.string(from: systolic.measuredAt.addingTimeInterval(1)))
+        ])
+        return try await api.send(list).measurements
+            .first { $0.measuredAt == systolic.measuredAt && $0.source == systolic.source }?.id
     }
 
     /// Takes back a delete that has not left the device. `true` when it is
@@ -104,26 +120,42 @@ extension MeasurementsRepository {
     }
 }
 
+// Every way a write changes a reading. Each one is a changed copy.
+
 extension Measurement {
-    /// The reading a create carries after an edit: the patch's fields where it
-    /// has them, the reading's own elsewhere.
+    /// The reading a create sent, under the id the server gave it.
+    func refreshed(idFromServer: String, diastolicIdFromServer: String? = nil) -> Measurement {
+        var saved = self
+        saved.id = idFromServer
+        saved.bloodPressureDiastolicId = diastolicIdFromServer ?? bloodPressureDiastolicId
+        return saved
+    }
+
+    /// The reading after an edit: the patch's fields where it has them, the
+    /// reading's own elsewhere. What a waiting create then carries, and what the
+    /// list shows of an edit that still waits.
     func applyingCreatePatch(_ patch: MeasurementPatch) -> Measurement {
-        let nextValue: MeasurementValue = switch value {
+        var next = self
+        next.value = switch value {
         case let .bloodPressure(systolic, diastolic):
             .bloodPressure(systolic: patch.value ?? systolic, diastolic: patch.diastolic ?? diastolic)
         case let .scalar(current):
             .scalar(patch.value ?? current)
         }
-        return Measurement(
-            id: id,
-            kind: kind,
-            recordedAt: patch.measuredAt ?? recordedAt,
-            value: nextValue,
-            note: patch.notes ?? note,
-            source: source,
-            externalUUID: externalUUID,
-            bloodPressureDiastolicId: bloodPressureDiastolicId,
-            glucoseContext: kind == .glucose ? (patch.glucoseContext ?? glucoseContext) : glucoseContext
-        )
+        next.recordedAt = patch.measuredAt ?? recordedAt
+        next.note = patch.clearsNotes ? nil : (patch.notes ?? note)
+        if kind == .glucose { next.glucoseContext = patch.glucoseContext ?? glucoseContext }
+        return next
+    }
+
+    /// The server's answer to an edit, completed with what an answer may leave
+    /// out: the id of the diastolic half, without which the next edit would
+    /// change the systolic row alone, and on a server before 1.48.0 the glucose
+    /// context the person just chose.
+    func completed(after edited: Measurement, glucoseContext: GlucoseContext?) -> Measurement {
+        var next = self
+        next.bloodPressureDiastolicId = bloodPressureDiastolicId ?? edited.bloodPressureDiastolicId
+        if edited.kind == .glucose { next.glucoseContext = glucoseContext }
+        return next
     }
 }

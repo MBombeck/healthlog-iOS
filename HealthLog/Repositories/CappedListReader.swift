@@ -85,9 +85,7 @@ extension APIClient: ListPageReading {
         )
         let (data, response) = try await download(dataRequest)
         do {
-            let payload = try recordingFailure(method: request.method, path: request.path, response: response, data: data) {
-                try decodePayload(T.self, data: data, status: response.statusCode)
-            }
+            let payload = try await readAnswer(to: request, data: data, response: response)
             let cap = (try? JSONDecoder.hlDefault.decode(ListCapEnvelope.self, from: data))?.meta
             return ListPage(data: payload, cap: cap)
         } catch {

@@ -694,6 +694,7 @@ import Foundation
             if !userInfo.isEmpty {
                 content.userInfo = userInfo
             }
+            NotificationGrouping.apply(to: content)
             // Hide content in notifications: only the neutral text is stored.
             NotificationContentPrivacy.apply(
                 to: content,

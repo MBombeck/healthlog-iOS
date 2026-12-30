@@ -1,18 +1,12 @@
 import SwiftUI
 
-/// The mood "GitHub Ding".
+/// Mood as a calendar of days on ``HLHeatmapGrid``, the grid of the adherence
+/// calendar. Only the day's mark is its own: a single-hue ramp of the content
+/// ink (`MoodHeatmapPalette`), because mood has no missed or taken. The year
+/// and the whole history draw a year of weeks.
 ///
-/// Adapts `ComplianceHeatmapSection` verbatim in structure — same fixed 12×7
-/// matrix, weekday-label column, honesty gates, accessibility seam — and swaps
-/// only the per-cell datum (daily-avg mood bucket) and the fill palette (a
-/// single-hue `HLText.primary` opacity ramp, NOT the compliance status colors:
-/// mood has no missed/taken valence, DESIGN-A §2.3). A **Year-in-Pixels** grid
-/// takes over for the year and the whole history.
-///
-/// Honesty gates: a tiny 14-day pre-roll (so a one-dot device doesn't read as
-/// broken) + all-empty hint. Color = signal only; the cells are the
-/// monochrome intensity ramp, the only accent is the optional tapped-cell ring
-/// (ink, not a hue).
+/// Nothing is drawn below ``minHistoryDays`` or in a window without a single
+/// scored day.
 struct MoodHeatmapSection: View {
     /// Daily-average spine from `MoodInsights` (ascending by day).
     let dailyAverages: [MoodDailyAverage]
@@ -23,11 +17,6 @@ struct MoodHeatmapSection: View {
     /// canonical twelve weeks.
     var period: MoodPeriod?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// At accessibility text sizes the sub-10pt weekday micro-labels
-    /// are illegible and can't scale (the cells are fixed-size). Hide the whole
-    /// label column instead of pinning a tiny font; the grid still reads as a
-    /// calendar and the cells carry the accessible per-day values.
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var appeared = false
 
     enum Mode: String, CaseIterable {
@@ -36,7 +25,8 @@ struct MoodHeatmapSection: View {
     }
 
     private nonisolated static let weeks = 12
-    private nonisolated static let daysPerWeek = 7
+    /// The columns of the year's grid: 52 weeks and the running one.
+    nonisolated static let yearWeeks = 53
 
     /// The grid mode in effect.
     private var effectiveMode: Mode {
@@ -63,7 +53,7 @@ struct MoodHeatmapSection: View {
     /// whole weeks); `nil` and the year-grid periods fall back to the canonical 12.
     nonisolated static func compactWeeks(forPeriod period: MoodPeriod?) -> Int {
         guard let period, mode(forPeriod: period) == .twelveWeeks else { return weeks }
-        return Int((Double(period.rawValue) / Double(daysPerWeek)).rounded(.up))
+        return Int((Double(period.rawValue) / Double(HLHeatmapMetrics.daysPerWeek)).rounded(.up))
     }
 
     /// Pre-roll gate: render the heatmap as soon as there's a *little* history.
@@ -72,34 +62,12 @@ struct MoodHeatmapSection: View {
     /// GitHub-style graph is fine and wanted; 14 days is enough to read as a
     /// grid rather than a single stray dot. The all-empty hint still covers the
     /// genuine zero-entries case.
-    private nonisolated static let minHistoryDays = 14
-    private static let cellSize: CGFloat = 10
-    /// The widest a week column of the short grid grows: on a wide page the
-    /// weeks stay a compact block beside their weekday letters instead of
-    /// spreading a few dots across the whole width.
-    static let weekColumnMaxWidth: CGFloat = 28
-    private static let cellSpacing: CGFloat = HLSpace.xxs
-
-    /// Locale-aware weekday labels, Sunday first (`Calendar` order); the
-    /// grid rotates them to its first row (ported from compliance).
-    private nonisolated static let calendarWeekdayLabels: [String] = {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.locale = .autoupdatingCurrent
-        let veryShort = calendar.veryShortWeekdaySymbols
-        let short = calendar.shortWeekdaySymbols
-        let raw: [String] = veryShort.count == 7 ? veryShort : short
-        guard raw.count == 7 else { return Array(repeating: "", count: 7) }
-        return raw
-    }()
+    nonisolated static let minHistoryDays = 14
 
     /// The weekday of the top row: Monday as always, or from server 1.51 the
     /// account's first day of the week (``HLWeekStart``).
     private var firstWeekday: Int {
         HLWeekStart.observedDisplayFirstWeekday(fallback: 2)
-    }
-
-    private var weekdayLabels: [String] {
-        HLWeekStart.rotated(Self.calendarWeekdayLabels, first: firstWeekday)
     }
 
     /// Fast `startOfDay → bucket` lookup built once per render.
@@ -122,12 +90,7 @@ struct MoodHeatmapSection: View {
         } else {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 header
-                Group {
-                    switch effectiveMode {
-                    case .twelveWeeks: twelveWeekGrid
-                    case .year: yearGrid
-                    }
-                }
+                grid
                 legend
             }
             .moodSectionGap(after: HLSpace.sm)
@@ -155,174 +118,58 @@ struct MoodHeatmapSection: View {
         }
     }
 
-    // MARK: - 12-week grid (ported compliance layout)
+    // MARK: - Grid
 
-    private var twelveWeekGrid: some View {
-        HStack(alignment: .top, spacing: HLSpace.xs) {
-            if dynamicTypeSize < .accessibility1 {
-                VStack(alignment: .trailing, spacing: Self.cellSpacing) {
-                    ForEach(0 ..< Self.daysPerWeek, id: \.self) { row in
-                        weekdayLabel(row, height: Self.cellSize)
-                    }
-                }
-            }
-            VStack(alignment: .leading, spacing: Self.cellSpacing) {
-                ForEach(0 ..< Self.daysPerWeek, id: \.self) { row in
-                    HStack(spacing: Self.cellSpacing) {
-                        ForEach(0 ..< compactWeeks, id: \.self) { column in
-                            cell(for: day(forRow: row, column: column))
-                                .frame(maxWidth: Self.weekColumnMaxWidth)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+    private var grid: some View {
+        let weeks = effectiveMode == .year ? Self.yearWeeks : compactWeeks
+        let buckets = bucketByDay
+        let now = Date.now
+        return HLHeatmapGrid(weeks: weeks, firstWeekday: firstWeekday) { row, column in
+            let day = HLHeatmapMetrics.date(
+                row: row,
+                column: column,
+                weeks: weeks,
+                now: now,
+                calendar: .person,
+                firstWeekday: firstWeekday
+            )
+            cell(for: day, bucket: day.flatMap { buckets[$0] })
         }
-    }
-
-    // MARK: - Year-in-Pixels grid
-
-    /// A 7-row × 53-column "Year in Pixels" grid (GitHub layout) sharing the
-    /// §1.2 bucketer + §1.3 ramp. Hand-laid as fixed cells (not `RectangleMark`)
-    /// so it reuses the same cell renderer + accessibility seam and never drifts
-    /// from the 12-week view.
-    private var yearGrid: some View {
-        let columns = 53
-        return HStack(alignment: .top, spacing: HLSpace.xs) {
-            if dynamicTypeSize < .accessibility1 {
-                VStack(alignment: .trailing, spacing: 1) {
-                    // A 6 pt row cannot hold a legible letter, so the
-                    // year grid names every other day (Mo, Mi, Fr, So) and lets
-                    // each label use the empty row beside it.
-                    ForEach(0 ..< Self.daysPerWeek, id: \.self) { row in
-                        weekdayLabel(row, height: 6, visible: Self.showsYearLabel(row: row))
-                    }
-                }
-            }
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(0 ..< Self.daysPerWeek, id: \.self) { row in
-                    HStack(spacing: 1) {
-                        ForEach(0 ..< columns, id: \.self) { column in
-                            yearCell(for: yearDay(forRow: row, column: column, columns: columns))
-                                .frame(maxWidth: .infinity)
-                        }
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    /// The weekday letters at the smallest system text style
-    /// (caption 2, 11 pt) instead of 9 and 7 pt. The grid cells keep their
-    /// size, so the label is held at that size up to the largest standard text
-    /// size; from the accessibility sizes on, the column is hidden as before.
-    private func weekdayLabel(_ row: Int, height: CGFloat, visible: Bool = true) -> some View {
-        // Decorative, not content: weekday letters beside the grid.
-        // swiftlint:disable:next hl_tertiary_dynamic_text
-        Text(visible ? weekdayLabels[row] : "")
-            .font(.hlCaption2.weight(.medium))
-            .dynamicTypeSize(...DynamicTypeSize.large)
-            .foregroundStyle(HLText.tertiary)
-            .frame(height: height)
-            .accessibilityHidden(true)
-    }
-
-    /// Year grid: Monday, Wednesday, Friday and Sunday carry a letter.
-    nonisolated static func showsYearLabel(row: Int) -> Bool {
-        row.isMultiple(of: 2)
     }
 
     // MARK: - Legend (2-glyph, NOT a rainbow — DESIGN-B §1.3)
 
     private var legend: some View {
-        HStack(spacing: HLSpace.sm) {
-            Text(MoodCopy.scoreLabel(1))
-                .font(.hlCaption2)
-                .foregroundStyle(HLText.secondary)
-            HStack(spacing: HLSpace.xs) {
-                ForEach(1 ... 5, id: \.self) { bucket in
-                    Circle()
-                        .fill(MoodHeatmapPalette.fill(forBucket: bucket))
-                        .frame(width: 8, height: 8)
-                }
-            }
-            .accessibilityHidden(true)
-            Text(MoodCopy.scoreLabel(5))
-                .font(.hlCaption2)
-                .foregroundStyle(HLText.secondary)
-            Spacer(minLength: 0)
-        }
+        HLChartScaleLegend(
+            low: Text(MoodCopy.scoreLabel(1)),
+            high: Text(MoodCopy.scoreLabel(5)),
+            colors: (1 ... 5).map { MoodHeatmapPalette.fill(forBucket: $0) }
+        )
         .padding(.top, HLSpace.xxs)
     }
 
     // MARK: - Cells
 
     @ViewBuilder
-    private func cell(for date: Date?) -> some View {
-        let bucket = date.flatMap { bucketByDay[$0] }
-        let circle = Circle()
-            .fill(MoodHeatmapPalette.fill(forBucket: bucket))
-            .frame(width: Self.cellSize, height: Self.cellSize)
-            .overlay {
-                if bucket == nil {
-                    Circle().strokeBorder(HLText.primary.opacity(0.12), lineWidth: 0.5)
-                }
+    private func cell(for date: Date?, bucket: Int?) -> some View {
+        let circle = Group {
+            if let bucket {
+                Circle().fill(MoodHeatmapPalette.fill(forBucket: bucket))
+            } else {
+                HLHeatmapEmptyMark()
             }
-            .accessibilityLabel(accessibilityLabel(for: date, bucket: bucket))
-        // Only days WITH an entry are tappable → opening an empty day has
-        // nothing to show, and it keeps empty cells out of the VoiceOver
-        // action set (84 action stops would be noise; labelled-but-inert is
-        // the honest read for a no-entry day).
-        if let date, bucket != nil, let onSelectDay {
+        }
+        .accessibilityLabel(accessibilityLabel(for: date, bucket: bucket))
+        // Only days with an entry open: an empty day has nothing to show and
+        // stays out of the VoiceOver action set. The dots of a year are too
+        // small to aim at and stay inert.
+        if effectiveMode == .twelveWeeks, let date, bucket != nil, let onSelectDay {
             Button { onSelectDay(date) } label: { circle }
                 .buttonStyle(.hlRow)
                 .accessibilityHint(Text("Double-tap to open"))
         } else {
             circle
         }
-    }
-
-    @ViewBuilder
-    private func yearCell(for date: Date?) -> some View {
-        let bucket = date.flatMap { bucketByDay[$0] }
-        Circle()
-            .fill(MoodHeatmapPalette.fill(forBucket: bucket))
-            .frame(width: 6, height: 6)
-            .overlay {
-                if bucket == nil {
-                    Circle().strokeBorder(HLText.primary.opacity(0.12), lineWidth: 0.4)
-                }
-            }
-            .accessibilityLabel(accessibilityLabel(for: date, bucket: bucket))
-    }
-
-    // MARK: - Date math (ported from compliance)
-
-    private func day(forRow row: Int, column: Int) -> Date? {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: .now)
-        let weekday = calendar.component(.weekday, from: today)
-        let todayRow = HLWeekStart.rowIndex(of: weekday, first: firstWeekday)
-        let weeksBack = compactWeeks - 1 - column
-        let dayDelta = todayRow - row
-        let totalDaysBack = weeksBack * Self.daysPerWeek + dayDelta
-        guard totalDaysBack >= 0,
-              let cellDate = calendar.date(byAdding: .day, value: -totalDaysBack, to: today) else { return nil }
-        return cellDate
-    }
-
-    private func yearDay(forRow row: Int, column: Int, columns: Int) -> Date? {
-        let calendar = Calendar.current
-        let today = calendar.startOfDay(for: .now)
-        let weekday = calendar.component(.weekday, from: today)
-        let todayRow = HLWeekStart.rowIndex(of: weekday, first: firstWeekday)
-        let weeksBack = columns - 1 - column
-        let dayDelta = todayRow - row
-        let totalDaysBack = weeksBack * Self.daysPerWeek + dayDelta
-        guard totalDaysBack >= 0,
-              let cellDate = calendar.date(byAdding: .day, value: -totalDaysBack, to: today) else { return nil }
-        return cellDate
     }
 
     // MARK: - Gates + labels
@@ -333,14 +180,7 @@ struct MoodHeatmapSection: View {
 
     /// Pure gate seam (mirrors `ComplianceHeatmapSection.hasEnoughHistory`).
     nonisolated static func hasEnoughHistory(in days: [Date], now: Date) -> Bool {
-        guard let earliest = days.min() else { return false }
-        let calendar = Calendar.current
-        let elapsed = calendar.dateComponents(
-            [.day],
-            from: calendar.startOfDay(for: earliest),
-            to: calendar.startOfDay(for: now)
-        ).day ?? 0
-        return elapsed >= Self.minHistoryDays
+        HLHeatmapMetrics.hasEnoughHistory(oldest: days.min(), minimumDays: minHistoryDays, now: now)
     }
 
     private var meanLabel: String {

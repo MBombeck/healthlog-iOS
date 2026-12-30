@@ -31,11 +31,19 @@ public extension MedicationsStore {
     /// the replay loop will drain on next reachability. `WriteOutcome.failed`
     /// signals a non-retriable server error (typically 422 schema reject) —
     /// caller should roll the optimistic patch back.
+    ///
+    /// `slotAt` is the slot of a dose the patch marks as taken or skipped; a
+    /// dose of the day before, which no today row stands for, then leaves the
+    /// watch and the widget too (#366). `replacesTake` says the person
+    /// saw the dose as taken.
     @discardableResult
     func updateIntake(
         medicationId: String,
         eventId: String,
-        patch: MedicationsRepository.IntakePatch
+        patch: MedicationsRepository.IntakePatch,
+        slotAt: Date? = nil,
+        replacesTake: Bool = false,
+        seen: SeenIntake? = nil
     ) async -> WriteOutcome {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return .failed(.canceled) }
         // Say locally what the patch says, BEFORE the round-trip,
@@ -44,11 +52,18 @@ public extension MedicationsStore {
         // user is looking at, not an authenticated effect. `nil` when the patch
         // states nothing local (a pin/unpin) or the row is not in today's list.
         let optimisticSnapshot = optimisticallyApply(patch, toIntake: eventId)
+        let writeKey = IdempotencyKey()
+        let slotBefore = slotAt ?? optimisticSnapshot?.slotAt ?? todayIntakes.first { $0.id == eventId }?.slotAt
+        let edit = slotAt.flatMap { EditedDose(medicationId: medicationId, eventId: eventId, slotAt: $0, patch: patch) }
         do {
             let updated = try await repo.updateIntake(
                 medicationId: medicationId,
                 eventId: eventId,
-                patch: patch
+                patch: patch,
+                replacesTake: replacesTake,
+                slotAt: slotBefore,
+                seen: seen,
+                idempotencyKey: writeKey
             )
             try sessionLease.requireCurrent()
             // If today's list happens to carry this intake, refresh the row
@@ -58,9 +73,14 @@ public extension MedicationsStore {
                 bumpMutationGeneration() // Protect this optimistic patch
                 todayIntakes[idx] = updated
                 if let swr {
-                    await swr.writeThrough(todayIntakesKey, value: todayIntakes)
+                    await writeTodayThrough(swr)
                     try sessionLease.requireCurrent()
                 }
+            }
+            if let edit {
+                settleEdited(edit, writeKey: writeKey.raw, awaitsUpload: false)
+            } else if let slotBefore {
+                settleMoved(updated, from: slotBefore)
             }
             // Sibling-key invalidate: compliance heatmap + dashboard +
             // health-score all aggregate intake status server-side. Mirrors
@@ -80,7 +100,10 @@ public extension MedicationsStore {
             error = IntakeWriteRefusal.explained(err)
             // `.queued` keeps the local statement standing — the outbox holds
             // the exact patch and replays it (same rule as `markIntakeQuick`).
-            if err.shouldPersistToOutbox { return .queued }
+            if err.shouldPersistToOutbox {
+                if let edit { settleEdited(edit, writeKey: writeKey.raw, awaitsUpload: true) }
+                return .queued
+            }
             restoreIntakeSnapshot(optimisticSnapshot)
             return .failed(err)
         } catch {
@@ -88,9 +111,11 @@ public extension MedicationsStore {
                 restoreIntakeSnapshot(optimisticSnapshot)
                 return .failed(.canceled)
             }
-            let wrapped = HLError.unknown(String(describing: error))
+            // #366: a skip of a dose taken elsewhere meanwhile.
+            let already = error as? MedicationAlreadyTaken
+            let wrapped = already?.notice ?? HLError.unknown(String(describing: error))
             self.error = wrapped
-            restoreIntakeSnapshot(optimisticSnapshot)
+            await settleRefusedEdit(edit, original: optimisticSnapshot, already: already)
             return .failed(wrapped)
         }
     }
@@ -119,12 +144,15 @@ public extension MedicationsStore {
     /// `TAKEN_AT_MAX_AGE_MS`).
     static let takenAtMaxAge: TimeInterval = 5 * 365 * 24 * 60 * 60
 
+    /// `seen`: the entry as the person saw it. Only one that showed a take
+    /// lets a skip replace one (#366), and only that very take.
     @discardableResult
     func markIntakeRetroactively(
         medicationId: String,
         eventId: String,
         status: IntakeStatus,
         scheduledAt: Date,
+        seen: SeenIntake? = nil,
         now: Date = .now
     ) async -> WriteOutcome {
         // The server's update schema is `{takenAt, skipped,
@@ -165,7 +193,11 @@ public extension MedicationsStore {
             patch = .init(status: status.rawValue)
         case .missed, .unknown: return rejectReadOnlyIntakeMutation()
         }
-        return await updateIntake(medicationId: medicationId, eventId: eventId, patch: patch)
+        let take = seen.flatMap { $0.takenAt == nil ? nil : $0 } ?? waitingTake(ofRow: eventId)
+        return await updateIntake(
+            medicationId: medicationId, eventId: eventId, patch: patch, slotAt: scheduledAt,
+            replacesTake: take != nil, seen: status == .skipped ? take : nil
+        )
     }
 
     // MARK: - Slot pin / unpin
@@ -179,28 +211,33 @@ public extension MedicationsStore {
     func pinIntakeToSlot(
         medicationId: String,
         eventId: String,
-        slotInstant: Date
+        slotInstant: Date,
+        slotAt: Date? = nil
     ) async -> WriteOutcome {
         await updateIntake(
             medicationId: medicationId,
             eventId: eventId,
-            patch: .init(forceSlotInstant: .value(slotInstant))
+            patch: .init(forceSlotInstant: .value(slotInstant)),
+            slotAt: slotAt
         )
     }
 
     /// Release a user pin ("Zuordnung lösen") — explicit `forceSlotInstant:
     /// null` re-attributes the take by window band on its own `takenAt`
     /// (ad-hoc when no band matches). The release stays user-fixed
-    /// server-side so the nightly dedup never re-snaps it.
+    /// server-side so the nightly dedup never re-snaps it. `slotAt` is the
+    /// dose the entry counted for.
     @discardableResult
     func unpinIntake(
         medicationId: String,
-        eventId: String
+        eventId: String,
+        slotAt: Date? = nil
     ) async -> WriteOutcome {
         await updateIntake(
             medicationId: medicationId,
             eventId: eventId,
-            patch: .init(forceSlotInstant: .null)
+            patch: .init(forceSlotInstant: .null),
+            slotAt: slotAt
         )
     }
 
@@ -211,11 +248,10 @@ public extension MedicationsStore {
     /// Idempotent: a 404-on-replay is treated as success by the repo's
     /// retriable-classifier.
     ///
-    /// `expected` (#191) is the row as the person saw it; when it changed
+    /// `seen` (#191) is the entry as the person saw it; when it changed
     /// since, nothing is deleted and the notice says so.
     ///
-    /// `slotAt` is the slot the deleted entry was booked for, `writeKey` the
-    /// key the take went out under, when the caller has them. Landed or
+    /// `slotAt` is the slot the deleted entry was booked for. Landed or
     /// queued, the delete ends in ``finishIntakeTakenBack(_:landed:sessionLease:)``:
     /// the rows of the slot and the ledger's entry go, and today is read
     /// again once the server has the delete.
@@ -223,16 +259,15 @@ public extension MedicationsStore {
     func deleteIntake(
         medicationId: String,
         eventId: String,
-        expected: IntakeUndoPrecondition? = nil,
-        slotAt: Date? = nil,
-        writeKey: String? = nil
+        seen: SeenIntake,
+        slotAt: Date? = nil
     ) async -> WriteOutcome {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return .failed(.canceled) }
         // The slot is read before the row leaves the list.
-        var takenBack = IntakeTakenBack(medicationId: medicationId, slotAt: slotAt, eventId: eventId, writeKey: writeKey)
+        var takenBack = IntakeTakenBack(medicationId: medicationId, slotAt: slotAt, eventId: eventId)
         takenBack.slotAt = Self.slot(of: takenBack, in: todayIntakes)
         do {
-            try await repo.deleteIntake(medicationId: medicationId, eventId: eventId, expected: expected)
+            try await repo.deleteIntake(medicationId: medicationId, eventId: eventId, proof: .seen(seen), slotAt: takenBack.slotAt)
             try sessionLease.requireCurrent()
             await finishIntakeTakenBack(takenBack, landed: true, sessionLease: sessionLease)
             return .success
@@ -284,12 +319,14 @@ public extension MedicationsStore {
     /// Core of ``markIntakeQuickUndoable`` — performs the mark and computes
     /// the reversal descriptor, but does NOT touch the undo coordinator.
     /// Split out so the undo-reversal unit tests can assert the token shape
-    /// + the inverse round-trip without a live coordinator.
+    /// + the inverse round-trip without a live coordinator. `keepsTake`: the
+    /// tap is older than the row, so a skip never replaces a take it shows.
     func markIntakeQuickReturningUndo(
         intakeId: String,
         status: IntakeStatus,
         now: Date = .now,
-        injectionSite: InjectionSite? = nil
+        injectionSite: InjectionSite? = nil,
+        keepsTake: Bool = false
     ) async -> (outcome: WriteOutcome, undo: IntakeMarkUndo?) {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return (.failed(.canceled), nil) }
         // Snapshot the pre-mark row for the real-intake reversal.
@@ -322,34 +359,30 @@ public extension MedicationsStore {
                         queuedOperationID: result.queuedOperationID
                     ),
                     medicationId: synthParsed.medicationId,
-                    idempotencyKey: result.idempotencyKey,
-                    syncVersion: result.syncVersion
+                    mark: result.mark,
+                    marked: status,
+                    prior: preSnapshot.flatMap { Self.markUndoRePosts($0.status) ? $0 : nil }
                 )
             )
         }
 
         let receipt = await markRealIntake(
-            intakeId: intakeId, status: status, now: now, injectionSite: injectionSite
+            intakeId: intakeId, status: status, now: now, injectionSite: injectionSite, overTake: keepsTake ? .never : .asShown
         )
         let outcome = receipt.outcome
         guard authenticatedEffectIsCurrent(sessionLease) else { return (.failed(.canceled), nil) }
         guard outcome.didLand else { return (outcome, nil) }
 
         // A synth placeholder returned above; only the real row is left.
-        let undo: IntakeMarkUndo? = if let preSnapshot, let writeKey = receipt.writeKey {
-            // bughunt #1: the key and the server's row go along, so the undo
-            // can withdraw a queued take or delete the landed one.
-            IntakeMarkUndo(
-                kind: .realIntake(snapshot: preSnapshot),
-                medicationId: preSnapshot.medicationId,
-                syncVersion: receipt.saved?.syncVersion,
-                ownWriteKey: writeKey,
-                serverRowID: receipt.saved?.id
-            )
-        } else {
-            nil
+        guard let preSnapshot, let writeKey = receipt.writeKey else { return (outcome, nil) }
+        var mark = receipt.mark
+        if Self.markUndoRePosts(preSnapshot.status) {
+            mark?.before = .init(preSnapshot, clearsSite: status == .taken && injectionSite != nil)
         }
-        return (outcome, undo)
+        return (outcome, IntakeMarkUndo(
+            kind: .realIntake(snapshot: preSnapshot), medicationId: preSnapshot.medicationId,
+            mark: mark, ownWriteKey: writeKey, marked: status
+        ))
     }
 
     /// Reverse a mark fired via ``markIntakeQuickUndoable``. Routes each
@@ -362,44 +395,22 @@ public extension MedicationsStore {
         bumpMutationGeneration() // Protect the optimistic revert (all branches)
         switch token.kind {
         case let .realIntake(snapshot):
-            // bughunt #1: the server writes only `taken`, `skipped` and
-            // `snoozed`, so an open row cannot be posted back (422). Its
-            // inverse is taking the mark back: withdraw it from the outbox
-            // or delete the row it wrote (`undoMarkOnOpenRow`).
-            guard Self.markUndoRePosts(snapshot.status) else {
-                await undoMarkOnOpenRow(snapshot, token: token, sessionLease: sessionLease)
-                return
+            if token.marked == .snoozed {
+                await endSnooze(back: snapshot, token: token, sessionLease: sessionLease)
+            } else if let mark = token.mark {
+                await undoOwnMark(mark, shown: snapshot, sessionLease: sessionLease)
             }
-            // A row that was taken, skipped or snoozed before is put back
-            // with the same write.
-            if let idx = todayIntakes.firstIndex(where: { $0.id == snapshot.id }) {
-                todayIntakes[idx] = snapshot
-                onIntakesDidChange?()
-            }
-            let outcome = await markIntakeQuick(intakeId: snapshot.id, status: snapshot.status)
-            guard authenticatedEffectIsCurrent(sessionLease) else { return }
-            await finishReopenedRow(snapshot, outcome: outcome, writeKey: token.ownWriteKey, sessionLease: sessionLease)
 
         case let .synthesized(
             medicationId,
             scheduledAt,
             synthIntakeId,
             serverEventID,
-            queuedOperationID
+            _
         ):
-            // A terminal disposition is inverted by deleting its exact event.
-            // If the original write never reached the server, remove its exact
-            // write-ahead operation before reachability replay can publish it.
+            guard let mark = token.mark else { return }
             do {
-                if let serverEventID {
-                    try await repo.deleteIntake(
-                        medicationId: medicationId,
-                        eventId: serverEventID,
-                        expected: undoPrecondition(syncVersion: token.syncVersion, idempotencyKey: token.idempotencyKey)
-                    )
-                } else if let queuedOperationID {
-                    try await repo.cancelQueuedReminderIntake(operationID: queuedOperationID)
-                }
+                let outcome = try await repo.undo(mark)
                 try sessionLease.requireCurrent()
                 // F2: the undone take is open again in the shared ledger
                 // too, by its slot and by its key, and today is read again.
@@ -407,9 +418,10 @@ public extension MedicationsStore {
                 // server, so there is nothing to read then.
                 let takenBack = IntakeTakenBack(
                     medicationId: medicationId, slotAt: scheduledAt, eventId: serverEventID,
-                    optimisticRowId: synthIntakeId, writeKey: token.idempotencyKey
+                    optimisticRowId: synthIntakeId, writeKey: mark.writeKey
                 )
-                await finishIntakeTakenBack(takenBack, landed: serverEventID != nil, sessionLease: sessionLease)
+                await finishIntakeTakenBack(takenBack, landed: outcome == .done, sessionLease: sessionLease)
+                if let prior = token.prior { await showAgain(prior, sessionLease: sessionLease) }
                 try sessionLease.requireCurrent()
                 error = nil
             } catch let err as HLError {

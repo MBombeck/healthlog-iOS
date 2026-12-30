@@ -141,7 +141,7 @@ public final class PersonalRecordsStore {
     /// Enriched records filtered to the currently-selected bucket.
     /// Drives the grid below the hero. Order matches `records`.
     public var visibleRecords: [PersonalRecord] {
-        enrichedRecords.filter { selectedBucket.includes($0.bucket) }
+        enrichedRecords.filter { $0.buckets.contains(selectedBucket) }
     }
 
     /// Streak-class records surfaced by `StreakComputer` (derived rows
@@ -272,10 +272,10 @@ public final class PersonalRecordsStore {
         previousValue: Double?,
         provider: PersonalRecordsSparklineProvider?,
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = HLWeekStart.bucketCalendar()
     ) async -> PersonalRecord {
         let kind = MetricTypeKindResolver.kind(forMetricType: record.metricType)
-        let bucket = TimeBucket.classify(achievedAt: record.achievedAt, now: now, calendar: calendar)
+        let buckets = TimeBucket.buckets(achievedAt: record.achievedAt, now: now, calendar: calendar)
         let sparklineSnapshot: PersonalRecordsSparklineSnapshot = if let provider, let kind {
             await provider.sparkline(for: kind, endingAt: record.achievedAt)
         } else {
@@ -283,7 +283,7 @@ public final class PersonalRecordsStore {
         }
         let impressiveness = impressivenessScore(
             record: record,
-            bucket: bucket,
+            bucket: TimeBucket.narrowest(of: buckets),
             now: now
         )
         return PersonalRecord(
@@ -293,7 +293,7 @@ public final class PersonalRecordsStore {
             sparklineValues: sparklineSnapshot.values,
             peakIndex: sparklineSnapshot.peakIndex,
             previousValue: previousValue,
-            bucket: bucket,
+            buckets: buckets,
             impressiveness: impressiveness
         )
     }

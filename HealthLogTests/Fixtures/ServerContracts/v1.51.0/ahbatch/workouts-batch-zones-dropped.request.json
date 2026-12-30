@@ -1,0 +1,210 @@
+{
+  "workouts": [
+    {
+      "sportType": "running",
+      "startedAt": "2026-05-10T08:00:00.000Z",
+      "endedAt": "2026-05-10T08:45:00.000Z",
+      "source": "APPLE_HEALTH",
+      "externalId": "bad-0",
+      "heartRateZones": {
+        "source": "user",
+        "zones": [
+          {
+            "zone": 1,
+            "seconds": 1
+          },
+          {
+            "zone": 2,
+            "seconds": 1
+          }
+        ]
+      }
+    },
+    {
+      "sportType": "running",
+      "startedAt": "2026-05-11T08:00:00.000Z",
+      "endedAt": "2026-05-11T08:45:00.000Z",
+      "source": "APPLE_HEALTH",
+      "externalId": "bad-1",
+      "heartRateZones": {
+        "source": "user",
+        "zones": [
+          {
+            "zone": 1,
+            "seconds": 1
+          },
+          {
+            "zone": 2,
+            "seconds": 1
+          },
+          {
+            "zone": 3,
+            "seconds": 1
+          },
+          {
+            "zone": 4,
+            "seconds": 1
+          },
+          {
+            "zone": 5,
+            "seconds": 1
+          },
+          {
+            "zone": 6,
+            "seconds": 1
+          },
+          {
+            "zone": 7,
+            "seconds": 1
+          },
+          {
+            "zone": 8,
+            "seconds": 1
+          },
+          {
+            "zone": 9,
+            "seconds": 1
+          },
+          {
+            "zone": 10,
+            "seconds": 1
+          }
+        ]
+      }
+    },
+    {
+      "sportType": "running",
+      "startedAt": "2026-05-12T08:00:00.000Z",
+      "endedAt": "2026-05-12T08:45:00.000Z",
+      "source": "APPLE_HEALTH",
+      "externalId": "bad-2",
+      "heartRateZones": {
+        "source": "user",
+        "zones": [
+          {
+            "zone": 1,
+            "seconds": 1
+          },
+          {
+            "zone": 3,
+            "seconds": 1
+          },
+          {
+            "zone": 4,
+            "seconds": 1
+          }
+        ]
+      }
+    },
+    {
+      "sportType": "running",
+      "startedAt": "2026-05-13T08:00:00.000Z",
+      "endedAt": "2026-05-13T08:45:00.000Z",
+      "source": "APPLE_HEALTH",
+      "externalId": "bad-3",
+      "heartRateZones": {
+        "source": "user",
+        "zones": [
+          {
+            "zone": 1,
+            "seconds": 1,
+            "highBpm": 140
+          },
+          {
+            "zone": 2,
+            "seconds": 1,
+            "lowBpm": 130
+          },
+          {
+            "zone": 3,
+            "seconds": 1
+          }
+        ]
+      }
+    },
+    {
+      "sportType": "running",
+      "startedAt": "2026-05-14T08:00:00.000Z",
+      "endedAt": "2026-05-14T08:45:00.000Z",
+      "source": "APPLE_HEALTH",
+      "externalId": "bad-4",
+      "heartRateZones": {
+        "source": "user",
+        "zones": [
+          {
+            "zone": 1,
+            "seconds": 1,
+            "lowBpm": 150,
+            "highBpm": 140
+          },
+          {
+            "zone": 2,
+            "seconds": 1
+          },
+          {
+            "zone": 3,
+            "seconds": 1
+          }
+        ]
+      }
+    },
+    {
+      "sportType": "running",
+      "startedAt": "2026-05-15T08:00:00.000Z",
+      "endedAt": "2026-05-15T08:45:00.000Z",
+      "source": "APPLE_HEALTH",
+      "externalId": "bad-5",
+      "heartRateZones": {
+        "source": "user",
+        "zones": [
+          {
+            "zone": 1,
+            "seconds": -1
+          },
+          {
+            "zone": 2,
+            "seconds": 1
+          },
+          {
+            "zone": 3,
+            "seconds": 1
+          }
+        ]
+      }
+    },
+    {
+      "sportType": "running",
+      "startedAt": "2026-05-20T08:00:00.000Z",
+      "endedAt": "2026-05-20T08:45:00.000Z",
+      "source": "APPLE_HEALTH",
+      "externalId": "good",
+      "heartRateZones": {
+        "source": "user",
+        "zones": [
+          {
+            "zone": 1,
+            "highBpm": 136.84,
+            "seconds": 310.4
+          },
+          {
+            "zone": 2,
+            "lowBpm": 136.84,
+            "highBpm": 147.6,
+            "seconds": 820
+          },
+          {
+            "zone": 3,
+            "lowBpm": 147.6,
+            "highBpm": 158.4,
+            "seconds": 940
+          },
+          {
+            "zone": 4,
+            "lowBpm": 158.4,
+            "seconds": 0
+          }
+        ]
+      }
+    }
+  ]
+}

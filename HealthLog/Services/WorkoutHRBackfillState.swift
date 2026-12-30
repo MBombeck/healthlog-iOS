@@ -56,6 +56,10 @@ struct WorkoutHRBackfillState: Codable, Sendable, Equatable {
     /// telemetry only (log line), never a control input.
     var enrichedCount = 0
 
+    /// The server takes heart rate zones (#372) and one walk over the
+    /// whole history has begun since, for the workouts it got before that.
+    var hasWalkedForZones = false
+
     /// How long the sweep rests after finding no enrichment support. One day:
     /// long enough that a missing server path costs one wasted request per
     /// day, short enough that the backfill starts itself within a day of the
@@ -70,7 +74,8 @@ struct WorkoutHRBackfillState: Codable, Sendable, Equatable {
         restartFromNewestAfterCurrentWalk: Bool = false,
         serverSupportsEnrichment: Bool = false,
         lastUnsupportedProbeAt: Date? = nil,
-        enrichedCount: Int = 0
+        enrichedCount: Int = 0,
+        hasWalkedForZones: Bool = false
     ) {
         self.cursor = cursor
         self.isDone = isDone
@@ -79,6 +84,7 @@ struct WorkoutHRBackfillState: Codable, Sendable, Equatable {
         self.serverSupportsEnrichment = serverSupportsEnrichment
         self.lastUnsupportedProbeAt = lastUnsupportedProbeAt
         self.enrichedCount = enrichedCount
+        self.hasWalkedForZones = hasWalkedForZones
     }
 
     /// Tolerant decode — every field falls back to its default. A blob written
@@ -124,6 +130,19 @@ struct WorkoutHRBackfillState: Codable, Sendable, Equatable {
             .decodeIfPresent(Bool.self, forKey: .serverSupportsEnrichment) ?? false
         lastUnsupportedProbeAt = try c.decodeIfPresent(Date.self, forKey: .lastUnsupportedProbeAt)
         enrichedCount = try c.decodeIfPresent(Int.self, forKey: .enrichedCount) ?? 0
+        hasWalkedForZones = try c.decodeIfPresent(Bool.self, forKey: .hasWalkedForZones) ?? false
+    }
+
+    /// Starts over from the newest workout, once, when the server begins to
+    /// take zones. A workout that has its curve already gets only the zones.
+    mutating func walkAgainForZones() {
+        guard !hasWalkedForZones else { return }
+        cursor = nil
+        isDone = false
+        nextExhaustionProbeAt = nil
+        restartFromNewestAfterCurrentWalk = false
+        lastUnsupportedProbeAt = nil
+        hasWalkedForZones = true
     }
 
     /// Should the sweep run at all right now?

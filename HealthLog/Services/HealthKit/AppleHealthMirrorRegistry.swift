@@ -22,7 +22,7 @@ public struct AppleHealthMirrorRegistry: Sendable {
     private let defaultsProvider: @Sendable () -> UserDefaults
     private let partitionToken: String
 
-    private var defaults: UserDefaults {
+    var defaults: UserDefaults {
         defaultsProvider()
     }
 

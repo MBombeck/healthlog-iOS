@@ -6,7 +6,7 @@ public extension HLDateFormat {
     static func calendarDate(
         _ raw: String,
         style: Style = .abbreviated,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         defaults: UserDefaults = .standard
     ) -> String {
         guard let day = CalendarDate.localDay(raw, calendar: calendar) else { return raw }
@@ -18,7 +18,7 @@ public extension HLDateFormat {
     static func calendarDate(
         ofStored stored: Date,
         style: Style = .abbreviated,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         defaults: UserDefaults = .standard
     ) -> String {
         let day = CalendarDate.localDay(ofStored: stored, calendar: calendar)
@@ -30,7 +30,7 @@ public extension HLDateFormat {
     static func instantDate(
         _ instant: Date,
         style: Style = .abbreviated,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         defaults: UserDefaults = .standard
     ) -> String {
         current(defaults: defaults).formatDate(instant, style: style, timeZone: calendar.timeZone)

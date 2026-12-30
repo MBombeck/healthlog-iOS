@@ -140,7 +140,7 @@ enum MeasurementBucketing {
 
     // MARK: - Labels
 
-    static func dayLabel(date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func dayLabel(date: Date, now: Date = .now, calendar: Calendar = .person) -> String {
         if calendar.isDateInToday(date) { return String(localized: "Today") }
         if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
         if let days = calendar.dateComponents([.day], from: date, to: now).day, days < 7 {
@@ -179,11 +179,11 @@ enum MeasurementBucketing {
         return rangeLabel(start: start, end: endDate)
     }
 
-    static func monthHeader(start: Date, calendar _: Calendar = .current) -> String {
+    static func monthHeader(start: Date, calendar _: Calendar = .person) -> String {
         HLDateFormat.monthYear(start)
     }
 
-    static func monthLabel(start: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func monthLabel(start: Date, now: Date = .now, calendar: Calendar = .person) -> String {
         if let interval = calendar.dateInterval(of: .month, for: now), interval.start == start {
             return String(localized: "This month")
         }
@@ -324,6 +324,23 @@ extension MeasurementBucketing {
     /// "Heute, 07:30", "Donnerstag, 07:30", "Mo., 2. Nov., 07:30".
     static func rowTitle(_ date: Date, now: Date = .now, calendar: Calendar = HLWeekStart.bucketCalendar()) -> String {
         HLRowDetail.joined([dayLabel(date: date, now: now, calendar: calendar), HLTimeFormat.time(date)]) ?? ""
+    }
+
+    /// ``rowTitle(_:now:calendar:)`` for the list beside its detail, 300 pt
+    /// wide: the day in its short form ("16.12., 07:30",
+    /// "Dec 16, 7:30 AM"), another year numeric. Everything it leaves out
+    /// stands in the detail.
+    static func shortRowTitle(_ date: Date, now: Date = .now, calendar: Calendar = HLWeekStart.bucketCalendar()) -> String {
+        let day: String = if calendar.isDateInToday(date) {
+            String(localized: "Today")
+        } else if calendar.isDateInYesterday(date) {
+            String(localized: "Yesterday")
+        } else if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            HLDateFormat.shortDayMonth(date, calendar: calendar)
+        } else {
+            HLDateFormat.date(date, style: .numeric)
+        }
+        return HLRowDetail.joined([day, HLTimeFormat.time(date)]) ?? ""
     }
 
     /// The title of a summary row: the calendar week ("KW 45") or the month.

@@ -34,7 +34,7 @@ struct ComparisonBand: View {
                 }
             }
         }
-        .buttonStyle(HLPressableButtonStyle())
+        .hlPressable(hover: .lift) // The card rises under the pointer
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(Text(LocalizedStringKey(Layout.accessibilityHint)))
@@ -100,8 +100,7 @@ struct ComparisonBand: View {
     private var summary: some View {
         VStack(alignment: .leading, spacing: HLSpace.xxs) {
             Text(band.summary)
-                .font(.hlSubhead)
-                .foregroundStyle(HLText.primary)
+                .hlText(.prose)
                 .fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: HLSpace.sm) {
@@ -133,8 +132,7 @@ struct ComparisonBand: View {
                     .font(.hlCaption2)
                     .accessibilityHidden(true)
             }
-            .font(.hlCaption)
-            .foregroundStyle(HLText.tertiary)
+            .hlText(.footnote)
         }
     }
 
@@ -194,7 +192,7 @@ extension ComparisonBand {
         sparklineValues: [],
         peakIndex: nil,
         previousValue: nil,
-        bucket: .month,
+        buckets: [.month, .year, .allTime],
         impressiveness: 0.7
     )
     let band = RecordBenchmarkBand(low: 35, high: 43, value: 41, unit: "ml/kg/min", sourceLabel: "ACSM, 11th edition")

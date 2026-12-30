@@ -35,6 +35,7 @@ public extension DashboardWidgetLayout {
             widgets: widgets ?? self.widgets,
             selectedScoreRings: selectedScoreRings ?? self.selectedScoreRings,
             heroRingOrder: heroRingOrder ?? self.heroRingOrder,
+            heroRingsVersion: heroRingsVersion,
             enabledHeroItemKinds: enabledHeroItemKinds ?? self.enabledHeroItemKinds,
             todayCardVisible: todayCardVisible ?? self.todayCardVisible,
             tilesExpanded: tilesExpanded ?? self.tilesExpanded,

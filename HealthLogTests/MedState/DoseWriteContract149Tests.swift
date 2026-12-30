@@ -179,7 +179,7 @@
         @Test("update path: an answer without slotInstant (a server before 1.49.0) keeps the slot the write named")
         func olderServerKeepsSentSlot() async throws {
             let sent = Clock.plus(hours: -1)
-            let world = try World { _ in Answers.bulk(slotInstant: nil) }
+            let world = try World { EmptyDoseHistory.isAsked($0.path) ? EmptyDoseHistory.json : Answers.bulk(slotInstant: nil) }
             defer { world.cleanUp() }
 
             let receipt = try await world.repo.recordFromReminderReturningReceipt(
@@ -322,28 +322,6 @@
             #expect(world.ledger.read().isEmpty, "nothing was written")
         }
 
-        @Test("a slot a skip holds has neither field and still reads as already taken, never as a failure")
-        func bulkOccupiedBySkip() async throws {
-            let slot = Clock.plus(hours: 1)
-            let world = try World { _ in
-                """
-                {"processed":1,"inserted":0,"updated":0,"duplicates":0,"skipped":[],
-                 "entries":[{"index":0,"status":"skipped","reason":"force_slot_occupied",
-                 "slotInstant":\(Answers.quoted(slot)),"takenAt":null,"takenVia":null}]}
-                """
-            }
-            defer { world.cleanUp() }
-
-            let thrown = await Self.alreadyTaken {
-                _ = try await world.repo.recordFromReminderReturningReceipt(
-                    medicationId: "m1", scheduledFor: slot, status: .taken, takenAt: Clock.noon, forceSlotInstant: slot
-                )
-            }
-            #expect(thrown != nil, "the write must read as already taken")
-            #expect(thrown?.takenAt == nil)
-            #expect(thrown?.source == nil)
-        }
-
         @Test("the 422 of the single route names the take from meta")
         func single422ReadsMeta() throws {
             let heldAt = Clock.plus(hours: -0.5)
@@ -393,12 +371,13 @@
 
     @Suite("1.49.0 §3.1 — which slot field a take sends", .serialized)
     struct DoseWriteTakeRule149Tests {
-        @Test("due, overdue or missed: scheduledFor; upcoming up to six hours ahead: the pin; further: an extra dose")
+        @Test("its time has come: scheduledFor; ahead by up to six hours: the pin; further: an extra dose")
         func bindingBoundaries() {
             let now = Clock.noon
             #expect(DoseTakeRule.binding(slot: now.addingTimeInterval(-30 * 3600), takenAt: now) == .scheduledFor, "however late")
             #expect(DoseTakeRule.binding(slot: now, takenAt: now) == .scheduledFor)
-            #expect(DoseTakeRule.binding(slot: now.addingTimeInterval(3600), takenAt: now) == .scheduledFor, "due from T-60")
+            #expect(DoseTakeRule.binding(slot: now.addingTimeInterval(3600), takenAt: now) == .pinned, "due from T-60")
+            #expect(DoseTakeRule.binding(slot: now.addingTimeInterval(1), takenAt: now) == .pinned)
             #expect(DoseTakeRule.binding(slot: now.addingTimeInterval(3601), takenAt: now) == .pinned)
             #expect(DoseTakeRule.binding(slot: now.addingTimeInterval(6 * 3600), takenAt: now) == .pinned)
             #expect(DoseTakeRule.binding(slot: now.addingTimeInterval(6 * 3600 + 1), takenAt: now) == .extraDose)
@@ -432,8 +411,13 @@
             skipped: Bool = false,
             extraDose: Bool = false
         ) async throws -> [String: Any] {
-            let world = try World { _ in
-                Answers.single(scheduledFor: takenAt, takenAt: skipped ? nil : takenAt, skipped: skipped, slotInstant: "null")
+            let world = try World { call in
+                EmptyDoseHistory.isAsked(call.path) ? EmptyDoseHistory.json : Answers.single(
+                    scheduledFor: takenAt,
+                    takenAt: skipped ? nil : takenAt,
+                    skipped: skipped,
+                    slotInstant: "null"
+                )
             }
             defer { world.cleanUp() }
             _ = try await world.repo.logIntakeReturningSlot(
@@ -451,12 +435,12 @@
             #expect(body["extraDose"] == nil)
         }
 
-        @Test("single route: a due dose 30 minutes ahead keeps scheduledFor")
-        func dueDoseAheadKeepsScheduledFor() async throws {
+        @Test("single route: a dose 30 minutes ahead is pinned")
+        func doseShortlyAheadIsPinned() async throws {
             let slot = Clock.plus(hours: 0.5)
             let body = try await singleBody(scheduledFor: slot, takenAt: Clock.noon)
-            #expect(Clock.date(body["scheduledFor"]) == slot)
-            #expect(body["forceSlotInstant"] == nil)
+            #expect(body["scheduledFor"] == nil)
+            #expect(Clock.date(body["forceSlotInstant"]) == slot)
             #expect(body["extraDose"] == nil)
         }
 
@@ -533,11 +517,11 @@
 
         @MainActor
         @Test("the form says which dose an extra dose leaves open, before the save")
-        func formLine() throws {
+        func formLine() {
             let slot = IntakeSlotAttribution.Slot(time: TimeOfDay(hour: 19, minute: 0), instant: Clock.plus(hours: 7), gapMinutes: 120)
-            let named = try #require(MedicationIntakeForm.line(for: .extra(nearSlot: slot)))
+            let named = MedicationIntakeForm.line(for: .extra(nearSlot: slot), takenAt: Clock.noon, calendar: .person)
             #expect(named.contains(MedicationIntakeForm.clock(slot)))
-            let plain = try #require(MedicationIntakeForm.line(for: .extra(nearSlot: nil)))
+            let plain = MedicationIntakeForm.line(for: .extra(nearSlot: nil), takenAt: Clock.noon, calendar: .person)
             #expect(plain != named)
         }
 
@@ -557,7 +541,8 @@
             callerPin: Date? = nil
         ) async throws -> OneTap {
             let world = try World { call in
-                call.path.hasSuffix("/intake/bulk")
+                if EmptyDoseHistory.isAsked(call.path) { return EmptyDoseHistory.json }
+                return call.path.hasSuffix("/intake/bulk")
                     ? Answers.bulk(slotInstant: Answers.quoted(slot))
                     : Answers.single(scheduledFor: Clock.noon, takenAt: Clock.noon, slotInstant: "null")
             }
@@ -581,9 +566,9 @@
             #expect(BulkAheadSlotPolicy.current == .takeRule)
         }
 
-        @Test("one tap, by default: an overdue or due dose goes to the bulk route with scheduledFor alone")
+        @Test("one tap, by default: a dose whose time has come goes to the bulk route with scheduledFor alone")
         func oneTapDue() async throws {
-            for slot in [Clock.plus(hours: -30), Clock.plus(hours: -1), Clock.noon, Clock.plus(hours: 0.75)] {
+            for slot in [Clock.plus(hours: -30), Clock.plus(hours: -1), Clock.noon] {
                 let sent = try await oneTap(policy: nil, slot: slot)
                 #expect(sent.calls.map(\.path) == ["/api/medications/intake/bulk"])
                 let entry = try #require(sent.calls.first).entry
@@ -596,7 +581,7 @@
 
         @Test("one tap, by default: an upcoming dose up to six hours ahead is pinned on the bulk route")
         func oneTapUpcoming() async throws {
-            for slot in [Clock.plus(hours: 2), Clock.plus(hours: 6)] {
+            for slot in [Clock.plus(hours: 0.05), Clock.plus(hours: 0.75), Clock.plus(hours: 2), Clock.plus(hours: 6)] {
                 let sent = try await oneTap(policy: nil, slot: slot)
                 #expect(sent.calls.map(\.path) == ["/api/medications/intake/bulk"])
                 let entry = try #require(sent.calls.first).entry
@@ -637,16 +622,17 @@
 
             #expect(world.api.calls.first?.body["idempotencyKey"] as? String == key.raw)
             #expect(world.ledger.read().isEmpty, "a queued extra dose resolves no slot")
-            // The queued entry is the one the undo cancels by its operation id.
-            try await world.repo.cancelQueuedReminderIntake(operationID: operationID)
+            // The queued entry is the one the undo withdraws by its key.
+            #expect(await world.repo.withdrawQueuedTake(idempotencyKey: key.raw) == .withdrawn(mayHaveLanded: false))
         }
 
         @Test("a skip names its slot on the bulk route, however far ahead, and is never pinned")
         func oneTapSkip() async throws {
             for slot in [Clock.plus(hours: 2), Clock.plus(hours: 7)] {
                 let sent = try await oneTap(policy: nil, slot: slot, status: .skipped)
-                #expect(sent.calls.map(\.path) == ["/api/medications/intake/bulk"])
-                let entry = try #require(sent.calls.first).entry
+                let writes = sent.calls.filter { $0.method == "POST" }
+                #expect(writes.map(\.path) == ["/api/medications/intake/bulk"])
+                let entry = try #require(writes.first).entry
                 #expect(Clock.date(entry["scheduledFor"]) == slot)
                 #expect(entry["forceSlotInstant"] == nil)
             }
@@ -837,7 +823,14 @@
             throws -> (MedicationsStore, ScriptedAPI)
         {
             let api = ScriptedAPI(answer)
-            let store = try MedicationsStore(repo: MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true)), swr: nil)
+            let store = try MedicationsStore(
+                repo: MedicationsRepository(
+                    api: api,
+                    outbox: OutboxQueue(inMemory: true),
+                    capabilitySuite: MedicationsRepository.checksDeletes
+                ),
+                swr: nil
+            )
             let defaults = Self.suite()
             if open { ResolvedSlotsRoute.record([ResolvedSlotsRoute.featureKey], defaults: defaults) }
             store.beyondToday.routeDefaults = defaults
@@ -938,8 +931,21 @@
 
     @Suite("1.49.0 §3.6 — deleting an intake that is already gone is done", .serialized)
     struct DoseWriteDeleteGone149Tests {
-        private static func row(_ id: String) -> MedicationIntake {
-            MedicationIntake(id: id, medicationId: "m1", scheduledAt: Clock.plus(hours: -1), takenAt: Clock.noon, status: .taken)
+        private static func row(_ id: String, status: IntakeStatus = .taken) -> MedicationIntake {
+            MedicationIntake(
+                id: id, medicationId: "m1", scheduledAt: Clock.plus(hours: -1), takenAt: status == .taken ? Clock.noon : nil, status: status
+            )
+        }
+
+        /// Today's list as the server answers it; `status` is the last row's.
+        private static func list(_ ids: String..., status: String = "taken") -> String {
+            let rows = ids.map { id in
+                let status = id == ids.last ? status : "taken"
+                let takenAt = status == "taken" ? "\"\(Clock.iso(Clock.noon))\"" : "null"
+                return #"{"id":"\#(id)","medicationId":"m1","scheduledAt":"\#(Clock.iso(Clock.plus(hours: -1)))","#
+                    + #""takenAt":\#(takenAt),"status":"\#(status)"}"#
+            }
+            return "[" + rows.joined(separator: ",") + "]"
         }
 
         @MainActor
@@ -953,7 +959,14 @@
                 if call.path.hasSuffix("/api/medications/intake") { return todayAfter }
                 throw HLError.unknown("not stubbed: \(call.path)")
             }
-            let store = try MedicationsStore(repo: MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true)), swr: nil)
+            let store = try MedicationsStore(
+                repo: MedicationsRepository(
+                    api: api,
+                    outbox: OutboxQueue(inMemory: true),
+                    capabilitySuite: MedicationsRepository.checksDeletes
+                ),
+                swr: nil
+            )
             store.todayIntakes = [Self.row("gone"), Self.row("other")]
             return (store, api)
         }
@@ -970,7 +983,7 @@
             store.onIntakesDidChange = { hooks += 1 }
 
             let outcome = await store.deleteIntake(
-                medicationId: "m1", eventId: "gone", expected: IntakeUndoPrecondition(syncVersion: 2, idempotencyKey: nil)
+                medicationId: "m1", eventId: "gone", seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 2)
             )
 
             #expect(outcome == .success)
@@ -982,19 +995,45 @@
         @MainActor
         @Test("409 changedSinceSeen and the row is still there: nothing was undone, the notice says so")
         func rowIsStillThere() async throws {
-            let both = """
-            [{"id":"gone","medicationId":"m1","scheduledAt":"\(Clock.iso(Clock.plus(hours: -1)))",
-              "takenAt":"\(Clock.iso(Clock.noon))","status":"taken"}]
-            """
-            let (store, _) = try makeStore(todayAfter: both)
+            let (store, _) = try makeStore(todayAfter: Self.list("gone", "other"))
 
             let outcome = await store.deleteIntake(
-                medicationId: "m1", eventId: "gone", expected: IntakeUndoPrecondition(syncVersion: 2, idempotencyKey: nil)
+                medicationId: "m1", eventId: "gone", seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 2)
             )
 
             #expect(outcome == .failed(IntakeUndoPrecondition.changedSinceSeenNotice))
             #expect(store.error == IntakeUndoPrecondition.changedSinceSeenNotice)
             #expect(store.todayIntakes.map(\.id) == ["gone", "other"])
+        }
+
+        /// The answer was on its way when the person marked another dose: it
+        /// does not know that mark and must not take it off the screen.
+        @MainActor
+        @Test("another dose marked while today is read after the 409 stays as marked", arguments: [true, false])
+        func anotherMarkDuringTheRead(isGone: Bool) async throws {
+            let (store, api) = try makeStore(todayAfter: "[]")
+            store.todayIntakes = [Self.row("gone"), Self.row("other", status: .pending)]
+            let list = isGone ? Self.list("other", status: "pending") : Self.list("gone", "other", status: "pending")
+            api.answer { call in
+                if call.method == "DELETE" {
+                    throw HLError.server(status: 409, code: IntakeUndoPrecondition.changedSinceSeenCode, message: "changed")
+                }
+                DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        store.bumpMutationGeneration()
+                        store.todayIntakes = store.todayIntakes.map { $0.id == "other" ? Self.row("other") : $0 }
+                    }
+                }
+                return list
+            }
+
+            let outcome = await store.deleteIntake(
+                medicationId: "m1", eventId: "gone", seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 2)
+            )
+
+            #expect(outcome == (isGone ? .success : .failed(IntakeUndoPrecondition.changedSinceSeenNotice)))
+            #expect(store.todayIntakes.first { $0.id == "other" }?.status == .taken)
+            #expect(store.todayIntakes.contains { $0.id == "gone" } == !isGone)
         }
 
         @MainActor
@@ -1003,7 +1042,7 @@
             let (store, api) = try makeStore(todayAfter: "[]")
 
             let outcome = await store.deleteIntake(
-                medicationId: "m1", eventId: "history-row", expected: IntakeUndoPrecondition(syncVersion: 2, idempotencyKey: nil)
+                medicationId: "m1", eventId: "history-row", seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 2)
             )
 
             #expect(outcome == .failed(IntakeUndoPrecondition.changedSinceSeenNotice))

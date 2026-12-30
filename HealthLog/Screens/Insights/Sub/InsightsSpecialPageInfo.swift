@@ -51,4 +51,15 @@ enum InsightsSpecialPageInfo {
             topic: .ecgRhythm
         )
     }
+
+    /// The night's stages: what they are and who tells them apart, with the
+    /// references.
+    static func sleepStages() -> HLInfoContent {
+        HLInfoContent(
+            title: String(localized: "sleep.hypnogram.title"),
+            identifier: "sleep.hypnogram.info.sheet",
+            about: String(localized: "sleep.hypnogram.info.about"),
+            topic: .sleepRhythm
+        )
+    }
 }

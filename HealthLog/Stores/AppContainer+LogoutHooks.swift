@@ -64,19 +64,20 @@ extension AppContainer {
         // the auth phase + wipe the auth-bundle keychain entries, which
         // live in HealthLogCore and don't have AppContainer visibility.
         let storeForBridge = authStore
-        unauthorizedRef.set { [weak self, weak storeForBridge] in
-            // Eligibility probe FIRST, without publishing anything.
-            // Only an active session (`.authenticated` / `.authenticating`)
-            // with no deletion reconciliation owning the account boundary is
-            // torn down. A web-deletion reconciliation's stronger
-            // `.accountDeleted` cascade owns cleanup; starting `.tokenExpired`
-            // here would expose the login UI and let a replacement session
-            // race the still-running deletion wipe. Deliberately NO account-
-            // boundary acquisition here: the bridge can fire re-entrantly
-            // from network calls made WHILE `login()`/`logout()` hold the
-            // boundary, and queueing would deadlock the very call that
-            // surfaced the 401.
-            guard await storeForBridge?.shouldBeginUnauthorizedTeardown() ?? false else { return }
+        // Eligibility probe FIRST, without publishing anything.
+        // Only an active session (`.authenticated` / `.authenticating`)
+        // with no deletion reconciliation owning the account boundary is
+        // torn down. A web-deletion reconciliation's stronger
+        // `.accountDeleted` cascade owns cleanup; starting `.tokenExpired`
+        // here would expose the login UI and let a replacement session
+        // race the still-running deletion wipe. Deliberately NO account-
+        // boundary acquisition here: the bridge can fire re-entrantly
+        // from network calls made WHILE `login()`/`logout()` hold the
+        // boundary, and queueing would deadlock the very call that
+        // surfaced the 401.
+        unauthorizedRef.set(endsSession: { [weak storeForBridge] in
+            await storeForBridge?.shouldBeginUnauthorizedTeardown() ?? false
+        }, { [weak self, weak storeForBridge] in
             // Shared cascade FIRST (invalidate lease → cancel/drain owned
             // tasks → reason-specific clears). Captures `self` weakly — if the
             // container is torn down between the 401 and the cleanup hop, the
@@ -88,9 +89,8 @@ extension AppContainer {
             // begin) until every cleanup stage above has completed. This
             // stays outside `performFullLocalLogout` because phase
             // transitions are AuthStore's concern.
-            let shouldRunGenericCleanup = await storeForBridge?.handleUnauthorized() ?? true
-            guard shouldRunGenericCleanup else { return }
-        }
+            _ = await storeForBridge?.handleUnauthorized()
+        })
 
         // Account-Deletion-Cleanup-Hook: wird vom `AuthStore.deleteAccount`
         // NACH dem erfolgreichen Server-DELETE + Keychain-Wipe aufgerufen,
@@ -128,8 +128,7 @@ extension AppContainer {
     /// policy. Session credentials, sync mode, device preferences, integrations,
     /// HealthKit cursors, local repositories, and outbox rows remain untouched.
     private func performSharingScopeCleanup() async {
-        await swr.invalidateAll()
-        await serverStatsRepos.invalidateAll()
+        await endReadsAndPurgeCaches()
 
         let selectedRecordStores: [any LogoutClearable] = [
             dashboardStore,
@@ -152,6 +151,8 @@ extension AppContainer {
             seizuresStore,
             imagingStore,
             visitsStore,
+            recordSearchStore,
+            practitionersStore,
             vaccinationsStore,
             documentsStore,
             allergiesStore,

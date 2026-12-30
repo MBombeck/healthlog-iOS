@@ -33,7 +33,7 @@ struct CycleHistoryChartModel: Equatable {
         let labels = axisLabels(for: closed.map(\.startDate))
         let observed = zip(closed, labels).compactMap { cycle, label -> Cycle? in
             guard let length = cycle.lengthDays,
-                  let date = ProfileDay.startOfDay(forKey: cycle.startDate, timeZone: .current) else { return nil }
+                  let date = ProfileDay.startOfDay(forKey: cycle.startDate, timeZone: .person) else { return nil }
             let periodDays = cycle.periodEndDate.map {
                 max(0, min(length, CyclePredictionEngine.dayDiff($0, cycle.startDate) + 1))
             } ?? 0
@@ -62,7 +62,7 @@ struct CycleHistoryChartModel: Equatable {
     static func axisLabels(for dayKeys: [String], locale: Locale = .autoupdatingCurrent) -> [String] {
         func labels(withYear: Bool) -> [String] {
             dayKeys.map { key in
-                guard let day = ProfileDay.startOfDay(forKey: key, timeZone: .current) else { return key }
+                guard let day = ProfileDay.startOfDay(forKey: key, timeZone: .person) else { return key }
                 // Measured against the day itself the helper leaves the year
                 // off; against the distant past it adds it.
                 return HLDateFormat.dayMonth(day, relativeTo: withYear ? .distantPast : day, locale: locale)
@@ -106,14 +106,14 @@ struct CycleHistoryChart: View {
         Chart {
             ForEach(model.cycles) { cycle in
                 BarMark(
-                    x: .value(String(localized: "cycle.history.axis.cycle"), cycle.date, unit: .day),
+                    x: .value(String(localized: "cycle.history.axis.cycle"), cycle.date, unit: .day, calendar: .person),
                     yStart: .value(String(localized: "cycle.history.axis.days"), 0),
                     yEnd: .value(String(localized: "cycle.history.period"), cycle.periodDays),
                     width: .fixed(Self.barWidth)
                 )
                 .foregroundStyle(HLChartTints.series)
                 BarMark(
-                    x: .value(String(localized: "cycle.history.axis.cycle"), cycle.date, unit: .day),
+                    x: .value(String(localized: "cycle.history.axis.cycle"), cycle.date, unit: .day, calendar: .person),
                     yStart: .value(String(localized: "cycle.history.period"), cycle.periodDays),
                     yEnd: .value(String(localized: "cycle.history.axis.days"), cycle.lengthDays),
                     width: .fixed(Self.barWidth)
@@ -121,12 +121,12 @@ struct CycleHistoryChart: View {
                 .foregroundStyle(HLChartTints.seriesLow)
                 if let ovulationDay = cycle.confirmedOvulationDay {
                     PointMark(
-                        x: .value(String(localized: "cycle.history.axis.cycle"), cycle.date, unit: .day),
+                        x: .value(String(localized: "cycle.history.axis.cycle"), cycle.date, unit: .day, calendar: .person),
                         y: .value(String(localized: "cycle.history.ovulation.confirmed"), ovulationDay)
                     )
                     .foregroundStyle(HLText.primary)
                     .symbol(.diamond)
-                    .symbolSize(55)
+                    .symbolSize(HLChartStyle.latestPointSymbolSize)
                 }
             }
             if let average = model.averageLength {
@@ -141,7 +141,7 @@ struct CycleHistoryChart: View {
                 HLScrubCallout(title: cycle.label, value: "\(cycle.lengthDays)", unit: unit)
             }
         }
-        .frame(height: HLChartStyle.heightRegular)
+        .frame(height: HLChartStyle.height(.side))
         // The outer bars stand inside the plot, not half over its edge.
         .chartXScale(range: .plotDimension(padding: Self.barWidth))
         // The axes of every chart, with one addition: the average's label

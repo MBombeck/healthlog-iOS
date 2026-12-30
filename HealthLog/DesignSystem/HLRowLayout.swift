@@ -102,6 +102,9 @@ struct HLRowConfiguration {
         /// As above from XXL on, and below that whenever a title without a
         /// subtitle does not fit beside the trailing slot.
         case whenTight
+        /// The trailing slot stands under the text at every size: the text
+        /// is what the reader came for and keeps the full width.
+        case always
     }
 
     enum TrailingFit {
@@ -185,6 +188,7 @@ public struct HLRowLayout<Leading: View, Trailing: View>: View {
     private let leading: Leading
     private let trailing: Trailing
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.hlRowTitleLines) private var titleLines
     @Environment(\.hlRowGroupHasIndicator) private var groupHasIndicator
     /// The glyph slot grows with the glyph's text style.
     @ScaledMetric(relativeTo: .footnote) private var indicatorSlot = HLRowMetrics.indicatorSlot
@@ -278,6 +282,8 @@ public struct HLRowLayout<Leading: View, Trailing: View>: View {
             } else {
                 sideBySide(titleOnOneLine: false)
             }
+        case .always:
+            stacked
         }
     }
 
@@ -338,7 +344,12 @@ public struct HLRowLayout<Leading: View, Trailing: View>: View {
                     labels
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                indicatorGlyph
+                // No empty slot here: stacked there is no value line to
+                // keep, and the slot without a width would take half the row
+                // from the text.
+                if indicator != .hidden {
+                    indicatorGlyph
+                }
             }
             trailing
         }
@@ -365,7 +376,7 @@ public struct HLRowLayout<Leading: View, Trailing: View>: View {
     }
 
     private var lineLimit: Int? {
-        HLRowLineLimits.title(limitsLines: configuration.limitsLines, dynamicTypeSize: dynamicTypeSize)
+        HLRowLineLimits.title(limitsLines: configuration.limitsLines, dynamicTypeSize: dynamicTypeSize, lines: titleLines)
     }
 
     private var subtitleLineLimit: Int? {
@@ -435,7 +446,7 @@ extension VerticalAlignment {
 /// role `rowTitle`). A
 /// picker or a date picker in a form takes it as its label, so its title
 /// reads like the titles of the rows around it:
-/// `DatePicker(selection: $date) { HLRowTitle("Date") }`.
+/// `HLDatePicker(selection: $date) { HLRowTitle("Date") }`.
 public struct HLRowTitle: View {
     /// Font of every row title.
     public static let font: Font = .hlSubhead.weight(.medium)
@@ -536,13 +547,21 @@ private struct HLRowLayoutPreview: View {
     }
 }
 
+public extension EnvironmentValues {
+    /// How many lines a row's title may take before it is cut. A list beside
+    /// its detail sets two: at 300 pt a name would lose its end.
+    @Entry var hlRowTitleLines = 1
+}
+
 /// Line limits of a row's labels. The title keeps one line so rows line up;
 /// the detail may take a second line, because a cut hint ("Für Medikamenten-
 /// und Stimmungs-Erinn…") hides what the row is for. At the accessibility
 /// sizes nothing is cut.
 public enum HLRowLineLimits {
-    public static func title(limitsLines: Bool, dynamicTypeSize: DynamicTypeSize) -> Int? {
-        limitsLines && !dynamicTypeSize.isAccessibilitySize ? 1 : nil
+    /// `lines`: one, or two in a list that stands narrow beside its detail
+    /// (``SwiftUI/EnvironmentValues/hlRowTitleLines``).
+    public static func title(limitsLines: Bool, dynamicTypeSize: DynamicTypeSize, lines: Int = 1) -> Int? {
+        limitsLines && !dynamicTypeSize.isAccessibilitySize ? lines : nil
     }
 
     public static func subtitle(limitsLines: Bool, dynamicTypeSize: DynamicTypeSize) -> Int? {

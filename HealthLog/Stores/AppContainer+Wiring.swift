@@ -29,7 +29,9 @@ extension AppContainer {
             ClinicalLabRecordCursorStore().clear(owner: previousUserID)
             NutritionMealCursorStore().clear(owner: previousUserID)
             LooseMealIndexStore().clear(owner: previousUserID)
+            HealthKitSourceLogStore.clear(for: previousUserID)
             await dailyStats?.clearCache(ownerUserID: previousUserID)
+            DayTotalLedger.shared.forget(ownerID: previousUserID)
         }
         let ownerCleanup = ownerPartitionCleanup
         // HK-Anchor-Cleanup-Hook für Logout (incl. 401-Bridge). 401 wipes the
@@ -206,6 +208,7 @@ extension AppContainer {
         }
         #if canImport(HealthKit)
             wireHealthKitFeatureGates()
+            wireAssessmentHealthExport()
         #endif
         // "Last synced" in Settings → Apple Health. Until 1.1.0 (284) the
         // uploader's notifier existed and was tested, and nothing here set it.
@@ -228,13 +231,23 @@ extension AppContainer {
         outboxReplay.setHealthKitDeliveryNotifier { deliveredAt, ownerUserID in
             await delivered(deliveredAt, ownerUserID)
         }
+        outboxReplay.setDosesSettledNotifier { [weak medicationsStore] in
+            await medicationsStore?.readTodayAfterOutbox()
+        }
         #if canImport(UserNotifications) && canImport(UIKit)
             // #12 — a queued take the server answers "already taken" says so,
             // like the banner path does.
             outboxReplay.setAlreadyTakenNotifier { [weak notifications] already in
                 await notifications?.confirmAlreadyTaken(already)
             }
+            outboxReplay.setDoseUnsavedNotifier { medicationId, at in
+                await MedicationActionNotice.tell(.notSaved, medicationId: medicationId, scheduledFor: at, waited: true)
+            }
+            OwnDoseWrite.onUnsaved = { medicationId, scheduledFor in
+                await MedicationActionNotice.tell(.notSaved, medicationId: medicationId, scheduledFor: scheduledFor)
+            }
         #endif
+        Self.wireSpokenTake(to: medicationsStore)
         // Refresh the mood widget glance on every entry change.
         Self.wireMoodWidgetSnapshot(
             writer: widgetSnapshotWriter,
@@ -266,6 +279,12 @@ extension AppContainer {
             writer: widgetSnapshotWriter,
             measurementsStore: measurementsStore,
             unitPreferences: { [settingsStore] in settingsStore.unitPreferences }
+        )
+        Self.wireRingWidgetSnapshot(writer: widgetSnapshotWriter, digestStore: serverStatsStores.dailyDigest)
+        Self.wireStepsWidgetSnapshot(
+            writer: widgetSnapshotWriter,
+            measurementsStore: measurementsStore,
+            thresholdsStore: serverStatsStores.userThresholds
         )
         // Feed the watch-face score-ring +
         // latest-measurement complications from the SAME score / measurement
@@ -319,12 +338,14 @@ extension AppContainer {
                 await self?.registerPushAfterPasswordChange()
             }
         #endif
+        wireWatchData()
+        wirePersonalValues()
         // Account zone + glucose unit for the widget extension (App
-        // Group, per account) and the glucose unit for the wrist.
+        // Group, per account) and the entry units for the wrist.
         Self.wireSharedAccountPrefs(
             settingsStore: settingsStore,
             profileTimeZoneBox: profileTimeZoneBox,
-            onGlucoseUnitChange: { [weak watchSession] in watchSession?.pushCurrentCoalesced() }
+            onUnitsChange: { [weak watchSession] in watchSession?.pushCurrentCoalesced() }
         )
         // v0.14 DATA + v0.14.8 dashboard-summary day-anchor
         Self.wireMedicationDueTimeZone(
@@ -333,7 +354,11 @@ extension AppContainer {
             dailyBriefingStore: dailyBriefingStore,
             settingsStore: settingsStore,
             measurementsRepo: measurementsRepo,
-            profileTimeZoneBox: profileTimeZoneBox
+            profileTimeZoneBox: profileTimeZoneBox,
+            // The wrist names a dose by the same zone.
+            onZoneChange: { [weak watchSession] in
+                Task { @MainActor in watchSession?.pushCurrentCoalesced() }
+            }
         )
         // A device that crosses into another time zone re-arms its
         // medication reminders instead of waiting for the next foreground load.
@@ -394,6 +419,13 @@ extension AppContainer {
                 await HealthSampleReplayFloor.freshnessAnswer {
                     try await settingsRepo.healthKitConfig().metricFreshness
                 }
+            },
+            // The apps whose readings the server fetches itself (#300).
+            directSources: { [settingsRepo, apiClient] in
+                await HealthKitDirectSource.answer(
+                    version: { try? await apiClient.fetchServerVersion() },
+                    fetch: { try await settingsRepo.healthKitConfig().directSources }
+                )
             },
             installsAppOwnedCollection: HealthKitAvailabilityPolicy(idiom: deviceProfile.idiom).readsHealthKit,
             ingestModuleProbe: Self.ingestModuleProbe(moduleGate: moduleGate)

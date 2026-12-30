@@ -280,6 +280,8 @@ struct QuickMarkQueuedBanner: View {
         .padding(.horizontal, HLLayout.cardInset)
         .padding(.top, HLSpace.sm)
         .accessibilityElement(children: .combine)
+        // Three seconds on screen, under no focus.
+        .hlAnnounces(String(localized: "medication.quick_mark.queued"))
     }
 }
 

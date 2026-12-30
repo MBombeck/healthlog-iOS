@@ -205,9 +205,9 @@ struct SyncStatusCaption: View {
     }
 
     private func syncTimeText(_ at: Date) -> String {
-        Calendar.current.isDateInToday(at)
+        Calendar.person.isDateInToday(at)
             ? HLTimeFormat.time(at)
-            : at.formatted(.dateTime.day().month(.abbreviated).hour().minute())
+            : at.formatted(Date.FormatStyle(timeZone: .person).day().month(.abbreviated).hour().minute())
     }
 
     private func stateLine(_ text: String) -> some View {

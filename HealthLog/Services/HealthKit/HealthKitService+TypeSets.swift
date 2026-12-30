@@ -17,6 +17,11 @@ import Foundation
             defaultReadTypes(rmssd: HeartRateVariabilityRMSSD.sampleType)
         }
 
+        /// The quantity types that joined the read set after 1.6.
+        private static let laterQuantityIdentifiers = AppleHealthIngestQuantityTypes.allIdentifiers
+            + HealthKitWheelchairTypes.identifiers
+            + HealthKitWorkoutDistanceTypes.identifiers
+
         /// The read set for a system that resolves RMSSD to `rmssd` (iOS 27
         /// and later) or to `nil` (everything older). The type is
         /// read-only and joins the set only where it resolves, so an older
@@ -55,7 +60,8 @@ import Foundation
             // nothing sent before the server maps the type, and a returning
             // install is asked after the "new data types" card, never at launch.
             // The wheelchair day totals (server 1.51.0) follow the same rule.
-            for identifier in AppleHealthIngestQuantityTypes.allIdentifiers + HealthKitWheelchairTypes.identifiers {
+            // The workout distances (#377) are read through the workout.
+            for identifier in laterQuantityIdentifiers {
                 if let type = HKObjectType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: identifier)) {
                     set.insert(type)
                 }
@@ -76,7 +82,7 @@ import Foundation
             // Apple walking-steadiness fall-risk classifier.
             set.insert(HKQuantityType(.appleWalkingSteadiness))
             set.insert(HKQuantityType(.bodyMassIndex))
-            // Waist circumference, read only (never written back).
+            // Waist circumference, also written back (#374).
             // An installation that answered the sheet before 1.4 is asked once
             // (`HKReadinessStore.requestLateReadAuthorizationIfNeeded`).
             set.insert(HKQuantityType(.waistCircumference))
@@ -230,6 +236,9 @@ import Foundation
             set.insert(HKQuantityType(.heartRateVariabilitySDNN))
             set.insert(HKQuantityType(.vo2Max))
             set.insert(HKQuantityType(.bodyMassIndex))
+            // Waist (#374). An installation from before is asked once,
+            // from the "new types" card (`featureLateReadTypes`).
+            set.insert(HKQuantityType(.waistCircumference))
             // The mood sync is read AND write: moods the user
             // records in HealthLog are mirrored into Apple Health's State of
             // Mind (`MoodStore.writeMood`), so a read-only membership would
@@ -240,16 +249,10 @@ import Foundation
             // `HKReadinessStore`'s connection state, which is derived from
             // write types alone.
             //
-            // **This one addition is visible to installations already in the
-            // field**, and that is the decided route rather than an oversight:
-            // a device that granted the old write set now reads
-            // `.partiallyGranted(missing: [State of Mind])` and Settings offers
-            // the reconnect row again. The DASHBOARD banner stays down —
-            // `isConnected` beats the write-auth proxy for anyone who has been
-            // through the sheet — because re-raising "Apple Health nicht
-            // verbunden" on every existing device would undo K10 with this
-            // phase's own other half. Both halves are pinned in
-            // `FirstSheetTypeSetTests`.
+            // A device that granted the old write set stays "connected": this
+            // type and waist are `HKReadinessStore.lateShareIdentifiers`, an
+            // open offer on the "new types" card until iOS has an answer.
+            // Pinned in `HealthKitUpdateConnectionTests`.
             set.insert(HKObjectType.stateOfMindType())
             return set
         }

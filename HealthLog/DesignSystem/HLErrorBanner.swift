@@ -42,6 +42,10 @@ public struct ErrorBanner: View {
     }
 
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// A sheet is where a save fails under the person's hands; a page reads
+    /// its banner first thing from the top, and one behind another tab must
+    /// not speak at all.
+    @Environment(\.hlPresentedInSheet) private var standsInSheet
     /// The id last copied from this banner, so the button can say so.
     @State private var copiedID: String?
 
@@ -70,7 +74,7 @@ public struct ErrorBanner: View {
                 }
                 if let retry {
                     Button(action: retry) {
-                        retryLabel(stacked: stacked)
+                        HLBannerRetryLabel(stacked: stacked)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text("Try again"))
@@ -82,7 +86,7 @@ public struct ErrorBanner: View {
             .padding(.vertical, HLSpace.sm)
             .background(
                 RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)
-                    .fill(HLColor.statusBad)
+                    .fill(HLColor.statusBadFill)
             )
             .padding(.horizontal, HLSpace.lg)
             .padding(.top, HLSpace.lg)
@@ -96,31 +100,7 @@ public struct ErrorBanner: View {
                     Button("error.id.copy") { copy(errorID) }
                 }
             }
-        }
-    }
-
-    /// Side by side a capsule around one line. Stacked, the button takes the
-    /// banner's width and a rounded rectangle that grows with the words: a
-    /// capsule around two lines cut into „Erneut" and „versuchen".
-    @ViewBuilder
-    private func retryLabel(stacked: Bool) -> some View {
-        let title = Text("Try again")
-            .font(.hlCaption.weight(.semibold))
-            .padding(.horizontal, HLSpace.sm)
-            .padding(.vertical, HLSpace.xs)
-        if stacked {
-            title
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, minHeight: HLHitTarget.minimum)
-                .background(
-                    Color.white.opacity(0.18),
-                    in: RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous)
-                )
-                .contentShape(Rectangle())
-        } else {
-            title
-                .background(Color.white.opacity(0.18))
-                .clipShape(Capsule())
+            .hlAnnounces(standsInSheet ? String(localized: "Error: \(error.userFacingDescription)") : nil, urgent: true)
         }
     }
 
@@ -140,7 +120,7 @@ public struct ErrorBanner: View {
                     .accessibilityHidden(true)
             }
             .opacity(0.9)
-            .frame(minHeight: 44, alignment: .leading)
+            .frame(minHeight: HLHitTarget.minimum, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -161,6 +141,36 @@ public struct ErrorBanner: View {
         guard let errorID else { return error.userFacingDescription }
         let idLabel = String(localized: "error.id.label")
         return "\(error.userFacingDescription), \(idLabel) \(ServerErrorID.short(errorID))"
+    }
+}
+
+/// "Try again" on the ground of a failure banner.
+///
+/// Side by side a capsule around one line. Stacked, the button takes the
+/// banner's width and a rounded rectangle that grows with the words: a
+/// capsule around two lines cut into „Erneut" and „versuchen".
+struct HLBannerRetryLabel: View {
+    let stacked: Bool
+
+    var body: some View {
+        let title = Text("Try again")
+            .font(.hlCaption.weight(.semibold))
+            .padding(.horizontal, HLSpace.sm)
+            .padding(.vertical, HLSpace.xs)
+        if stacked {
+            title
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, minHeight: HLHitTarget.minimum)
+                .background(
+                    HLColor.statusBadFillControl,
+                    in: RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous)
+                )
+                .contentShape(Rectangle())
+        } else {
+            title
+                .background(HLColor.statusBadFillControl)
+                .clipShape(Capsule())
+        }
     }
 }
 
@@ -220,6 +230,8 @@ public extension View {
     func hlReserveErrorBannerSpace(_ error: HLError?, withRetry: Bool = true) -> some View {
         safeAreaInset(edge: .top, spacing: 0) {
             ErrorBanner(error: error, retry: withRetry ? {} : nil)
+                // The visible copy speaks.
+                .environment(\.hlPresentedInSheet, false)
                 .hidden()
                 .padding(.bottom, error == nil ? 0 : HLSpace.sm)
         }

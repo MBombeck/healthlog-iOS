@@ -36,20 +36,20 @@ struct IntradayPulseBlock: View {
         kind == .pulse
     }
 
+    /// A read that failed keeps the card with its retry line; only an answered
+    /// day without readings leaves the block away. So the read is not here: an
+    /// empty block starts none (``IntradayDayLoad``).
     var body: some View {
-        Group {
-            if store.hasContent || store.isPinnedToPastDay {
-                card
-            } else if !store.hasSettledOnce {
-                // First load in flight — reserve nothing loud, just a calm
-                // placeholder so the page does not jump when the day lands.
-                ProgressView()
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, HLLayout.cardInset)
-                    .accessibilityIdentifier("insights.metric.pulse.intraday.loading")
-            }
+        if store.hasContent || store.isPinnedToPastDay || store.loadFailed {
+            card
+        } else if !store.hasSettledOnce {
+            // First load in flight — reserve nothing loud, just a calm
+            // placeholder so the page does not jump when the day lands.
+            ProgressView()
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, HLLayout.cardInset)
+                .accessibilityIdentifier("insights.metric.pulse.intraday.loading")
         }
-        .task { await store.load(in: zone) }
     }
 
     // MARK: - Card
@@ -91,7 +91,7 @@ struct IntradayPulseBlock: View {
     /// the page's info sheet; a day without anything special shows no line.
     @ViewBuilder
     private var caption: some View {
-        if let day = store.day {
+        if let day = store.dayOnScreen(in: zone) {
             if let tension = day.tension, let key = Self.tensionKey(tension.part) {
                 captionText(key)
             } else if day.grain == .hourly {
@@ -136,17 +136,14 @@ struct IntradayPulseBlock: View {
     /// void.
     @ViewBuilder
     private var content: some View {
-        if let day = store.day, day.hasContent {
+        if let day = store.dayOnScreen(in: zone), day.hasContent {
             IntradayPulseChartView(day: day)
         } else if store.isLoading {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: HLChartStyle.heightRegular)
+            HLBlockLoading(height: HLChartStyle.height(.side))
         } else if store.loadFailed {
-            // A quiet link in the card, the app's one form of a text action.
-            HLLinkButton("insights.intraday.loadFailed", systemImage: "arrow.clockwise", alignment: .leading) {
-                Task { await store.refresh(in: zone) }
+            HLBlockFailure("insights.intraday.loadFailed", retryIdentifier: "insights.metric.pulse.intraday.retry") {
+                await store.load(in: zone)
             }
-            .accessibilityIdentifier("insights.metric.pulse.intraday.retry")
         } else {
             // A day without readings is missing data inside the card: one
             // quiet line where the curve would be.

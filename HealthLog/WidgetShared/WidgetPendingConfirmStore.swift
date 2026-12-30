@@ -27,11 +27,15 @@ import Foundation
 /// only the medication id, the slot instant, and the arm timestamp.
 public struct WidgetPendingConfirmStore: Sendable {
     private let url: URL?
+    private let window: TimeInterval
 
     /// - Parameter url: override for tests; defaults to the resolved App
     ///   Group container file. `nil` (container unavailable) makes every
     ///   operation a safe no-op / `nil` read.
-    public init(url: URL? = WidgetAppGroup.pendingConfirmURL()) {
+    /// - Parameter window: how long the first tap counts. The watch takes
+    ///   longer to draw the confirming state, so its button waits longer.
+    public init(url: URL? = WidgetAppGroup.pendingConfirmURL(), window: TimeInterval = Self.pendingConfirmWindow) {
+        self.window = window
         if let url, FileManager.default.fileExists(atPath: url.path) {
             try? SensitiveDataBackupExclusion.secureCreatedItem(at: url)
         }
@@ -101,7 +105,7 @@ public struct WidgetPendingConfirmStore: Sendable {
         guard let pending = try? Self.makeDecoder().decode(Pending.self, from: data) else {
             return nil
         }
-        guard now.timeIntervalSince(pending.armedAt) <= Self.pendingConfirmWindow else {
+        guard now.timeIntervalSince(pending.armedAt) <= window else {
             return nil
         }
         return pending

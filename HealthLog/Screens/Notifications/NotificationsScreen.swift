@@ -106,9 +106,8 @@ struct NotificationsScreen: View {
             // primitive as Dashboard/Insights, self-suppressing).
             HLSyncStatusFooter(screenLoading: store?.isLoading == true)
         }
-        .navigationTitle("Notifications")
+        .hlSubpageTitle("Notifications")
         // Pushed from the Settings hub; sub-screen canon is `.inline`.
-        .navigationBarTitleDisplayMode(.inline)
         // The one (i): the Focus filter (a card of text before) and
         // the webhook body formats.
         .hlPageActions([.info(info, identifier: "notifications.info")])

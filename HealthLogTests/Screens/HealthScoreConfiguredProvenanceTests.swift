@@ -78,7 +78,7 @@ struct HealthScoreConfiguredProvenanceTests {
     @Test("the widget glance mirrors the flag, never derives it")
     func glanceMirrors() throws {
         let told = try decodeScore(#"{"score":82,"band":"green","delta":null,"configured":true}"#)
-        #expect(WidgetSnapshot.HealthScoreGlance.make(from: told)?.configured == true)
+        #expect(WidgetSnapshot.HealthScoreGlance.make(from: told, asOf: .now)?.configured == true)
 
         // A rich composition alone must NOT make the glance claim provenance:
         // `configured` answers "narrower than this account's own defaults",
@@ -86,7 +86,7 @@ struct HealthScoreConfiguredProvenanceTests {
         let untold = try decodeScore("""
         {"score":82,"band":"green","delta":null,"composition":["SLEEP","ACTIVITY","LIPIDS"]}
         """)
-        #expect(WidgetSnapshot.HealthScoreGlance.make(from: untold)?.configured == false)
+        #expect(WidgetSnapshot.HealthScoreGlance.make(from: untold, asOf: .now)?.configured == false)
     }
 
     @Test("a glance written by an older build decodes as 'not told'")

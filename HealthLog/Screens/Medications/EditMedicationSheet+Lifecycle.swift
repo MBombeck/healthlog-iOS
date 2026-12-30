@@ -39,7 +39,10 @@ extension EditMedicationSheet {
                         if action.asksFirst {
                             showEndConfirm = true
                         } else {
-                            Task { await runLifecycle { await action.run(on: store, medicationID: medication.id) } }
+                            // The sheet closes behind it: unsaved input asks first.
+                            closing.run(isDirty: isDirty) {
+                                Task { await runLifecycle { await action.run(on: store, medicationID: medication.id) } }
+                            }
                         }
                     }
                 }
@@ -60,10 +63,11 @@ extension EditMedicationSheet {
             }
             .hlFormRowSurface()
             .disabled(isProcessingLifecycle || isSaving)
+            .hlClosingAction($closing)
             .hlConfirmDestructive(
                 MedicationEndQuestion(medication: medication).title,
                 isPresented: $showEndConfirm,
-                message: MedicationEndQuestion(medication: medication).message,
+                message: MedicationEndQuestion(medication: medication).message(discardingInput: isDirty),
                 confirm: MedicationEndQuestion(medication: medication).confirm,
                 cancel: MedicationEndQuestion(medication: medication).cancel,
                 action: {

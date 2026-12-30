@@ -216,6 +216,8 @@ import Foundation
             }
             await establishCursorPartitionIfNeeded(requiring: lease)
 
+            guard await startOverAfterDataReset(requiring: lease) else { return }
+
             let type = HKObjectType.stateOfMindType()
             let anchor = await committedAnchor(requiring: lease)
             do {
@@ -229,6 +231,11 @@ import Foundation
                 if let held = await forwardDeletions(result.deletedIDs, after: page, requiring: lease) {
                     page = page.holding(held)
                 }
+                // Not allowed yet answers like nothing recorded: start over next
+                // time instead of stepping past the years before.
+                guard HealthReadProof.keepsAnchor(
+                    read: page.postedCount, deleted: result.deletedIDs.count, isFirst: anchor == nil
+                ) else { return }
                 await commitAnchor(result.newAnchor, page: page, requiring: lease)
             } catch {
                 // Nothing is committed. A read that failed says nothing about the
@@ -457,6 +464,19 @@ import Foundation
                 requiring: lease
             )
             migratedOwners.insert(lease.ownerID)
+        }
+
+        /// After a data reset the server has none of these moods: read from the
+        /// beginning. `false` when that could not be noted; nothing is read then.
+        private func startOverAfterDataReset(requiring lease: HealthSyncAuthenticatedLease) async -> Bool {
+            guard let reset = HealthDataResetResync.owed(
+                by: .moodStateOfMindImport, ownerID: lease.ownerID, defaults: defaults
+            ) else { return true }
+            if let cursors, let key = Self.cursorKey(for: lease),
+               await (try? cursors.resetCursorOnce(reset.id, for: key, requiring: lease)) == nil { return false }
+            defaults.removeObject(forKey: anchorKey)
+            reset.settle()
+            return true
         }
 
         /// The anchor this account's partition committed, or the legacy per-user

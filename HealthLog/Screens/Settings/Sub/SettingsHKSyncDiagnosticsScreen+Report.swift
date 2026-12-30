@@ -49,7 +49,8 @@ extension SettingsHKSyncDiagnosticsScreen {
             kinds: rows,
             recentFailures: RecentFailureLog.shared.snapshot(),
             hourly: hourlyStatus(),
-            hrBuckets: hrBucketSnapshot
+            hrBuckets: hrBucketSnapshot,
+            background: HealthSyncBackgroundHold.Conditions.current
         )
     }
 

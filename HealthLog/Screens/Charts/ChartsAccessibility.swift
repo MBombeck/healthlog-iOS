@@ -25,16 +25,24 @@ enum ChartsAccessibility {
     /// `unit` — **#115 P2** — the label the plotted values are in (the chart
     /// detail passes the account's unit together with converted points).
     /// `nil` → the series' own server unit, else the kind's canonical unit.
-    static func makeDescriptor(for series: MeasurementSeries, kind: MetricKind, unit: String? = nil) -> AXChartDescriptor {
+    /// `fractionDigits`: the decimals of the values as plotted; `nil` for
+    /// those of the kind.
+    static func makeDescriptor(
+        for series: MeasurementSeries,
+        kind: MetricKind,
+        unit: String? = nil,
+        fractionDigits: ClosedRange<Int>? = nil
+    ) -> AXChartDescriptor {
         let unit = unit ?? series.resolvedUnit(for: kind)
+        let digits = fractionDigits ?? kind.detailFractionDigits
         let points = series.points
         let xAxis = makeXAxis(for: points)
-        let yAxis = makeYAxis(for: series, unit: unit)
+        let yAxis = makeYAxis(for: series, unit: unit, fractionDigits: digits)
         let dataSeries = makeSeries(for: series, kind: kind)
 
         return AXChartDescriptor(
             title: chartTitle(for: kind),
-            summary: chartSummary(for: series.stats, unit: unit),
+            summary: chartSummary(for: series.stats, unit: unit, fractionDigits: digits),
             xAxis: xAxis,
             yAxis: yAxis,
             additionalAxes: [],
@@ -63,7 +71,11 @@ enum ChartsAccessibility {
         )
     }
 
-    private static func makeYAxis(for series: MeasurementSeries, unit: String) -> AXNumericDataAxisDescriptor {
+    private static func makeYAxis(
+        for series: MeasurementSeries,
+        unit: String,
+        fractionDigits: ClosedRange<Int>
+    ) -> AXNumericDataAxisDescriptor {
         // Guard against a degenerate min == max range (single value or all-equal points)
         // — `AXNumericDataAxisDescriptor.range` requires lower <= upper, so we widen by 1
         // when needed to keep the descriptor valid.
@@ -73,13 +85,14 @@ enum ChartsAccessibility {
             range: range,
             gridlinePositions: [],
             // N5 — "3,9" stays 3,9 (mmol/L, hours of sleep), never "3".
-            valueDescriptionProvider: { spoken($0) }
+            valueDescriptionProvider: { spoken($0, fractionDigits: fractionDigits) }
         )
     }
 
-    /// A value as VoiceOver says it: up to one decimal, in the locale.
-    static func spoken(_ value: Double) -> String {
-        HLValueFormat.number(value, fractionDigits: 0 ... 1)
+    /// A value as VoiceOver says it: the decimals its metric reads with, in
+    /// the locale.
+    static func spoken(_ value: Double, fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits) -> String {
+        HLValueFormat.number(value, fractionDigits: fractionDigits)
     }
 
     /// The axis over every drawn value, the diastolic of a blood pressure
@@ -142,14 +155,18 @@ enum ChartsAccessibility {
         String(localized: "\(kind.displayName) trend")
     }
 
-    static func chartSummary(for stats: SeriesStats, unit: String) -> String {
+    static func chartSummary(
+        for stats: SeriesStats,
+        unit: String,
+        fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
+    ) -> String {
         // N5 — with the decimal, as the axis says it.
         String(
             format: String(localized: "chart.a11y.summary"),
-            spoken(stats.mean),
+            spoken(stats.mean, fractionDigits: fractionDigits),
             unit,
-            spoken(stats.min),
-            spoken(stats.max)
+            spoken(stats.min, fractionDigits: fractionDigits),
+            spoken(stats.max, fractionDigits: fractionDigits)
         )
     }
 
@@ -176,7 +193,7 @@ enum ChartsAccessibility {
             // BP reads naturally — "128 über 82" is what a clinician would say.
             String(localized: "\(Int(point.value.rounded())) over \(Int(secondary.rounded()))")
         } else {
-            HLValueFormat.number(point.value, fractionDigits: 0 ... 1)
+            spoken(point.value, fractionDigits: kind.detailFractionDigits)
         }
         return String(
             localized: "\(dateString): \(valueString) \(kind.unit)"

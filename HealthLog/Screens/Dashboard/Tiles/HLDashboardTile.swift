@@ -98,11 +98,6 @@ public struct HLDashboardTile: View {
     /// The server's verdict on the means against the target range (1.50).
     let deviation: DashboardTileDeviation
 
-    /// Memoized context line (see `HLDashboardTile+ContextLine`).
-    /// The `MetricDisplay` date-math projection runs only when this tile's
-    /// inputs change (`.task(id:)`), not on every dashboard body pass.
-    @State private var cachedContextLine: String?
-
     /// User display-unit prefs, injected at the dashboard root.
     /// Drives weight/BP/glucose conversion + the unit suffix shown below the
     /// value. Defaults to `.standard` (canonical SI) for previews/tests.
@@ -139,26 +134,34 @@ public struct HLDashboardTile: View {
     }
 
     public var body: some View {
+        // One projection per pass: the figure, its day and the spoken label
+        // come from the same moment.
+        let display = display
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 headerRow
-                valueRow
+                valueRow(display)
                 if size == .row {
+                    // The day of a total that is not today's stands with it
+                    // here too; the other meta lines wait for the full tile.
+                    if let day = display.totalDay {
+                        contextText(day)
+                    }
                     // The server's deviation line (#203) stands with the
                     // value; the row has no meta lines.
-                    deviationLineIfAny
+                    deviationLineIfAny(display)
                     // Side by side every tile keeps the curve at the foot, so
                     // the curves of a row stand on one line.
                     Spacer(minLength: 0)
-                    sparklineRow
+                    sparklineRow(display)
                 } else {
                     // The anatomy of docs/ui-standards.md §21: heading, value,
                     // course, meta. The course follows the value directly, so
                     // the curves of a grid row stand at one height whatever
                     // the tiles carry below it.
-                    sparklineRow
-                    metaLines
-                    if !isEmptyForDisplay, let targetBand {
+                    sparklineRow(display)
+                    metaLines(display)
+                    if !display.isEmptyForDisplay, let targetBand {
                         RangeBandRow(band: targetBand)
                     }
                 }
@@ -168,7 +171,7 @@ public struct HLDashboardTile: View {
             .frame(maxHeight: .infinity, alignment: .top)
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(combinedAccessibilityLabel)
+        .accessibilityLabel(Text(spokenLabel(display)))
         .accessibilityHint(descriptor.supportsDrillDown
             ? Text(String(localized: "Double-tap to open detail view"))
             : Text(""))
@@ -181,11 +184,6 @@ public struct HLDashboardTile: View {
         .accessibilityIdentifier(
             "tile.\(metric.kind.rawValue).\(sparklineValues.count >= 2 ? "withChart" : "noChart")"
         )
-        // Recompute the `MetricDisplay`-derived context line only
-        // when this tile's inputs change, not on every body pass. The memo
-        // helpers (`contextLineKey`, `computeContextLine`, `ContextLineKey`)
-        // live in `HLDashboardTile+ContextLine.swift`.
-        .task(id: contextLineKey) { cachedContextLine = computeContextLine() }
     }
 
     // MARK: - Meta lines
@@ -195,20 +193,17 @@ public struct HLDashboardTile: View {
     /// meta role of a tile. A tile with neither keeps one empty line, so a
     /// tile without a value is as tall as its neighbours.
     @ViewBuilder
-    private var metaLines: some View {
-        let showsAverages = !isEmptyForDisplay && hasAverages
-        if let cachedContextLine {
-            Text(cachedContextLine)
-                .hlText(.rowSubtitle)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("tile.\(metric.kind.rawValue).context")
+    private func metaLines(_ display: MetricDisplay) -> some View {
+        let showsAverages = !display.isEmptyForDisplay && hasAverages
+        let contextLine = contextLine(display)
+        if let contextLine {
+            contextText(contextLine)
         }
         if showsAverages {
             averagesRow
         }
-        deviationLineIfAny
-        if cachedContextLine == nil, !showsAverages {
+        deviationLineIfAny(display)
+        if contextLine == nil, !showsAverages {
             Text(verbatim: " ")
                 .hlText(.rowSubtitle)
                 .hidden()
@@ -216,11 +211,19 @@ public struct HLDashboardTile: View {
         }
     }
 
+    private func contextText(_ line: String) -> some View {
+        Text(line)
+            .hlText(.rowSubtitle)
+            .lineLimit(2)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("tile.\(metric.kind.rawValue).context")
+    }
+
     /// The server's line for a tile whose mean sits outside its target
     /// range (`tiles.comparison[id].line`), worded and judged by the server.
     @ViewBuilder
-    private var deviationLineIfAny: some View {
-        if !isEmptyForDisplay, let line = deviation.line {
+    private func deviationLineIfAny(_ display: MetricDisplay) -> some View {
+        if !display.isEmptyForDisplay, let line = deviation.line {
             deviationLine(line, color: deviation.lineBand?.color)
         }
     }
@@ -246,40 +249,40 @@ public struct HLDashboardTile: View {
     /// (the accessibility sizes), the unit goes under the value instead of
     /// both shrinking into an ellipsis.
     @ViewBuilder
-    private var valueRow: some View {
+    private func valueRow(_ display: MetricDisplay) -> some View {
         if size == .row {
             // In the row every tile puts its unit small under the value, so
             // the values of a row share one baseline whatever their width.
             VStack(alignment: .leading, spacing: 0) {
-                valueText
+                valueText(display)
                 unitText
             }
         } else {
-            wrappingValueRow
+            wrappingValueRow(display)
         }
     }
 
-    private var wrappingValueRow: some View {
+    private func wrappingValueRow(_ display: MetricDisplay) -> some View {
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .firstTextBaseline, spacing: HLSpace.xs) {
-                valueText
+                valueText(display)
                 unitText
             }
             VStack(alignment: .leading, spacing: 0) {
-                valueText
+                valueText(display)
                 unitText
             }
         }
     }
 
-    private var valueText: some View {
-        Text(formattedValueText)
-            .hlText(.tileValue, status: isEmptyForDisplay ? HLText.tertiary : HLText.primary)
+    private func valueText(_ display: MetricDisplay) -> some View {
+        Text(display.valueText)
+            .hlText(.tileValue, status: display.isEmptyForDisplay ? HLText.tertiary : HLText.primary)
             // Digits roll on value update (mirrors
             // RecordCard). Routed through `.hlAnimation` so Reduce-Motion
             // disables the roll (env-gated, not just the native cross-fade).
             .contentTransition(.numericText())
-            .hlAnimation(.snappy(duration: 0.25), value: formattedValueText)
+            .hlAnimation(.snappy(duration: 0.25), value: display.valueText)
             .lineLimit(1)
             // 0.6 → 0.75: a 60% clamp at AX5 shrank the
             // headline value below the caption beside it, inverting
@@ -310,109 +313,9 @@ public struct HLDashboardTile: View {
             .lineLimit(1)
     }
 
-    // MARK: - Context line
-
-    // Visible secondary line resolved through the SAME `MetricDisplay`
-    // projection hero + list already render — the three layouts can't
-    // drift on the copy. `nil` for fresh `.ready` values (clean tile) and
-    // during `.unknown`/`.loading` first-paint.
-
-    // MARK: - State-aware predicate (PA4 unified data source)
-
-    /// `true` when the tile should render the em-dash placeholder. Prefers
-    /// the unified `dataState` when it has resolved (`.ready` ⇒ false,
-    /// `.empty` ⇒ true); falls back to the legacy `metric.latestValue`
-    /// predicate while state is `.unknown / .loading` so cold-launch
-    /// first-paint still gets a value from the summary endpoint.
-    ///
-    /// PA4 #8 (BP composite): when `.ready` but `metric.secondaryValue`
-    /// is missing for a `.bloodPressureCompound` formatter, we treat the
-    /// tile as half-loaded — em-dash rather than misleading single value.
-    private var isEmptyForDisplay: Bool {
-        switch dataState {
-        case .ready:
-            // Composite metrics need both components — half-loaded BP would
-            // otherwise render "124" with no diastolic, contradicting the
-            // accessibility label ("noch keine Daten") on the same surface.
-            if descriptor.formatStyle == .bloodPressureCompound, metric.secondaryValue == nil {
-                return true
-            }
-            return false
-        case .empty:
-            return true
-        case .unknown, .loading:
-            // No state resolved yet — defer to the summary-endpoint snapshot
-            // for first-paint. Composite-incomplete also short-circuits to
-            // empty for the same reason as above.
-            if descriptor.formatStyle == .bloodPressureCompound, metric.secondaryValue == nil {
-                return true
-            }
-            // Steps tile considers the live
-            // HK value enough to count as "ready" even before the dataState
-            // fan-out has landed.
-            if metric.kind == .steps, liveTodayStepsOverride != nil {
-                return false
-            }
-            return metric.latestValue == nil
-        }
-    }
-
-    /// Display string for the value-row. Prefers the unified `dataState`
-    /// when ready (newest measurement from the same endpoint the detail
-    /// uses); otherwise falls through to the summary-endpoint snapshot.
-    ///
-    /// **V0.5.4-BF-3 cumulative path.** Kinds where
-    /// `MetricKind.isCumulative == true` (Steps, future sum-per-day
-    /// metrics) display today's day-cumulative sum, not the latest single
-    /// sample. The summation runs over the `.ready` arm's `samples` slice;
-    /// when no same-day sample exists we fall back to `latest.primaryValue`
-    /// so the tile never silently blanks before today's HK upload has
-    /// landed.
+    /// The figure as the tile prints it (``MetricDisplay``).
     var formattedValueText: String {
-        // A resolved-empty tile shows the dash, exactly like
-        // `MetricDisplay` (hero + list). Before, the grey tint and the "No data
-        // yet" line came from `.empty` while the number still came from the
-        // summary snapshot: "8,421 steps · No data yet".
-        if case .empty = dataState { return "—" }
-        if case let .ready(latest, samples) = dataState {
-            // BP composite needs the diastolic peer from the summary —
-            // `MeasurementValue.bloodPressure` carries both, scalar does
-            // not. Composite-incomplete falls through to the dash via
-            // `isEmptyForDisplay`.
-            if descriptor.formatStyle == .bloodPressureCompound {
-                if case let .bloodPressure(s, d) = latest.value {
-                    let sysValue = unitPreferences.convertBloodPressure(s)
-                    let diaValue = unitPreferences.convertBloodPressure(d)
-                    if unitPreferences.bloodPressure == .mmHg {
-                        // Em-dash if either operand is non-finite / OOR.
-                        return Double.safeServerBPString(systolic: sysValue, diastolic: diaValue)
-                    }
-                    return "\(HLValueFormat.number(sysValue, fractionDigits: 1 ... 1))/\(HLValueFormat.number(diaValue, fractionDigits: 1 ... 1))"
-                }
-                // Composite metric but the latest sample is not paired —
-                // mirror `isEmptyForDisplay` and render the placeholder.
-                return "—"
-            }
-            if metric.kind.isCumulative {
-                // Steps prefers the HK-direct
-                // live value over the server-derived day-sum. The server
-                // path is frozen for the rest of today (insert-only batch
-                // route) but HK is monotonic on the device, so the live
-                // read is the only honest "what walked today" number.
-                let liveValue = (metric.kind == .steps) ? liveTodayStepsOverride : nil
-                let todaySum = MetricDisplay.cumulativeTodaySum(samples: samples)
-                let value = liveValue ?? todaySum ?? latest.primaryValue
-                return formatScalar(value)
-            }
-            return formatScalar(latest.primaryValue)
-        }
-        // Even before the dataState fan-out
-        // resolves, render the live HK-direct value for Steps so the
-        // first-paint cold-launch number is fresh instead of stale.
-        if metric.kind == .steps, let liveValue = liveTodayStepsOverride {
-            return formatScalar(liveValue)
-        }
-        return metric.formattedPrimary(units: unitPreferences)
+        display.valueText
     }
 
     /// Mirrors `MetricKindDescriptor.formattedPrimary` for the scalar
@@ -422,7 +325,7 @@ public struct HLDashboardTile: View {
     ///
     /// Every re-unitable family converts at display
     /// time via `unitPreferences`. Blood-pressure is handled in
-    /// `formattedValueText` (composite path) so it never reaches here.
+    /// ``MetricDisplay`` so it never reaches here.
     ///
     /// v0.16 Build 7 / item 7.1 — `internal` (not `private`) so the
     /// `HLDashboardTile+SecondaryStats` extension formats the 7-/30-day
@@ -442,7 +345,7 @@ public struct HLDashboardTile: View {
 
     // MARK: - Sparkline
 
-    private var sparklineRow: some View {
+    private func sparklineRow(_ display: MetricDisplay) -> some View {
         // C-1 + C-6 + Theme-2.0: sparkline at-rest is monochrome
         // (`HLText.tertiary`) and pure `.line` (HLSparkline default per R2
         // §Primitive #3). The per-metric Dracula `descriptor.tint` is gone
@@ -461,7 +364,7 @@ public struct HLDashboardTile: View {
         // routes it through the SAME `MetricChartContent` engine + `inkGraphite`
         // ink as the Insights page (per-metric vocabulary, not a grey line).
         HLTileSparkline(
-            values: Self.drawnSparkline(sparklineValues, valueText: formattedValueText, isEmpty: isEmptyForDisplay),
+            values: Self.drawnSparkline(sparklineValues, valueText: display.valueText, isEmpty: display.isEmptyForDisplay),
             kind: metric.kind
         )
     }
@@ -594,9 +497,9 @@ public struct HLDashboardTile: View {
 
     // MARK: - Accessibility
 
-    private var combinedAccessibilityLabel: Text {
+    func spokenLabel(_ display: MetricDisplay) -> String {
         let title = String(localized: descriptor.title)
-        if isEmptyForDisplay {
+        if display.isEmptyForDisplay {
             // Distinguish "no data ever" from "outside the queried window"
             // so VoiceOver users know whether to log a first reading or
             // simply broaden the range — same intent the visible tile
@@ -605,33 +508,31 @@ public struct HLDashboardTile: View {
                 // F7 (PB5 review): clock-skewed manual entry / HK background-
                 // delivery race can yield a future `latestAt` → "vor -2 Tagen".
                 // Clamp at 0 so the spoken label always reads sensibly.
-                let raw = Calendar.current.dateComponents([.day], from: latestAt, to: .now).day ?? 0
+                let raw = Calendar.person.dateComponents([.day], from: latestAt, to: .now).day ?? 0
                 let days = max(0, raw)
-                return Text(String(localized: "\(title): Last measurement \(days) days ago"))
+                return String(localized: "\(title): Last measurement \(days) days ago")
             }
-            return Text(String(localized: "\(title): No data yet"))
+            return String(localized: "\(title): No data yet")
         }
-        let value = "\(formattedValueText) \(metric.unitSuffix(units: unitPreferences))"
+        let value = "\(display.valueText) \(metric.unitSuffix(units: unitPreferences))"
         let trendDesc = switch metric.dashboardTrend {
         case .up: String(localized: "Trend rising")
         case .down: String(localized: "Trend falling")
         case .flat: String(localized: "Trend stable")
         case .unknown: String(localized: "Trend unknown")
         }
-        // The visible recency hint ("Last
-        // measurement X days ago" on stale `.ready` values) is spoken too.
-        // Reads the same memoized `cachedContextLine` the visible
-        // caption renders, so VoiceOver and the sighted line never diverge.
+        // The visible context line (the day of a total, "Last measurement X
+        // days ago") is spoken too, in the row as well.
         // Build 7 / item 7.1 — fold the averages + target band into the spoken
         // label so VoiceOver hears the same secondary stats the sighted user
         // now reads on the tile.
         let stats = deviationSpokenClause + statsSpokenClause
         // The server's verdict is spoken where the arrow is coloured.
         let trend = trendDesc + metric.spokenVerdictSuffix(trendVerdicts)
-        if let cachedContextLine {
-            return Text("\(title): \(value). \(trend). \(cachedContextLine).\(stats)")
+        guard let contextLine = contextLine(display) else {
+            return "\(title): \(value). \(trend).\(stats)"
         }
-        return Text("\(title): \(value). \(trend).\(stats)")
+        return "\(title): \(value). \(trend). \(contextLine).\(stats)"
     }
 }
 

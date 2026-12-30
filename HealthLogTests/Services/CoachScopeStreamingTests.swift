@@ -190,7 +190,7 @@ struct CoachScopeStreamingTests {
     @MainActor
     @Test("transport 429 → honest 'busy' copy (not generic retry)")
     func rateLimitedCopy() {
-        let sheet = AskCoachSheet()
+        let sheet = AskCoachSheet(launch: CoachLaunch())
         let copy = sheet.serverErrorCopy(HLError.rateLimited(retryAfter: 12))
         #expect(copy == String(localized: "The Coach is busy right now. Try again in a moment."))
         // Must NOT be the generic fallback.
@@ -200,7 +200,7 @@ struct CoachScopeStreamingTests {
     @MainActor
     @Test("budget-exceeded provider frame → honest budget copy")
     func budgetExceededCopy() {
-        let sheet = AskCoachSheet()
+        let sheet = AskCoachSheet(launch: CoachLaunch())
         let copy = sheet.serverErrorCopy(CoachServerError.provider("coach.budget.exceeded"))
         #expect(copy == String(localized: "You've used today's AI budget. It resets tomorrow."))
         #expect(copy != String(localized: "Response failed. Please try again."))
@@ -209,7 +209,7 @@ struct CoachScopeStreamingTests {
     @MainActor
     @Test("credential-expired provider frame → reconnect copy")
     func credentialExpiredCopy() {
-        let sheet = AskCoachSheet()
+        let sheet = AskCoachSheet(launch: CoachLaunch())
         let copy = sheet.serverErrorCopy(CoachServerError.provider("coach.provider.credential_expired"))
         #expect(copy == String(localized: "Your AI provider needs reconnecting. Check Settings → Assistant."))
     }

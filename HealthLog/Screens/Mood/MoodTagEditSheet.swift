@@ -87,10 +87,7 @@ struct MoodTagEditSheet: View {
                     .textFieldStyle(.plain)
                     .focused($labelFocused)
                     .submitLabel(.done)
-                    .font(.hlBody)
-                    .padding(HLSpace.md)
-                    .background(HLSurface.tertiary)
-                    .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
+                    .hlFieldPlate()
                     .onChange(of: label) { _, _ in store.clearMutationError() }
                     .accessibilityIdentifier("mood.tags.edit.label.field")
 
@@ -123,8 +120,7 @@ struct MoodTagEditSheet: View {
             selectedIcon = icon
         } label: {
             Image(systemName: MoodTagSFSymbol.symbolForAllowListIcon(icon))
-                // swiftlint:disable:next dynamic_type_bypass
-                .font(.system(size: 20, weight: .regular))
+                .font(.hlIcon(HLIconSize.lg, weight: .regular))
                 .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(HLText.primary))
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)

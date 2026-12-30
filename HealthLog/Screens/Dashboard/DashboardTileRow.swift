@@ -5,8 +5,8 @@ import SwiftUI
 /// Closed, the row is its own grid of equal columns (``rowGrid(columns:)``)
 /// holding the server's count for the width the grid measured itself
 /// (``capacity(width:dynamicTypeSize:)``, #203): two narrow tiles side by
-/// side on the phone, never one alone, three from about 600 pt, then as many
-/// as fit, at most six as on the web. The rest opens in place under
+/// side on the phone, never one alone, three from 700 pt (an even count on
+/// the open Duo), then as many as fit, at most six as on the web. The rest opens in place under
 /// "All values". Which tiles come first, the server decides (`tiles.order`):
 /// pinned, then those with something to say, then the saved order. On Home D
 /// the charts follow under the tiles (``Shape/rowAndCharts``).
@@ -17,14 +17,14 @@ import SwiftUI
 enum DashboardTileRow {
     /// The server's rule (#203, `tiles.order` in `openapi.yaml`): tiles at
     /// least 176 wide with a 12 gap, so a column needs 188.
-    static let ruleTileWidth: CGFloat = 176
+    static let ruleTileWidth: CGFloat = HLTileRole.metric.minimumWidth
     static let ruleGap: CGFloat = 12
     /// Never fewer than two in the row: on a phone two narrow tiles stand
     /// side by side, never one alone.
     static let ruleMinimumColumns = 2
     /// At most six, as the web's content column holds (`one-row.ts`: the
     /// seventh tile always waits for "All values").
-    static let ruleMaximumColumns = 6
+    static let ruleMaximumColumns = HLTileRole.metric.maximumColumns
 
     /// The server's count for a strip `width` points wide:
     /// `max(2, floor((width + 12) / 188))`, at most six.
@@ -38,8 +38,19 @@ enum DashboardTileRow {
     /// from AX3 one (``HLAdaptiveGrid/maximumColumns(_:at:)``), since a value
     /// at that size does not fit a third of a phone. Never under one.
     /// Unmeasured (`nil`, zero) is the server's minimum.
+    ///
+    /// Under ``HLAdaptiveGrid/oddRowMinimumWidth`` an odd count drops by one:
+    /// the open Duo's page (637 pt) holds three by the server's rule, and the
+    /// middle tile would lie on the fold (#332). The phone never reaches
+    /// three, so it keeps its two.
     static func capacity(width: CGFloat?, dynamicTypeSize: DynamicTypeSize) -> Int {
-        let columns = width.map { $0 > 0 ? serverColumns(width: $0) : ruleMinimumColumns } ?? ruleMinimumColumns
+        let measured = width.flatMap { $0 > 0 ? $0 : nil }
+        var columns = measured.map(serverColumns(width:)) ?? ruleMinimumColumns
+        if let measured, measured < HLAdaptiveGrid.oddRowMinimumWidth, columns > ruleMinimumColumns,
+           !columns.isMultiple(of: 2)
+        {
+            columns -= 1
+        }
         return max(1, min(columns, HLAdaptiveGrid.maximumColumns(ruleMaximumColumns, at: dynamicTypeSize)))
     }
 
@@ -54,8 +65,8 @@ enum DashboardTileRow {
     /// worked out with. Drawn with the app's wider tile gap (16), the tiles
     /// were narrower than the 176 the rule promises them at a width that
     /// just holds one more column (UI audit K7).
-    static func rowGrid(columns: Int) -> HLTileGrid {
-        HLTileGrid(
+    static func rowGrid(columns: Int) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(
             minimumTileWidth: 1,
             maximumColumns: max(1, columns),
             maximumTileWidth: nil,
@@ -176,9 +187,27 @@ enum DashboardTileRow {
     static func gridColumns(shape: Shape, capacity: Int, shownCount: Int, expanded: Bool) -> Int? {
         switch shape {
         case .everyTile: nil
-        case .rowAndCharts: rowColumns(capacity: capacity, count: shownCount)
+        case .rowAndCharts: wrappingColumns(capacity: capacity, count: shownCount)
         case .row: expanded ? nil : rowColumns(capacity: capacity, count: shownCount)
         }
+    }
+
+    /// Home D's columns for `count` tiles that wrap under the row: the
+    /// row's capacity, and one column fewer where that closes the last row
+    /// (``HLAdaptiveGrid/closingColumns(base:count:fitting:oddAllowed:)``).
+    /// Eight tiles in a row of five stood five over three on the 13-inch
+    /// iPad; they stand four over four (#332). Fewer tiles than the row
+    /// holds share it. An even row stays even: the open Duo across (919 pt)
+    /// holds four, and three would lay the middle tile on the fold.
+    static func wrappingColumns(capacity: Int, count: Int) -> Int {
+        let base = rowColumns(capacity: capacity, count: count)
+        guard count > base else { return base }
+        return HLAdaptiveGrid.closingColumns(
+            base: base,
+            count: count,
+            fitting: base,
+            oddAllowed: !base.isMultiple(of: 2)
+        )
     }
 
     /// Whether the shape has "All values": only the plain row. Home D shows

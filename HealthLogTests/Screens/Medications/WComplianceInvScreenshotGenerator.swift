@@ -5,7 +5,7 @@ import Testing
 
 /// **W-COMPLIANCE-INV render-verify generator.** Renders the two fixed
 /// surfaces with deterministic fixtures via `ImageRenderer` and writes PNGs
-/// to `COMPINV_OUT` (default `/tmp/compinv`) — the committed
+/// to `COMPINV_OUT` (default: ``TestOutput``) — the committed
 /// `ComplianceHeatmapWindowScreenshotGenerator` pattern (the live surfaces
 /// need a logged-in session; a fixture render is the honest pixel artefact
 /// of the shipped layout).
@@ -24,12 +24,7 @@ import Testing
 @MainActor
 @Suite("W-COMPLIANCE-INV screenshot generator")
 struct WComplianceInvScreenshotGenerator {
-    private var outDir: URL {
-        if let override = ProcessInfo.processInfo.environment["COMPINV_OUT"] {
-            return URL(fileURLWithPath: override, isDirectory: true)
-        }
-        return URL(fileURLWithPath: "/tmp/compinv", isDirectory: true)
-    }
+    private let outDir = TestOutput.directory("compinv", override: "COMPINV_OUT")
 
     private func write(_ view: some View, name: String) {
         let host = view
@@ -47,7 +42,7 @@ struct WComplianceInvScreenshotGenerator {
     @Test("generate W-COMPLIANCE-INV screenshots")
     func generateScreenshots() {
         // Start from an empty directory: the file check below must see this
-        // run's output, not a PNG a previous run left in /tmp.
+        // run's output, not a PNG an earlier one left there.
         try? FileManager.default.removeItem(at: outDir)
 
         // — Task 1: KPI load progression —

@@ -20,6 +20,7 @@ struct AddMedicationSheet: View {
     let onSaved: () -> Void
 
     @Environment(MedicationsStore.self) private var store
+    @Environment(\.appContainer) private var container
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     // Required fields
@@ -39,7 +40,8 @@ struct AddMedicationSheet: View {
 
     // Optional / progressive
     @State private var showAdvanced: Bool = false
-    @State private var category: MedicationCategoryOption = .other
+    @State private var category = MedicationCategoryPick.other
+    @State private var categories = MedicationCategoriesModel()
     @State private var treatmentClass: MedicationTreatmentClassOption = .generic
     @State private var dosesPerUnitText: String = ""
     /// **H1/H2** — units one dose consumes (whole / curated fraction).
@@ -122,7 +124,7 @@ struct AddMedicationSheet: View {
     /// Every field the person can change; differs from `baseline` once edited.
     private var formFingerprint: [AnyHashable] {
         [
-            name, dose, ScheduleTimeRow.times(times), cadenceKind, cadenceSub, startsOn, endsOn, category,
+            name, dose, ScheduleTimeRow.times(times), cadenceKind, cadenceSub, startsOn, endsOn, category, categories.newName,
             treatmentClass, dosesPerUnitText, unitsPerDose, notificationsEnabled, deliveryForm, graceEnabled,
             graceMinutes, trackInjectionSites, allowedInjectionSites, trackIntake
         ]
@@ -196,35 +198,7 @@ struct AddMedicationSheet: View {
     }
 
     private var scheduleSection: some View {
-        Section {
-            ForEach(Array(times.enumerated()), id: \.element.id) { idx, row in
-                HStack {
-                    // The red minus stands first, as in the system's edit mode.
-                    if times.count > 1 {
-                        HLDeleteButton("Remove time", form: .remove, action: .undoable {
-                            times.removeAll { $0.id == row.id }
-                        })
-                    }
-                    DatePicker(
-                        String(localized: "med.form.time.label \(idx + 1)"),
-                        selection: bindingForTime(rowID: row.id),
-                        displayedComponents: [.hourAndMinute]
-                    )
-                    .labelsHidden()
-                    Spacer()
-                    // The picker shows the time; the second "08:00"
-                    // beside it repeated it in wire form.
-                }
-            }
-            if times.count < MedicationCadenceLogic.maxTimes(for: cadenceKind) {
-                HLSettingsActionRow(title: "med.schedule.times.add", presents: .create) {
-                    times.append(ScheduleTimeRow(time: TimeOfDay(hour: 12, minute: 0)))
-                }
-            }
-        } header: {
-            HLSectionHeader("med.schedule.times.header")
-        }
-        .hlFormRowSurface()
+        MedicationTimesSection(times: $times, maxTimes: MedicationCadenceLogic.maxTimes(for: cadenceKind))
     }
 
     private var courseWindowSection: some View {
@@ -265,9 +239,7 @@ struct AddMedicationSheet: View {
     private var advancedRows: some View {
         // Form rows that stack at the accessibility sizes instead of cutting
         // their value in the middle.
-        HLFormPicker("Category", selection: $category, options: MedicationCategoryOption.allCases) { option in
-            Text(verbatim: option.displayName)
-        }
+        MedicationCategoryPicker(pick: $category, model: categories)
         HLFormPicker("Class", selection: $treatmentClass, options: MedicationTreatmentClassOption.allCases) { option in
             Text(verbatim: option.displayName)
         }
@@ -338,7 +310,8 @@ struct AddMedicationSheet: View {
 
     private var isValid: Bool {
         guard MedicationFormLogic.isValidCore(name: name, dose: dose),
-              MedicationFormLogic.isDosesPerUnitTextValid(dosesPerUnitText) else { return false }
+              MedicationFormLogic.isDosesPerUnitTextValid(dosesPerUnitText),
+              categories.isValid(category) else { return false }
         let value = MedicationCadenceLogic.encode(cadenceKind, cadenceSub)
         return MedicationCadenceLogic.isCadenceValid(
             value: value,
@@ -356,6 +329,13 @@ struct AddMedicationSheet: View {
         isSaving = true
         defer { isSaving = false }
         saveError = nil
+        do {
+            category = try await categories.resolve(category, repo: container?.medicationsRepo)
+        } catch {
+            saveError = MedicationCategoriesModel.shown(error)
+            saveErrorTick &+= 1
+            return false
+        }
 
         let value = MedicationCadenceLogic.encode(cadenceKind, cadenceSub)
         let effectiveTimes = cadenceKind == .asNeeded ? [] : ScheduleTimeRow.times(times)
@@ -373,7 +353,7 @@ struct AddMedicationSheet: View {
             treatmentClass: treatmentClass.wireValue,
             dosesPerUnit: parsedDosesPerUnit,
             unitsPerDose: unitsPerDose.decimalValue,
-            category: category.wireValue,
+            category: category.wire,
             active: true,
             notificationsEnabled: notificationsEnabled,
             schedules: write.schedules,
@@ -405,25 +385,6 @@ struct AddMedicationSheet: View {
 
     private var parsedDosesPerUnit: Int? {
         MedicationFormLogic.parseDosesPerUnit(dosesPerUnitText)
-    }
-
-    /// Binds a `DatePicker` to the time-row identified by `rowID`.
-    /// Resolving by stable id — not array offset — means a remove that shifts
-    /// indices can never re-point an open picker at a different row.
-    private func bindingForTime(rowID: UUID) -> Binding<Date> {
-        Binding(
-            get: {
-                let time = times.first(where: { $0.id == rowID })?.time ?? TimeOfDay(hour: 12, minute: 0)
-                let calendar = Calendar.current
-                let now = Date()
-                return calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: now) ?? now
-            },
-            set: { newDate in
-                let comps = Calendar.current.dateComponents([.hour, .minute], from: newDate)
-                guard let idx = times.firstIndex(where: { $0.id == rowID }) else { return }
-                times[idx].time = TimeOfDay(hour: comps.hour ?? 0, minute: comps.minute ?? 0)
-            }
-        )
     }
 }
 

@@ -155,7 +155,7 @@ struct GarminTypedTests {
     @MainActor
     @Test("Garmin is labelled and has its own glyph on every source surface")
     func labelAndIcon() {
-        #expect(SourceFilterChips.label(for: .garmin) == String(localized: "Garmin"))
+        #expect(MeasurementSource.garmin.measurementRowLabel == String(localized: "Garmin"))
         #expect(SourcePriorityRow.iconName(forSource: "GARMIN") == "watch.analog")
         let rows = [
             HealthLog.Measurement(id: "a", kind: .weight, recordedAt: Date(), value: .scalar(80), source: .manual),

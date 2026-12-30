@@ -221,8 +221,7 @@ struct AccountUnitChartTests {
         return try ChartDetailStore(
             kind: kind,
             measurementsRepo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-            insightsRepo: MetricInsightsRepository(api: api),
-            resolveLocale: { "en" }
+            insightsRepo: MetricInsightsRepository(api: api)
         )
     }
 

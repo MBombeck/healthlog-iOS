@@ -182,6 +182,7 @@ public enum LowSupplyAlertLedger {
                 "medicationId": medicationID,
                 "deepLink": "healthlog://medications/\(medicationID)"
             ]
+            NotificationGrouping.apply(to: content)
             // Hide content in notifications: no name, no supply in the store.
             NotificationContentPrivacy.apply(to: content, kind: .healthData)
 

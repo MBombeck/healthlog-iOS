@@ -72,8 +72,9 @@ struct NutrientListScreen: View {
         EnergyBalanceSection(model: energyBalance)
         Section {
             ForEach(store.rows) { row in
-                // A code this build cannot name keeps its row and
-                // its amount, but has NO detail behind it: `/daily` is keyed on
+                // A code this build cannot name shows the server's name and
+                // its amount, but has NO
+                // detail behind it: `/daily` is keyed on
                 // the catalogue code, and the sentinel is not one (the route
                 // validates the enum and answers 400). So the row renders flat.
                 // A nameable row is tappable as a whole, without a chevron:
@@ -173,9 +174,7 @@ private struct NutrientOverviewRowView: View {
 
     var body: some View {
         HLRow(
-            // An unnameable code labels itself with the raw
-            // server string; see `NutrientDisplay.name(for:rawCode:)`.
-            title: Text(NutrientDisplay.name(for: row.nutrient, rawCode: row.rawNutrient)),
+            title: Text(verbatim: row.displayName),
             detail: Text("nutrients.row.daysWithData \(row.daysWithData)"),
             value: Text(NutrientDisplay.formatted(amount: row.latestAmount, wireUnit: row.unit))
         )

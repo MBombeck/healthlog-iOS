@@ -71,6 +71,9 @@ struct ServerURLStep: View {
     /// once connectivity returns). Cleared whenever the URL text changes.
     @State private var lastValidatedURL: URL?
     @FocusState private var urlFocused: Bool
+    /// The address a link just put into the field, so filling it in does not
+    /// clear the check that runs on it.
+    @State private var linkedAddress: String?
     /// A server behind Cloudflare Access or Pangolin rejects the
     /// probe below unless its headers are set, so they are offered here, before
     /// the first request, and not only in Settings. Folded away under
@@ -101,12 +104,11 @@ struct ServerURLStep: View {
     }
 
     var body: some View {
-        ScrollView {
+        HLOnboardingPage {
             VStack(alignment: .leading, spacing: HLSpace.lg) {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
                     Text("onboarding.serverurl.title")
-                        .font(.hlTitle1)
-                        .foregroundStyle(HLText.primary)
+                        .hlOnboardingTitle()
                     Text("onboarding.serverurl.subtitle")
                         .font(.hlBody)
                         .foregroundStyle(HLText.secondary)
@@ -130,6 +132,7 @@ struct ServerURLStep: View {
                 // address of their own HealthLog instance.
                 VStack(spacing: HLSpace.md) {
                     customURLEditor
+                    ServerLinkIntake(onText: { text in Task { await adopt(linkText: text) } })
                     advancedToggle
                     if draft.server.showsAdvanced {
                         ServerAccessHeadersEditor(rows: form.headerRows, onChange: {
@@ -301,7 +304,10 @@ struct ServerURLStep: View {
                     .padding(HLSpace.md)
                     .background(HLColor.surfaceElevated)
                     .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
-                    .onChange(of: draft.server.address) { _, _ in
+                    .onChange(of: draft.server.address) { _, address in
+                        let filledByLink = address == linkedAddress
+                        linkedAddress = nil
+                        guard !filledByLink else { return }
                         validationError = nil
                         probeState = .idle
                         lastValidatedURL = nil
@@ -382,6 +388,28 @@ struct ServerURLStep: View {
         demoFailed = !started
     }
 
+    /// A pasted or scanned link: its server goes into the field and through
+    /// the same check and confirmation as a typed one. An invite in it waits in
+    /// the draft until the user confirms that server.
+    private func adopt(linkText: String) async {
+        guard probeState != .probing else { return }
+        urlFocused = false
+        validationError = nil
+        lastValidatedURL = nil
+        probeState = .idle
+        do {
+            let link = try ServerLink(parsing: linkText)
+            draft.server.link = link
+            if draft.server.address != link.address {
+                linkedAddress = link.address
+                draft.server.address = link.address
+            }
+            await commit(urlString: link.address)
+        } catch {
+            validationError = error as? AppEnvironment.URLValidationError ?? .malformed
+        }
+    }
+
     private func commit(urlString: String) async {
         let url: URL
         do {
@@ -455,6 +483,7 @@ struct ServerURLStep: View {
                 return
             }
         }
+        draft.applyLinkedInvite(confirmed: url)
         trustBoundaryURL = nil
         onContinue()
     }
@@ -476,7 +505,9 @@ struct ServerURLStep: View {
         )
         return Self.probeState(for: outcome)
     }
+}
 
+extension ServerURLStep {
     /// The typed probe outcome as this step's state and copy. Pure, so the
     /// sentence a 503 produces is unit-pinned.
     static func probeState(for outcome: ServerReachabilityProbe.Outcome) -> ProbeState {

@@ -181,6 +181,11 @@
         /// upgraded partitions that still wait for their replay floor. `nil`
         /// result = could not ask; `nil` closure = no server composed.
         let serverFreshness: (@Sendable () async -> [MetricFreshness]?)?
+        /// #300: the apps connected directly. `nil` result = no answer.
+        let directSources: (@Sendable () async -> HealthKitDirectSourceList?)?
+        var directSourcesAsked: (ownerID: String, at: Date)?
+        /// How long a pass waits for that answer.
+        let directSourcesLimit: Duration
 
         /// Owners whose partitions have already been established in this process.
         /// The store refuses a repeated migration anyway; this only avoids walking
@@ -195,7 +200,9 @@
             cutoff: @escaping @Sendable () -> Date,
             reoffer: (@Sendable (HealthSyncAuthenticatedLease, Bool) async -> HealthKitSkippedRowReoffer.Summary)? = nil,
             defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard },
-            serverFreshness: (@Sendable () async -> [MetricFreshness]?)? = nil
+            serverFreshness: (@Sendable () async -> [MetricFreshness]?)? = nil,
+            directSources: (@Sendable () async -> HealthKitDirectSourceList?)? = nil,
+            directSourcesLimit: Duration = .seconds(5)
         ) {
             self.collector = collector
             self.cursors = cursors
@@ -204,6 +211,8 @@
             self.reoffer = reoffer
             self.defaultsProvider = defaultsProvider
             self.serverFreshness = serverFreshness
+            self.directSources = directSources
+            self.directSourcesLimit = directSourcesLimit
         }
 
         /// One bounded pass for `trigger`, with a name for what it did.
@@ -237,6 +246,7 @@
             // not reach.
             let defaults = defaultsProvider()
             let collectable = Self.serverCollectable(Self.collectedTypeIdentifiers)
+            await askDirectSources(collectable, trigger: trigger, lease: lease)
             let types = HealthCollectionRotation.ordered(collectable, defaults: defaults)
             let historyOrder = HealthCollectionRotation.ordered(
                 collectable,
@@ -248,7 +258,7 @@
                 trigger: trigger,
                 notBefore: window,
                 requiring: lease,
-                historyOrder: historyOrder,
+                historyOrder: walkable(historyOrder, trigger: trigger, lease: lease),
                 beforeHistory: replayFloorResolution(collectable, lease: lease)
             )
             HealthCollectionRotation.advance(
@@ -260,6 +270,7 @@
             // Rows the server refused under an older build get one new
             // offer per build. After that first pass this is one register read.
             _ = await reoffer?(lease, false)
+            await sendDirectGaps(collectable, trigger: trigger, lease: lease)
             // `ran`, not `succeeded`: the collector commits per type through the
             // shared cursor rule, and a page it held is still owed. Claiming
             // success here would be the overstatement this phase removes.
@@ -291,6 +302,7 @@
                 await collector.startObserving(
                     Self.serverCollectable(Self.observedTypeIdentifiers),
                     notBefore: window,
+                    before: { [weak self] in await self?.askBeforeDelivery(lease: $0) },
                     admitting: admission
                 )
             }

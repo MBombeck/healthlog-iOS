@@ -36,6 +36,7 @@ enum SessionEndedNotice {
             content.body = body
             content.categoryIdentifier = categoryIdentifier
             content.sound = .default
+            NotificationGrouping.apply(to: content)
             return UNNotificationRequest(identifier: requestIdentifier, content: content, trigger: nil)
         }
 

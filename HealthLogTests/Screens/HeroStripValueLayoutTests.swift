@@ -39,8 +39,7 @@
             let store = try ChartDetailStore(
                 kind: kind,
                 measurementsRepo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-                insightsRepo: MetricInsightsRepository(api: api),
-                resolveLocale: { "de" }
+                insightsRepo: MetricInsightsRepository(api: api)
             )
             let at = Date(timeIntervalSince1970: 1_759_560_180) // Sun 4 Oct, 08:43
             store.latestRawMeasurement = Measurement(
@@ -112,10 +111,10 @@
 
         @Test("the delta chip moves below the value from the accessibility sizes on")
         func chipStacksAtAccessibilitySizes() {
-            #expect(!HeroStrip.stacksDeltaChip(.large))
-            #expect(!HeroStrip.stacksDeltaChip(.xxxLarge))
-            #expect(HeroStrip.stacksDeltaChip(.accessibility1))
-            #expect(HeroStrip.stacksDeltaChip(.accessibility5))
+            #expect(!HLReadingHeroStyle.stacksStatus(.large))
+            #expect(!HLReadingHeroStyle.stacksStatus(.xxxLarge))
+            #expect(HLReadingHeroStyle.stacksStatus(.accessibility1))
+            #expect(HLReadingHeroStyle.stacksStatus(.accessibility5))
         }
     }
 

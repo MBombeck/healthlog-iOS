@@ -13,10 +13,11 @@ import SwiftUI
 /// "not enough readings" line, like a day with fewer than three buckets.
 struct IntradayVitalBlock: View {
     let kind: IntradayVitalDTO.Kind
+    /// Made and read by the page (``IntradayDayLoad``): an empty card starts
+    /// no read. `nil` until the first one.
+    let store: IntradayVitalStore?
 
     @Environment(SettingsStore.self) private var settingsStore
-    @Environment(\.appContainer) private var appContainer
-    @State private var store: IntradayVitalStore?
 
     private var zone: TimeZone {
         settingsStore.resolvedProfileTimeZone
@@ -30,34 +31,20 @@ struct IntradayVitalBlock: View {
     }
 
     var body: some View {
-        Group {
-            if let store, store.hidesCard {
-                EmptyView()
-            } else if let store, store.hasSettledOnce || store.day != nil {
-                card(store)
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, alignment: .center)
-                    .padding(.vertical, HLLayout.cardInset)
-                    .accessibilityIdentifier(identifier + ".loading")
-            }
-        }
-        .task(id: kind) {
-            guard let current = resolvedStore() else { return }
-            await current.load(in: zone)
+        if let store, store.hidesCard {
+            EmptyView()
+        } else if let store, store.hasSettledOnce || store.day != nil {
+            card(store)
+        } else {
+            ProgressView()
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, HLLayout.cardInset)
+                .accessibilityIdentifier(identifier + ".loading")
         }
     }
 
     private var identifier: String {
         "insights.metric.\(kind.rawValue).intraday"
-    }
-
-    private func resolvedStore() -> IntradayVitalStore? {
-        if let store, store.kind == kind { return store }
-        guard let api = appContainer?.api else { return nil }
-        let created = IntradayVitalStore(kind: kind, repo: IntradayVitalRepository(api: api))
-        store = created
-        return created
     }
 
     // MARK: - Card
@@ -89,7 +76,7 @@ struct IntradayVitalBlock: View {
     /// or the coverage of a day with gaps, like the pulse card.
     @ViewBuilder
     private func caption(_ store: IntradayVitalStore) -> some View {
-        if let day = store.day, day.hasCurve {
+        if let day = store.dayOnScreen(in: zone), day.hasCurve {
             if let key = Self.statisticKey(day.hrvStatistic) {
                 Text(key)
                     .hlText(.rowSubtitle)
@@ -123,16 +110,14 @@ struct IntradayVitalBlock: View {
 
     @ViewBuilder
     private func content(_ store: IntradayVitalStore) -> some View {
-        if let day = store.day, day.hasCurve {
+        if let day = store.dayOnScreen(in: zone), day.hasCurve {
             IntradayPulseChartView(day: day.chartDay, metric: kind.metric, seriesName: seriesName(day))
         } else if store.isLoading {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: HLChartStyle.heightRegular)
+            HLBlockLoading(height: HLChartStyle.height(.side))
         } else if store.loadFailed {
-            HLLinkButton("insights.intraday.loadFailed", systemImage: "arrow.clockwise", alignment: .leading) {
-                Task { await store.refresh(in: zone) }
+            HLBlockFailure("insights.intraday.loadFailed", retryIdentifier: identifier + ".retry") {
+                await store.load(in: zone)
             }
-            .accessibilityIdentifier(identifier + ".retry")
         } else {
             HLEmptyNote(Self.emptyKey(kind))
                 .accessibilityIdentifier(identifier + ".empty")

@@ -85,6 +85,9 @@ public struct WorkoutListEntryDTO: Decodable, Sendable, Equatable, Identifiable 
     /// watch's own figures for the session (``WorkoutPerformanceDTO``); `nil`
     /// on an older server and for a workout that carries none.
     public let performance: WorkoutPerformanceDTO?
+    /// #372 (server 1.51.0): Optional, `GET /api/workouts/{id}` only. The
+    /// zones Apple Health kept for the session, shown before ``zones``.
+    public let heartRateZones: WorkoutHeartRateZones?
 
     public init(
         id: String,
@@ -110,7 +113,8 @@ public struct WorkoutListEntryDTO: Decodable, Sendable, Equatable, Identifiable 
         zones: WorkoutZonesDTO? = nil,
         splits: [WorkoutSplitDTO]? = nil,
         sportContext: WorkoutSportContextDTO? = nil,
-        performance: WorkoutPerformanceDTO? = nil
+        performance: WorkoutPerformanceDTO? = nil,
+        heartRateZones: WorkoutHeartRateZones? = nil
     ) {
         self.id = id
         self.sportType = sportType
@@ -136,6 +140,7 @@ public struct WorkoutListEntryDTO: Decodable, Sendable, Equatable, Identifiable 
         self.splits = splits
         self.sportContext = sportContext
         self.performance = performance
+        self.heartRateZones = heartRateZones
     }
 }
 

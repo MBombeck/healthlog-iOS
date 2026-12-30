@@ -528,6 +528,35 @@ if td_init; then
     td_run 0 design-ratchet.sh --init && td_log_has 'wrote scripts/design-ratchets/E3.json'
 fi
 
+# C5: App and Components are outside every rule's `included` list; the ratchet
+# holds them per file all the same, the hermetic fixtures left out.
+td_fresh c5-app-and-components
+td_write HealthLog/Components/Notice.swift <<'SWIFT'
+struct Notice: View {
+    var body: some View {
+        Button {} label: { Text("a").font(.hlHeadline) }.buttonStyle(.plain)
+    }
+}
+SWIFT
+td_write HealthLog/App/HermeticFixtures+Notice.swift <<'SWIFT'
+let fixture = Button {} label: { Text("a") }.buttonStyle(.plain)
+SWIFT
+if td_init; then
+    td_c5() {
+        python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["counts"][sys.argv[2]])' \
+            "$TD_TREE/scripts/design-ratchets/C5.json" "$1"
+    }
+    [[ "$(td_c5 hl_no_plain_buttonstyle)" == "{'HealthLog/Components/Notice.swift': 1}" ]] ||
+        td_fail "$TD_CASE: plain buttons are $(td_c5 hl_no_plain_buttonstyle)"
+    [[ "$(td_c5 hl_free_font)" == "{'HealthLog/Components/Notice.swift': 1}" ]] ||
+        td_fail "$TD_CASE: free fonts are $(td_c5 hl_free_font)"
+    td_write HealthLog/App/Banner.swift <<'SWIFT'
+let banner = Button {} label: { Text("b") }.buttonStyle(.plain)
+SWIFT
+    td_run 1 design-ratchet.sh --check &&
+        td_log_has 'C5 hl_no_plain_buttonstyle HealthLog/App/Banner.swift 0 -> 1 GREW'
+fi
+
 td_fresh usage
 td_run 2 design-ratchet.sh --check --init
 td_run 2 design-ratchet.sh --init --force-init

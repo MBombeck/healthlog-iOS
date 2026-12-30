@@ -53,20 +53,20 @@ public enum MetricValueFormatter {
 
     /// Formats a scalar canonical value for `kind` in the user's chosen unit.
     /// Mirrors `MetricDisplay.formatScalar` (1-dp weight, integer/1-dp glucose,
-    /// `decimal0...1` fallback) and never traps on a non-finite server value.
+    /// `detailFractionDigits` fallback) and never traps on a non-finite server value.
     public static func formatScalar(
         _ value: Double,
         kind: MetricKind,
         units: UnitPreferences,
         glucose: GlucoseSourceState = .canonical
     ) -> String {
-        // Non-re-unitable kinds (and the identity branch of every family): a
-        // plain round-to-0…1 mirrors the prior call-site behaviour exactly. The
-        // list/chart surfaces this serves only ever feed scalar/decimal kinds;
-        // BP routes through `formatBloodPressure` and the dashboard owns the
-        // exotic styles (durationHM / grouped / signed).
+        // Non-re-unitable kinds (and the identity branch of every family)
+        // print the decimals of their kind: one at most, two for a kind the
+        // start page shows with two. BP routes through `formatBloodPressure`
+        // and the dashboard owns the exotic styles (durationHM / grouped /
+        // signed).
         account(value, kind: kind, units: units, glucose: glucose) {
-            $0.formatted(.number.precision(.fractionLength(0 ... 1)))
+            $0.formatted(.number.precision(.fractionLength(kind.detailFractionDigits)))
         }
     }
 

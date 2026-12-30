@@ -14,10 +14,10 @@ struct LabsTableLayoutTests {
     private static let table: [Column] = [.marker, .value, .range]
 
     @Test(
-        "columns at the default text size: rows up to the Duo folded and beside the history at 744, a table elsewhere from 520 on",
+        "columns at the default text size: rows up to the Duo folded, a table from 520 on",
         arguments: zip(
             AdaptiveWidths.all,
-            [plain, plain, plain, table, table, plain, table, table, table, table]
+            [plain, plain, plain, table, table, table, table, table, table, table]
         )
     )
     func columnsAtDefaultSize(window: CGFloat, expected: [Column]) {
@@ -25,10 +25,10 @@ struct LabsTableLayoutTests {
     }
 
     @Test(
-        "the history stands beside the list from 736 on",
+        "the history stands beside the list from 900 on",
         arguments: zip(
             AdaptiveWidths.all,
-            [false, false, false, false, false, true, true, true, true, true]
+            [false, false, false, false, false, false, false, true, true, true]
         )
     )
     func detailBesideList(window: CGFloat, expected: Bool) {
@@ -61,9 +61,9 @@ struct LabsTableLayoutTests {
         }
     }
 
-    @Test("beside the history at 744 and 834 the large sizes keep plain rows, because the name would not fit")
+    @Test("beside the history at 900 and 951 the large sizes keep plain rows, because the name would not fit")
     func besideHistoryAtLargeSizes() {
-        for window: CGFloat in [744, 834] {
+        for window: CGFloat in [900, 951] {
             for size in [DynamicTypeSize.xxLarge, .xxxLarge] {
                 let resolved = LabsTableLayout.resolve(width: window, typeSize: size)
                 #expect(resolved.layout.isSideBySide, "\(window): the history still stands beside")
@@ -72,9 +72,9 @@ struct LabsTableLayoutTests {
                 #expect(resolved.columns.isEmpty, "\(window) at \(size)")
             }
         }
-        // 834 at the default size has the room; 744 has not.
-        #expect(LabsTableLayout.resolve(width: 834, typeSize: .large).columns == Self.table)
-        #expect(LabsTableLayout.resolve(width: 744, typeSize: .large).columns.isEmpty)
+        // At the default size the name has the room at both.
+        #expect(LabsTableLayout.resolve(width: 900, typeSize: .large).columns == Self.table)
+        #expect(LabsTableLayout.resolve(width: 951, typeSize: .large).columns == Self.table)
     }
 
     @Test("the columns grow with the text and never shrink below their base")
@@ -122,7 +122,7 @@ struct LabsTableLayoutTests {
 
     @Test("beside the history the list is 400 to 600 wide and the history keeps at least 320", arguments: AdaptiveWidths.all)
     func listWidthBounds(window: CGFloat) {
-        guard window >= HLLayout.sideBySideMinimum else { return }
+        guard window >= HLListDetailLayout.tableBesideMinimum else { return }
         let primary = HLListDetailLayout.listWidth(in: window)
         #expect(primary >= HLListDetailLayout.listMinimum)
         #expect(primary <= HLListDetailLayout.listMaximum)

@@ -29,12 +29,18 @@ struct MoodFactorCrosstabCard: View {
 
     private static let collapsedCap = 4
 
+    /// The rows whose metric has a name. The factor is the person's own and
+    /// always has words.
+    private var named: [FactorMetricCrosstabRow] {
+        rows.filter { MoodFactorCrosstabRowView.metricLabel(for: $0.metricKey) != nil }
+    }
+
     private var visibleRows: [FactorMetricCrosstabRow] {
-        expanded ? rows : Array(rows.prefix(Self.collapsedCap))
+        expanded ? named : Array(named.prefix(Self.collapsedCap))
     }
 
     var body: some View {
-        if rows.isEmpty {
+        if named.isEmpty {
             EmptyView()
         } else {
             // The standing association-not-cause caption, once, up top, so
@@ -51,7 +57,7 @@ struct MoodFactorCrosstabCard: View {
                         }
                     }
 
-                    if rows.count > Self.collapsedCap {
+                    if named.count > Self.collapsedCap {
                         MoodShowMoreLink(isExpanded: $expanded)
                             .accessibilityIdentifier("insights.mood.factorCrosstab.toggle")
                     }
@@ -115,7 +121,7 @@ struct MoodFactorCrosstabRowView: View {
     /// The honest, non-causal association sentence. The human factor label + the
     /// metric + the direction the metric leaned on the factor's LOW (worse) days.
     nonisolated static func associationSentence(for row: FactorMetricCrosstabRow) -> String {
-        let metric = metricLabel(for: row.metricKey)
+        let metric = metricLabel(for: row.metricKey) ?? ""
         return row.delta >= 0
             ? String(
                 localized: "On your worse \(row.labelKeyHumanFallback) days, your \(metric) tended to run higher.",
@@ -129,7 +135,7 @@ struct MoodFactorCrosstabRowView: View {
 
     /// VoiceOver value: the averages + direction + sample size + confidence.
     nonisolated static func accessibilityValue(_ row: FactorMetricCrosstabRow, label: String) -> String {
-        let metric = metricLabel(for: row.metricKey)
+        let metric = metricLabel(for: row.metricKey) ?? ""
         let lowAvg = formatted(row.lowAvg, display: row.display)
         let highAvg = formatted(row.highAvg, display: row.display)
         let confidence = MoodConfidencePill.label(for: row.confidence)
@@ -153,7 +159,7 @@ struct MoodFactorCrosstabRowView: View {
     /// Localized label per `FACTOR_CROSSTAB_METRICS` channel key (server
     /// `mood-aggregates.ts`). Note these keys differ from the `betterDays`
     /// metric keys (`sleepDuration` vs `sleep`, `restingHeartRate` vs `pulse`).
-    nonisolated static func metricLabel(for key: String) -> String {
+    nonisolated static func metricLabel(for key: String) -> String? {
         switch key {
         case "sleepDuration": String(localized: "sleep duration", comment: "Factor-crosstab metric: sleep duration")
         case "steps": String(localized: "step count", comment: "Factor-crosstab metric: steps")
@@ -161,20 +167,23 @@ struct MoodFactorCrosstabRowView: View {
         case "heartRateVariability": String(localized: "heart-rate variability", comment: "Factor-crosstab metric: HRV")
         case "weight": String(localized: "weight", comment: "Factor-crosstab metric: weight")
         case "bloodPressureSystolic": String(localized: "blood pressure", comment: "Factor-crosstab metric: systolic blood pressure")
-        default:
-            key.lowercased()
-                .split(separator: "_")
-                .joined(separator: " ")
+        default: ServerName.measurement(key)
         }
     }
 }
 
 private extension FactorMetricCrosstabRow {
+    /// The factor's name in the app's catalog, readable where it has none.
+    var factorName: String {
+        MoodTagCatalogL10n.known(labelKey) ?? MoodTagCatalog.ratedFactorLabelKey[factor].flatMap(MoodTagCatalogL10n.known)
+            ?? ServerName.readable(labelKey)
+    }
+
     /// Human factor label for the sentence — resolves the server `labelKey`
     /// (lowercased so it reads naturally mid-sentence: "your worse sleep days").
     /// In German a noun keeps its capital; "arbeit-Tagen" was wrong.
     var labelKeyHumanFallback: String {
-        let label = MoodTagCatalogL10n.resolve(labelKey)
+        let label = factorName
         return AppLanguage.current == .de ? label : label.lowercased()
     }
 }
