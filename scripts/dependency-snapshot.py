@@ -99,7 +99,7 @@ def self_test() -> int:
          == "pkg:swift/github.com/apple/swift-nio@2.100.0"),
         ("every versioned pin is submitted", len(entries) > 0),
         ("a project.yml package is direct", entries.get("spezihealthkit", {}).get("relationship") == "direct"),
-        ("a transitive package is indirect", entries.get("swift-nio", {}).get("relationship") == "indirect"),
+        ("a transitive package is indirect", entries.get("swift-collections", {}).get("relationship") == "indirect"),
         ("the snapshot test helper is development scope",
          entries.get("swift-snapshot-testing", {}).get("scope") == "development"),
         ("the payload carries sha and ref", data["sha"] == env["GITHUB_SHA"] and data["ref"] == env["GITHUB_REF"]),
