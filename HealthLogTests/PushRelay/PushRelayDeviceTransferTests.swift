@@ -360,7 +360,7 @@ extension PushRelayStoreTests {
     /// `/api/auth/me` as the server writes it, for this device's state.
     func meAnswer(consent: Bool, relayState: String) throws -> AuthMeRelay {
         let json: [String: Any] = [
-            "id": "usr_marc",
+            "id": "usr_alex",
             "push": [
                 "relay": [
                     "available": true, "offered": true, "state": "ok", "instanceId": instanceId,

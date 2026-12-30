@@ -5,7 +5,7 @@ import XCTest
 /// the capture sheet of the tab bar's "+". Each place is photographed; with
 /// `HL_MF_SHOTS` set to a directory the frames also land there as PNG files.
 @MainActor
-final class MarcFeedbackHomeUITests: XCTestCase {
+final class HomeFeedbackUITests: XCTestCase {
     private static let shotsDirectory = ProcessInfo.processInfo.environment["HL_MF_SHOTS"]
 
     override func setUpWithError() throws {
