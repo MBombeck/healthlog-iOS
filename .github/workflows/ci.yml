@@ -268,6 +268,13 @@ jobs:
           # scripts/plain-words.json. Self-test first.
           python3 scripts/check-plain-words.py --self-test
           python3 scripts/check-plain-words.py
+          # Mistakes that came back more than once, each held by one check:
+          # the lint rules against the form they were written for, a read on a
+          # view that is not there yet.
+          bash scripts/test-lint-rules.sh
+          python3 scripts/check-empty-view-reads.py --self-test
+          python3 scripts/check-empty-view-reads.py
+          scripts/check-bundle-names.sh
           # 1.5 Z1 — catalog workbench (R2 3.3). Self-tests first, so a check
           # that no longer bites fails before it can wave the catalogs
           # through: the catalog writer, the merge driver, the format gate.

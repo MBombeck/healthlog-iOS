@@ -94,7 +94,7 @@ struct SeizureRescuePlanDraft: Equatable {
         plan = type?.plan ?? ""
         medicationId = type?.rescueMedicationId
         // Every stored digit: a rounded dose would be a wrong dose.
-        amount = type?.rescueDoseAmount.map { HLNumberFormat.decimal($0, maximumFractionDigits: 6) } ?? ""
+        amount = RecordedNumber.entryText(type?.rescueDoseAmount)
         unit = type?.rescueDoseUnit ?? ""
         route = type?.rescueRoute == .unrecognized ? nil : type?.rescueRoute
     }
@@ -155,7 +155,7 @@ struct SeizureRescuePlanDraft: Equatable {
         var options = medications.filter { $0.asNeeded && $0.tracksIntake }.map { medication in
             MedicationOption(
                 id: medication.id,
-                title: medication.dose.isEmpty ? medication.name : "\(medication.name) (\(medication.dose))"
+                title: medication.dose.isEmpty ? medication.name : "\(medication.name) (\(medication.shownDose))"
             )
         }
         if let id = editing?.rescueMedicationId, !options.contains(where: { $0.id == id }) {

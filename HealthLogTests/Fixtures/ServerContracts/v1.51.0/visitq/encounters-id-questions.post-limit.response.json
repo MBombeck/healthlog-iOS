@@ -1,0 +1,8 @@
+{
+  "data": null,
+  "error": "A visit holds at most 50 questions",
+  "meta": {
+    "errorCode": "encounter.questions-limit",
+    "requestId": "example"
+  }
+}

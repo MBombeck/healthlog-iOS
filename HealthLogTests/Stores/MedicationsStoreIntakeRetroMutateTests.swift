@@ -19,7 +19,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func updateIntakeSuccess() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         let scheduledAt = Date(timeIntervalSince1970: 1_714_550_400)
@@ -50,7 +50,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func updateIntakeRetriableQueues() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         await api.setHandler { _ in throw HLError.offline }
@@ -71,7 +71,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func updateIntakeNonRetriableFails() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         await api.setHandler { _ in throw HLError.server(status: 422, code: "INVALID", message: "bad") }
@@ -98,7 +98,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func updateIntakePatchesTodayList() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         // Seed today's list with a pending intake.
@@ -142,7 +142,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func retroactivelyTakenUsesScheduledTimestamp() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         let scheduled = Date(timeIntervalSince1970: 1_714_550_400)
@@ -174,7 +174,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func retroactivelyTakenClampsFutureScheduledAt() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         let now = Date(timeIntervalSince1970: 1_714_550_400)
@@ -203,7 +203,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func retroactivelySkippedNilTakenAt() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         let scheduled = Date(timeIntervalSince1970: 1_714_550_400)
@@ -222,7 +222,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
             eventId: "intake-1",
             status: .skipped,
             scheduledAt: scheduled,
-            wasTaken: true,
+            seen: SeenIntake(takenAt: scheduled, skipped: false, syncVersion: nil),
             now: scheduled.addingTimeInterval(3600)
         )
         #expect(outcome == .success)
@@ -232,7 +232,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func retroactivelyMissedFailsClosed() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
         nonisolated(unsafe) var requestCount = 0
 
@@ -271,11 +271,11 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func deleteIntakeSuccess() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         await api.setHandler { _ in EmptyResponse() }
-        let outcome = await store.deleteIntake(medicationId: "med-1", eventId: "intake-1")
+        let outcome = await store.deleteIntake(medicationId: "med-1", eventId: "intake-1", seen: .versionTwo)
 
         #expect(outcome == .success)
         let snap = await outbox.snapshot
@@ -286,11 +286,11 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func deleteIntakeRetriableQueues() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         await api.setHandler { _ in throw HLError.network(.timeout) }
-        let outcome = await store.deleteIntake(medicationId: "med-1", eventId: "intake-1")
+        let outcome = await store.deleteIntake(medicationId: "med-1", eventId: "intake-1", seen: .versionTwo)
 
         #expect(outcome == .queued)
         let snap = await outbox.snapshot
@@ -302,11 +302,11 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func deleteIntakeNonRetriableFails() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         await api.setHandler { _ in throw HLError.server(status: 422, code: "INVALID", message: "bad") }
-        let outcome = await store.deleteIntake(medicationId: "med-1", eventId: "intake-1")
+        let outcome = await store.deleteIntake(medicationId: "med-1", eventId: "intake-1", seen: .versionTwo)
 
         if case let .failed(err) = outcome {
             if case let .server(status, _, _) = err {
@@ -323,7 +323,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
     func deleteIntakeDropsFromTodayList() async throws {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         // Seed two intakes; only the second is targeted.
@@ -345,7 +345,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
         ])
 
         await api.setHandler { _ in EmptyResponse() }
-        let outcome = await store.deleteIntake(medicationId: "med-2", eventId: "intake-2")
+        let outcome = await store.deleteIntake(medicationId: "med-2", eventId: "intake-2", seen: .versionTwo)
 
         #expect(outcome == .success)
         #expect(store.todayIntakes.count == 1)

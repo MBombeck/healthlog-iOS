@@ -84,6 +84,9 @@ struct MeasurementsPickerScreen: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { pageWidth = $0 }
         // Inline when pushed; as a sidebar tab the page heads itself.
         .hlSectionRootTitle(Text("Measurements", comment: "Measurements picker — nav title"))
+        .navigationDestination(for: OwnMetricRoute.self) { route in
+            if let container { OwnMetricLinkScreen(store: container.customMetricsStore, route: route) }
+        }
         .hlErrorBannerOverlay(error: error) {
             Task { await load() }
         }

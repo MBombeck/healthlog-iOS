@@ -54,8 +54,14 @@
                 == .appleHealthSettings)
             #expect(TodayHeroActionRoute.resolve(intent: "sync.open", href: "/settings/integrations#oura")
                 == .integration(.oura))
+            // Garmin has a page of its own since every source is connected in the app.
             #expect(TodayHeroActionRoute.resolve(intent: "sync.open", href: "/settings/integrations#garmin")
-                == .integrations)
+                == .integration(.garmin))
+            // Fitbit's connection is gone from the server's keys.
+            for source in ["fitbit", "someFutureSource"] {
+                #expect(TodayHeroActionRoute.resolve(intent: "sync.open", href: "/settings/integrations#\(source)")
+                    == .integrations)
+            }
             #expect(TodayHeroActionRoute.resolve(intent: "sync.open", href: nil) == .integrations)
             let en = Bundle(for: AppContainer.self).path(forResource: "en", ofType: "lproj").flatMap(Bundle.init(path:))
             #expect(en?.localizedString(forKey: "daily.action.openSource", value: nil, table: nil) == "Open")

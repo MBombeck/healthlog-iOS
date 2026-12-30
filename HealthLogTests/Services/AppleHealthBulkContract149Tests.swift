@@ -25,8 +25,10 @@
         func spelling() {
             #expect(MeasurementBatchAcceptance.Reason.deletedInHealthLog == "deleted_in_healthlog")
             #expect(MeasurementBatchAcceptance.Reason.stale == "stale")
-            // Server 1.51.0 (#218) adds `excluded`.
-            #expect(MeasurementBatchAcceptance.droppedSkipReasons == ["deleted_in_healthlog", "stale", "excluded"])
+            // Server 1.51.0 adds `excluded` (#218) and `lower_than_stored`.
+            #expect(MeasurementBatchAcceptance.droppedSkipReasons == [
+                "deleted_in_healthlog", "stale", "excluded", "lower_than_stored"
+            ])
             #expect(CycleRepository.deletedInHealthLogReason == "deleted_in_healthlog")
             #expect(AppleHealthMedicationImporter.deletedInHealthLogReason == "deleted_in_healthlog")
         }

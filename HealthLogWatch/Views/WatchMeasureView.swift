@@ -4,7 +4,7 @@ import WatchKit
 // MARK: - Watch quick-capture for manual measurements
 
 /// Per-kind wrist entry metadata — title, symbol, unit, the Digital Crown
-/// range/step, and a sensible starting value. Kept thin + watch-local (the watch
+/// range/step. Kept thin + watch-local (the watch
 /// target never imports the phone's `MetricKind` / `MetricKindDescriptor`). The
 /// phone owns validation + the canonical write; these bounds just keep the
 /// crown in a humane range so the user lands near the value fast.
@@ -60,15 +60,6 @@ struct WatchMeasureKindMeta: Identifiable {
         case .pulse: 1
         }
     }
-
-    var defaultValue: Double {
-        switch kind {
-        case .weight: units.weight.entryDefault
-        case .bloodPressure: units.bloodPressure.systolicDefault
-        case .glucose: units.glucose.entryDefault
-        case .pulse: 70
-        }
-    }
 }
 
 /// Wrist quick-capture: pick one of the four manual kinds, dial the value with
@@ -79,11 +70,18 @@ struct WatchMeasureKindMeta: Identifiable {
 /// top of the list says what became of the last reading (#365).
 struct WatchMeasureView: View {
     @Environment(WatchConnectivityClient.self) private var client
+    @Environment(WatchNavigator.self) private var navigator
 
     var body: some View {
-        NavigationStack {
+        @Bindable var navigator = navigator
+        NavigationStack(path: $navigator.entries) {
             content
                 .navigationTitle("Log")
+                .navigationDestination(for: WatchEntryVisit.self) { entry($0) }
+        }
+        // A number dialled for one account is not logged in the next.
+        .onChange(of: client.snapshot.ownerHash) { old, _ in
+            if old != nil { navigator.entries = [] }
         }
         // The tap only clicks; success or failure is felt once the phone said so.
         .onChange(of: client.measurementLog.latest?.state) { _, state in
@@ -95,13 +93,8 @@ struct WatchMeasureView: View {
         }
     }
 
-    @ViewBuilder
     private var content: some View {
-        if !client.hasReceived {
-            WatchMessageState(title: "Syncing…", systemImage: "arrow.triangle.2.circlepath")
-        } else if !client.signedIn {
-            WatchMessageState(title: "Sign in on your iPhone", systemImage: "iphone")
-        } else {
+        whenReady {
             let units = client.snapshot.entryUnits
             List {
                 ForEach(client.measurementLog.visible(at: Date())) { entry in
@@ -111,11 +104,8 @@ struct WatchMeasureView: View {
                     }
                 }
                 ForEach(WatchMeasureKindMeta.all(units: units)) { meta in
-                    NavigationLink {
-                        WatchMeasureEntryView(meta: meta)
-                            // A unit change while the entry is open starts it
-                            // over: 180 lb must never turn into 180 kg.
-                            .id(meta.units)
+                    Button {
+                        navigator.openEntry(meta.kind)
                     } label: {
                         Label {
                             Text(meta.title)
@@ -129,6 +119,30 @@ struct WatchMeasureView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// An entry, also when a control opened it before the list was there.
+    private func entry(_ visit: WatchEntryVisit) -> some View {
+        whenReady {
+            let meta = WatchMeasureKindMeta(kind: visit.kind, units: client.snapshot.entryUnits)
+            let last = client.snapshot.lastReading(of: visit.kind, sent: client.measurementLog, units: meta.units, at: Date())
+            WatchMeasureEntryView(meta: meta, last: last)
+                // A unit change while the entry is open starts it over: 180 lb
+                // must never turn into 180 kg. So does a new visit.
+                .id(meta.units)
+                .id(visit)
+        }
+    }
+
+    @ViewBuilder
+    private func whenReady(@ViewBuilder _ ready: () -> some View) -> some View {
+        if !client.hasReceived {
+            WatchMessageState(title: "Syncing…", systemImage: "arrow.triangle.2.circlepath")
+        } else if !client.signedIn {
+            WatchMessageState(title: "Sign in on your iPhone", systemImage: "iphone")
+        } else {
+            ready()
         }
     }
 }
@@ -222,19 +236,24 @@ private struct WatchMeasurementStatusRow: View {
 /// to the kind list, which says what became of it.
 struct WatchMeasureEntryView: View {
     @Environment(WatchConnectivityClient.self) private var client
+    @Environment(WatchNavigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
 
     let meta: WatchMeasureKindMeta
+    let last: WatchLastReading?
 
     @State private var single: WatchDialledValue
     /// The readout holds the crown, also right after a step.
     @FocusState private var hasCrown: Bool
     /// The blood-pressure steps (BP only).
     @State private var pressure: WatchBloodPressureEntry
+    /// Sent once: a second press while the page closes does nothing.
+    @State private var isSent = false
 
-    init(meta: WatchMeasureKindMeta) {
+    init(meta: WatchMeasureKindMeta, last: WatchLastReading?) {
         self.meta = meta
-        _single = State(initialValue: WatchDialledValue(start: meta.defaultValue, step: meta.step))
+        self.last = last
+        _single = State(initialValue: WatchDialledValue(start: meta.units.start(of: meta.kind, last: last), step: meta.step))
         _pressure = State(initialValue: WatchBloodPressureEntry(unit: meta.units.bloodPressure))
     }
 
@@ -243,55 +262,23 @@ struct WatchMeasureEntryView: View {
             VStack(spacing: HLSpace.sm) {
                 if isPulseStep { pairLine }
 
-                Text(fieldTitle)
-                    .font(.hlCaption)
-                    .foregroundStyle(LAColor.textSecondary)
-                    // The readout below names its field for VoiceOver.
-                    .accessibilityHidden(true)
+                // A single number has its name in the title above, and so
+                // has the pulse: the pair takes this line there.
+                if isBloodPressure, !isPulseStep {
+                    Text(fieldTitle)
+                        .font(.hlCaption)
+                        .foregroundStyle(LAColor.textSecondary)
+                        // The readout below names its field for VoiceOver.
+                        .accessibilityHidden(true)
+                }
 
-                Text(displayValue)
-                    .privacySensitive()
-                    .font(.hlLargeTitle)
-                    .foregroundStyle(isEmpty ? LAColor.textSecondary : LAColor.text)
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-                    .animation(.default, value: activeValue)
-                    .focusable()
-                    .focused($hasCrown)
-                    .digitalCrownRotation(
-                        activeBinding,
-                        from: activeRange.lowerBound,
-                        through: activeRange.upperBound,
-                        by: activeStep,
-                        sensitivity: .medium,
-                        isContinuous: false
-                    )
-                    // #305 — with VoiceOver on, the crown moves between
-                    // elements, so the readout is one adjustable element:
-                    // field name, value with unit, and a swipe up or down
-                    // steps it within the crown's range.
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(Text(fieldTitle))
-                    .accessibilityValue(spokenValue)
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: adjust(increment: true)
-                        case .decrement: adjust(increment: false)
-                        @unknown default: break
-                        }
-                    }
-                    // A readout per step: a crown still turning at "Next"
-                    // does not carry its number into the next step (P9).
-                    .id(pressure.stage)
-                    .onAppear { hasCrown = true }
+                readout
 
-                Text(activeUnit)
-                    .font(.hlCaption)
-                    .foregroundStyle(LAColor.textSecondary)
-                    .accessibilityHidden(true)
-
-                // The pulse is optional and says so in its title.
+                // Only while the number is empty: once it is dialled, number and
+                // button stand alone and both are in sight on the smallest
+                // watch. The pulse is optional, as its button says.
                 if isEmpty, !isPulseStep {
+                    lastLine
                     Text("Turn the crown to set the value.")
                         .font(.hlCaption)
                         .foregroundStyle(LAColor.textSecondary)
@@ -306,11 +293,65 @@ struct WatchMeasureEntryView: View {
                 }
 
                 buttons
+                    // One word never breaks in two; it gets a little smaller.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                     .padding(.top, HLSpace.xs)
             }
             .padding(.vertical, HLSpace.sm)
         }
-        .navigationTitle(meta.title)
+        .navigationTitle(isPulseStep ? "Pulse" : meta.title)
+        // An entry nobody touches for a while is closed when the app comes
+        // back (``WatchNavigator/returned(at:)``).
+        .onChange(of: single) { navigator.entryWasDialled() }
+        .onChange(of: pressure) { navigator.entryWasDialled() }
+    }
+
+    /// The number and its unit on one line, so the button below stays in
+    /// sight on the smallest watch.
+    private var readout: some View {
+        HStack(alignment: .firstTextBaseline, spacing: HLSpace.xs) {
+            Text(displayValue)
+                .privacySensitive()
+                .font(.hlLargeTitle)
+                .foregroundStyle(isEmpty ? LAColor.textSecondary : LAColor.text)
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(.default, value: activeValue)
+            Text(activeUnit)
+                .font(.hlCaption)
+                .foregroundStyle(LAColor.textSecondary)
+        }
+        .lineLimit(1)
+        .minimumScaleFactor(0.7)
+        .focusable()
+        .focused($hasCrown)
+        .digitalCrownRotation(
+            activeBinding,
+            from: activeRange.lowerBound,
+            through: activeRange.upperBound,
+            by: activeStep,
+            sensitivity: .medium,
+            isContinuous: false
+        )
+        // #305 — with VoiceOver on, the crown moves between
+        // elements, so the readout is one adjustable element:
+        // field name, value with unit, and a swipe up or down
+        // steps it within the crown's range.
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(fieldTitle))
+        .accessibilityValue(spokenValue)
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: adjust(increment: true)
+            case .decrement: adjust(increment: false)
+            @unknown default: break
+            }
+        }
+        // A readout per step: a crown still turning at "Next"
+        // does not carry its number into the next step (P9).
+        .id(pressure.stage)
+        .onAppear { hasCrown = true }
     }
 
     // MARK: - Active field (BP has three steps; scalars one)
@@ -380,12 +421,39 @@ struct WatchMeasureEntryView: View {
             .font(.hlHeadline)
             .foregroundStyle(LAColor.text)
             .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .accessibilityLabel(Text(meta.title))
             .accessibilityValue(Text("\(pressure.pairText()) \(Text(meta.unit))"))
             .accessibilityIdentifier("watch.measure.pair")
     }
 
+    /// The last reading, to compare with. Never a number that is entered.
+    @ViewBuilder
+    private var lastLine: some View {
+        if let last {
+            VStack(spacing: 0) {
+                Text("Last: \(last.text(enteredIn: meta.units.suffix(of: meta.kind)))")
+                    .monospacedDigit()
+                Text(WatchValueDate.text(last.recordedAt, at: Date()))
+            }
+            .privacySensitive()
+            .font(.hlCaption)
+            .foregroundStyle(LAColor.textSecondary)
+            .multilineTextAlignment(.center)
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("watch.measure.last")
+        }
+    }
+
     // MARK: - Actions
+
+    /// Double tap presses the one prominent button of the step, once its
+    /// number was dialled (#371): it can never save a number nobody set,
+    /// nor a pair without its pulse that nobody looked at.
+    private var takesDoubleTap: Bool {
+        navigator.tab == .measure && (isBloodPressure ? pressure.gestureMayConfirm : !isEmpty)
+    }
 
     /// One VoiceOver swipe on the readout: the same step the crown takes.
     private func adjust(increment: Bool) {
@@ -397,14 +465,18 @@ struct WatchMeasureEntryView: View {
     @ViewBuilder
     private var buttons: some View {
         if !isBloodPressure {
-            logButton("Log") {
+            logButton("Log", isReady: !isEmpty) {
                 guard let value = single.value else { return }
                 client.logMeasurement(meta.units.action(kind: meta.kind, dialled: value, at: Date()))
             }
-            .disabled(isEmpty)
         } else if pressure.stage == .pulse {
             if isEmpty {
+                // Words only, as in the button below "Log": with a symbol
+                // they take a third line on the smallest watch.
                 logButton("Log without pulse") { logPressure(withPulse: false) }
+                    .labelStyle(.titleOnly)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
                     .accessibilityIdentifier("watch.measure.skipPulse")
             } else {
                 logButton("Log") { logPressure(withPulse: true) }
@@ -416,6 +488,8 @@ struct WatchMeasureEntryView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.bordered)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
                 .accessibilityIdentifier("watch.measure.skipPulse")
             }
             backButton
@@ -430,11 +504,12 @@ struct WatchMeasureEntryView: View {
             .buttonStyle(.borderedProminent)
             .tint(LAColor.text)
             .disabled(!pressure.canAdvance)
+            .handGestureShortcut(.primaryAction, isEnabled: takesDoubleTap)
             if pressure.stage == .diastolic { backButton }
         }
     }
 
-    private func logButton(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+    private func logButton(_ title: LocalizedStringKey, isReady: Bool = true, action: @escaping () -> Void) -> some View {
         Button {
             finish(action)
         } label: {
@@ -443,6 +518,8 @@ struct WatchMeasureEntryView: View {
         }
         .buttonStyle(.borderedProminent)
         .tint(LAColor.text)
+        .disabled(!isReady)
+        .handGestureShortcut(.primaryAction, isEnabled: takesDoubleTap)
     }
 
     /// One step back, to correct the pair.
@@ -466,6 +543,8 @@ struct WatchMeasureEntryView: View {
     /// Sends and goes back to the list. A plain click: whether it was saved
     /// is not known yet.
     private func finish(_ send: () -> Void) {
+        guard !isSent else { return }
+        isSent = true
         send()
         WKInterfaceDevice.current().play(.click)
         dismiss()

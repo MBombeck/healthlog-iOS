@@ -282,9 +282,9 @@ struct MedicationInventoryGenericTests {
     // `MedicationServerRunwayTests.corruptServerDayCountIsRefused`, which
     // refuses an implausible day count from the *server* instead.
 
-    @Test("Unknown future state literal renders verbatim (no crash, no hidden row)")
-    func unknownStateLabelVerbatim() {
-        #expect(MedicationInventorySection.stateLabel("RECALLED") == "RECALLED")
+    @Test("An unknown future state reads as words (no crash, no hidden row)")
+    func unknownStateReadsAsWords() {
+        #expect(MedicationInventorySection.stateLabel("RECALLED") == "Recalled")
     }
 
     // MARK: - 2026-07-18 — %lld-vs-String format-specifier regression guard

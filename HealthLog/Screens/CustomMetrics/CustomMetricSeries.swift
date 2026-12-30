@@ -17,6 +17,13 @@ enum CustomMetricSeries {
         return clamped ... clamped
     }
 
+    /// Fraction digits of a statistic (min, mean, max, median): as fine as the
+    /// metric's own values, and one decimal at least, so the mean of 7 and 8
+    /// reads 7.5 on a metric that counts whole numbers.
+    static func statisticFractionDigits(decimals: Int?) -> ClosedRange<Int> {
+        0 ... max(1, fractionDigits(decimals: decimals).upperBound)
+    }
+
     /// Filter `entries` to those measured within `range` of `now`. `.all` is a
     /// pass-through. An entry whose `measuredAt` fails to parse is KEPT — we
     /// never silently drop a logged value because of a malformed wire timestamp

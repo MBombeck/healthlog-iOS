@@ -2,7 +2,7 @@ import SwiftUI
 
 /// One action in a tab header or in the bar of a pushed page. Its role fixes
 /// its place: from the title outwards info, page setting, filter, select,
-/// share, coach, more, add, so every page puts the same symbol in the same
+/// search, share, coach, more, add, so every page puts the same symbol in the same
 /// spot.
 struct HLTabHeaderAction: Identifiable {
     /// The place in the group, inner to outer.
@@ -20,6 +20,8 @@ struct HLTabHeaderAction: Identifiable {
         case filter
         /// Choosing several entries (`checklist`).
         case select
+        /// Searching the record (`magnifyingglass`).
+        case search
         /// Sharing the page's object (`square.and.arrow.up`).
         case share
         /// The coach (`sparkles`).
@@ -200,6 +202,20 @@ struct HLTabHeaderAction: Identifiable {
             kind: .button { isOn.wrappedValue.toggle() }
         )
     }
+
+    /// The search over the record, a page of its own.
+    static func search(label: LocalizedStringKey, identifier: String? = nil, action: @escaping () -> Void) -> HLTabHeaderAction {
+        HLTabHeaderAction(
+            role: .search,
+            systemImage: searchSymbol,
+            label: label,
+            identifier: identifier,
+            isSelected: false,
+            kind: .button(action)
+        )
+    }
+
+    static let searchSymbol = "magnifyingglass"
 
     /// Sharing a file or a link through the system's share sheet.
     @MainActor
@@ -410,7 +426,7 @@ struct HLTabHeaderActionGroup: View {
 extension View {
     /// The bar actions of a pushed page, in the same order as a tab header:
     /// one group at the trailing edge of the navigation bar, from the title
-    /// outwards info, setting, filter, select, share, coach, more, add. The
+    /// outwards info, setting, filter, select, search, share, coach, more, add. The
     /// system draws the glass around the group. No `.tint`, no
     /// `.primaryAction`, no own back button.
     func hlPageActions(_ actions: HLTabHeaderActions) -> some View {

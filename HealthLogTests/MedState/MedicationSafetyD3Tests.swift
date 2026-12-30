@@ -161,7 +161,7 @@
             )
             #expect(planned == [
                 .weekly(.init(hour: 8, minute: 0, weekdays: [.thu])),
-                .fixed(at: D3Clock.at(30, 8))
+                .fixed(at: D3Clock.at(30, 8), slot: D3Clock.at(30, 8))
             ])
         }
 
@@ -173,7 +173,7 @@
                 now: D3Clock.at(21, 10),
                 slots: [.init(medicationId: "m1", scheduledAt: D3Clock.at(22, 8))]
             )
-            #expect(planned == [.fixed(at: D3Clock.at(29, 8))])
+            #expect(planned == [.fixed(at: D3Clock.at(29, 8), slot: D3Clock.at(29, 8))])
         }
 
         @Test("update path: nothing resolved leaves the weekly alarm as it was")
@@ -369,8 +369,8 @@
                 notificationsEnabled: true,
                 active: true
             )
-            let wide = MedicationReminderRunway.plan(for: [course], now: D3Clock.at(22, 9), timeZone: D3Clock.berlin, budget: 48)
-            let narrow = MedicationReminderRunway.plan(for: [course], now: D3Clock.at(22, 9), timeZone: D3Clock.berlin, budget: 2)
+            let wide = MedicationReminderRunway.plan(for: [course], now: D3Clock.at(22, 9), clock: .init(home: D3Clock.berlin), budget: 48)
+            let narrow = MedicationReminderRunway.plan(for: [course], now: D3Clock.at(22, 9), clock: .init(home: D3Clock.berlin), budget: 2)
             #expect(narrow.armedRequestCount == 2)
             #expect(narrow.armedRequestCount < wide.armedRequestCount)
             #expect(narrow.coverageEnd != nil)
@@ -402,9 +402,9 @@
         @Suite("D3 #13 — the alarm's Take says when the dose was already taken")
         struct D3AlarmAlreadyTakenTests {
             @Test("a quiet notice with the first take's time")
-            func notice() {
+            func notice() throws {
                 let already = MedicationAlreadyTaken(takenAt: D3Clock.at(22, 7, 12), source: "INTEGRATION")
-                let request = MedicationAlarmActions.alreadyTakenRequest(already, medicationId: "med-1")
+                let request = try #require(MedicationActionNotice.request(for: .alreadyTaken(already), medicationId: "med-1"))
                 #expect(request.trigger == nil)
                 #expect(request.content.interruptionLevel == .passive)
                 #expect(request.content.body == already.message)

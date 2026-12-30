@@ -139,7 +139,8 @@ public extension MedicationsStore {
         }
         let original = medications[originalIndex]
         bumpMutationGeneration() // Protect this optimistic archive patch
-        medications[originalIndex] = archiving(original, at: now)
+        let archived = archiving(original, at: now)
+        medications[originalIndex] = archived
         // Compliance-window must invalidate too — archive removes the
         // medication from the active set so today's ring needs to drop
         // its dose-events (Arch-C1).
@@ -158,18 +159,22 @@ public extension MedicationsStore {
         // The roll-back below re-runs the reconcile to restore them
         // if the server delete fails non-retriably.
         reconcileSpeziSchedulerIfAvailable()
-        // Queue undo BEFORE the network round-trip. An archiving still on the
-        // device is taken back there and the row stands as it was; one the
-        // server has is reversed by `active = true`.
+        // Queue undo BEFORE the network round-trip. The row stands as it was at
+        // once. An archiving that never left the device is taken back there; one
+        // the server has, or may have, is reversed by `active = true`, which
+        // waits in the outbox without a connection.
         undoCoordinator?.enqueue(
             message: String(localized: "undo.medication.archived")
         ) { [weak self] in
             guard let self, sessionLease.isCurrent else { return }
-            if await repo.withdrawQueuedArchive(id: original.id) {
-                guard sessionLease.isCurrent else { return }
-                await putBack(original, sessionLease: sessionLease)
-            } else {
-                _ = await unarchive(id: original.id)
+            let neverSent = await repo.withdrawQueuedArchive(id: original.id)
+            guard sessionLease.isCurrent else { return }
+            await putBack(original, sessionLease: sessionLease)
+            // One that was off before stays off: the archiving changed nothing.
+            guard !neverSent, original.active, sessionLease.isCurrent else { return }
+            if case .failed = await unarchive(id: original.id), sessionLease.isCurrent {
+                // Refused: the server's row is the archived one.
+                await putBack(archived, sessionLease: sessionLease)
             }
         }
         do {
@@ -520,20 +525,10 @@ public extension MedicationsStore {
             let affectedMedicationID = parsed.medicationId
             noteAnsweredSlot(written?.slot, medicationId: affectedMedicationID)
             refreshResolvedSlotsAfterWrite(medicationId: affectedMedicationID) // D3 #4: maybe another day's slot
-            complianceRefreshTask?.cancel()
-            complianceRefreshTask = _Concurrency.Task { @MainActor [weak self] in
-                await self?.refreshCardComplianceSnapshot(
-                    for: affectedMedicationID,
-                    sessionLease: sessionLease
-                )
-            }
-            return SynthesizedMarkReceipt(
-                outcome: .success,
-                serverEventID: written?.rowID,
-                queuedOperationID: nil,
-                idempotencyKey: idempotencyKey.raw,
-                syncVersion: written?.syncVersion
-            )
+            scheduleComplianceRefresh(for: affectedMedicationID, sessionLease: sessionLease)
+            let mark = Self.ownMark(optimistic, status: status, takenAt: resolvedTakenAt, writeKey: idempotencyKey.raw)
+                .map { $0.answered(written?.rowID, written?.syncVersion) }
+            return SynthesizedMarkReceipt(outcome: .success, serverEventID: written?.rowID, queuedOperationID: nil, mark: mark)
         } catch let already as MedicationAlreadyTaken {
             // #189 (6): the slot was taken elsewhere. Nothing was written and
             // nothing may be undone; the reload shows the first take.
@@ -556,10 +551,8 @@ public extension MedicationsStore {
                 // The queued row carries this key once it lands, so a take
                 // noted for undo (R1 (1)) can find exactly that row.
                 return SynthesizedMarkReceipt(
-                    outcome: .queued,
-                    serverEventID: nil,
-                    queuedOperationID: operationID,
-                    idempotencyKey: idempotencyKey.raw
+                    outcome: .queued, serverEventID: nil, queuedOperationID: operationID,
+                    mark: Self.ownMark(optimistic, status: status, takenAt: resolvedTakenAt, writeKey: idempotencyKey.raw)
                 )
             }
             removeOptimisticSynth(id: intakeId)

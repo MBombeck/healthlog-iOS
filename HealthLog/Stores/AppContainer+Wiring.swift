@@ -31,6 +31,7 @@ extension AppContainer {
             LooseMealIndexStore().clear(owner: previousUserID)
             HealthKitSourceLogStore.clear(for: previousUserID)
             await dailyStats?.clearCache(ownerUserID: previousUserID)
+            DayTotalLedger.shared.forget(ownerID: previousUserID)
         }
         let ownerCleanup = ownerPartitionCleanup
         // HK-Anchor-Cleanup-Hook für Logout (incl. 401-Bridge). 401 wipes the
@@ -230,6 +231,9 @@ extension AppContainer {
         outboxReplay.setHealthKitDeliveryNotifier { deliveredAt, ownerUserID in
             await delivered(deliveredAt, ownerUserID)
         }
+        outboxReplay.setDosesSettledNotifier { [weak medicationsStore] in
+            await medicationsStore?.readTodayAfterOutbox()
+        }
         #if canImport(UserNotifications) && canImport(UIKit)
             // #12 — a queued take the server answers "already taken" says so,
             // like the banner path does.
@@ -328,6 +332,7 @@ extension AppContainer {
             }
         #endif
         wireWatchData()
+        wirePersonalValues()
         // Account zone + glucose unit for the widget extension (App
         // Group, per account) and the entry units for the wrist.
         Self.wireSharedAccountPrefs(

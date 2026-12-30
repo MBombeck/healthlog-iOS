@@ -219,6 +219,11 @@ public actor EcgSyncCoordinator {
             return EcgSyncSummary(stoppedBecause: .unauthorized)
         }
         capturedPartition = partition
+        if let reset = HealthDataResetResync.owed(by: .ecgUpload, ownerID: partition.ownerUserID, defaults: defaults) {
+            defaults.removeObject(forKey: partition.storageKey)
+            defaults.removeObject(forKey: partition.confirmedKey)
+            reset.settle()
+        }
         let storedAnchor = defaults.data(forKey: partition.storageKey)
 
         let fetched: EcgSourceFetchResult

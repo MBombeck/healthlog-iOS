@@ -79,6 +79,12 @@ enum DeepLinkRoute: Equatable {
     case score(HeroRingID)
     /// `healthlog://capture`: the capture flow, from "My overview".
     case capture
+    /// `healthlog://capture/<kind>`: the form for one kind, from "My value"
+    /// (#369). A kind the form does not record opens the capture flow.
+    case captureKind(MetricKind)
+    /// `healthlog://own-metric/<id>`, with `/log` for its entry sheet: a
+    /// metric the person defined, from "My value".
+    case ownMetric(id: String, logs: Bool)
     case settingsSecurity
     case settingsIntegrations
     /// #193: "About me" under More, where the emergency card's Wallet
@@ -162,6 +168,22 @@ enum DeepLinkRoute: Equatable {
         return HeroRingID(rawValue: raw).map(DeepLinkRoute.score)
     }
 
+    /// The two links of "My value" with a path: a known kind of the form, or
+    /// an own metric whose id passes the allowlist.
+    private static func valueRoute(host: String, parts: [String]) -> DeepLinkRoute? {
+        guard let first = parts.first else { return nil }
+        switch host {
+        case "capture":
+            return MetricKind(rawValue: first)
+                .flatMap { WidgetValueLink.loggableKinds.contains($0) ? .captureKind($0) : nil }
+        case "own-metric":
+            guard let id = validated(first, regex: idAllowlist) else { return nil }
+            return .ownMetric(id: id, logs: parts.dropFirst().first == "log")
+        default:
+            return nil
+        }
+    }
+
     /// Returns the candidate string only when it matches the allowlist regex.
     /// Non-matches are dropped (caller falls back to `.unknown`).
     private static func validated(_ candidate: String, regex: NSRegularExpression?) -> String? {
@@ -192,7 +214,9 @@ enum DeepLinkRoute: Equatable {
 
         // Payload-free hosts resolve directly (keeps the path-bearing switch
         // below lean — each is a single, parameterless route).
-        if let simple = Self.simpleRoutes[host] ?? Self.scoreRoute(host: host, parts: parts) {
+        if let simple = Self.valueRoute(host: host, parts: parts) ?? Self.simpleRoutes[host]
+            ?? Self.scoreRoute(host: host, parts: parts)
+        {
             self = simple
             return
         }

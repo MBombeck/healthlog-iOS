@@ -26,6 +26,8 @@ public extension UnifiedSharingStore {
         public let practiceName: String?
         /// VISIT — the preset window; `nil` sends the look-back `days`.
         public var window: ReportWindow?
+        /// The visit whose open questions are printed.
+        public var encounterID: String?
     }
 
     /// Server bound on a share-link label (`createShareLinkSchema`).
@@ -49,7 +51,8 @@ public extension UnifiedSharingStore {
             locale: locale,
             selection: selection,
             practiceName: trimmed.isEmpty ? nil : trimmed,
-            window: window
+            window: window,
+            encounterID: visitQuestionsEncounterID
         )
     }
 
@@ -69,7 +72,8 @@ public extension UnifiedSharingStore {
             format: .package,
             selection: selection,
             range: exportRange,
-            includeCharts: includeCharts
+            includeCharts: includeCharts,
+            encounterId: visitQuestionsEncounterID
         )
     }
 
@@ -101,7 +105,8 @@ public extension UnifiedSharingStore {
             rangeStart: ShareLinkDateFormat.string(from: start),
             rangeEnd: nil,
             expiresAt: ShareLinkDateFormat.string(from: expiresAt),
-            selection: selection
+            selection: selection,
+            encounterId: visitQuestionsEncounterID
         )
     }
 

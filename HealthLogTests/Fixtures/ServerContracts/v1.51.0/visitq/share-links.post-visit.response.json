@@ -1,0 +1,23 @@
+{
+  "data": {
+    "id": "cmy1yl86m00bfcvzkasxjqege",
+    "label": "Practice",
+    "rangeStart": "2026-09-25T19:32:53.030Z",
+    "rangeEnd": null,
+    "documentOnly": false,
+    "needsReselection": false,
+    "protected": true,
+    "documentCount": 0,
+    "expiresAt": "2027-01-07T19:32:53.030Z",
+    "createdAt": "2026-12-24T19:32:53.038Z",
+    "revokedAt": null,
+    "lastAccessAt": null,
+    "accessCount": 0,
+    "active": true,
+    "token": "example",
+    "passphrase": "example",
+    "shareUrl": "example",
+    "qrUrl": "example"
+  },
+  "error": null
+}

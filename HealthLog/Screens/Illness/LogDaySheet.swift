@@ -22,6 +22,9 @@ struct LogDaySheet: View {
     @State private var functionalImpact: Int?
     @State private var hasFever = false
     @State private var feverText = ""
+    /// The stored °C and the text it opened as. The field rounds to one
+    /// decimal, so an untouched one saves the stored value.
+    @State private var storedFever: (celsius: Double, text: String)?
     /// Selected symptoms → severity (1–3). Absence = not present.
     @State private var symptomSeverity: [String: Int] = [:]
     @State private var note = ""
@@ -44,7 +47,7 @@ struct LogDaySheet: View {
                     // A section of one row has no title of its own: the
                     // row is the heading ("Datum" over "Datum" said it twice).
                     Section {
-                        DatePicker(selection: $date, displayedComponents: [.date]) {
+                        DatePicker(selection: pickedDate, displayedComponents: [.date]) {
                             HLRowTitle("illness.daylog.date")
                         }
                         // Pick days in the zone `dayKey` cuts in.
@@ -53,13 +56,16 @@ struct LogDaySheet: View {
                             Task { await prefill() }
                         }
                     }
-                    impactSection
-                    feverSection
-                    symptomsSection
-                    Section("illness.daylog.section.note") {
-                        TextField("illness.daylog.note", text: $note, axis: .vertical)
-                            .lineLimit(2 ... 5)
+                    Group {
+                        impactSection
+                        feverSection
+                        symptomsSection
+                        Section("illness.daylog.section.note") {
+                            TextField("illness.daylog.note", text: $note, axis: .vertical)
+                                .lineLimit(2 ... 5)
+                        }
                     }
+                    .disabled(!dayLoad.canEdit)
                     if dayLoad.state == .failed {
                         DayLogLoadFailedSection { Task { await prefill() } }
                     }
@@ -71,7 +77,13 @@ struct LogDaySheet: View {
             }
             .hlPageMargins()
             .task { await prefill() }
+            .dayLogChangeGuard(dayLoad, date: $date)
         }
+    }
+
+    /// The day row: another day over changes asks first.
+    private var pickedDate: Binding<Date> {
+        Binding(get: { date }, set: { if let day = dayLoad.pick($0, isDirty: isDirty) { date = day } })
     }
 
     /// Every field the person can change, in one comparable value.
@@ -190,10 +202,14 @@ struct LogDaySheet: View {
         functionalImpact = log.functionalImpact
         if let fever = log.feverC {
             hasFever = true
+            // Rounded on purpose; an untouched field saves `storedFever`.
+            // swiftlint:disable:next hl_entry_keeps_number
             feverText = HLValueFormat.number(units.displayValue(fever, kind: .bodyTemperature), fractionDigits: 0 ... 1)
+            storedFever = (fever, feverText)
         } else {
             hasFever = false
             feverText = ""
+            storedFever = nil
         }
         var sev: [String: Int] = [:]
         for symptom in log.symptoms {
@@ -211,12 +227,27 @@ struct LogDaySheet: View {
         return (transform.canonical(fromDisplayed: typed) * 100).rounded() / 100
     }
 
+    /// The °C the save sends for what the fever field holds.
+    nonisolated static func feverToSave(
+        typed: String,
+        stored: (celsius: Double, text: String)?,
+        units: UnitPreferences
+    ) -> Double? {
+        RecordedNumber.entryValue(
+            typed: typed,
+            prefilled: stored?.text ?? "",
+            stored: stored?.celsius,
+            parsed: LocaleDecimalParser.parse(typed).map { canonicalFeverC($0, units: units) }
+        )
+    }
+
     /// Blank the capture fields (used when the selected day has no stored log).
     /// `date` is deliberately untouched — it is the selector, not a field.
     private func resetForm() {
         functionalImpact = nil
         hasFever = false
         feverText = ""
+        storedFever = nil
         symptomSeverity = [:]
         note = ""
     }
@@ -230,9 +261,7 @@ struct LogDaySheet: View {
             .map { IllnessSymptom(key: $0.key, severity: $0.value) }
         // Typed in the account's unit; stored canonical °C at 2 decimals (the
         // server's own entry dialect), so 101.3 °F persists as 38.5 °C.
-        let fever: Double? = hasFever
-            ? LocaleDecimalParser.parse(feverText).map { Self.canonicalFeverC($0, units: units) }
-            : nil
+        let fever = hasFever ? Self.feverToSave(typed: feverText, stored: storedFever, units: units) : nil
         let body = IllnessDayLogUpsert(
             date: dayKey(),
             functionalImpact: functionalImpact,

@@ -120,6 +120,22 @@
             #expect(ClinicalLabRecordsConsent.current() == .notAsked)
             #expect(ClinicalLabRecordCursorStore().load(owner: owner).anchor == nil)
         }
+
+        @Test("logout drops the day totals the leaving account sent, and only those")
+        func logoutDropsDayTotals() async throws {
+            let container = try makeContainer(keychain: InMemoryKeychain(), healthKit: MockHealthKitWriter())
+            let ledger = DayTotalLedger.shared
+            let owners = ["day-totals-a-\(UUID().uuidString)", "day-totals-b-\(UUID().uuidString)"]
+            let day = NutrientDayTotals.dayKey(Date(), calendar: .current)
+            for owner in owners {
+                ledger.remember([.init(series: "water", day: day, amount: 1500, unit: "ml")], family: .nutrients, ownerID: owner)
+                #expect(ledger.sums(.nutrients, ownerID: owner).count == 1)
+            }
+            await container.ownerPartitionCleanup.run(previousUserID: owners[0])
+            #expect(ledger.sums(.nutrients, ownerID: owners[0]).isEmpty)
+            #expect(ledger.sums(.nutrients, ownerID: owners[1]).count == 1)
+            ledger.forget(ownerID: owners[1])
+        }
     }
 
 #endif // !SWIFT_PACKAGE

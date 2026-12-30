@@ -25,6 +25,7 @@ struct TreatmentSeriesSheet: View {
     @State private var draft: TreatmentSeriesDraft
     @State private var baseline: TreatmentSeriesDraft
     @State private var saveError: String?
+    @State private var filing = RecordFiling<TreatmentSeriesWrite, TreatmentSeriesDTO>()
     @State private var conditions: [IllnessEpisodeDTO] = []
     @FocusState private var titleFocused: Bool
 
@@ -196,24 +197,39 @@ struct TreatmentSeriesSheet: View {
 
     private func save() async -> Bool {
         saveError = nil
-        do {
-            let saved: TreatmentSeriesDTO
-            if let editing {
-                let patch = draft.patch(against: editing, multipleConditions: multipleConditions)
-                guard !patch.isEmpty else { return true }
-                saved = try await repository.update(id: editing.id, patch)
-            } else {
-                saved = try await repository.create(draft.createBody(multipleConditions: multipleConditions))
+        if let editing {
+            let patch = draft.patch(against: editing, multipleConditions: multipleConditions)
+            guard !patch.isEmpty else { return true }
+            return await finish { try await repository.update(id: editing.id, patch) }.map(report) ?? false
+        }
+        let saved = await filing.save(draft.createBody(multipleConditions: multipleConditions)) { body, attempt in
+            await finish {
+                try await attempt.send(body) { try await repository.create($0, idempotencyKey: $1) }
             }
-            onSaved(saved)
-            return true
+        } amend: { landed in
+            let patch = draft.patch(against: landed, multipleConditions: multipleConditions)
+            guard !patch.isEmpty else { return landed }
+            return await finish { try await repository.update(id: landed.id, patch) }
+        }
+        return saved.map(report) ?? false
+    }
+
+    private func report(_ saved: TreatmentSeriesDTO) -> Bool {
+        onSaved(saved)
+        return true
+    }
+
+    /// `nil` with ``saveError`` set when the write was refused or lost.
+    private func finish(_ write: () async throws -> TreatmentSeriesDTO) async -> TreatmentSeriesDTO? {
+        do {
+            return try await write()
         } catch {
             // A condition gone meanwhile: nothing was written, the sheet
             // stays open with the choice to correct.
             saveError = TreatmentSeriesRefusal.isConditionNotFound(error)
                 ? String(localized: "series.conditionNotFound")
                 : String(localized: "series.saveFailed")
-            return false
+            return nil
         }
     }
 }

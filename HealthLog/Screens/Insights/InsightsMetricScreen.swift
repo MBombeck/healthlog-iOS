@@ -109,6 +109,8 @@ struct InsightsMetricScreen: View {
     @State var chartContext: ChartContext?
     /// The guided blood pressure week (#308), empty on every other page.
     @State var bloodPressureWeek = BloodPressureWeekModel()
+    /// The day on the SpO2 and HRV pages (``IntradayDayLoad``), `nil` elsewhere.
+    @State var intradayVitalStore: IntradayVitalStore?
     /// The capability keys of the last `/api/version` answer, observed so the
     /// marks appear as soon as the foreground probe lands. Not `@AppStorage`:
     /// that ran the whole page on every write to the user defaults
@@ -225,6 +227,8 @@ struct InsightsMetricScreen: View {
             await loadChartContext()
             await loadBloodPressureWeek()
             if DeviceEventsLoad.reads(kind) { await rhythmEventsStore?.refresh() }
+            await loadIntradayDay()
+            await loadSameTimeBaseline()
         }
         // The metric name is the in-content `metricHeader`; in the pager the
         // bar stays empty and inline as on every tab, so the title stands at
@@ -305,6 +309,8 @@ struct InsightsMetricScreen: View {
         }
         .hlFreshTask(id: kind) { await loadCoachRead() }
         .modifier(DeviceEventsLoad(kind: kind, store: rhythmEventsStore))
+        .modifier(SameTimeBaselineLoad(kind: kind))
+        .modifier(IntradayDayLoad(kind: kind, vital: $intradayVitalStore))
         .modifier(BloodPressureWeekLoad(isOpen: bloodPressureWeekOpen, model: bloodPressureWeek, load: loadBloodPressureWeek))
         .hlFreshTask(id: ChartContextLoadKey(
             kind: kind,
@@ -380,7 +386,7 @@ struct InsightsMetricScreen: View {
             week: bloodPressureWeekOpen && mayChangeBloodPressureWeek ? bloodPressureWeek : nil
         )
         // Blood pressure only: the guided week, while one runs or just ended.
-        BloodPressureWeekSection(model: bloodPressureWeek, mayChange: mayChangeBloodPressureWeek) {
+        BloodPressureWeekSection(model: bloodPressureWeek, mayLog: mayLogBloodPressure) {
             await loadBloodPressureWeek()
         }
         // Blood pressure only, server 1.47+: the chart's range by part of the day.

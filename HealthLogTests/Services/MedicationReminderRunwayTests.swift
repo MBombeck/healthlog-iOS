@@ -72,7 +72,7 @@ import Testing
         @Test("a short course with three doses a day is armed far beyond eight doses")
         func shortCourseReachesFurther() throws {
             let projections = MedicationsSchedulerModule.projections(
-                for: F.threeTimesDaily(), now: F.now, timeZone: F.berlin
+                for: F.threeTimesDaily(), now: F.now, clock: .init(home: F.berlin)
             )
             let instants = onceInstants(projections)
             // Up to R5: eight single occurrences, i.e. under three days.
@@ -86,7 +86,7 @@ import Testing
         func budgetIsSharedFairly() throws {
             let often = F.threeTimesDaily(id: "often")
             let once = F.course(id: "once", times: ["09:00"], startsOn: F.day("2026-10-06"), endsOn: F.day("2026-11-04"))
-            let plan = MedicationReminderRunway.plan(for: [often, once], now: F.now, timeZone: F.berlin)
+            let plan = MedicationReminderRunway.plan(for: [often, once], now: F.now, clock: .init(home: F.berlin))
             let oftenRunway = try #require(plan.runways[.init(medicationID: "often", entryIndex: 0)])
             let onceRunway = try #require(plan.runways[.init(medicationID: "once", entryIndex: 0)])
             #expect(plan.armedRequestCount == MedicationReminderRunway.notificationBudget)
@@ -105,7 +105,7 @@ import Testing
         func repeatingSlotsAreReserved() {
             let open = F.course(id: "open", times: ["07:00", "19:00"], startsOn: nil, endsOn: nil)
             let desired = MedicationsSchedulerModule.desiredTaskIDs(
-                for: [open, F.threeTimesDaily()], now: F.now, timeZone: F.berlin
+                for: [open, F.threeTimesDaily()], now: F.now, clock: .init(home: F.berlin)
             )
             #expect(desired.count == MedicationReminderRunway.notificationBudget)
             let openTasks = desired.filter { MedicationsSchedulerModule.medicationId(fromTaskID: $0) == "open" }
@@ -117,7 +117,7 @@ import Testing
             let many = (0 ..< 60).map {
                 F.course(id: "m\($0)", times: ["09:00"], startsOn: F.day("2026-10-06"), endsOn: F.day("2026-11-04"))
             }
-            let planned = MedicationsSchedulerModule.plannedProjections(for: many, now: F.now, timeZone: F.berlin)
+            let planned = MedicationsSchedulerModule.plannedProjections(for: many, now: F.now, clock: .init(home: F.berlin))
             #expect(Set(planned.map(\.medicationID)).count == 60)
             #expect(planned.count == 60)
         }
@@ -128,12 +128,12 @@ import Testing
                 id: "short", times: ["08:00", "20:00"],
                 startsOn: F.day("2026-10-06"), endsOn: F.day("2026-10-10")
             )
-            let shortProjections = MedicationsSchedulerModule.projections(for: short, now: F.now, timeZone: F.berlin)
+            let shortProjections = MedicationsSchedulerModule.projections(for: short, now: F.now, clock: .init(home: F.berlin))
             #expect(shortProjections.count == 10)
             #expect(shortProjections.allSatisfy { !$0.isRunwayTail })
-            #expect(MedicationReminderRunway.plan(for: [short], now: F.now, timeZone: F.berlin).coverageEnd == nil)
+            #expect(MedicationReminderRunway.plan(for: [short], now: F.now, clock: .init(home: F.berlin)).coverageEnd == nil)
 
-            let long = MedicationsSchedulerModule.projections(for: F.threeTimesDaily(), now: F.now, timeZone: F.berlin)
+            let long = MedicationsSchedulerModule.projections(for: F.threeTimesDaily(), now: F.now, clock: .init(home: F.berlin))
             #expect(long.filter(\.isRunwayTail).count == 1)
             #expect(long.last?.isRunwayTail == true)
         }
@@ -150,8 +150,8 @@ import Testing
                 F.course(id: "lw", times: ["09:00"], cadence: .legacy(days: [.tue, .thu], intervalWeeks: 2), startsOn: nil, endsOn: nil),
                 F.course(id: "ld", times: ["09:00", "21:00"], cadence: .legacy(days: nil, intervalWeeks: 1), startsOn: nil, endsOn: nil)
             ]
-            let plan = MedicationReminderRunway.plan(for: meds, now: F.now, timeZone: F.berlin)
-            let planned = MedicationsSchedulerModule.plannedProjections(for: meds, now: F.now, timeZone: F.berlin)
+            let plan = MedicationReminderRunway.plan(for: meds, now: F.now, clock: .init(home: F.berlin))
+            let planned = MedicationsSchedulerModule.plannedProjections(for: meds, now: F.now, clock: .init(home: F.berlin))
             #expect(plan.runways.isEmpty)
             #expect(planned.allSatisfy { $0.projection.schedule.recurrence != nil })
             #expect(planned.count == plan.repeatingSlots)

@@ -13,7 +13,9 @@ import Foundation
 ///
 /// **Network-direct, no outbox**, like the vaccinations: the form sends a new
 /// visit through a ``CreateAttempt``, so a retry after a lost answer files it
-/// once, also when more was typed in between.
+/// once, also when more was typed in between. The questions are the exception:
+/// they are typed on the way and ticked off in a consulting room without
+/// reception, so each addition and each tick is stored before it is sent.
 public actor VisitsRepository {
     /// The route; also in the route matrix inventory.
     static let path = "/api/encounters"
@@ -22,9 +24,11 @@ public actor VisitsRepository {
 
     private let api: APIClientProtocol
     private let swr: SWRCoordinator?
+    private let outbox: OutboxQueue?
 
-    public init(api: APIClientProtocol, swr: SWRCoordinator? = nil) {
+    public init(api: APIClientProtocol, outbox: OutboxQueue? = nil, swr: SWRCoordinator? = nil) {
         self.api = api
+        self.outbox = outbox
         self.swr = swr
     }
 
@@ -84,12 +88,63 @@ public actor VisitsRepository {
         return updated
     }
 
-    /// The whole list of questions of a visit (``VisitQuestionsContract``).
-    public func saveQuestions(id: String, _ questions: [VisitQuestion]) async throws -> Visit {
-        let request: APIRequest<Visit> = try .patch(Self.path(id), body: VisitQuestionsWire(questions: questions))
-        let updated = try await api.send(request)
+    /// Sends one edit of a visit's questions and answers with the whole list as
+    /// it stands then, the other devices' lines included.
+    ///
+    /// An addition and a tick are on disk before they leave. An error that is
+    /// ``HLError/shouldPersistToOutbox`` means the edit waits there and goes
+    /// out by itself; any other one on an addition means it was set aside
+    /// (``unsentQuestions(visit:)``).
+    func editQuestions(id: String, _ edit: VisitQuestionEdit) async throws -> [VisitQuestion] {
+        let key = IdempotencyKey()
+        let request = try Self.questionRequest(id: id, edit, idempotencyKey: key)
+        let answer: VisitQuestionsAnswer = if let outbox, let op = try edit.operation(visit: id, key: key) {
+            try await outbox.writeAhead(op) { [api] in try await api.send(request) }
+        } else {
+            try await api.send(request)
+        }
         await swr?.invalidate([.visits])
-        return updated
+        return answer.questions
+    }
+
+    /// The outbox sends a kept edit again, under the key of its first send.
+    func replayQuestion(_ edit: VisitQuestionEdit, visit: String, idempotencyKey: String) async throws {
+        _ = try await api.send(Self.questionRequest(id: visit, edit, idempotencyKey: IdempotencyKey(raw: idempotencyKey)))
+        await swr?.invalidate([.visits])
+    }
+
+    /// Whether a failed addition or tick is kept on this phone.
+    nonisolated var keepsQuestions: Bool {
+        outbox != nil
+    }
+
+    /// The edits of a visit's questions the server does not have yet.
+    func unsentQuestions(visit: String) async -> [UnsentVisitQuestion] {
+        await outbox?.unsentQuestions(ofVisit: visit) ?? []
+    }
+
+    /// A line each time something in the outbox moved.
+    func outboxChanges() async -> AsyncStream<[OutboxQueue.Operation]>? {
+        await outbox?.changes
+    }
+
+    /// Drops an edit that was set aside, on the person's word.
+    func discardUnsent(_ row: UUID) async throws {
+        try await outbox?.remove(id: row)
+    }
+
+    nonisolated static func questionRequest(
+        id: String,
+        _ edit: VisitQuestionEdit,
+        idempotencyKey: IdempotencyKey = IdempotencyKey()
+    ) throws -> APIRequest<VisitQuestionsAnswer> {
+        let list = path(id) + "/questions"
+        switch edit {
+        case .add: return try .post(list, body: edit.body, idempotencyKey: idempotencyKey)
+        case let .tick(question, _):
+            return try .patch("\(list)/\(escaped(question))", body: edit.body, idempotencyKey: idempotencyKey)
+        case let .remove(question): return .delete("\(list)/\(escaped(question))", idempotencyKey: idempotencyKey)
+        }
     }
 
     /// A soft delete on the server; the reminder of a booked visit goes with it.

@@ -149,30 +149,6 @@ struct MovementTests {
         #expect(seen.all == ["/api/dawarich/status", "/api/day/2026-11-03"])
     }
 
-    @Test("integrations status: the dawarich entry with its health; unknown entries skipped; absent on older servers")
-    func integrationEntry() async throws {
-        let repo = MovementRepository(api: makeAPI())
-        MockURLProtocol.install { req in
-            Self.response(req, body: #"""
-            {"data":{"threshold":3,"metricFreshnessDegraded":false,"integrations":[
-              {"integration":"withings","connected":true},
-              {"integration":"somethingNew","connected":"maybe"},
-              {"integration":"dawarich","connected":true,
-               "health":{"state":"degraded","reason":"no_new_data","since":"2026-11-01T08:00:00.000Z","action":null,"unavailable":[]}}
-            ]},"error":null}
-            """#)
-        }
-        let entry = try #require(try await repo.integrationEntry())
-        #expect(entry.connected)
-        #expect(entry.health?.state == .degraded)
-        #expect(entry.health?.reason == .noNewData)
-
-        MockURLProtocol.install { req in
-            Self.response(req, body: #"{"data":{"threshold":3,"integrations":[{"integration":"withings","connected":true}]},"error":null}"#)
-        }
-        #expect(try await repo.integrationEntry() == nil)
-    }
-
     @Test("for a delegate's record the reads never go out and the section stays away")
     func delegateNeverSeesMovement() async throws {
         let api = makeAPI()
@@ -489,7 +465,7 @@ struct MovementTests {
             "environment.movement.distance.train", "environment.movement.places", "environment.movement.away",
             "environment.movement.travelDay", "environment.movement.travelDay.yes", "environment.movement.dayEmpty",
             "environment.movement.noData", "environment.movement.notConnected", "environment.movement.error",
-            "integration.dawarich.webOnly"
+            "environment.movement.connect", "integration.dawarich.webOnly"
         ]
         for key in keys {
             #expect(String(localized: String.LocalizationValue(key)) != key, "\(key) resolves to itself")

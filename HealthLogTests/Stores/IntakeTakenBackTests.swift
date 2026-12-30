@@ -88,7 +88,10 @@
             let api = APIClient(environment: environment, keychain: keychain, sessionConfiguration: session.configuration)
             let outbox = try OutboxQueue(inMemory: true)
             let undo = UndoCoordinator()
-            let store = MedicationsStore(repo: MedicationsRepository(api: api, outbox: outbox), undoCoordinator: undo)
+            let store = MedicationsStore(
+                repo: MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes),
+                undoCoordinator: undo
+            )
             let temporary = FileManager.default.temporaryDirectory
             let ledgerURL = temporary.appendingPathComponent("ledger-\(UUID().uuidString).json")
             let logURL = temporary.appendingPathComponent("takes-\(UUID().uuidString).json")
@@ -126,7 +129,12 @@
             rig.ledger.record(Self.ownEntry())
             rig.store._testForceSet(todayIntakes: [Self.serverRow(), Self.shadow()])
 
-            let outcome = await rig.store.deleteIntake(medicationId: Self.medicationID, eventId: Self.eventID, slotAt: Self.slot)
+            let outcome = await rig.store.deleteIntake(
+                medicationId: Self.medicationID,
+                eventId: Self.eventID,
+                seen: .versionTwo,
+                slotAt: Self.slot
+            )
 
             #expect(outcome == .success)
             expectOpenEverywhere(rig, "delete from All entries")
@@ -203,7 +211,9 @@
             nonisolated(unsafe) var deletes = 0
             session.install { request in
                 if request.httpMethod == "DELETE" { deletes += 1 }
-                return Self.ok(request)
+                // The read after the undo may be in before the checks below: it
+                // needs an answer of its own, or its error stands for the undo's.
+                return request.httpMethod == "GET" ? (Self.ok(request).0, Data(#"{"data":[]}"#.utf8)) : Self.ok(request)
             }
             let rig = try makeRig(session)
             defer { rig.cleanUp() }
@@ -225,7 +235,10 @@
                     queuedOperationID: nil
                 ),
                 medicationId: Self.medicationID,
-                idempotencyKey: Self.writeKey
+                mark: UnansweredIntake(
+                    medicationId: Self.medicationID, writeKey: Self.writeKey, rowId: Self.eventID, slotAt: Self.slot,
+                    takenAt: Self.takenAt, isAnswered: true
+                )
             ))
 
             #expect(deletes == 1)
@@ -256,7 +269,10 @@
                     queuedOperationID: nil
                 ),
                 medicationId: Self.medicationID,
-                idempotencyKey: Self.writeKey
+                mark: UnansweredIntake(
+                    medicationId: Self.medicationID, writeKey: Self.writeKey, rowId: Self.eventID, slotAt: Self.slot,
+                    takenAt: Self.takenAt, isAnswered: true
+                )
             ))
             // The read runs as its own task on the main actor.
             for _ in 0 ..< 200 where reads == 0 {
@@ -285,14 +301,18 @@
             var changes = 0
             rig.store.onIntakesDidChange = { changes += 1 }
 
-            let outcome = await rig.store.deleteIntake(medicationId: Self.medicationID, eventId: Self.eventID, slotAt: Self.slot)
+            let outcome = await rig.store.deleteIntake(
+                medicationId: Self.medicationID,
+                eventId: Self.eventID,
+                seen: .versionTwo,
+                slotAt: Self.slot
+            )
 
             #expect(outcome == .queued)
             #expect(await rig.outbox.snapshot.map(\.kind) == [.deleteIntake], "the delete waits for the network")
             expectOpenEverywhere(rig, "queued delete")
             #expect(changes >= 1)
-            try await Task.sleep(for: .milliseconds(150))
-            #expect(reads == 0, "the server still holds the take until the outbox has delivered")
+            #expect(await stays(for: .milliseconds(150)) { reads == 0 }, "the server still holds the take until the outbox has delivered")
         }
 
         @Test("a delete the server refuses changes nothing")
@@ -310,7 +330,12 @@
             rig.ledger.record(Self.ownEntry())
             rig.store._testForceSet(todayIntakes: [Self.serverRow()])
 
-            let outcome = await rig.store.deleteIntake(medicationId: Self.medicationID, eventId: Self.eventID, slotAt: Self.slot)
+            let outcome = await rig.store.deleteIntake(
+                medicationId: Self.medicationID,
+                eventId: Self.eventID,
+                seen: .versionTwo,
+                slotAt: Self.slot
+            )
 
             #expect(!outcome.didLand)
             #expect(rig.store.todayIntakes.map(\.id) == [Self.eventID])

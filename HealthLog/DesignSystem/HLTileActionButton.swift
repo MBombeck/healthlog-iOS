@@ -63,6 +63,21 @@ enum HLTileAction {
         typeSize.isAccessibilitySize
     }
 
+    /// What VoiceOver reads on an action: the title and the object it acts
+    /// on ("Take, Lisinopril 5 mg"). Several cards on one page offer the same
+    /// action, and in the list of buttons the title alone names none of them.
+    static func spokenLabel(title: String, subject: String?) -> String {
+        guard let subject, !subject.isEmpty else { return title }
+        return "\(title), \(subject)"
+    }
+
+    /// What Voice Control listens for: the full name first, then the title
+    /// the button shows.
+    static func inputLabels(title: String, subject: String?) -> [String] {
+        guard let subject, !subject.isEmpty else { return [title] }
+        return ["\(title) \(subject)", title]
+    }
+
     /// One quick action at the foot of an object card (a medication, a
     /// preventive check, a cadence suggestion).
     struct Item: Identifiable {
@@ -92,12 +107,16 @@ enum HLTileAction {
 /// like a fitted ``HLButton``, and the row starts at the leading edge.
 struct HLTileActions: View {
     private let items: [HLTileAction.Item]
+    private let subject: String?
     private let spacing: CGFloat
     @Environment(\.hlPageContentWidth) private var pageContentWidth
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    init(_ items: [HLTileAction.Item], spacing: CGFloat = HLSpace.sm) {
+    /// - Parameter subject: the name of the card's object, read after each
+    ///   title. `nil` only where the page shows a single object.
+    init(_ items: [HLTileAction.Item], subject: String?, spacing: CGFloat = HLSpace.sm) {
         self.items = items
+        self.subject = subject
         self.spacing = spacing
     }
 
@@ -107,7 +126,7 @@ struct HLTileActions: View {
             maximumItemWidth: HLLayout.actionWidthLimit(pageContentWidth: pageContentWidth, dynamicTypeSize: dynamicTypeSize)
         ) {
             ForEach(items) { item in
-                HLTileActionButton(item.title, icon: item.icon, action: item.action)
+                HLTileActionButton(item.title, icon: item.icon, subject: subject, action: item.action)
                     .modifier(HLOptionalIdentifier(identifier: item.identifier))
             }
         }
@@ -148,15 +167,18 @@ struct HLTileActions: View {
 struct HLTileActionButton: View {
     private let titleKey: LocalizedStringResource
     private let icon: String?
+    private let subject: String?
     private let action: () -> Void
 
     /// - Parameters:
     ///   - titleKey: catalogue resource; resolved once so the visible label and
     ///     the accessibility label cannot drift apart.
     ///   - icon: optional SF Symbol, rendered in the same monochrome ink.
-    init(_ titleKey: LocalizedStringResource, icon: String? = nil, action: @escaping () -> Void) {
+    ///   - subject: what the action is for, spoken after the title.
+    init(_ titleKey: LocalizedStringResource, icon: String? = nil, subject: String?, action: @escaping () -> Void) {
         self.titleKey = titleKey
         self.icon = icon
+        self.subject = subject
         self.action = action
     }
 
@@ -190,15 +212,16 @@ struct HLTileActionButton: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(label))
+        .accessibilityLabel(Text(verbatim: HLTileAction.spokenLabel(title: label, subject: subject)))
+        .accessibilityInputLabels(HLTileAction.inputLabels(title: label, subject: subject).map { Text(verbatim: $0) })
     }
 }
 
 #Preview("HLTileActionButton") {
     VStack(spacing: HLSpace.md) {
         HStack(spacing: HLSpace.sm) {
-            HLTileActionButton("med.card.action.taken", icon: "checkmark") {}
-            HLTileActionButton("med.card.action.skipped", icon: "forward.end") {}
+            HLTileActionButton("med.card.action.taken", icon: "checkmark", subject: "Lisinopril") {}
+            HLTileActionButton("med.card.action.skipped", icon: "forward.end", subject: "Lisinopril") {}
         }
     }
     .padding()

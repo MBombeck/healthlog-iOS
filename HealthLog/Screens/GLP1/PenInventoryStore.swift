@@ -52,8 +52,13 @@ public final class PenInventoryStore {
             // fabricating empty cards is worse than showing nothing.
             //
             // Failures are swallowed (offline → the local list stands).
-            if let serverRepo, let rows = try? await serverRepo.inventory(medicationID: medicationID) {
-                await backfill(from: rows)
+            if let serverRepo {
+                // Before the read: a create that lands in between still counts
+                // as waiting, and its pen is matched on the next load.
+                let creates = await serverRepo.waitingInventoryCreates(medicationID: medicationID)
+                if let rows = try? await serverRepo.inventory(medicationID: medicationID) {
+                    await backfill(from: rows, waitingCreates: creates, serverRepo: serverRepo)
+                }
             }
         } catch let err as HLError {
             error = err
@@ -143,6 +148,21 @@ public final class PenInventoryStore {
         }
     }
 
+    /// The same for a pen used up before its row had an id.
+    private func syncUsedUp(itemID: String) async {
+        guard let serverRepo else { return }
+        do {
+            _ = try await serverRepo.updateInventoryItem(
+                medicationID: medicationID, itemID: itemID, patch: MedicationInventoryPatch(markAsUsedUp: true)
+            )
+        } catch let err as HLError where err.shouldPersistToOutbox {
+            // Queued for replay.
+        } catch {
+            HLLog.ui.error("Pen used-up sync failed: \(LogSanitizer.redact(String(describing: error)))")
+            self.error = Self.hlError(error)
+        }
+    }
+
     /// Marks a pen as used up. A failure lands in ``error`` for the screen's
     /// banner; the answer tells the caller whether it worked.
     @discardableResult
@@ -175,7 +195,8 @@ public final class PenInventoryStore {
     public func delete(id: String) async -> Bool {
         error = nil
         do {
-            let serverID = try? await repo.penServerID(localID: id)
+            let removed = pens.first { $0.id == id }
+            let serverID = await serverID(ofPen: id, loaded: removed)
             try await repo.deletePen(id: id)
             pens.removeAll { $0.id == id }
             if let serverRepo, let serverID {
@@ -223,12 +244,95 @@ public final class PenInventoryStore {
         return (manufacturer, doseStrength)
     }
 
+    /// The server's copy of a pen this device logged: same maker, same dose,
+    /// same purchase instant (the wire keeps whole seconds).
+    nonisolated static func isSame(
+        _ pen: PenInventoryEntrySnapshot,
+        manufacturer: String?,
+        doseStrength: String?,
+        purchasedAt: Date?
+    ) -> Bool {
+        let clean = { (text: String?) in text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+        guard let purchasedAt else { return false }
+        return clean(manufacturer) == clean(pen.manufacturer) && clean(doseStrength) == clean(pen.doseStrength)
+            && abs(purchasedAt.timeIntervalSince(pen.dispensedAt)) < 1
+    }
+
+    private nonisolated static func isSame(_ row: MedicationInventoryItemDTO, as pen: PenInventoryEntrySnapshot) -> Bool {
+        isSame(pen, manufacturer: row.manufacturer, doseStrength: row.doseStrength, purchasedAt: row.purchasedAt)
+    }
+
+    /// The server's id of a pen about to be deleted. One logged offline has
+    /// none on the device: while it waits to be sent it is taken back, and
+    /// afterwards the server is asked for it.
+    private func serverID(ofPen id: String, loaded: PenInventoryEntrySnapshot?) async -> String? {
+        if let stored = try? await repo.penServerID(localID: id) { return stored }
+        guard let serverRepo, let loaded else { return nil }
+        let withdrawn = await serverRepo.withdrawInventoryItem(medicationID: medicationID) {
+            Self.isSame(loaded, manufacturer: $0.manufacturer, doseStrength: $0.doseStrength, purchasedAt: $0.purchasedAt)
+        }
+        if withdrawn { return nil }
+        let known = Set(pens.compactMap(\.serverID))
+        let rows = try? await serverRepo.inventory(medicationID: medicationID)
+        return rows?.first { !known.contains($0.id) && Self.isSame($0, as: loaded) }?.id
+    }
+
+    /// **A pen logged offline learns the id it got** once the outbox has sent
+    /// it. Before, its server row was added beside it, unopened, and the day
+    /// it was opened never reached the server.
+    ///
+    /// Such a pair of an earlier build is joined too: the person's own row
+    /// takes the id and the copy goes. A pen whose create still waits is left
+    /// alone, so two equal pens stay two.
+    ///
+    /// Answers the ids whose device row says more than the server's.
+    private func adoptArrivedPens(
+        from rows: [MedicationInventoryItemDTO],
+        waitingCreates creates: [MedicationInventoryCreate]
+    ) async -> Set<String> {
+        let stored = await (try? repo.pens(medicationID: medicationID)) ?? pens
+        let unnamed = stored.filter { $0.serverID == nil }
+        let waiting = Set(OfflineEntryMatch.pairs(unnamed, creates) { pen, create in
+            Self.isSame(pen, manufacturer: create.manufacturer, doseStrength: create.doseStrength, purchasedAt: create.purchasedAt)
+        }.map(\.local))
+        let arrived = unnamed.indices.filter { !waiting.contains($0) }.map { unnamed[$0] }
+        guard !arrived.isEmpty else { return [] }
+        let known = Set(stored.compactMap(\.serverID))
+        var ahead: Set<String> = []
+        // First the rows no pen of the device stands for, then the copies.
+        for candidates in [rows.filter { !known.contains($0.id) }, rows.filter { known.contains($0.id) }] {
+            let open = arrived.filter { pen in !ahead.contains(pen.id) }
+            for pair in OfflineEntryMatch.pairs(open, candidates, isSame: { Self.isSame($1, as: $0) }) {
+                let pen = open[pair.local], row = candidates[pair.remote]
+                ahead.insert(pen.id)
+                if let copy = stored.first(where: { $0.serverID == row.id }) { try? await repo.deletePen(id: copy.id) }
+                try? await repo.setPenServerID(localID: pen.id, serverID: row.id)
+                if let firstUsedAt = pen.firstUsedAt, row.firstUseAt == nil {
+                    await syncFirstUse(itemID: row.id, firstUsedAt: firstUsedAt)
+                    ahead.insert(row.id)
+                }
+                if pen.finishedAt != nil, row.state != "USED_UP" {
+                    await syncUsedUp(itemID: row.id)
+                    ahead.insert(row.id)
+                }
+            }
+        }
+        return ahead
+    }
+
     /// Replay the qualifying server rows into the local pen list, then re-read.
     /// Insert-or-update is keyed on the server id, so a pen opened or used up on
-    /// the web converges here instead of duplicating.
-    private func backfill(from rows: [MedicationInventoryItemDTO]) async {
-        var changed = false
-        for row in rows {
+    /// the web converges here instead of duplicating. A pen with a change that
+    /// still waits to be sent keeps what the device knows.
+    private func backfill(
+        from rows: [MedicationInventoryItemDTO],
+        waitingCreates: [MedicationInventoryCreate],
+        serverRepo: MedicationTherapyLogRepository
+    ) async {
+        let ahead = await adoptArrivedPens(from: rows, waitingCreates: waitingCreates)
+            .union(serverRepo.inventoryItemsWithWaitingChanges(medicationID: medicationID))
+        var changed = !ahead.isEmpty
+        for row in rows where !ahead.contains(row.id) {
             guard let detail = Self.penDetail(from: row) else { continue }
             let dispensedAt = InventorySanity.validDate(row.purchasedAt)
                 ?? InventorySanity.validDate(row.createdAt)

@@ -17,15 +17,12 @@ extension WorkoutDetailView {
     /// tests.
     nonisolated static func resolvedZones(from workout: WorkoutListEntryDTO) -> [HRZone] {
         if let server = workout.zones, !server.zones.isEmpty {
-            // Apple's zones take the same colours from the server as from the phone.
-            let onRamp = server.source != nil || server.zones.count > 5
             let mapped = server.zones.compactMap { band -> HRZone? in
                 guard band.seconds > 0 else { return nil }
                 return HRZone(
                     index: band.zone,
                     label: zoneLabel(band.zone),
-                    seconds: band.seconds,
-                    ramp: onRamp ? HRZone.ramp(band.zone, of: server.zones.count) : nil
+                    seconds: band.seconds
                 )
             }
             .sorted { $0.index < $1.index }

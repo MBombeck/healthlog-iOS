@@ -57,10 +57,8 @@ enum NutrientDetailSeries {
     /// A wire day key read in the device calendar, so the 3rd stays the 3rd
     /// in every time zone. `nil` for a key that is not `yyyy-MM-dd`.
     static func date(fromDayKey key: String, calendar: Calendar = .current) -> Date? {
-        let parts = key.split(separator: "-")
-        guard parts.count == 3,
-              let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
-        return calendar.date(from: DateComponents(year: year, month: month, day: day))
+        guard key.count == 10 else { return nil }
+        return CalendarDate.localMidnight(key, calendar: calendar)
     }
 
     /// The same precision as ``NutrientDisplay/formatted(amount:wireUnit:locale:)``:

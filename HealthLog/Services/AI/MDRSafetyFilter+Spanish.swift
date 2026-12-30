@@ -117,7 +117,9 @@ extension MDRSafetyFilter {
                         + #".{0,30}(tensi[oó]n|presi[oó]n|estr[eé]s|pulso|frecuencia\s+card[ií]aca|sue[nñ]o|peso|"#
                         + #"glucosa|az[uú]car|medicaci[oó]n|medicamento)|"#
                         + #"\b"# + MDRSafetyFilter.spanishCausalMetric + #"\w*[^.!?]{0,40}?"#
-                        + MDRSafetyFilter.spanishCausalVerb + #"|"#
+                        // Missing data named as the reason is no cause of a reading.
+                        + MDRSafetyFilter.spanishCausalVerb
+                        + #"(?!\s+(a\s+)?(que\s+no\s+(llev|hay|hab|hubo|se\s+(registr|sincron|mid))|falta\s+de\s+datos))|"#
                         + #"\bvienen?\s+(del|de\s+la|de)\s+(estr[eé]s|cansancio|falta\s+de\s+sue[nñ]o|poco\s+sue[nñ]o|"#
                         + #"alcohol|caf[eé]|medicaci[oó]n|medicamento)\b"#,
                     options: .caseInsensitive

@@ -124,14 +124,14 @@ struct TodayAsksHost: View {
 
     /// The week from the offer's sheet: once it runs the row leaves and the
     /// blood pressure page opens, where the week now stands.
-    private func startWeek(_ ask: DailyAsk, _ start: BloodPressureWeekStart, _ key: IdempotencyKey) async -> Bool {
-        guard let api = container?.api else { return false }
-        let runs = await BloodPressureWeekModel()
+    private func startWeek(_ ask: DailyAsk, _ start: BloodPressureWeekStart, _ key: IdempotencyKey) async -> BloodPressureWeekStartResult {
+        guard let api = container?.api else { return .failed }
+        let result = await BloodPressureWeekModel()
             .start(start, idempotencyKey: key, with: BloodPressureWeekRepository(api: api))
-        guard runs else { return false }
+        guard result == .runs else { return result }
         Task { await store.settleAsk(itemKey: ask.itemKey) { true } }
         router.selectInsightsMetric(.bloodPressure)
-        return true
+        return .runs
     }
 
     /// The emergency card's "Add", as the "ready for Wallet" push does it
@@ -191,12 +191,15 @@ struct TodayScoreRowHost: View {
 
     @ViewBuilder
     private var content: some View {
-        if store.digest == nil, !store.hasLoadedOnce || store.isLoading {
+        // The health score and the scores of the night come from two reads.
+        // The row waits for both the first time, so it stands whole and in
+        // its order at once.
+        if !store.hasLoadedOnce || (store.digest == nil && store.isLoading) {
             TodayScoreRowSkeleton()
         } else if store.digest == nil, store.error != nil {
             TodayHeroHost.retryCard { Task { await store.refresh() } }
         } else {
-            TodayScoreRow(
+            TodayTimedScoreRow(
                 tiles: TodayScoreRowPresentation.tiles(
                     digest: store.digest,
                     morning: store.morning,
@@ -214,13 +217,14 @@ struct TodayScoreRowHost: View {
 
 // MARK: - Reads
 
-/// Keeps the digest behind the ask card current. The card draws nothing on
-/// most days, so the reads cannot hang on it: this sits on the page.
-///
-/// Only with `daily.asks`; without it the hero reads for itself, as before.
+/// Keeps the digest behind the top of Home current: the ask card with
+/// `daily.asks`, the hero or the morning read without it. Either draws
+/// nothing on some days, so the reads cannot hang on it: this sits on the
+/// page. Without the key and with the top card switched off nothing is read.
 struct TodayHomeDReads: ViewModifier {
     @Environment(DailyDigestStore.self) private var store
     @Environment(MedicationsStore.self) private var medicationsStore
+    @Environment(DashboardLayoutStore.self) private var layoutStore
     /// Through ``ObservedDefaultsString``, not `@AppStorage`: the dotted key
     /// ran this view on every write to the user defaults.
     private var featureKeys: String? {
@@ -231,10 +235,18 @@ struct TodayHomeDReads: ViewModifier {
         TodayHomeD.isOn(featureKeys: featureKeys)
     }
 
+    /// Whether anything at the top of Home shows the digest.
+    nonisolated static func readsDigest(isOn: Bool, topCardVisible: Bool) -> Bool {
+        isOn || topCardVisible
+    }
+
     func body(content: Content) -> some View {
+        let reads = Self.readsDigest(isOn: isOn, topCardVisible: layoutStore.todayCardVisible)
         content
-            .task(id: isOn) {
-                guard isOn else { return }
+            .task(id: reads) {
+                guard reads else { return }
+                // Re-reads after a profile-day change or once the last read
+                // aged (single-flighted).
                 await store.refreshIfStale()
                 // Midnight while the screen is open: the store checks the
                 // profile day itself, so a device-zone event is only a nudge.

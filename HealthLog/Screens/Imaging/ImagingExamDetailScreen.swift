@@ -4,6 +4,8 @@ import SwiftUI
 /// summary, then the report and pictures filed against it, each opening in the
 /// vault. Edit and delete (with a question) in the page's menu while the
 /// record allows MANAGE on the labs section; without it the page is read-only.
+/// The page reads its exam itself, so one that is not in the list yet opens as
+/// well.
 ///
 /// Pushed on its own it heads itself with the system title; beside the list
 /// (``ImagingScreen`` on a wide window) it takes a column header and its
@@ -17,7 +19,9 @@ struct ImagingExamDetailScreen: View {
     let permissions: ImagingPermissions
     var isEmbedded = false
 
-    @State private var showEdit = false
+    @State private var editing: ImagingExam?
+    /// What reading the exam on its own came to; `nil` until it answered.
+    @State private var answer: RecordRefreshResult?
 
     private var exam: ImagingExam? {
         store.exam(id: examID)
@@ -33,29 +37,33 @@ struct ImagingExamDetailScreen: View {
                 if let error = store.lastError {
                     HLFormErrorText(error)
                 }
-            } else if store.isLoading || !store.hasLoaded {
-                HLInlineProgress()
-                    .hlStateFreeArea()
             } else {
-                HLEmptyState(icon: ImagingSymbols.module, title: "imaging.notFound")
-                    .hlStateFreeArea()
-                    .accessibilityIdentifier("imaging.detail.notFound")
+                RecordUnreadState(
+                    answer: answer,
+                    icon: ImagingSymbols.module,
+                    goneTitle: "imaging.notFound",
+                    goneIdentifier: "imaging.detail.notFound",
+                    retry: read
+                )
             }
         }
         .navigationTitle(Text(verbatim: isEmbedded ? "" : exam?.title ?? String(localized: "imaging.title")))
         .navigationBarTitleDisplayMode(.inline)
         .hlPageActions(isEmbedded ? .none : Self.actions(exam: exam, permissions: permissions, store: store, edit: {
-            showEdit = true
+            editing = exam
         }, deleted: { dismiss() }))
         .hlDeleteConfirmation()
         .accessibilityIdentifier("imaging.detail")
-        .task(id: examID) {
-            if !store.hasLoaded { await store.load() }
-            await store.refresh(id: examID)
+        .task(id: examID) { await read() }
+        .sheet(item: $editing) { exam in
+            ImagingExamSheet(store: store, exam: exam, permissions: permissions)
         }
-        .sheet(isPresented: $showEdit) {
-            if let exam { ImagingExamSheet(store: store, exam: exam, permissions: permissions) }
-        }
+    }
+
+    private func read() async {
+        let result = await store.refresh(id: examID)
+        guard !Task.isCancelled else { return }
+        answer = result
     }
 
     /// Edit and delete in one menu; none without MANAGE.

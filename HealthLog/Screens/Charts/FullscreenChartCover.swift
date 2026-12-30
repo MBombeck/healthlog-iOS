@@ -110,7 +110,8 @@ struct FullscreenChartCover: View {
                 descriptor: ChartsAccessibility.makeDescriptor(
                     for: store.chartCardAccessibilitySeries(units: units),
                     kind: kind,
-                    unit: store.displayUnit(units: units)
+                    unit: store.displayUnit(units: units),
+                    fractionDigits: units.detailFractionDigits(for: kind)
                 )
             )
         )

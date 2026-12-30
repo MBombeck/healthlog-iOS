@@ -50,8 +50,10 @@ public final class WatchActionReplayGuard: @unchecked Sendable {
 /// twice is harmless: it is written by its slot, which holds one take.
 final class WatchActionInbox: Sendable {
     private static let key = "hl.watch.doseActions.v1"
-    /// Older ones are dropped: the day they were for is over, and the wrist
-    /// has long said that the answer never came.
+    /// A skip or "later" is dropped after this long: the day it was for is
+    /// over. The wrist is told (``removeExpired(now:)``). A take is never too
+    /// old (#386): it is written late, at the time it was tapped, or the
+    /// wrist is told why not.
     static let maxAge: TimeInterval = 24 * 60 * 60
 
     private let suiteName: String?
@@ -66,7 +68,22 @@ final class WatchActionInbox: Sendable {
     }
 
     func pending(now: Date = .now) -> [WatchAction] {
-        lock.withLock { stored().filter { now.timeIntervalSince($0.tappedAt) <= Self.maxAge } }
+        lock.withLock { stored().filter { !Self.isExpired($0, at: now) } }
+    }
+
+    /// Takes out what is too old to be written, so that somebody can say so.
+    func removeExpired(now: Date = .now) -> [WatchAction] {
+        var expired: [WatchAction] = []
+        change { actions in
+            expired = actions.filter { Self.isExpired($0, at: now) }
+            actions.removeAll { Self.isExpired($0, at: now) }
+        }
+        return expired
+    }
+
+    private static func isExpired(_ action: WatchAction, at now: Date) -> Bool {
+        if case .markIntake(_, .taken, _) = action.kind { return false }
+        return now.timeIntervalSince(action.tappedAt) > maxAge
     }
 
     func add(_ action: WatchAction) {

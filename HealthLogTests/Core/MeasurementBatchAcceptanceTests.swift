@@ -96,7 +96,9 @@ struct MeasurementBatchAcceptanceTests {
             "malformed_hr_bucket_id",
             "malformed_day_total_id",
             // Server 1.51.0 (#218): kept out of the sync by the person.
-            MeasurementBatchAcceptance.Reason.excluded
+            MeasurementBatchAcceptance.Reason.excluded,
+            // Server 1.51.0: a day total that names no total it replaces.
+            "lower_than_stored"
         ])
         for reason in allowlist {
             #expect(
@@ -134,6 +136,7 @@ struct MeasurementBatchAcceptanceTests {
         "hour_bucket_unsupported_type",
         "hour_bucket_too_old",
         "stale",
+        "lower_than_stored",
         "deleted_in_healthlog"
     ]
 

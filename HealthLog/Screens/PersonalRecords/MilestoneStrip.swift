@@ -30,7 +30,7 @@ struct MilestoneStrip: View {
                     MilestoneSticker(milestone: milestone)
                 }
             }
-            .padding(.horizontal, HLSpace.lg)
+            .padding(.horizontal, HLLayout.pageMargin)
         }
         .scrollClipDisabled()
     }

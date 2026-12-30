@@ -31,13 +31,17 @@ public actor SWRCache {
     /// Callers that want the decoded value and do not care where the work runs
     /// can still use ``read(_:as:)``; the first-paint path deliberately does
     /// not.
+    ///
+    /// Without a row in the interface language, the one of another language
+    /// (or of a build that did not say) is read as a stale answer, so a
+    /// changed language or an update never empties a screen.
     public func readPayload(_ key: CacheKey) -> Cached<Data>? {
         let hash = key.persistentHash
         let descriptor = FetchDescriptor<CachedSnapshot>(
             predicate: #Predicate { $0.keyHash == hash }
         )
         guard let row = SWRSignpost.measure(.readFetch, key: key.canonicalString, {
-            try? modelContext.fetch(descriptor).first
+            (try? modelContext.fetch(descriptor).first) ?? rowsInOtherLanguages(of: key).first
         }) else { return nil }
         guard row.schemaVersion == CacheSchemaV1.currentSchemaVersion else {
             // Drop stale-schema row in the background; treat as cache-miss now.
@@ -53,7 +57,17 @@ public actor SWRCache {
         }
         // `row.payloadData` is copied out here, while still on the actor. The
         // `CachedSnapshot` itself does not escape.
-        return Cached(value: row.payloadData, updatedAt: row.updatedAt)
+        return Cached(value: row.payloadData, updatedAt: row.updatedAt, isInAnotherLanguage: row.keyHash != hash)
+    }
+
+    /// The rows of `key` that are not in the interface language, newest first.
+    private func rowsInOtherLanguages(of key: CacheKey) -> [CachedSnapshot] {
+        let hashes = key.hashesInOtherLanguages
+        let descriptor = FetchDescriptor<CachedSnapshot>(
+            predicate: #Predicate { hashes.contains($0.keyHash) },
+            sortBy: [SortDescriptor(\.updatedAt, order: .reverse)]
+        )
+        return (try? modelContext.fetch(descriptor)) ?? []
     }
 
     /// Read a key **and decode it on this actor**.
@@ -71,7 +85,7 @@ public actor SWRCache {
     public func read<T: Decodable & Sendable>(_ key: CacheKey, as _: T.Type) -> Cached<T>? {
         guard let raw = readPayload(key) else { return nil }
         guard let value: T = Self.decodePayload(raw.value, key: key, as: T.self) else { return nil }
-        return Cached(value: value, updatedAt: raw.updatedAt)
+        return Cached(value: value, updatedAt: raw.updatedAt, isInAnotherLanguage: raw.isInAnotherLanguage)
     }
 
     /// The one definition of "decode a cached payload", shared by the
@@ -103,6 +117,8 @@ public actor SWRCache {
     }
 
     /// Write a key → value. Idempotent on the unique `keyHash` constraint.
+    /// The first row in the interface language takes the place of the one in
+    /// another language: a key never has two.
     public func write(_ key: CacheKey, payload: Data, at now: Date = .now) throws {
         let hash = key.persistentHash
         let descriptor = FetchDescriptor<CachedSnapshot>(
@@ -113,6 +129,7 @@ public actor SWRCache {
             row.updatedAt = now
             row.schemaVersion = CacheSchemaV1.currentSchemaVersion
         } else {
+            rowsInOtherLanguages(of: key).forEach(modelContext.delete)
             modelContext.insert(CachedSnapshot(
                 keyHash: hash,
                 payloadData: payload,
@@ -122,14 +139,15 @@ public actor SWRCache {
         try modelContext.save()
     }
 
-    /// Invalidate one or more keys — silently no-ops for misses.
+    /// Invalidate one or more keys — silently no-ops for misses. A key's row
+    /// in another language goes too, or the next read would bring it back.
     public func invalidate(_ keys: [CacheKey]) throws {
         for key in keys {
             let hash = key.persistentHash
             let descriptor = FetchDescriptor<CachedSnapshot>(
                 predicate: #Predicate { $0.keyHash == hash }
             )
-            for row in try modelContext.fetch(descriptor) {
+            for row in try modelContext.fetch(descriptor) + rowsInOtherLanguages(of: key) {
                 modelContext.delete(row)
             }
         }

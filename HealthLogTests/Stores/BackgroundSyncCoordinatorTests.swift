@@ -47,6 +47,9 @@
             lock.withLock { _writeCallCount }
         }
 
+        /// What this phone may write into Apple Health; `nil` is everything.
+        var writable: Set<MetricKind>?
+
         /// `HealthLog.Measurement` (Domain-Type) explizit qualifizieren — sonst kollidiert
         /// der Param-Type mit `Foundation.Measurement<UnitType>` an genau dieser Signatur.
         func write(_ measurement: HealthLog.Measurement) async throws {
@@ -69,6 +72,10 @@
         private var _mirrorCallCount = 0
         private var _mirroredMeasurements: [HealthLog.Measurement] = []
         var mirrorDecides = true
+        /// What the bounded mirror answers instead of a plain success.
+        var mirrorOutcome: ServerMirrorWriteOutcome?
+        /// The phone is still filling up.
+        var isFillingUp = false
 
         var mirrorCallCount: Int {
             lock.withLock { _mirrorCallCount }
@@ -86,29 +93,17 @@
             }
         }
 
-        func writeMood(_: MoodEntry) async throws {
-            // HKStateOfMind mirror. Mock no-op.
-        }
+        func writeMood(_: MoodEntry) async throws {}
 
-        func deleteMood(id _: String) async throws {
-            // HKStateOfMind mirror delete. Mock no-op.
-        }
+        func deleteMood(id _: String) async throws {}
 
-        func requestMoodAuthorization() async throws {
-            // State-of-Mind opt-in auth. Mock no-op.
-        }
+        func requestMoodAuthorization() async throws {}
 
-        func startMoodImport(repo _: MoodRepository, userID _: String?) async {
-            // State-of-Mind import. Mock no-op.
-        }
+        func startMoodImport(repo _: MoodRepository, userID _: String?) async {}
 
-        func stopMoodImport() async {
-            // State-of-Mind import. Mock no-op.
-        }
+        func stopMoodImport() async {}
 
-        func resetMoodImport() async {
-            // State-of-Mind import anchor reset. Mock no-op.
-        }
+        func resetMoodImport() async {}
 
         /// Recorded so the logout-
         /// completeness suite can pin that `performFullLocalLogout` resets the

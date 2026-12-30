@@ -48,6 +48,9 @@ public struct APNsPayload: Sendable, Equatable {
     /// about (`apple-health`, `garmin`, …): top-level `source` over APNs,
     /// `d.source` over the relay. A key, never a reading.
     public let source: String?
+    /// #308 (server 1.51.0): the blood pressure week a reminder is about.
+    /// The relay carries no `url`, so this id says where the tap leads.
+    public let bpHomeWeekId: String?
 
     public init(
         title: String?,
@@ -62,7 +65,8 @@ public struct APNsPayload: Sendable, Equatable {
         reminderId: String? = nil,
         url: String? = nil,
         metric: String? = nil,
-        source: String? = nil
+        source: String? = nil,
+        bpHomeWeekId: String? = nil
     ) {
         self.title = title
         self.body = body
@@ -77,6 +81,7 @@ public struct APNsPayload: Sendable, Equatable {
         self.url = url
         self.metric = metric
         self.source = source
+        self.bpHomeWeekId = bpHomeWeekId
     }
 
     /// Pure parser. Akzeptiert die rohen `userInfo`-Dictionaries, die UIKit /
@@ -126,7 +131,8 @@ public struct APNsPayload: Sendable, Equatable {
             reminderId: reminderId,
             url: url,
             metric: metric,
-            source: source
+            source: source,
+            bpHomeWeekId: userInfo["bpHomeWeekId"] as? String
         )
     }
 

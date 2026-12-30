@@ -30,6 +30,7 @@ extension OutboxQueue.Operation {
         case .deleteMedication: one("medication", Payloads.DeleteMedication.self) { [$0.id] }
         case .updateIntake: one("intake", Payloads.UpdateIntake.self) { [$0.eventId] }
         case .deleteIntake: one("intake", Payloads.DeleteIntake.self) { [$0.eventId] }
+        case .undoUnansweredIntake: one("intake", UnansweredIntake.self) { [$0.rowId].compactMap(\.self) }
         case .deleteMedicationSideEffect: one("sideEffect", Payloads.DeleteMedicationSideEffect.self) { [$0.logId] }
         case .updateMedicationInventory: one("inventory", Payloads.UpdateMedicationInventory.self) { [$0.itemId] }
         case .deleteMedicationInventory: one("inventory", Payloads.DeleteMedicationInventory.self) { [$0.itemId] }
@@ -45,11 +46,15 @@ extension OutboxQueue.Operation {
              .upsertIllnessDayLog: illnessTargets
         case .updateAllergy, .deleteAllergy, .updateFamilyHistory, .deleteFamilyHistory: recordTargets
         case .updateCustomMetric, .deleteCustomMetric, .updateCustomMetricEntry, .deleteCustomMetricEntry: customMetricTargets
+        case .tickVisitQuestion: one("visitQuestion", Payloads.TickVisitQuestion.self) { [$0.questionId] }
         // Adds a record; a later change of it is tied to it by `clientEntityId`.
         case .createMeasurement, .logMood, .createMedication, .createMedicationSideEffect, .createMedicationInventory,
              .createLab, .createBiomarker, .createIllnessEpisode, .createSymptomEvent, .createAllergy, .createFamilyHistory,
              .createMentalHealthAssessment, .createCustomMetric, .createCustomMetricEntry, .logNutrientWater,
+             .addVisitQuestion,
              // The server decides by slot and keeps a take over a later skip.
+             // Only an earlier undo or edit of the same dose goes ahead of them
+             // (`changeWaits`).
              .takeMedication, .logMedicationIntake,
              // Last writer wins on the server, by the entry's `loggedAt`.
              .logCycleDayLog,
@@ -113,10 +118,11 @@ extension OutboxQueue.Operation {
         return (object?["patch"] as? [String: Any]).map { Set($0.keys) }
     }
 
-    /// What a pass keeps in order: the records this write changes and the one
-    /// it depends on (``clientEntityId``).
+    /// What a pass keeps in order: the records this write changes, the one it
+    /// depends on (``clientEntityId``), the instant it stands for and the dose
+    /// it takes or takes back (``doseOrderKeys``).
     var orderKeys: Set<String> {
-        clientEntityId.map { targets.union([$0]) } ?? targets
+        targets.union([clientEntityId, instantKey].compactMap(\.self)).union(doseOrderKeys)
     }
 
     /// Whether this write, sent after `newer` has landed, would take back
@@ -174,6 +180,7 @@ extension OutboxQueue {
     /// may not go out ahead of it. A row nothing but a person moves (parked,
     /// out of attempts) holds nobody up; see ``dropOvertaken(by:)``.
     func mustWaitItsTurn(_ op: Operation, targets: Set<String>) async -> Bool {
+        if Self.takeKinds.contains(op.kind) { return await changeWaits(on: op.doseOrderKeys) }
         guard !targets.isEmpty else { return false }
         await waitForEarlierSends(than: op.id, touching: targets)
         let user = op.ownerUserID ?? currentOwnerProvider()

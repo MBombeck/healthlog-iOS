@@ -154,13 +154,19 @@ public final class CoachAboutMeStore: BoxBackedPHIStore {
         // Optimistic: an answered question leaves the pending list immediately.
         pendingQuestions.removeAll { $0 == question }
         do {
-            let result = try await repository.adopt(
-                CoachAboutMeAdoptWrite(question: question, answer: trimmedAnswer)
-            )
-            // The adopt route doesn't echo the self-context — re-read so the
-            // editor reflects the appended field + server-refreshed questions.
-            await refreshAfterAction()
-            questionOutcome = .adopted(field: result.field)
+            switch try await WriteDelivery.of({
+                try await repository.adopt(CoachAboutMeAdoptWrite(question: question, answer: trimmedAnswer))
+            }) {
+            case let .sent(result):
+                // The adopt route doesn't echo the self-context — re-read so the
+                // editor reflects the appended field + server-refreshed questions.
+                await refreshAfterAction()
+                questionOutcome = .adopted(field: result.field)
+            case .queued:
+                // Answered and on its way: asked again, the same answer would
+                // go out twice.
+                questionOutcome = .adopted(field: nil)
+            }
         } catch {
             pendingQuestions = priorQuestions
             HLLog.api.error(
@@ -183,10 +189,11 @@ public final class CoachAboutMeStore: BoxBackedPHIStore {
         let priorQuestions = pendingQuestions
         pendingQuestions.removeAll { $0 == question }
         do {
-            let result = try await repository.dismissQuestion(
-                CoachAboutMeDismissWrite(question: question)
-            )
-            pendingQuestions = result.questions
+            if case let .sent(result) = try await WriteDelivery.of({
+                try await repository.dismissQuestion(CoachAboutMeDismissWrite(question: question))
+            }) {
+                pendingQuestions = result.questions
+            }
             questionOutcome = .dismissed
         } catch {
             pendingQuestions = priorQuestions

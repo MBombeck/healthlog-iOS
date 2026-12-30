@@ -264,8 +264,7 @@ struct VaccinationsTests {
         draft.note = "\n"
         let body = try #require(draft.createBody(expiryKey: nil, calendar: Self.utc, dateOnly: true))
         let preview = draft.preview(of: nil, id: "pending-1", customVaccines: [], practitioners: [], expiryKey: nil, calendar: Self.utc)
-        let key = IdempotencyKey()
-        let created = await store.create(body, preview: preview, idempotencyKey: key)
+        let created = await store.create(body, preview: preview, attempt: CreateAttempt())
         #expect(created?.id == "vac_new")
         #expect(store.vaccinations.map(\.id) == ["vac_new", "vac_flu", "vac_old"])
         #expect(store.vaccination(id: "pending-1") == nil)
@@ -291,7 +290,7 @@ struct VaccinationsTests {
         let created = await store.create(
             body,
             preview: draft.preview(of: nil, id: "pending-2", customVaccines: [], practitioners: [], expiryKey: nil),
-            idempotencyKey: IdempotencyKey()
+            attempt: CreateAttempt()
         )
         #expect(created == nil)
         #expect(store.vaccinations == before)
@@ -308,7 +307,7 @@ struct VaccinationsTests {
         let created = await store.create(
             VaccinationCreate(occurredAt: "2099-01-01"),
             preview: Vaccination(id: "pending-3", occurredAt: "2099-01-01"),
-            idempotencyKey: IdempotencyKey()
+            attempt: CreateAttempt()
         )
         #expect(created == nil)
         #expect(store.vaccination(id: "pending-3") == nil)
@@ -406,7 +405,7 @@ struct VaccinationsTests {
         let seen = Self.serve()
         let flu = try #require(store.vaccination(id: "vac_flu"))
         let before = store.vaccinations
-        #expect(await store.create(VaccinationCreate(occurredAt: "2026-12-01"), preview: flu, idempotencyKey: IdempotencyKey()) == nil)
+        #expect(await store.create(VaccinationCreate(occurredAt: "2026-12-01"), preview: flu, attempt: CreateAttempt()) == nil)
         var draft = VaccinationDraft(dose: flu)
         draft.lotNumber = "X"
         let patch = try #require(draft.patch(for: flu, expiryKey: nil))

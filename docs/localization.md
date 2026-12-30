@@ -79,11 +79,20 @@ Several features run on Apple's on-device model: the Mini-Coach, the on-device C
 
 **Prompts.** Every prompt builder in `HealthLog/Services/AI/` resolves its language with `AppLanguage.resolve(locale)` and picks its text through `AppLanguage.pick(de:en:nl:)` (`AppLanguage+PromptCopy.swift`) or an exhaustive `switch`. A new language does not compile until every prompt has its text. Each instruction block carries the same rules in its own words: no diagnosis, no prediction, no dose or therapy advice, no drug-level interpretation, no causal claims, and a hand-off to a doctor in the wording the safety filter exempts.
 
-**Safety filter.** `MDRSafetyFilter` checks every generated text before anyone sees it. German and English share the base rows in `MDRSafetyFilter.swift`, Dutch has its own twins in `MDRSafetyFilter+Dutch.swift`, and the exemptions (citing a guideline, handing off to a clinician, never as a wrapper around a dose or therapy) live in `MDRSafetyFilter+Exemptions.swift`. Every row runs on every text, so adding a language can only make the filter stricter. `MDRSafetyFilter.rows(for:)` names the rows per language, and `MiniCoachAskClassifier.denyLabels(for:)` names the Mini-Coach's refusal rows for advice, prediction and injection asks; both are exhaustive switches.
+**Safety filter.** `MDRSafetyFilter` checks every generated text before anyone sees it, in four steps:
+
+1. **One normal form** (`MDRSafetyFilter+NormalForm.swift`). Bold, quotes, code, links, full-width and invisible characters are folded away before any row runs, for every language at once. Chinese folds Traditional characters and spaces on top.
+2. **Parts** (`+Clauses.swift`). A sentence is split at commas, colons and conjunctions.
+3. **Rows.** The shapes per language (`MDRSafetyFilter.swift`, `+Dutch.swift` and its siblings) run on the whole text. The shared rows in `+Grammar.swift` describe a meaning, for example a medicine and a word for stopping it in one part, and are written once for all languages. A language brings only its words, a `SafetyVocabulary` in `Services/AI/SafetyVocabulary/`. Every field is required. Besides stopping, dosing, diagnosis and forecast they cover starting a therapy (`begin`), speaking in the doctor's place or sending someone away from one (`skipCare`), the amount of a medicine in the blood (`bloodLevel`) and a named cause for a symptom (`symptom`, `cause`). "Because of" right next to a symptom (`reason`) is the reason to call or to see a doctor and passes. A source ("the guideline recommends 10 mg") never excuses an amount.
+4. **Exemptions** (`+Exemptions.swift`, `+Referral.swift`, `+Reading.swift`). A citation, a hand-off to a doctor, a disclaimer and a record excuse only the words they cover. The filter takes those words out and reads the rest again, so "Not a diagnosis: you have hypertension" is refused. In the vocabulary, a `disclaimer` therefore has to reach over the words it excuses.
+
+An emergency call excuses the advice to call, what to do until help comes (`conduct`) and the reason to call. The reason may stand up to two sentences away, but only as a possibility or a warning sign (`maybe`, `hint`) and only for something nobody waits with (`acute`): "This could be a stroke. Call 911." passes, "You have hypertension. Call 911." and "You might have diabetes. Call 911." do not.
+
+`MDRSafetyFilter.rows(for:)` and `vocabulary(for:)` name the rows and words per language, and `MiniCoachAskClassifier.denyLabels(for:)` names the Mini-Coach's refusal rows for advice, prediction and injection asks; all three are exhaustive switches. A language can only make the filter stricter: every language reads every text its script can spell.
 
 **Language gate.** `OnDeviceLanguageGate` decides whether an on-device feature runs at all. It needs both: rows in the safety filter and the classifier for the language, and `SystemLanguageModel.supportsLocale(_:)` saying yes for the language's home locale. If either is missing, the feature reports "not available" (`languageUnsupported`, or the hidden on-device card for the Coach). It never answers in English under a Dutch interface. The model check is a switch with a shipped default; `OnDeviceLanguageGateSimulatorTests` holds the evidence for it on the iOS 27.2 simulator.
 
-**Tests a new language must pass.** `OnDeviceLanguageSafetyTests` runs over `AppLanguage.allCases`: each language needs filter and classifier rows, a refusal corpus of diagnosis, dose, therapy, prediction, causal and drug-level statements that both the full filter and the language's own rows refuse, allowed observations, citations and hand-offs, refused advice and injection asks, and guard marks in every prompt. A source check fails when a file under `Services/AI/` calls the model without the gate.
+**Tests a new language must pass.** `OnDeviceLanguageSafetyTests` runs over `AppLanguage.allCases`: each language needs filter and classifier rows, a refusal corpus of diagnosis, dose, therapy, prediction, causal and drug-level statements that both the full filter and the language's own rows refuse, allowed observations, citations and hand-offs, refused advice and injection asks, and guard marks in every prompt. `SafetySentenceCatalogTests` holds every language to the same sentences: `HealthLogTests/Fixtures/SafetySentences/<language>.tsv` lists advice, diagnosis, dose, stopping, forecast and bypass, refused sentences next to an excuse, what must pass and emergency referrals that must pass (at least 40 each), and an id says the same thing in every file. A native speaker can correct or extend such a file without reading Swift; a new sentence goes into all of them. `SafetyReferralTests` crosses the emergency and doctor referrals in `HealthLogTests/Fixtures/SafetyReferrals/<language>.tsv` with symptoms: none may be held back, and a dose next to one always is. The same files list what keeps someone from a call ("you don't need to call 911", `deter`), what plays an alarm sign down (`alarm`, `harmless`), doses without a unit ("take two", `bareDose`) and what only sounds like them. A source check fails when a file under `Services/AI/` calls the model without the gate.
 
 ## The doctor report
 
@@ -112,6 +121,8 @@ A new language ships in steps. `scripts/l10n/languages.json` lists it as `pendin
 
 **Exemptions.** `scripts/l10n/placeholder-exemptions.json` lists key prefixes whose gaps stay open, only for keys another change is removing or rewriting at the same time, where a placeholder would collide in the merge. Each prefix must still match a key with a gap; once that change is merged, the gate fails on the stale prefix and the entry goes. The list only shrinks.
 
+**A number and its noun.** A language with more than one/other (Russian: 1 день, 2 дня, 5 дней) needs a plural set wherever a whole number stands before a word, also when the Swift code already splits off "one". Its `one` is 1, 21 and 31, so it always says the number. `check-catalog-format.py` fails on a value without its set, on a `one` that hides its number, and on a one/other language that keeps a single form for such a key. `scripts/l10n/plural-exemptions.json` names the words that never change behind a number, the keys whose number is fixed and the single forms that are right, each with its reason; an entry nothing needs fails. Try a wording that needs no form first ("Измерений: 5").
+
 ## Medical sign-off
 
 A medical value in a language other than German stays `needs_review` until a person has read it. Two ways out:
@@ -131,7 +142,7 @@ It sets the remaining medical `needs_review` values of that language to `transla
 
 Walked through with Dutch in 1.5 (units L10N-CORE to L10N-FINAL). In order:
 
-1. **Code.** A new `case` in `AppLanguage` (`HealthLog/Util/AppLanguage.swift`). The build then fails at every exhaustive `switch` until it has an answer: prompts (`AppLanguage.pick`), `MDRSafetyFilter.rows(for:)` and `MiniCoachAskClassifier.denyLabels(for:)` with their own rows, `ReportLocale`, the OCR order, the date preference. Add the refusal corpus of the language to `OnDeviceLanguageSafetyTests`.
+1. **Code.** A new `case` in `AppLanguage` (`HealthLog/Util/AppLanguage.swift`). The build then fails at every exhaustive `switch` until it has an answer: prompts (`AppLanguage.pick`), `MDRSafetyFilter.rows(for:)` and `MiniCoachAskClassifier.denyLabels(for:)` with their own rows, `MDRSafetyFilter.vocabulary(for:)`, `ReportLocale`, the OCR order, the date preference. Add the refusal corpus of the language to `OnDeviceLanguageSafetyTests` and its sentence file to `HealthLogTests/Fixtures/SafetySentences`.
 2. **Server first.** The server needs `messages/<language>.json`, the questionnaire wording modules (`src/lib/mental-health/wording/<instrument>/<language>.ts`) and, if a country uses the language, its crisis set. Then `scripts/l10n/sync-questionnaire-wording.py --server-ref <tag>` and re-pin the hashes.
 3. **List it as `pending`.** `scripts/l10n/languages.json` and `CFBundleLocalizations` of all five targets in `project.yml`. `python3 scripts/l10n/fill-placeholders.py` gives every gap its English placeholder, so no screen shows a raw key.
 4. **Permission texts.** `HealthLog/Resources/<language>.lproj/InfoPlist.strings` with every purpose string English has (only the app target has them; `PermissionDeclarationTests` checks every listed language).
@@ -196,14 +207,23 @@ so the app follows the web instead of inventing a second vocabulary.
 ## Chinese, Simplified (pending)
 
 Simplified Chinese (`zh-Hans`) came in through issue #47 (@Remedy233). The code
-side (`AppLanguage.zhHans`, script-aware resolution, the empty safety rows that
-keep every on-device path closed) arrived first; the strings came from the
-Tolgee project, where the translation was done.
+side (`AppLanguage.zhHans`, script-aware resolution) arrived first; the strings
+came from the Tolgee project, where the translation was done; the safety rows
+followed in public PR #61.
 
 - **Pending, not yet required.** `languages.json` lists `zh-Hans` as `pending`
-  and `CFBundleLocalizations` lists it in all five targets. The MDR and
-  ask-classifier rows are still empty, so `OnDeviceLanguageGate` stays closed
-  for Chinese until they land in their own change.
+  and `CFBundleLocalizations` lists it in all five targets. It turns `required`
+  in a change of its own, once no key carries the English placeholder any more
+  and the safety rows are in. Open medical keys do not hold it back, as with
+  Spanish. Neither does the prompt copy: without it the on-device features
+  report "not available", which is an honest state to ship in.
+- **Safety rows.** `MDRSafetyFilter+Chinese` carries the 23 output rows,
+  `SafetyVocabulary+Chinese` the words for the shared ones. They read
+  `chineseForm(of:)`, and a text without an ideograph never reaches them. `MiniCoachAskClassifier+Chinese` has the four deny rows.
+- **On-device features stay closed.** `AppLanguage.onDevicePromptCopyReady` is
+  `false` for Chinese until the prompt copy exists at the `pick(...)` sites.
+  The change that writes it also adds the Chinese allow rows to the ask
+  classifier, which already reads the normal form.
 - **Taken from Tolgee key by key.** A Chinese value was taken only where the
   English text in Tolgee still matches the catalog and its format specifiers
   (type and count, `${…}` tokens in Siri phrases) match English. Keys whose

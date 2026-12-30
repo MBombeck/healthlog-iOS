@@ -50,6 +50,22 @@ struct IncreaseContrastTokensTests {
         }.min() ?? 0
     }
 
+    /// White words stand on this ground. The banners used the status ink for
+    /// it, which turns lighter exactly where the words need it darker.
+    @Test("white reads on a failure banner and on its button in every appearance", arguments: [false, true])
+    func whiteOnFailureGround(high: Bool) {
+        let needed = high ? 7 : HLContrastClamp.wcagAATextRatio
+        for style in Self.styles {
+            let traits = Self.traits(style, high: high)
+            let ground = UIColor(HLColor.statusBadFill).resolvedColor(with: traits)
+            let button = Self.composited(HLColor.statusBadFillControl, on: HLColor.statusBadFill, traits: traits)
+            for surface in [ground, button] {
+                let ratio = HLContrastClamp.contrastRatio(foreground: .white, background: surface)
+                #expect(ratio >= needed, "style \(style.rawValue) high \(high): \(ratio)")
+            }
+        }
+    }
+
     @Test("tertiary text reaches 4.5:1 on every surface with Increase Contrast on")
     func tertiaryReadsAsText() {
         for style in Self.styles {

@@ -20,6 +20,8 @@ struct UnifiedSharingScreen: View {
     /// VISIT — the next visit's window, preset by "visit.next.report" on
     /// "Nächster Termin"; `nil` from every other door.
     let presetWindow: ReportWindow?
+    /// The visit behind the window, whose open questions go in (#311).
+    let visit: EncounterDTO?
 
     @Environment(BackendAvailability.self) private var backend
     @Environment(DoctorReportStore.self) private var serverReportStore
@@ -37,9 +39,14 @@ struct UnifiedSharingScreen: View {
     /// have been a silent feature loss on the PDF path.
     @State private var practiceStore: ReportPracticeNameStore?
 
-    init(preselectedForm: UnifiedSharingStore.OutputForm? = nil, presetWindow: ReportWindow? = nil) {
+    init(
+        preselectedForm: UnifiedSharingStore.OutputForm? = nil,
+        presetWindow: ReportWindow? = nil,
+        visit: EncounterDTO? = nil
+    ) {
         self.preselectedForm = preselectedForm
         self.presetWindow = presetWindow
+        self.visit = visit
     }
 
     var body: some View {
@@ -78,8 +85,19 @@ struct UnifiedSharingScreen: View {
                     capabilities: ServerCapabilitiesRepository(api: api)
                 )
             }
+            let isFirstRead = store?.phase == .idle
             await store?.load()
+            if isFirstRead { await loadVisits() }
         }
+    }
+
+    /// The visits whose questions can go in. Asked for only while the server
+    /// has them.
+    private func loadVisits() async {
+        guard let store, store.offersVisitQuestions else { return }
+        if let visit, visit.hasOpenQuestions { store.offerVisitQuestions(of: visit) }
+        guard let api = container?.api, let found = try? await EncountersRepository(api: api).upcoming() else { return }
+        store.takeReportVisits(found.upcoming)
     }
 
     // MARK: - 1. What
@@ -90,6 +108,23 @@ struct UnifiedSharingScreen: View {
         // question.
         HLCard("sharing.unified.what.title") {
             UnifiedSharingSelectionSection(store: store)
+            visitRow(store)
+        }
+    }
+
+    /// Which visit the questions are for, while they are ticked: two visits
+    /// are two doctors.
+    @ViewBuilder
+    private func visitRow(_ store: UnifiedSharingStore) -> some View {
+        if let chosen = store.visitQuestionsEncounterID {
+            HLFormPicker(
+                "related.kind.encounter",
+                selection: Binding(get: { chosen }, set: { store.reportVisitID = $0 }),
+                options: store.reportVisits.map(\.id)
+            ) { id in
+                Text(verbatim: store.reportVisits.first { $0.id == id }?.title ?? "")
+            }
+            .accessibilityIdentifier("sharing.unified.visit")
         }
     }
 

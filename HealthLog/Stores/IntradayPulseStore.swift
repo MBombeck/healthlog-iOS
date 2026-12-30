@@ -35,6 +35,10 @@ public final class IntradayPulseStore {
     public private(set) var loadFailed: Bool = false
 
     private let repo: IntradayPulseRepository
+    /// Counts the reads, so an older answer never lands on a newer day.
+    @ObservationIgnored private var generation = 0
+    /// The day ``day`` was asked for.
+    private var heldDateKey: String?
 
     public init(repo: IntradayPulseRepository) {
         self.repo = repo
@@ -64,15 +68,19 @@ public final class IntradayPulseStore {
         selectedDateKey ?? IntradayPulseMath.dayKey(in: zone)
     }
 
-    /// Loads the visible day. Idempotent per appearance: a repeat call with a
-    /// day already painted short-circuits unless `force` is set.
-    public func load(in zone: TimeZone, force: Bool = false) async {
-        if hasSettledOnce, !force { return }
-        await fetch(in: zone)
+    /// The held day, if it is the one the card names. After a step or past
+    /// midnight the old curve is still held until the answer is in; it must
+    /// not stand under the new day's label meanwhile.
+    public func dayOnScreen(in zone: TimeZone) -> IntradayPulseDTO? {
+        heldDateKey == visibleDateKey(in: zone) ? day : nil
     }
 
-    /// Re-reads the visible day (pull-to-refresh / retry).
-    public func refresh(in zone: TimeZone) async {
+    /// Reads the visible day, also when one is on screen already: today's
+    /// curve grows by the hour, and an empty morning is not empty at noon. How
+    /// often a page that comes back asks is the page's matter
+    /// (``IntradayDayLoad``). Returns whether an answer arrived.
+    @discardableResult
+    public func load(in zone: TimeZone) async -> Bool {
         await fetch(in: zone)
     }
 
@@ -81,7 +89,7 @@ public final class IntradayPulseStore {
         let current = visibleDateKey(in: zone)
         guard let previous = IntradayPulseMath.shift(dayKey: current, by: -1, in: zone) else { return }
         selectedDateKey = previous
-        await fetch(in: zone)
+        _ = await fetch(in: zone)
     }
 
     /// Steps one day forward, capped at today. Landing exactly on today drops
@@ -91,10 +99,13 @@ public final class IntradayPulseStore {
         let todayKey = IntradayPulseMath.dayKey(in: zone)
         guard let next = IntradayPulseMath.nextDayKey(after: current, todayKey: todayKey, in: zone) else { return }
         selectedDateKey = next == todayKey ? nil : next
-        await fetch(in: zone)
+        _ = await fetch(in: zone)
     }
 
     public func clearOnLogout() {
+        // A read under way must not answer for the next account.
+        generation &+= 1
+        isLoading = false
         day = nil
         selectedDateKey = nil
         hasSettledOnce = false
@@ -103,22 +114,33 @@ public final class IntradayPulseStore {
 
     // MARK: - Private
 
-    private func fetch(in zone: TimeZone) async {
+    /// Reads the visible day and returns whether an answer arrived
+    /// (``LoadFreshness``). Only the newest read counts: a read of today that
+    /// comes back after a step to another day is dropped. A read cut off
+    /// because the page went away changes nothing on the card.
+    private func fetch(in zone: TimeZone) async -> Bool {
+        generation &+= 1
+        let started = generation
+        let dateKey = selectedDateKey
         let todayKey = IntradayPulseMath.dayKey(in: zone)
         isLoading = true
-        defer {
-            isLoading = false
-            hasSettledOnce = true
-        }
+        defer { if started == generation { isLoading = false } }
         do {
-            day = try await repo.fetch(dateKey: selectedDateKey, todayKey: todayKey)
+            let answer = try await repo.fetch(dateKey: dateKey, todayKey: todayKey)
+            guard started == generation else { return false }
+            day = answer
+            heldDateKey = dateKey ?? todayKey
             loadFailed = false
+            hasSettledOnce = true
+            return true
         } catch {
-            // A transport failure must not leave the previous day's curve on
-            // screen under the new day's label — that would be a fabricated
-            // shape. Drop the payload and offer a calm retry instead.
-            day = nil
+            guard started == generation, !Task.isCancelled else { return false }
+            // The curve of this very day stands through a failed re-read; one
+            // of another day must not stay under this day's label.
+            if heldDateKey != dateKey ?? todayKey { day = nil }
             loadFailed = true
+            hasSettledOnce = true
+            return LoadFreshness.arrived(despite: error)
         }
     }
 }

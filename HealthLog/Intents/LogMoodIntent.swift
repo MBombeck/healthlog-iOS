@@ -101,7 +101,7 @@ struct LogMoodIntent: AppIntent {
     @MainActor
     private static func reloadWidgets() {
         let reload = reloadOverride ?? { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
-        [WidgetKind.mood, WidgetKind.overview].forEach(reload)
+        [WidgetKind.mood, WidgetKind.overview, WidgetKind.latestMeasurement].forEach(reload)
     }
 }
 

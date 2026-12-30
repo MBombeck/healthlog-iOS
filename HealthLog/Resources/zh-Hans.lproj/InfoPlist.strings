@@ -7,4 +7,3 @@
 "NSSpeechRecognitionUsageDescription" = "HealthLog 使用语音识别把你口述的教练问题转为文字，在设备上尽可能完成。发送前你会先查看文字。";
 "NSMicrophoneUsageDescription" = "HealthLog 使用麦克风让你口述向教练提的问题。录音在设备上转为文字，不会被保存。";
 "NSCameraUsageDescription" = "HealthLog 使用相机在设备上读取药品包装和化验报告，从二维码读取你的服务器地址，或把你选择的扫描件上传到你配置的 HealthLog 服务器上的文档库。如果你愿意，化验报告或标签的照片也会发送到你的 HealthLog 服务器进行识别。";
-"NSBluetoothAlwaysUsageDescription" = "HealthLog 通过蓝牙连接血压计（目前是 Omron 袖带式血压计），让你的读数自动传入。";

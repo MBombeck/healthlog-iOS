@@ -44,7 +44,7 @@ struct CelebrationCoordinatorTests {
     }
 
     @Test("Auto-dismiss fires after the TTL elapses")
-    func autoDismissAfterTTL() async throws {
+    func autoDismissAfterTTL() async {
         let coordinator = CelebrationCoordinator()
         let record = Self.makeRecord(id: "celebrate.1", metricType: "WEIGHT", value: 80, now: now)
         // 50 ms TTL keeps the test fast while still exercising the
@@ -52,12 +52,11 @@ struct CelebrationCoordinatorTests {
         coordinator.celebrate(record, ttl: 0.05)
         #expect(coordinator.current?.id == "celebrate.1")
         // Wait beyond TTL to let the scheduled task fire.
-        try await Task.sleep(nanoseconds: 200_000_000)
-        #expect(coordinator.current == nil)
+        #expect(await eventually { coordinator.current == nil })
     }
 
     @Test("Replace cancels the previous TTL countdown")
-    func replaceCancelsPreviousCountdown() async throws {
+    func replaceCancelsPreviousCountdown() async {
         let coordinator = CelebrationCoordinator()
         let first = Self.makeRecord(id: "celebrate.1", metricType: "WEIGHT", value: 80, now: now)
         let second = Self.makeRecord(id: "celebrate.2", metricType: "ACTIVITY_STEPS", value: 25000, now: now)
@@ -65,8 +64,7 @@ struct CelebrationCoordinatorTests {
         coordinator.celebrate(second, ttl: 5)
         // After the first TTL elapses, the second record must still be
         // there — the replace cancelled the first countdown.
-        try await Task.sleep(nanoseconds: 200_000_000)
-        #expect(coordinator.current?.id == "celebrate.2")
+        #expect(await stays(for: .milliseconds(200)) { coordinator.current?.id == "celebrate.2" })
     }
 
     @Test("dismiss() on empty slot is a no-op")
@@ -105,7 +103,7 @@ struct CelebrationCoordinatorTests {
             sparklineValues: [],
             peakIndex: nil,
             previousValue: nil,
-            bucket: .week,
+            buckets: [.week, .month, .year, .allTime],
             impressiveness: 0.9
         )
     }

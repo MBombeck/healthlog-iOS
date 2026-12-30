@@ -1,0 +1,8 @@
+{
+  "data": null,
+  "error": "This blood pressure week is over",
+  "meta": {
+    "errorCode": "bpHomeWeek.notActive",
+    "requestId": "c8278c98-bed0-44dd-8d70-f474c1d60cd5"
+  }
+}

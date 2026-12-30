@@ -571,6 +571,7 @@ import Foundation
                 HKSyncDiagnostics.shared.recordWorkoutAttempt(source: source)
             }
             guard sweepMayProceed(generation) else { return .notRun }
+            defaultsBox.startOverAfterDataReset(ownerID: lease.ownerUserID, keys: [anchorKey, backlogKey])
             let deadline = clock.uptime() + (mode == .processing ? WorkoutCatchUpPolicy.processingBudget : 0)
             var progress = PassProgress()
             if Self.pullsRecentFirst(backlog: loadBacklog(), hasAnchor: loadAnchor() != nil) {
@@ -858,14 +859,15 @@ import Foundation
         }
 
         /// M5 (1.7) — a slice the route refuses as a whole (400 or 422, a
-        /// schema bound the mapping did not know) is halved, so one workout
+        /// schema bound the mapping did not know; 413 for one workout that is
+        /// too large alone) is halved, so one workout
         /// no longer keeps every later one out and the anchor still. The one
         /// workout left over is not sent again: the same bytes meet the same
         /// refusal. It is counted as skipped in Sync Diagnostics.
         private func drainBisecting(_ slice: [WorkoutIngestDTO], generation: UInt64) async throws {
             do {
                 try await drainSlice(slice, generation: generation)
-            } catch let HLError.server(status, _, _) where status == 400 || status == 422 {
+            } catch let HLError.server(status, _, _) where [400, 413, 422].contains(status) {
                 guard sweepMayProceed(generation) else { throw CancellationError() }
                 guard slice.count > 1 else {
                     // swiftlint:disable:next hllog_public_privacy_interpolation

@@ -55,7 +55,6 @@ enum IntegrationOverviewPresentation {
 
     private static let symbols: [String: String] = [
         "apple-health": "heart.fill",
-        // The Health Connect chip's symbol (`SourcesChipStrip`).
         "health-connect-app": "link.circle.fill",
         "withings": "scalemass.fill",
         "whoop": "bolt.heart.fill",

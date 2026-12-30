@@ -346,15 +346,15 @@ public final class MoodStore {
                     .warning("HK-Mirror writeMood (edit) fehlgeschlagen: \(error.localizedDescription, privacy: .public)")
             }
             return true
+        } catch let err as HLError where err.shouldPersistToOutbox {
+            // The repo queued the edit: it is shown, it goes out by itself, and
+            // for the person it is saved. Answered as a failure it kept the
+            // form open and offered to save again.
+            return true
         } catch let err as HLError {
             error = err
-            // A durably-enqueued PATCH (retriable OR a transient-refresh 401
-            // the repo just queued) keeps the optimistic edit visible until
-            // the Outbox replays — only a dropped write rolls back.
-            if !err.shouldPersistToOutbox {
-                publish(snapshot)
-                onEntriesDidChange?()
-            }
+            publish(snapshot)
+            onEntriesDidChange?()
             return false
         } catch {
             self.error = .unknown(String(describing: error))

@@ -134,8 +134,8 @@ struct SettingsSubtitleTests {
     func rowIdentityIsUntouched() {
         #expect(
             HubRow.allCases.map(\.rawValue) == [
-                "account", "notifications", "dashboard", "integrations", "devices",
-                "siri", "mcp", "apiTokens", "sources", "ai", "serverSync", "export",
+                "account", "notifications", "dashboard", "integrations",
+                "siri", "widgets", "mcp", "apiTokens", "sources", "ai", "serverSync", "export",
                 "healthScore", "modules", "advanced", "about"
             ],
             "17-05 changes WORDS. A row that appeared, vanished or moved is a different change."
@@ -152,7 +152,6 @@ struct SettingsSubtitleTests {
         )
         // Titles are not this plan's business either.
         #expect(HubRow.account.title == "Account")
-        #expect(HubRow.devices.title == "Devices")
         #expect(MoreScreen.Layout.achievementsRow.title == "Achievements")
     }
 }

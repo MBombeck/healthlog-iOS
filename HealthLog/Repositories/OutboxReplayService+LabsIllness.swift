@@ -33,13 +33,13 @@ extension OutboxReplayService {
             try await labsRepo.replayRestoreLabs(ids: p.ids, idempotencyKey: key)
         case .createBiomarker:
             let p = try decoder.decode(OutboxQueue.Payloads.CreateBiomarker.self, from: op.payload)
-            try await labsRepo.replayCreateBiomarker(p.body, idempotencyKey: key)
+            return try await labsRepo.replayCreateBiomarkerReturningServerId(p.body, idempotencyKey: key)
         case .updateBiomarker:
             let p = try decoder.decode(OutboxQueue.Payloads.UpdateBiomarker.self, from: op.payload)
-            try await labsRepo.replayUpdateBiomarker(id: p.id, p.patch, idempotencyKey: key)
+            try await labsRepo.replayUpdateBiomarker(id: resolveEntityId(p.id, op: op), p.patch, idempotencyKey: key)
         case .deleteBiomarker:
             let p = try decoder.decode(OutboxQueue.Payloads.DeleteBiomarker.self, from: op.payload)
-            try await labsRepo.replayDeleteBiomarker(id: p.id, idempotencyKey: key)
+            try await labsRepo.replayDeleteBiomarker(id: resolveEntityId(p.id, op: op), idempotencyKey: key)
         default:
             break
         }
@@ -49,7 +49,8 @@ extension OutboxReplayService {
     /// Replay the illness episode + day-log writes (soft-delete + restore +
     /// day-log UPSERT are idempotent) and the symptom occurrences, which ride
     /// the illness module.
-    func dispatchIllness(_ op: OutboxQueue.Operation) async throws {
+    /// Returns the server id of a replayed episode create.
+    func dispatchIllness(_ op: OutboxQueue.Operation) async throws -> String? {
         guard let illnessRepo else {
             throw HLError.unknown("Op-Kind \(op.kind.rawValue): illnessRepo unwired")
         }
@@ -57,27 +58,32 @@ extension OutboxReplayService {
         switch op.kind {
         case .createIllnessEpisode:
             let p = try decoder.decode(OutboxQueue.Payloads.CreateIllnessEpisode.self, from: op.payload)
-            try await illnessRepo.replayCreateEpisode(p.body, idempotencyKey: key)
+            return try await illnessRepo.replayCreateEpisode(p.body, idempotencyKey: key)
         case .updateIllnessEpisode:
             let p = try decoder.decode(OutboxQueue.Payloads.UpdateIllnessEpisode.self, from: op.payload)
-            try await illnessRepo.replayUpdateEpisode(id: p.id, p.patch, idempotencyKey: key)
+            try await illnessRepo.replayUpdateEpisode(id: resolveEntityId(p.id, op: op), p.patch, idempotencyKey: key)
         case .deleteIllnessEpisode:
             let p = try decoder.decode(OutboxQueue.Payloads.DeleteIllnessEpisode.self, from: op.payload)
-            try await illnessRepo.replayDeleteEpisode(id: p.id, idempotencyKey: key)
+            try await illnessRepo.replayDeleteEpisode(id: resolveEntityId(p.id, op: op), idempotencyKey: key)
         case .restoreIllnessEpisode:
             let p = try decoder.decode(OutboxQueue.Payloads.RestoreIllnessEpisode.self, from: op.payload)
-            try await illnessRepo.replayRestore(id: p.id, idempotencyKey: key)
+            try await illnessRepo.replayRestore(id: resolveEntityId(p.id, op: op), idempotencyKey: key)
         case .resolveIllnessEpisode:
             let p = try decoder.decode(OutboxQueue.Payloads.ResolveIllnessEpisode.self, from: op.payload)
-            try await illnessRepo.replayResolveEpisode(id: p.id, resolvedAt: p.resolvedAt, idempotencyKey: key)
+            try await illnessRepo.replayResolveEpisode(
+                id: resolveEntityId(p.id, op: op), resolvedAt: p.resolvedAt, idempotencyKey: key
+            )
         case .upsertIllnessDayLog:
             let p = try decoder.decode(OutboxQueue.Payloads.UpsertIllnessDayLog.self, from: op.payload)
-            try await illnessRepo.replayUpsertDayLog(episodeId: p.episodeId, p.body, idempotencyKey: key)
+            try await illnessRepo.replayUpsertDayLog(
+                episodeId: resolveEntityId(p.episodeId, op: op), p.body, idempotencyKey: key
+            )
         case .createSymptomEvent:
             let p = try decoder.decode(OutboxQueue.Payloads.CreateSymptomEvent.self, from: op.payload)
             try await illnessRepo.replayCreateSymptomEvent(p.body, idempotencyKey: key)
         default:
             break
         }
+        return nil
     }
 }

@@ -22,7 +22,7 @@ struct ArchivedMedicationsSection: View {
             countAccessibilityLabel: Text("medications.section.archived.count_a11y \(medications.count)"),
             isExpanded: $isExpanded,
             detail: { med in
-                Self.endedCourseOnly(med) ? MedicationCourseBadge.ended.title : med.archivedAt.map(relativeArchive) ?? med.dose
+                Self.endedCourseOnly(med) ? MedicationCourseBadge.ended.title : med.archivedAt.map(relativeArchive) ?? med.shownDose
             },
             action: { med in
                 Self.endedCourseOnly(med)

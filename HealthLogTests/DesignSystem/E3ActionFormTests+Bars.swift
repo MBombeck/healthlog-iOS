@@ -23,7 +23,7 @@ extension E3ActionFormTests {
 
     @Test("the tab header roles keep their order between the new ones")
     func headerRoleOrder() {
-        #expect(HLTabHeaderAction.Role.allCases == [.info, .settings, .fullScreen, .filter, .select, .share, .coach, .more, .add])
+        #expect(HLTabHeaderAction.Role.allCases == [.info, .settings, .fullScreen, .filter, .select, .search, .share, .coach, .more, .add])
     }
 
     @Test("select and filter show their state; edit alone is the pencil in the more place")

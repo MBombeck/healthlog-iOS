@@ -56,7 +56,7 @@ enum SleepNightDay {
         // gregorian calendar resolves a non-existent local midnight (spring
         // DST transitions in a few zones) forward on its own, so the digits
         // still land on the intended calendar day.
-        return calendar.date(from: components)
+        return calendar.wireDays.date(from: components)
     }
 
     /// The wake-day key of a decoded session.

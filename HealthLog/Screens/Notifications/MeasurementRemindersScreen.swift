@@ -50,14 +50,15 @@ struct MeasurementRemindersScreen: View {
         .task { await store.load() }
         .hlRefresh(in: .list) { await store.load(force: true) }
         .sheet(isPresented: $showingCreate) {
-            MeasurementReminderCreateSheet { body in
-                await MeasurementReminderCreateSheet.outcome(store.create(body), store: store)
-            }
+            MeasurementReminderCreateSheet(
+                onCreate: { await MeasurementReminderCreateSheet.filed(store.create($0, attempt: $1), store: store) },
+                onUpdate: { await MeasurementReminderCreateSheet.outcome(store.update(id: $0, patch: $1), store: store) }
+            )
         }
         .sheet(item: $editingReminder) { row in
             MeasurementReminderCreateSheet(
                 editing: row,
-                onCreate: { _ in .unknown("") },
+                onCreate: { _, _ in .failure(.unknown("")) },
                 onUpdate: { await MeasurementReminderCreateSheet.outcome(store.update(id: $0, patch: $1), store: store) }
             )
         }
@@ -196,6 +197,9 @@ struct VorsorgeReminderCardView: View {
         VorsorgeCard.primaryAction(for: row)
     }
 
+    /// The strip's bars, `nil` while there is no trend (``VorsorgeTrendStripRead``).
+    @State private var trend: VorsorgeTrend?
+
     var body: some View {
         // FW-VORSORGE (b210, corrected 2026-08-23) — the card mirrors
         // `MedicationCard`'s anatomy: the same `HLCard` chrome, the same
@@ -222,7 +226,9 @@ struct VorsorgeReminderCardView: View {
                     VStack(alignment: .leading, spacing: HLSpace.md) {
                         metaRow
                         nextLastBlock
-                        VorsorgeTrendStripView(measurementType: row.measurementType)
+                        if let trend, trend.measurementType == row.measurementType {
+                            VorsorgeTrendStripView(heights: trend.heights)
+                        }
                         if let ends = endsOnLine {
                             Text(ends)
                                 .hlText(.footnote)
@@ -248,6 +254,7 @@ struct VorsorgeReminderCardView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .modifier(VorsorgeTrendStripRead(measurementType: row.measurementType, trend: $trend))
         .accessibilityElement(children: .contain)
         // Edit and Delete live in the card's context menu, as on every row in
         // a card: one way to them, no own "more" button in the head.
@@ -263,7 +270,7 @@ struct VorsorgeReminderCardView: View {
     /// up to two lines. It is also a tap target for the detail sheet.
     private var header: some View {
         Button(action: onOpenDetail) {
-            Text(headerTitle)
+            Text(VorsorgeCard.title(for: row))
                 .hlText(.objectName, status: row.enabled ? HLText.primary : HLText.secondary)
                 .lineLimit(2)
                 .truncationMode(.tail)
@@ -326,15 +333,6 @@ struct VorsorgeReminderCardView: View {
         HLBadge(text)
     }
 
-    /// Row-1 title: the user Bezeichnung, or the type label when no label
-    /// exists. Parity 1.8b — a COACH reminder's `label` is an i18n key, so it
-    /// goes through `VorsorgeCard.resolvedLabel(for:)` instead of rendering
-    /// verbatim.
-    private var headerTitle: String {
-        if let resolved = VorsorgeCard.resolvedLabel(for: row) { return resolved }
-        return MeasurementReminderType.label(for: row.measurementType, fallback: "")
-    }
-
     /// Row-2 type badge text — `nil` when there is no type, or when the title
     /// already IS the type label (no-label fallback) so we don't duplicate it.
     private var typeBadgeText: String? {
@@ -379,7 +377,7 @@ struct VorsorgeReminderCardView: View {
     /// `VorsorgeMedicationTileParityTests` fails — with the history in its
     /// message — if either surface leaves it alone.
     private var primaryButton: some View {
-        HLTileActions([primaryItem])
+        HLTileActions([primaryItem], subject: VorsorgeCard.title(for: row))
     }
 
     /// One action, still a tile row: it stands over the skip and snooze pair

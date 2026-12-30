@@ -50,6 +50,7 @@ extension AppRouter {
 
     /// The parked landing, once. A second call returns `nil` until the next tap.
     func consumeMedicationLanding() -> MedicationReminderLanding? {
+        guard !holdsRequests else { return nil }
         defer { pendingMedicationLanding = nil }
         return pendingMedicationLanding
     }

@@ -316,8 +316,7 @@ extension InsightsMetricScreen {
     /// "the range → this day".
     ///
     /// Pulse-only: every other metric page never constructs the block and
-    /// therefore never fires the read. The block owns its own load + states
-    /// from there.
+    /// therefore never fires the read (``IntradayDayLoad``, on the page).
     @ViewBuilder
     var intradayPulseBlock: some View {
         if IntradayPulseBlock.isAvailable(for: kind) {
@@ -333,7 +332,7 @@ extension InsightsMetricScreen {
     @ViewBuilder
     var intradayVitalBlock: some View {
         if let vital = IntradayVitalBlock.kind(for: kind, featureKeys: ServerFeatureKeys.observed.value) {
-            IntradayVitalBlock(kind: vital)
+            IntradayVitalBlock(kind: vital, store: intradayVitalStore)
         }
     }
 
@@ -432,32 +431,8 @@ extension InsightsMetricScreen {
     /// comparison of the loaded points, neutral. Self-suppresses when there is
     /// nothing to show.
     private var rangeDelta: MetricRangeDelta? {
-        guard let change = store.rangeChange else { return nil }
-        switch change.basis {
-        case .firstToLastDay:
-            let units = store.effectiveUnits(settingsStore.unitPreferences)
-            return MetricRangeDelta(
-                source: .server(
-                    delta: store.convertDelta(change.delta, units: units),
-                    unit: store.displayUnit(units: units),
-                    sentiment: change.sentiment ?? .neutral
-                ),
-                range: store.range
-            )
-        case .priorWindow:
-            let units = store.effectiveUnits(settingsStore.unitPreferences)
-            return MetricRangeDelta(
-                source: .priorWindow(
-                    delta: store.displayDelta(of: change, units: units),
-                    unit: store.displayUnit(of: change, units: units),
-                    trend: change.trend ?? .unknown
-                ),
-                range: store.range
-            )
-        case .priorHalf:
-            guard let points = store.displaySeries?.points, !points.isEmpty else { return nil }
-            return MetricRangeDelta(source: .ownComparison(points), range: store.range)
-        }
+        MetricRangeDelta.Source(store: store, preferences: settingsStore.unitPreferences)
+            .map { MetricRangeDelta(source: $0, range: store.range) }
     }
 
     // MARK: - Target item (drives the header gear + range-delta polarity)

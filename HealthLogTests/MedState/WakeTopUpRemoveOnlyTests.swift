@@ -279,7 +279,7 @@
             let weekday = try #require(Weekday(rawValue: calendar.component(.weekday, from: tomorrow) - 1))
             let medA = try alarms("med-a", wake)
             let weekAfter = try #require(calendar.date(byAdding: .day, value: 7, to: tomorrow))
-            #expect(medA.contains(.fixed(at: weekAfter)))
+            #expect(medA.contains(.fixed(at: weekAfter, slot: weekAfter)))
             #expect(!medA.contains { plan in
                 guard case let .weekly(slot) = plan else { return false }
                 return slot.weekdays.isEmpty || slot.weekdays.contains(weekday)

@@ -1,5 +1,5 @@
 {
-  "originHash" : "b6f4bb928cf0c85411e1f35ef8d3d7498f7e40bbe257eabb7f760d7ce46adc0b",
+  "originHash" : "f4b30f0f5e5bbc80e67946d496ff294ffa3017879da32d717db47eb55efafeed",
   "pins" : [
     {
       "identity" : "fhirmodels",
@@ -92,30 +92,12 @@
       }
     },
     {
-      "identity" : "spezibluetooth",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/StanfordSpezi/SpeziBluetooth.git",
-      "state" : {
-        "revision" : "eedaf1720f678febe09ec10ce3a6bdbba7e44900",
-        "version" : "3.3.2"
-      }
-    },
-    {
       "identity" : "spezichat",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/StanfordSpezi/SpeziChat",
       "state" : {
         "revision" : "d696d882f2722d22669e6d50254e87a124ef6643",
         "version" : "0.2.5"
-      }
-    },
-    {
-      "identity" : "spezidevices",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/StanfordSpezi/SpeziDevices",
-      "state" : {
-        "revision" : "f6d0b16fc1e0f1fecd0e074db7ce493c8b88cb68",
-        "version" : "1.6.1"
       }
     },
     {
@@ -152,15 +134,6 @@
       "state" : {
         "revision" : "9271a640ed62aad216914793c62d66e4382bc52f",
         "version" : "0.13.8"
-      }
-    },
-    {
-      "identity" : "spezinetworking",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/StanfordSpezi/SpeziNetworking.git",
-      "state" : {
-        "revision" : "098e78d7717fc4e3199c579e47c75b916ce678ca",
-        "version" : "2.3.0"
       }
     },
     {
@@ -326,15 +299,6 @@
       }
     },
     {
-      "identity" : "swift-nio",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-nio.git",
-      "state" : {
-        "revision" : "57c0a08a331aaea9f5d7a932ad94ef43be942a95",
-        "version" : "2.100.0"
-      }
-    },
-    {
       "identity" : "swift-numerics",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-numerics.git",
@@ -386,15 +350,6 @@
       "state" : {
         "revision" : "4799286537280063c85a32f09884cfbca301b1a1",
         "version" : "602.0.0"
-      }
-    },
-    {
-      "identity" : "swift-system",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/apple/swift-system.git",
-      "state" : {
-        "revision" : "7c6ad0fc39d0763e0b699210e4124afd5041c5df",
-        "version" : "1.6.4"
       }
     },
     {

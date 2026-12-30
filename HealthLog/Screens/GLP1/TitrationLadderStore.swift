@@ -164,16 +164,21 @@ public final class TitrationLadderStore {
     }
 
     /// Changes a recorded step. Answers `nil` once saved and the failure
-    /// otherwise. A step the server holds is corrected there.
+    /// otherwise. A step the server holds is corrected there. `dose` is in the
+    /// step's own unit (``TitrationLadderEntry/dose``).
     @discardableResult
     public func update(
         id: String,
         effectiveFrom: Date,
-        doseMg: Double,
+        dose: Double,
         note: String?
     ) async -> HLError? {
-        if let server, serverChanges.contains(where: { $0.id == id }) {
-            // The sheet sends every field; an emptied note clears it.
+        if let server, let stored = serverChanges.first(where: { $0.id == id }) {
+            let step = TitrationLadderEntry(server: stored)
+            // Dose and unit go out together, and only once changed: a new note
+            // must not rewrite a dose the server keeps in µg.
+            let doseChanged = dose != step.dose
+            // An emptied note clears it.
             let noteField: MedicationsRepository.PatchField<String> = note.map {
                 .value(String($0.prefix(Glp1DoseChangeUploadPlan.maxNoteLength)))
             } ?? .null
@@ -183,8 +188,8 @@ public final class TitrationLadderStore {
                     doseChangeID: id,
                     patch: Glp1DoseChangePatch(
                         effectiveFrom: effectiveFrom,
-                        doseValue: min(max(doseMg, 0), Glp1DoseChangeUploadPlan.maxDose),
-                        doseUnit: "mg",
+                        doseValue: doseChanged ? min(max(dose, 0), Glp1DoseChangeUploadPlan.maxDose) : nil,
+                        doseUnit: doseChanged ? step.otherUnit ?? "mg" : nil,
                         note: noteField
                     )
                 )
@@ -198,7 +203,7 @@ public final class TitrationLadderStore {
             try await repo.updateTitrationStep(
                 id: id,
                 effectiveFrom: effectiveFrom,
-                doseMg: doseMg,
+                doseMg: dose,
                 note: note
             )
             localSteps = try await repo.titrationSteps(medicationID: medicationID)
@@ -295,7 +300,7 @@ public final class TitrationLadderStore {
         guard let catalogDrug else { return [] }
         return TitrationCatalogTimeline.resolve(
             ladderMg: catalogDrug.titrationStepsMg,
-            currentDoseMg: currentStep?.doseMg
+            currentDoseMg: currentStep.flatMap { $0.otherUnit == nil ? $0.dose : nil }
         )
     }
 
@@ -322,14 +327,18 @@ public struct TitrationLadderEntry: Hashable, Identifiable, Sendable {
 
     public let id: String
     public let effectiveFrom: Date
-    public let doseMg: Double
+    /// In mg, unless ``otherUnit`` names another unit.
+    public let dose: Double
+    /// The unit of a server step that is neither mg nor µg, `nil` otherwise.
+    public let otherUnit: String?
     public let note: String?
     public let source: Source
 
     init(local: TitrationStepEntrySnapshot) {
         id = local.id
         effectiveFrom = local.effectiveFrom
-        doseMg = local.doseMg
+        dose = local.doseMg
+        otherUnit = nil
         note = local.note
         source = .local
     }
@@ -337,7 +346,17 @@ public struct TitrationLadderEntry: Hashable, Identifiable, Sendable {
     init(server: Glp1DoseChangeDTO) {
         id = server.id
         effectiveFrom = server.effectiveFrom
-        doseMg = server.doseUnit.lowercased() == "mg" ? server.doseValue : server.doseValue
+        switch server.doseUnit.trimmingCharacters(in: .whitespaces).lowercased() {
+        case "mg", "":
+            dose = server.doseValue
+            otherUnit = nil
+        case "mcg", "µg", "μg", "ug":
+            dose = server.doseValue / 1000
+            otherUnit = nil
+        default:
+            dose = server.doseValue
+            otherUnit = server.doseUnit
+        }
         note = server.note
         source = .server
     }

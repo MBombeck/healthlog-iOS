@@ -107,22 +107,27 @@ struct CyclePredictionSummary: View {
     }
 
     static func range(_ p: CyclePredictionDTO) -> String {
-        let lo = formatted(p.nextPeriodStartLow)
-        let hi = formatted(p.nextPeriodStartHigh)
-        if let lo, let hi, lo != hi {
-            return String(format: String(localized: "cycle.prediction.rangeFormat"), lo, hi)
-        }
-        return formatted(p.nextPeriodStart) ?? "—"
+        span(p.nextPeriodStartLow, p.nextPeriodStartHigh) ?? formatted(p.nextPeriodStart) ?? "—"
     }
 
     static func fertile(_ p: CyclePredictionDTO) -> String? {
-        guard let lo = formatted(p.fertileWindowStart), let hi = formatted(p.fertileWindowEnd) else { return nil }
-        return String(format: String(localized: "cycle.prediction.rangeFormat"), lo, hi)
+        span(p.fertileWindowStart, p.fertileWindowEnd)
+    }
+
+    /// Two day keys as one span, in the app's one form for it
+    /// (``HLDateFormat/range(_:_:now:locale:calendar:)``): the month and the
+    /// year they share stand once. `nil` where one of them is missing.
+    static func span(_ low: String?, _ high: String?, now: Date = .now, locale: Locale = .current) -> String? {
+        guard let low = date(low), let high = date(high) else { return nil }
+        return HLDateFormat.range(low, high, now: now, locale: locale)
     }
 
     static func formatted(_ key: String?) -> String? {
-        guard let key, let date = ProfileDay.startOfDay(forKey: key, timeZone: .current) else { return nil }
-        return HLDateFormat.dayMonth(date)
+        date(key).map { HLDateFormat.dayMonth($0) }
+    }
+
+    private static func date(_ key: String?) -> Date? {
+        key.flatMap { ProfileDay.startOfDay(forKey: $0, timeZone: .current) }
     }
 }
 

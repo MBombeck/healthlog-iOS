@@ -4,10 +4,10 @@ import SwiftUI
 ///
 /// HealthLog reads blood pressure from Apple Health, so a cuff from Omron,
 /// Withings, Beurer, Boso or anyone else already works once its vendor app
-/// writes there. The devices screen only spoke about Bluetooth pairing, which
-/// read as "other cuffs are not supported". This page says the reliable path
-/// in three steps and hands over the one switch it depends on: the Apple
-/// Health access page. Brand names are text only.
+/// writes there. Since #316 it is the only path: HealthLog no longer pairs
+/// a cuff itself. This page says it in three steps and hands over the one
+/// switch it depends on: the Apple Health access page. Brand names are text
+/// only.
 struct SettingsVendorMonitorScreen: View {
     var body: some View {
         HLPage {
@@ -26,7 +26,7 @@ struct SettingsVendorMonitorScreen: View {
                     // A value, so the page survives the privacy shield.
                     value: SettingsRoute.appleHealthDetail
                 )
-                .accessibilityIdentifier("settings.devices.vendorApp.healthLink")
+                .accessibilityIdentifier("settings.vendorMonitor.healthLink")
             }
         }
         .navigationTitle("devices.vendorApp.title")

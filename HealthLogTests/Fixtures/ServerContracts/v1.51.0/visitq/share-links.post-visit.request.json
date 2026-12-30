@@ -1,0 +1,13 @@
+{
+  "label": "Practice",
+  "rangeStart": "2026-09-25T19:32:53.030Z",
+  "expiresAt": "2027-01-07T19:32:53.030Z",
+  "selection": {
+    "v": 2,
+    "leaves": [
+      "PATIENT_IDENTITY",
+      "VISIT_QUESTIONS"
+    ]
+  },
+  "encounterId": "cmy1yl7yk00b1cvzk2slc8uxv"
+}

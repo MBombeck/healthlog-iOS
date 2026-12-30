@@ -1,0 +1,120 @@
+{
+  "data": {
+    "week": {
+      "id": "cmyhl45c0004qe4zk01lw2h37",
+      "status": "active",
+      "plannedDays": 7,
+      "startDay": "2027-01-04",
+      "endDay": "2027-01-10",
+      "dayIndexToday": 1,
+      "timeZone": "Europe/Berlin",
+      "morningHour": 7,
+      "eveningHour": 20,
+      "reminders": true,
+      "days": [
+        {
+          "day": "2027-01-04",
+          "dayIndex": 1,
+          "morning": {
+            "state": "missed",
+            "readings": []
+          },
+          "evening": {
+            "state": "open",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-05",
+          "dayIndex": 2,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-06",
+          "dayIndex": 3,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-07",
+          "dayIndex": 4,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-08",
+          "dayIndex": 5,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-09",
+          "dayIndex": 6,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        },
+        {
+          "day": "2027-01-10",
+          "dayIndex": 7,
+          "morning": {
+            "state": "upcoming",
+            "readings": []
+          },
+          "evening": {
+            "state": "upcoming",
+            "readings": []
+          }
+        }
+      ],
+      "progress": {
+        "countedReadings": 0,
+        "plannedReadings": 24
+      },
+      "summary": {
+        "overall": {
+          "count": 0
+        },
+        "morning": {
+          "count": 0
+        },
+        "evening": {
+          "count": 0
+        },
+        "minReadings": 12,
+        "minPartReadings": 6
+      }
+    }
+  },
+  "error": null
+}

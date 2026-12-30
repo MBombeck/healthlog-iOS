@@ -55,7 +55,7 @@ struct WidgetMoodOutcomeTests {
         intent.level = MoodLevelAppEnum(score: 4)
         _ = try await intent.perform()
 
-        #expect(reloaded == [WidgetKind.mood, WidgetKind.overview])
+        #expect(reloaded == [WidgetKind.mood, WidgetKind.overview, WidgetKind.latestMeasurement])
     }
 
     @Test("a tap that went to the outbox: the provider entry carries the tapped mood as logged today")

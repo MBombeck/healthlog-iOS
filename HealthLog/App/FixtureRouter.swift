@@ -55,7 +55,8 @@ enum FixtureRouter {
             ) ?? LabLinesFixtures.response(for: request, base: base)
                 ?? TimelineFixtures.response(for: request, base: base) ?? base()
         }
-        let (status, body) = SleepRatingFixtures.response(for: request)
+        let (status, body) = SearchFixtures.response(for: request)
+            ?? SleepRatingFixtures.response(for: request)
             ?? Workouts150Fixtures.response(for: request)
             ?? ImagingFixtures.response(for: request)
             ?? VisitsFixtures.response(for: request)

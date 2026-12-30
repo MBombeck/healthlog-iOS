@@ -106,6 +106,8 @@ private struct VisitForm: View {
     @State private var attempt = CreateAttempt<VisitCreate>()
     @State private var saveError: String?
     @State private var series: [TreatmentSeriesDTO] = []
+    /// The form's height, so a form sheet stands as tall as its sections.
+    @State private var measuredHeight: CGFloat?
 
     /// Read once per sheet, so an answer arriving meanwhile moves no field.
     private let isEditing: Bool
@@ -124,6 +126,7 @@ private struct VisitForm: View {
     var body: some View {
         HLSheetScaffold(
             isEditing ? "visit.form.editTitle" : "visit.form.createTitle",
+            size: .formMeasured(height: measuredHeight),
             action: isEditing ? .save { await save() } : .add { await save() },
             isDirty: draft != initial,
             onClose: store.clearError
@@ -143,6 +146,7 @@ private struct VisitForm: View {
                 .hlFormRowSurface()
             }
             .hlPageMargins()
+            .hlFormSheetHeight($measuredHeight)
             .accessibilityIdentifier("visits.sheet")
         }
         .task { await loadSeries() }

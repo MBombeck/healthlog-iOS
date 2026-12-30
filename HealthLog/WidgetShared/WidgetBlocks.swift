@@ -57,59 +57,82 @@ private struct WidgetLines<Lines: View>: View {
 
 // MARK: - Reading
 
-enum WidgetReadingForm {
-    case circular, inline, rectangular
+enum WidgetReadingForm: CaseIterable {
+    case circular, corner, inline, rectangular
 }
 
 /// One reading in every small size. `content` is `nil` before the first one.
 struct WidgetReadingBlock<Trailing: View>: View {
     let content: WidgetReadingContent?
-    let emptyText: String
+    let empty: WidgetReadingEmpty
     let form: WidgetReadingForm
     let surface: WidgetSurface
     /// Beside the lines of the rectangle, for a small trend.
     @ViewBuilder var trailing: Trailing
 
-    private static var emptySymbol: String {
-        "waveform.path.ecg"
-    }
-
     var body: some View {
         switch form {
         case .circular: circular.widgetSpoken(spoken)
+        case .corner: corner.widgetSpoken(spoken)
         case .inline: inline.widgetSpoken(spoken)
         case .rectangular: rectangular.widgetSpoken(spoken)
         }
     }
 
     private var spoken: WidgetSpokenLabel {
-        content?.spoken ?? .make(name: emptyText, parts: [])
+        content?.spoken ?? empty.spoken
     }
 
     private var icon: some View {
-        Image(systemName: content?.symbol ?? Self.emptySymbol)
+        Image(systemName: content?.symbol ?? empty.symbol)
             .widgetLayer(.headerIcon, in: surface)
+            // A face is the mood itself.
+            .privacySensitive(content?.symbolIsValue == true)
     }
 
     private var circular: some View {
         ZStack {
             AccessoryWidgetBackground()
             if let content {
-                Group {
+                VStack(spacing: 0) {
+                    // An old value names its day, or a weight of last year reads
+                    // as today's. Several stand beside each other, so the symbol
+                    // stays where the day leaves it room.
+                    HStack(spacing: 1) {
+                        if content.pair == nil, !content.symbolIsValue,
+                           content.circleDay.map(WidgetRingContent.leavesRoomForSymbol) ?? true
+                        {
+                            icon.font(.caption2)
+                        }
+                        if let day = content.circleDay {
+                            Text(verbatim: day)
+                                .font(WidgetBlockFont.detail)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(WidgetMetrics.valueMinimumScale)
+                        }
+                    }
+                    .layoutPriority(1)
                     if let pair = content.pair {
                         // Two numbers take the whole circle, as one text so both
                         // lines keep one size.
                         circleValue("\(pair.upper)\n\(pair.lower)")
                             .lineLimit(2)
                             .multilineTextAlignment(.center)
+                    } else if content.symbolIsValue {
+                        icon.font(content.circleDay == nil ? .title2 : .headline)
                     } else {
-                        VStack(spacing: 0) {
-                            icon.font(.caption2)
-                            circleValue(content.value).lineLimit(1)
-                        }
+                        circleValue(content.value).lineLimit(1)
                     }
                 }
                 .padding(WidgetMetrics.circleInset)
+            } else if empty.title != nil {
+                // The chosen metric's own symbol over the dash of a missing
+                // value: never another metric's number.
+                VStack(spacing: 0) {
+                    icon.font(.caption2)
+                    Text(verbatim: WidgetRingContent.missing).font(WidgetBlockFont.circleValue)
+                }
             } else {
                 icon.font(.title3)
             }
@@ -128,36 +151,78 @@ struct WidgetReadingBlock<Trailing: View>: View {
         Label {
             if let content {
                 ViewThatFits(in: .horizontal) {
-                    Text(verbatim: "\(content.title) \(content.valueWithUnit)")
-                    Text(verbatim: content.valueWithUnit)
+                    Text(verbatim: "\(content.title) \(content.valueLine)")
+                    Text(verbatim: content.valueLine)
+                    Text(verbatim: content.shortValueLine)
                 }
             } else {
-                Text(verbatim: emptyText)
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: empty.line)
+                    Text(verbatim: empty.text)
+                }
             }
         } icon: {
             icon
         }
-        .privacySensitive(content != nil)
+        .privacySensitive(content != nil || empty.generalTitle != nil)
+    }
+
+    /// The value in the corner, its name and unit along the bezel.
+    @ViewBuilder
+    private var corner: some View {
+        #if os(watchOS)
+            Group {
+                if let content, !content.symbolIsValue {
+                    Text(verbatim: content.value)
+                        .lineLimit(1)
+                        .minimumScaleFactor(WidgetMetrics.valueMinimumScale)
+                        .widgetLayer(.primaryValue, in: surface)
+                        .privacySensitive()
+                } else {
+                    icon
+                }
+            }
+            .font(.title2)
+            .widgetLabel {
+                Text(verbatim: content?.cornerLine ?? empty.line)
+                    .privacySensitive(content.map { $0.isTitlePrivate || $0.symbolIsValue } ?? (empty.generalTitle != nil))
+            }
+        #else
+            circular
+        #endif
     }
 
     private var rectangular: some View {
         HStack(spacing: WidgetMetrics.stackSpacing) {
             if let content {
                 WidgetLines { valueFont, showsDetail in
-                    Label {
-                        Text(verbatim: content.title)
-                    } icon: {
-                        icon
-                    }
-                    .font(WidgetBlockFont.title)
-                    .lineLimit(1)
+                    titleLine(content.title, isPrivate: content.isTitlePrivate)
                     readingLines(content, valueFont: valueFont, showsDetail: showsDetail)
                 }
                 trailing
+            } else if let title = empty.title {
+                VStack(alignment: .leading, spacing: WidgetMetrics.lineSpacing) {
+                    titleLine(title, isPrivate: empty.generalTitle != nil)
+                    Text(verbatim: empty.text)
+                        .font(WidgetBlockFont.message)
+                        .lineLimit(2)
+                        .minimumScaleFactor(WidgetMetrics.messageMinimumScale)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             } else {
-                WidgetMessageLine(text: emptyText) { icon }
+                WidgetMessageLine(text: empty.text) { icon }
             }
         }
+    }
+
+    private func titleLine(_ title: String, isPrivate: Bool) -> some View {
+        Label {
+            Text(verbatim: title).privacySensitive(isPrivate)
+        } icon: {
+            icon
+        }
+        .font(WidgetBlockFont.title)
+        .lineLimit(1)
     }
 
     @ViewBuilder
@@ -173,6 +238,8 @@ struct WidgetReadingBlock<Trailing: View>: View {
                     .font(WidgetBlockFont.detail)
                     .foregroundStyle(.secondary)
                     .fixedSize()
+                    // Free text of the person, as private as the name.
+                    .privacySensitive(content.isTitlePrivate)
             }
         }
         .lineLimit(1)
@@ -186,8 +253,12 @@ struct WidgetReadingBlock<Trailing: View>: View {
 }
 
 extension WidgetReadingBlock where Trailing == EmptyView {
+    init(content: WidgetReadingContent?, empty: WidgetReadingEmpty, form: WidgetReadingForm, surface: WidgetSurface) {
+        self.init(content: content, empty: empty, form: form, surface: surface) { EmptyView() }
+    }
+
     init(content: WidgetReadingContent?, emptyText: String, form: WidgetReadingForm, surface: WidgetSurface) {
-        self.init(content: content, emptyText: emptyText, form: form, surface: surface) { EmptyView() }
+        self.init(content: content, empty: WidgetReadingEmpty(text: emptyText), form: form, surface: surface)
     }
 }
 
@@ -211,21 +282,28 @@ private struct WidgetMessageLine<Icon: View>: View {
 
 // MARK: - Dose
 
-/// The next dose: its time first and large, then what to take.
-struct WidgetDoseBlock: View {
-    enum Form {
-        case corner, inline, rectangular
-    }
+enum WidgetDoseForm {
+    case corner, inline, rectangular
+}
 
+/// The next dose: its time first and large, then what to take.
+struct WidgetDoseBlock<Action: View>: View {
     let content: WidgetDoseContent
-    let form: Form
+    let form: WidgetDoseForm
     let surface: WidgetSurface
+    /// Beside the lines of the rectangle: the round "Take" button. An element
+    /// of its own for VoiceOver.
+    @ViewBuilder var action: Action
 
     var body: some View {
         switch form {
         case .corner: corner.widgetSpoken(content.spoken)
         case .inline: inline.widgetSpoken(content.spoken)
-        case .rectangular: rectangular.widgetSpoken(content.spoken)
+        case .rectangular:
+            HStack(spacing: WidgetMetrics.stackSpacing) {
+                rectangular.widgetSpoken(content.spoken)
+                action
+            }
         }
     }
 
@@ -285,7 +363,14 @@ struct WidgetDoseBlock: View {
 
     @ViewBuilder
     private func doseLines(showsDetail: Bool) -> some View {
-        if let name = content.name {
+        if !showsDetail, content.oldState != nil {
+            // The box has two lines: how old the state is goes before the dose.
+            Text(verbatim: content.inline)
+                .font(WidgetBlockFont.title)
+                .lineLimit(1)
+                .minimumScaleFactor(WidgetMetrics.messageMinimumScale)
+                .privacySensitive()
+        } else if let name = content.name {
             // The dose stands whole or not at all: a cut "1…" could be read as
             // an amount.
             ViewThatFits(in: .horizontal) {
@@ -313,14 +398,43 @@ struct WidgetDoseBlock: View {
     }
 }
 
+extension WidgetDoseBlock where Action == EmptyView {
+    init(content: WidgetDoseContent, form: WidgetDoseForm, surface: WidgetSurface) {
+        self.init(content: content, form: form, surface: surface) { EmptyView() }
+    }
+}
+
+/// The face of the round "Take" button: an empty circle to tick off, as in
+/// every list of things to do. A check mark only stands in it between the
+/// first tap and the one that confirms, while the line says so.
+struct WidgetTakeGlyph: View {
+    let isArmed: Bool
+    let surface: WidgetSurface
+
+    var body: some View {
+        Image(systemName: isArmed ? "checkmark.circle" : "circle")
+            .resizable()
+            .scaledToFit()
+            .fontWeight(.light)
+            .frame(width: WidgetMetrics.accessoryActionSide, height: WidgetMetrics.accessoryActionSide)
+            .foregroundStyle(LAColor.accent)
+            .widgetLayer(.actionButton, in: surface)
+            .frame(width: WidgetMetrics.minTapTarget, height: WidgetMetrics.minTapTarget)
+            .contentShape(Rectangle())
+    }
+}
+
 // MARK: - Ring
 
 /// The small ring, filled as far as its value like the rings in the app. Its
-/// arc carries the band's colour; where the system drops colours the symbol
-/// over the number carries the band's shape.
+/// arc carries the band's colour; where the system drops colours the band's
+/// shape stands beside the ring's own symbol.
 struct WidgetSmallRing: View {
     enum Form {
         case circular, corner
+        /// One of several beside each other: the ring takes the room of its
+        /// cell, where a gauge keeps the size of a whole widget.
+        case cell
     }
 
     @Environment(\.widgetRenderingMode) private var renderingMode
@@ -342,6 +456,7 @@ struct WidgetSmallRing: View {
         switch form {
         case .circular: circular.widgetSpoken(content.spoken)
         case .corner: corner.widgetSpoken(content.spoken)
+        case .cell: cell.widgetSpoken(content.spoken)
         }
     }
 
@@ -352,9 +467,16 @@ struct WidgetSmallRing: View {
                 .lineLimit(1)
                 .minimumScaleFactor(WidgetMetrics.valueMinimumScale)
         } else {
-            Image(systemName: drawn.symbol(tint: WidgetTint(renderingMode)))
-                .widgetLayer(.statusSymbol, in: surface)
+            HStack(spacing: 1) {
+                Image(systemName: drawn.symbol)
+                if let bandMark { Image(systemName: bandMark) }
+            }
+            .widgetLayer(.statusSymbol, in: surface)
         }
+    }
+
+    private var bandMark: String? {
+        drawn.bandMark(tint: WidgetTint(renderingMode))
     }
 
     private var value: some View {
@@ -384,9 +506,13 @@ struct WidgetSmallRing: View {
             Gauge(value: drawn.fraction) {
                 icon
             } currentValueLabel: {
-                VStack(spacing: 0) {
-                    icon.font(.caption2)
-                    value.font(WidgetBlockFont.circleValue)
+                if drawn.value.isEmpty {
+                    icon.font(WidgetBlockFont.circleValue)
+                } else {
+                    VStack(spacing: 0) {
+                        icon.font(.caption2)
+                        value.font(WidgetBlockFont.circleValue)
+                    }
                 }
             }
             .gaugeStyle(.accessoryCircularCapacity)
@@ -394,50 +520,75 @@ struct WidgetSmallRing: View {
         #endif
     }
 
+    private var cell: some View {
+        GeometryReader { proxy in
+            let diameter = min(proxy.size.width, proxy.size.height)
+            WidgetRingCircle(
+                fraction: drawn.fraction, colour: tint, track: tint.opacity(WidgetTintPolicy.tintedTrackOpacity),
+                stroke: diameter * WidgetMetrics.cellRingShare, surface: surface
+            )
+            .overlay { centre(diameter: diameter) }
+            .frame(width: diameter, height: diameter)
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+    }
+
     /// Symbol over number in the largest box that stays clear of the ring.
     private func centre(diameter: CGFloat) -> some View {
         VStack(spacing: 0) {
-            Group {
+            HStack(spacing: 1) {
+                if drawn.note.map(WidgetRingContent.leavesRoomForSymbol) ?? true {
+                    // Beside a day or a band it steps back a little more.
+                    centreSymbol(drawn.symbol, in: diameter, share: drawn.note == nil && bandMark == nil ? 1 : 0.6)
+                }
+                if let bandMark { centreSymbol(bandMark, in: diameter, share: 0.6) }
                 if let note = drawn.note {
                     Text(verbatim: note)
                         .font(WidgetBlockFont.detail)
                         .lineLimit(1)
                         .minimumScaleFactor(WidgetMetrics.valueMinimumScale)
-                } else {
-                    Image(systemName: drawn.symbol(tint: WidgetTint(renderingMode)))
-                        .resizable()
-                        .scaledToFit()
-                        .widgetLayer(.statusSymbol, in: surface)
                 }
             }
-            .frame(height: diameter * WidgetMetrics.circleSymbolShare)
-            value.font(WidgetBlockFont.circleValue)
+            .frame(height: diameter * (drawn.value.isEmpty ? WidgetMetrics.circleLoneSymbolShare : WidgetMetrics.circleSymbolShare))
+            if !drawn.value.isEmpty { value.font(WidgetBlockFont.circleValue) }
         }
         .frame(width: diameter * WidgetMetrics.circleContentShare, height: diameter * WidgetMetrics.circleContentShare)
     }
 
-    @ViewBuilder
+    /// A wide symbol (a battery) weighs no more than a heart.
+    private func centreSymbol(_ name: String, in diameter: CGFloat, share: CGFloat) -> some View {
+        Image(systemName: name)
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: diameter * WidgetMetrics.circleSymbolWidth * share)
+            .widgetLayer(.statusSymbol, in: surface)
+    }
+
+    /// The number with the ring's symbol before it, and the band's shape under
+    /// that where its colour is gone. The bezel has the arc.
     private var corner: some View {
+        HStack(spacing: WidgetMetrics.valueUnitSpacing) {
+            VStack(spacing: 0) {
+                Image(systemName: drawn.symbol)
+                if let bandMark { Image(systemName: bandMark) }
+            }
+            .font(WidgetBlockFont.detail)
+            .widgetLayer(.statusSymbol, in: surface)
+            value.font(.title2)
+        }
         #if os(watchOS)
-            HStack(spacing: WidgetMetrics.valueUnitSpacing) {
-                if !WidgetTint(renderingMode).keepsStatusColor, drawn.note == nil { icon }
-                value
-            }
-            .font(.title2)
-            .widgetLabel {
-                // The bezel holds one line: the arc, or the day of an old score.
-                if let note = drawn.note {
-                    Text(verbatim: note)
-                } else {
-                    Gauge(value: drawn.fraction) {
-                        Text(verbatim: "")
-                    }
-                    .tint(tint)
-                    .widgetLayer(.ringProgress, in: surface)
+        .widgetLabel {
+            // The bezel holds one line: the arc, or the day of an old score.
+            if let note = drawn.note {
+                Text(verbatim: note)
+            } else {
+                Gauge(value: drawn.fraction) {
+                    Text(verbatim: "")
                 }
+                .tint(tint)
+                .widgetLayer(.ringProgress, in: surface)
             }
-        #else
-            circular
+        }
         #endif
     }
 }

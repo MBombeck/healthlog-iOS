@@ -707,11 +707,10 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .indoorHumidity: "%"
         // Server `unit-map.ts` through the web's `unit-label.ts`: IU and puffs
         // are words, score, event, state and flow show no unit.
-        case .insulinDelivery: String(localized: "measurements.unit.insulinUnits")
+        case .insulinDelivery, .inhalerUsage: unitWord.map { String(localized: $0) } ?? ""
         case .peakExpiratoryFlow: "L/min"
         case .fev1: "L"
         case .fvc: "L"
-        case .inhalerUsage: String(localized: "measurements.unit.puffs")
         case .runningPower: "W"
         case .runningSpeed: "m/s"
         case .runningStrideLength: "m"
@@ -743,6 +742,22 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
         }
     }
 
+    /// The units that are words. Every other one is a symbol that reads the
+    /// same in each language.
+    private var unitWord: String.LocalizationValue? {
+        switch self {
+        case .insulinDelivery: "measurements.unit.insulinUnits"
+        case .inhalerUsage: "measurements.unit.puffs"
+        default: nil
+        }
+    }
+
+    /// ``unit`` in the language of `bundle`, for a page printed in another
+    /// language than the app's.
+    func unit(in bundle: Bundle) -> String {
+        unitWord.map { String(localized: $0, bundle: bundle) } ?? unit
+    }
+
     /// Localised display title. Resolves through `MetricKindDescriptor`'s
     /// `LocalizedStringResource` catalogue so EN-locale users get English
     /// titles ("Weight" / "Blood pressure") instead of the German source
@@ -768,19 +783,25 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
 /// Measurement, dessen `id` die systolische Wire-ID ist. Die diastolische
 /// Peer-ID landet in `bloodPressureDiastolicId`, damit Edit-Pfade beide
 /// Server-Rows aktualisieren können (T-1 BP-DIA paired patch).
+///
+/// **A changed reading is a changed copy** (`var next = reading; next.note = …`),
+/// never a second `init`: the initialiser does not know the fields the server
+/// adds (zone, mirror flag, night split, origin), so a rebuilt reading lost them
+/// on every edit. `ReadingOriginTests` and the lint rule
+/// `hl_no_rebuilt_measurement` hold that.
 public struct Measurement: Codable, Sendable, Identifiable, Hashable {
-    public let id: String
+    public internal(set) var id: String
     public let kind: MetricKind
-    public let recordedAt: Date
-    public let value: MeasurementValue
-    public let note: String?
+    public internal(set) var recordedAt: Date
+    public internal(set) var value: MeasurementValue
+    public internal(set) var note: String?
     public let source: MeasurementSource
     public let externalUUID: String?
     /// Server-side `BLOOD_PRESSURE_DIA` row id, only set when `kind == .bloodPressure` and the merge had
     /// both halves on hand. `nil` for scalar measurements und für BP-Halbpaare die solo aus dem Server
     /// kamen (Aggregator-Fallback). Edit-Pfade fanout PATCH auf beide Peers nur wenn dieser Wert gesetzt
     /// ist — sonst greift der historische Single-PATCH-Pfad (systolic only).
-    public let bloodPressureDiastolicId: String?
+    public internal(set) var bloodPressureDiastolicId: String?
     /// Discriminator-Context für Blutzucker-Messungen. Nur belegt wenn
     /// `kind == .glucose` und der Server-Record (oder die User-Eingabe)
     /// einen Context gesetzt hat; erlaubt Series-Charts + Alerts pro Context
@@ -792,7 +813,7 @@ public struct Measurement: Codable, Sendable, Identifiable, Hashable {
     /// Literal schickt: `MeasurementWireDTO` mappt es auf `nil` statt zu
     /// werfen, die Zeile bleibt erhalten und wird ohne Kontext-Label
     /// gerendert.
-    public let glucoseContext: GlucoseContext?
+    public internal(set) var glucoseContext: GlucoseContext?
     /// A sleep row's night and naps (``SleepNightSplit``), else `nil`.
     public internal(set) var sleepSplit: SleepNightSplit?
     /// MIRROR (1.5) — the server's `appleHealthMirror`, `nil` without the key (``isServerMirrorAllowed``).
@@ -800,6 +821,9 @@ public struct Measurement: Codable, Sendable, Identifiable, Hashable {
     /// #181 (server 1.49.0) — the IANA zone the reading was taken in, `nil`
     /// for the profile zone and on an older server (``ReadingTimeZone``).
     public internal(set) var timeZone: String?
+    /// #294 — the app, the device and the way of recording behind a
+    /// relayed reading, `nil` when the server names none.
+    public internal(set) var origin: ReadingOrigin?
 
     public init(
         id: String,
@@ -908,18 +932,6 @@ public enum MeasurementValue: Codable, Sendable, Hashable {
         case let .bloodPressure(s, d):
             try container.encode(s, forKey: .systolic)
             try container.encode(d, forKey: .diastolic)
-        }
-    }
-}
-
-public extension MeasurementValue {
-    /// Primary scalar component used for PATCH payloads. For BP returns
-    /// systolic; the diastolic peer is updated server-side via the BP-pair
-    /// linkage on `externalId`.
-    var primaryComponent: Double {
-        switch self {
-        case let .scalar(v): v
-        case let .bloodPressure(s, _): s
         }
     }
 }

@@ -277,16 +277,24 @@ struct WatchDoseFramesTests {
         #expect(!Self.dosesChanged(old, same, drawn: 14, now: 14.25))
     }
 
+    @Test("hiding the medication name reaches the face at once")
+    func hiddenNameReloads() {
+        let old = Self.snapshot([Self.dose("d20", 20)], at: 14)
+        var new = Self.snapshot([Self.dose("d20", 20)], at: 14.25)
+        new.extras = WatchSnapshotExtras(hidesMedicationNames: true)
+        #expect(Self.dosesChanged(old, new, drawn: 14, now: 14.25))
+    }
+
     @Test("an empty day is nothing due only once the phone has read its list")
     func emptyDay() {
-        #expect(Self.glance(Self.snapshot([], at: 7), 8) == .nothingDue)
+        #expect(Self.glance(Self.snapshot([], at: 7), 8) == .nothingPlanned)
         #expect(Self.glance(Self.snapshot([], at: 7), 25) == .unknown, "yesterday's empty list says nothing about today")
         var unread = Self.snapshot([], at: 7)
         unread.dosesAsOf = nil
         #expect(Self.glance(unread, 8) == .unknown)
     }
 
-    @Test("score and reading reload their own widget, a sign-out all of them")
+    @Test("score and reading reload their own widget and the overview, a sign-out all of them")
     func kindsPerChange() {
         let base = Self.snapshot([], at: 7, score: .init(score: 80, band: "green", asOf: Self.at(7)), latest: Self.reading)
         func kinds(_ new: WatchSnapshot) -> Set<String> {
@@ -295,10 +303,20 @@ struct WatchDoseFramesTests {
         let later = Self.snapshot([], at: 9, score: .init(score: 80, band: "green", asOf: Self.at(9)), latest: Self.reading)
         #expect(kinds(later).isEmpty)
         let nextDay = Self.snapshot([], at: 30, score: .init(score: 80, band: "green", asOf: Self.at(30)), latest: Self.reading)
-        #expect(kinds(nextDay) == [WatchWidgetKind.healthScore])
-        #expect(kinds(Self.snapshot([], at: 8, score: base.healthScore)) == [WatchWidgetKind.latestMeasurement])
-        #expect(kinds(.placeholder).count == 3)
-        #expect(WatchWidgetReload.kinds(from: nil, to: base, calendar: Self.calendar).count == 3)
+        #expect(kinds(nextDay) == [WatchWidgetKind.healthScore, WatchWidgetKind.overview])
+        #expect(kinds(Self.snapshot([], at: 8, score: base.healthScore)) == [WatchWidgetKind.latestMeasurement, WatchWidgetKind.overview])
+        #expect(kinds(.placeholder) == WatchWidgetKind.all)
+        #expect(WatchWidgetReload.kinds(from: nil, to: base, calendar: Self.calendar) == WatchWidgetKind.all)
+        // #370: what only the overview or the rings show.
+        var mood = base
+        mood.recentMoodScore = 4
+        #expect(kinds(mood) == [WatchWidgetKind.overview])
+        var rings = base
+        rings.extras = WatchSnapshotExtras(rings: [WatchRing(
+            id: "SLEEP_SCORE", name: "Sleep score", shortName: "Sleep", valueText: "74", fraction: 0.74, band: "yellow",
+            day: "2026-12-23", isStale: false
+        )])
+        #expect(kinds(rings) == [WatchWidgetKind.healthScore, WatchWidgetKind.overview])
     }
 
     // MARK: - Which snapshot stands
@@ -338,9 +356,11 @@ struct WatchDoseFramesTests {
         #expect(day(24 * 8) == "23.12.")
         #expect(WatchValueDate.nextChange(after: evening, calendar: Self.calendar) == Self.at(24))
     }
+}
 
-    // MARK: - The wire
+// MARK: - The wire
 
+extension WatchDoseFramesTests {
     @Test("the new fields travel; an older phone sends none, a field that cannot be read costs only itself")
     func extrasOnTheWire() throws {
         var snap = Self.snapshot([Self.dose("d8", 8)], upcoming: [Self.dose("m", 32)], at: 7, latest: Self.reading)

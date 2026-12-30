@@ -1,0 +1,8 @@
+{
+  "data": null,
+  "error": "Content-Encoding must be gzip or none",
+  "meta": {
+    "errorCode": "measurement.batch.encoding_unsupported",
+    "requestId": "c4194990-42b5-45a9-8bf3-916f221a2a88"
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "questions": [
+    {
+      "id": "cmy1yl7zf00b6cvzkzqcmhuar",
+      "text": "Is a new blood test needed?",
+      "done": true
+    },
+    {
+      "id": "cmy1yl7z500b4cvzk5pimnjdq",
+      "text": "Can I take the tablet in the evening?",
+      "done": false
+    },
+    {
+      "text": "Can I travel by plane?",
+      "done": false
+    }
+  ]
+}

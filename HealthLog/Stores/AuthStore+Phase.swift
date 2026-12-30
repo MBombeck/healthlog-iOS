@@ -43,6 +43,12 @@ public extension AuthStore {
 }
 
 extension AuthStore {
+    /// The shared record the session acts in; `nil` on the person's own.
+    var activeSharedRecord: AccountAccessEntry? {
+        guard case let .authenticated(user) = phase else { return nil }
+        return user.accountAccess.active
+    }
+
     /// The authenticated owner a post-authentication route
     /// decision belongs to, in the Wave-0 vocabulary.
     ///

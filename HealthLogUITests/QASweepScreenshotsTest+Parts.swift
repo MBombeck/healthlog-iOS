@@ -37,7 +37,7 @@ extension QASweepScreenshotsTest {
     func test_52e_accessPages() {
         boot()
         guard openSettings() else { return }
-        for (row, slug) in [("mcp", "mcp"), ("apiTokens", "tokens"), ("devices", "devices")] {
+        for (row, slug) in [("mcp", "mcp"), ("apiTokens", "tokens")] {
             scrollUpToTop()
             guard let target = deepProbe("settings.hub.\(row)") else {
                 note("52e: settings row not present: \(row)")

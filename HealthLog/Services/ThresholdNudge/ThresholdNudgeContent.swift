@@ -22,12 +22,10 @@ struct ThresholdNudgeContent: Equatable {
     /// context), never a dead-end.
     let deepLink: URL?
 
-    /// A small value+bound bundle, resolved from a lab row. `nil` when the row
+    /// The breached bounds, resolved from a lab row. `nil` when the row
     /// is out-of-range per the server but carries no usable bound — in which
     /// case the evaluator withholds the nudge (we never fabricate a range).
     struct Bounded: Equatable {
-        let value: Double
-        let unit: String
         let low: Double?
         let high: Double?
         /// The breach direction taken straight from the server verdict.
@@ -40,15 +38,13 @@ struct ThresholdNudgeContent: Equatable {
     static func boundedValue(for lab: LabResultDTO) -> Bounded? {
         // No number, nothing factual to state about a numeric bound.
         // A qualitative or absent row can never produce a bounded breach.
-        guard let value = lab.value else { return nil }
+        guard lab.value != nil else { return nil }
         switch lab.rangeStatus {
         case .inRange, .unknown:
             return nil
         case .below:
             guard lab.referenceLow != nil else { return nil }
             return Bounded(
-                value: value,
-                unit: lab.unit,
                 low: lab.referenceLow,
                 high: lab.referenceHigh,
                 isBelow: true
@@ -56,8 +52,6 @@ struct ThresholdNudgeContent: Equatable {
         case .above:
             guard lab.referenceHigh != nil else { return nil }
             return Bounded(
-                value: value,
-                unit: lab.unit,
                 low: lab.referenceLow,
                 high: lab.referenceHigh,
                 isBelow: false
@@ -70,15 +64,9 @@ struct ThresholdNudgeContent: Equatable {
 
         let analyte = lab.analyte
         let bounded = Self.boundedValue(for: lab)
-        // Fall back to the row's rendered reading (which covers the
-        // qualitative + absent cases) instead of a force-unwrapped number.
-        let valueText: String = if let bounded {
-            Self.formatValue(bounded.value, unit: bounded.unit)
-        } else if let value = lab.value {
-            Self.formatValue(value, unit: lab.unit)
-        } else {
-            lab.displayValue
-        }
+        // The reading exactly as the lab page prints it: every digit it was
+        // recorded with, a converted one as exact as its report.
+        let valueText = lab.displayValue
         let rangeText = Self.formatRange(low: bounded?.low, high: bounded?.high)
         let disclaimer = String(localized: "threshold.nudge.disclaimer")
 
@@ -114,35 +102,19 @@ struct ThresholdNudgeContent: Equatable {
 
     // MARK: - Formatting (factual, locale-aware)
 
-    /// Format the reading as "<value> <unit>" with a sober precision — integers
-    /// stay integer, fractional values get one decimal. Locale-aware via
-    /// `formatted`.
-    static func formatValue(_ value: Double, unit: String) -> String {
-        let numberText: String = if value == value.rounded() {
-            Int(value).formatted()
-        } else {
-            value.formatted(.number.precision(.fractionLength(0 ... 1)))
-        }
-        // The unity "1" (a ratio or index) prints nothing.
-        return LabUnit.appending(unit, to: numberText)
-    }
-
     /// Format the range "<low> to <high>" / "≥ <low>" / "≤ <high>" depending on
     /// which bounds exist. Pure presentation of the user/server-defined bounds —
-    /// no invented values.
+    /// no invented values, and no rounded ones: "≤ 0.014" never reads "≤ 0".
     static func formatRange(low: Double?, high: Double?) -> String {
-        func fmt(_ v: Double) -> String {
-            v == v.rounded() ? Int(v).formatted() : v.formatted(.number.precision(.fractionLength(0 ... 1)))
-        }
         switch (low, high) {
         case let (low?, high?):
-            return HLNumberFormat.range(fmt(low), fmt(high))
+            HLNumberFormat.range(RecordedNumber.limitText(low), RecordedNumber.limitText(high))
         case let (low?, nil):
-            return String(localized: "threshold.nudge.range.atLeast \(fmt(low))")
+            String(localized: "threshold.nudge.range.atLeast \(RecordedNumber.limitText(low))")
         case let (nil, high?):
-            return String(localized: "threshold.nudge.range.atMost \(fmt(high))")
+            String(localized: "threshold.nudge.range.atMost \(RecordedNumber.limitText(high))")
         case (nil, nil):
-            return ""
+            ""
         }
     }
 }

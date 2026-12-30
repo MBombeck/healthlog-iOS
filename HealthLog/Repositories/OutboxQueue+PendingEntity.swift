@@ -48,8 +48,11 @@ public extension OutboxQueue {
         acceptingMaybeLanded: Bool = true,
         where matches: @Sendable (Operation) -> Bool
     ) async -> PendingWithdrawal {
-        guard let op = await snapshot.first(where: { !$0.delivered && matches($0) }) else { return .absent }
-        let mayHaveLanded = OutboxReplayService.unconfirmedSince(op.lastError) != nil
+        guard let op = await pending(where: matches) else { return .absent }
+        // A change of a record only this phone knows never landed: no server
+        // route takes that id, whatever an earlier try had noted.
+        let isOnPhoneRecord = op.ownProvisionalID == nil && op.clientEntityId.map(Self.isProvisionalEntityID) == true
+        let mayHaveLanded = !isOnPhoneRecord && OutboxReplayService.unconfirmedSince(op.lastError) != nil
         if mayHaveLanded, !acceptingMaybeLanded { return .goingOut }
         guard claim(op.id) else { return .goingOut }
         defer { liveSendIDs.remove(op.id) }
@@ -67,6 +70,14 @@ public extension OutboxQueue {
         return .withdrawn(mayHaveLanded: mayHaveLanded)
     }
 
+    /// The oldest row `matches` accepts, waiting or set aside unconfirmed: that
+    /// one can still go out, so a delete or an edit of its record must find it.
+    private func pending(where matches: @Sendable (Operation) -> Bool) async -> Operation? {
+        if let op = await snapshot.first(where: { !$0.delivered && matches($0) }) { return op }
+        guard await deadLetterCount > 0 else { return nil }
+        return await unconfirmedSetAside(for: currentOwnerProvider()).first(where: matches)
+    }
+
     /// Rewrites the payload of the oldest waiting row `matches` accepts. A row
     /// that may already be on the server is never rewritten: its re-send under
     /// the same key with another body would land as a second record.
@@ -74,7 +85,7 @@ public extension OutboxQueue {
         where matches: @Sendable (Operation) -> Bool,
         payload rewrite: @Sendable (Operation) -> Data?
     ) async -> PendingRewrite {
-        guard let op = await snapshot.first(where: { !$0.delivered && matches($0) }) else { return .absent }
+        guard let op = await pending(where: matches) else { return .absent }
         guard OutboxReplayService.unconfirmedSince(op.lastError) == nil else { return .goingOut }
         guard let payload = rewrite(op) else { return .goingOut }
         guard claim(op.id) else { return .goingOut }
@@ -117,12 +128,12 @@ public extension OutboxQueue {
     /// The server id a provisional entity landed under in this process, if
     /// one did (recorded by ``applyEntityRemap(from:to:peerID:)``).
     func landedServerID(forEntity entity: String) -> String? {
-        landedEntityIDs[entity]
+        landedEntityIDs[entity]?.id
     }
 
-    /// The diastolic row of a blood pressure that landed in this process.
-    func landedPeerID(forServerID serverID: String) -> String? {
-        landedPeerIDs[serverID]
+    /// ``landedServerID(forEntity:)`` with the pair's second row.
+    internal func landedEntity(_ entity: String) -> LandedEntity? {
+        landedEntityIDs[entity]
     }
 
     /// Queues a write that depends on a create which is going out right now,
@@ -132,8 +143,24 @@ public extension OutboxQueue {
         var row = op
         row.clientEntityId = entity
         try await enqueue(row)
-        if let serverID = landedEntityIDs[entity] {
-            _ = try? await applyEntityRemap(from: entity, to: serverID, peerID: landedPeerIDs[serverID])
+        if let landed = landedEntityIDs[entity] {
+            _ = try? await applyEntityRemap(from: entity, to: landed.id, peerID: landed.peerID)
+            requestReplay()
+        }
+    }
+
+    /// Stores a write that names a record the server does not know yet. The row
+    /// keeps its own `clientEntityId`; the replay reads the dependence from the
+    /// payload.
+    internal func enqueueBehindCreate(_ op: Operation, of entity: String) async throws {
+        do {
+            try await enqueue(op)
+        } catch {
+            throw HLError.notPersisted(LogSanitizer.redact(String(describing: error)))
+        }
+        if let landed = landedEntityIDs[entity] {
+            _ = try? await applyEntityRemap(from: entity, to: landed.id, peerID: landed.peerID)
+            requestReplay()
         }
     }
 

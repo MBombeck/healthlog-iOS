@@ -85,7 +85,7 @@ struct HiddenMedicationsSection: View {
             medications: medications,
             countAccessibilityLabel: Text("medications.section.hidden.count_a11y \(String(medications.count))"),
             isExpanded: $isExpanded,
-            detail: \.dose,
+            detail: \.shownDose,
             action: { _ in .init(
                 systemImage: "eye",
                 accessibilityLabel: { "medications.hidden.unhide_a11y \($0.name)" },

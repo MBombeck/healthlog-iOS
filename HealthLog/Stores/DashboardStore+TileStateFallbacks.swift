@@ -117,13 +117,9 @@ extension DashboardStore {
                 return abs(distance) <= radius
             }
             let mean = neighbours.map(\.primaryValue).reduce(0, +) / Double(neighbours.count)
-            return Measurement(
-                id: sample.id,
-                kind: sample.kind,
-                recordedAt: sample.recordedAt,
-                value: .scalar(mean),
-                source: sample.source
-            )
+            var smooth = sample
+            smooth.value = .scalar(mean)
+            return smooth
         }
     }
 

@@ -1,0 +1,28 @@
+{
+  "data": {
+    "question": {
+      "id": "cmy1yl80i00b8cvzkmb1da74b",
+      "text": "Can I travel by plane?",
+      "done": true
+    },
+    "questions": [
+      {
+        "id": "cmy1yl7z500b4cvzk5pimnjdq",
+        "text": "Can I take the tablet in the evening?",
+        "done": false
+      },
+      {
+        "id": "cmy1yl7zf00b6cvzkzqcmhuar",
+        "text": "Is a new blood test needed?",
+        "done": false
+      },
+      {
+        "id": "cmy1yl80i00b8cvzkmb1da74b",
+        "text": "Can I travel by plane?",
+        "done": true
+      }
+    ],
+    "questionsRevision": "5caa7eaa4872a1fa"
+  },
+  "error": null
+}

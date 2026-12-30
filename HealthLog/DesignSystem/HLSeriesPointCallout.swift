@@ -30,7 +30,7 @@ public struct HLSeriesPointCallout: View {
 
     public var body: some View {
         HLScrubCallout(
-            title: Self.title(for: point),
+            title: Self.title(for: point, kind: kind),
             value: Self.value(of: point, kind: kind, units: units),
             unit: displayUnit ?? units.unitLabel(for: kind),
             marksRecord: isPersonalRecord
@@ -38,16 +38,25 @@ public struct HLSeriesPointCallout: View {
     }
 
     /// N6 — a day or week mean (`agg-d`, `agg-w`, a server `day:` row) is
-    /// no reading at midnight: "Ø Mo., 3. Nov.", without a time. Every other
-    /// point is a reading with its time.
-    static func title(for point: SeriesPoint) -> String {
-        guard isMean(point) else { return title(for: point.at) }
+    /// no reading at midnight: "Ø Mo., 3. Nov.", without a time. A day's total
+    /// (steps) has no time either and is no mean. Every other point is a
+    /// reading with its time.
+    static func title(for point: SeriesPoint, kind: MetricKind? = nil) -> String {
+        guard isDay(point) else { return title(for: point.at) }
         let weekday = HLDateFormat.weekday(point.at, abbreviated: true)
-        return "Ø \(weekday), \(HLDateFormat.dayMonth(point.at))"
+        let day = "\(weekday), \(HLDateFormat.dayMonth(point.at))"
+        return isMean(point, kind: kind) ? "Ø \(day)" : day
     }
 
-    static func isMean(_ point: SeriesPoint) -> Bool {
-        ["agg-d", "agg-w", "day:"].contains { point.id.hasPrefix($0) }
+    private static func isDay(_ point: SeriesPoint) -> Bool {
+        point.dayKey != nil || ["agg-d", "agg-w", "day:"].contains { point.id.hasPrefix($0) }
+    }
+
+    /// A week is drawn as the mean of its days; a single day is a mean unless
+    /// the kind adds up over the day.
+    static func isMean(_ point: SeriesPoint, kind: MetricKind? = nil) -> Bool {
+        if point.id.hasPrefix("agg-w") { return true }
+        return ["agg-d", "day:"].contains { point.id.hasPrefix($0) } && kind?.isCumulative != true
     }
 
     /// "Mo., 3. Nov., 08:15": weekday, day and month, time.

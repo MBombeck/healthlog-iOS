@@ -16,11 +16,17 @@ public struct HLRing: View {
     private let lineWidthOverride: CGFloat?
     private let tint: Color
 
-    /// Geometrische Basis-Ratio (Wert-Font = side × ratio). Über `@ScaledMetric`
-    /// skaliert der Multiplier mit Dynamic-Type — bei Accessibility-Größen
-    /// wächst der innere Zahlenwert zusammen mit dem Container, statt im Ring
-    /// zu schrumpfen. (Audit M5/M6.)
-    @ScaledMetric(relativeTo: .title) private var fontRatio: CGFloat = 0.22
+    /// The centre value's size as a share of the ring's side, for this ring
+    /// and for ``HLScoreRing``.
+    ///
+    /// A plain constant on purpose. It was a `@ScaledMetric` of 0.22, but the
+    /// system rounds a scaled metric to whole pixels: 0.22 became 1/3 on a
+    /// three-pixel iPhone, at every text size, and 0 on a two-pixel iPad,
+    /// which left a score at half its size there and a dose count without a
+    /// size at all. The third is what every iPhone has always drawn. The
+    /// value grows with the ring, and the ring with the text size where its
+    /// caller scales it (`ComplianceRingCard`).
+    public nonisolated static let valueRatio: CGFloat = 1.0 / 3
 
     /// v0.11 (AUDIT-FINAL §L1) — the ring's progress sweep must respect the
     /// 200–300 ms doctrine budget AND the reduce-motion gate. The prior
@@ -59,15 +65,12 @@ public struct HLRing: View {
 
     /// Obergrenze für die Wert-Schrift als Anteil des INNEREN Ringdurchmessers.
     ///
-    /// Public issue #6, Runde 2: `fontRatio` ist eine `@ScaledMetric`, bei
-    /// Accessibility-Textgrößen wächst der Wert also fast auf das Doppelte,
-    /// während der Ring 92 pt bleibt. `valueMinimumScale` allein reicht dann
-    /// nicht mehr — fünf Glyphen („11/11") passen selbst bei 60 % nicht in die
-    /// Ringmitte, und `lineLimit(1)` antwortet mit „11/…", was über einen
-    /// Elf-Dosen-Tag genauso wenig sagt wie der Umbruch. Die Schrift wächst
-    /// darum mit Dynamic Type nur bis zu diesem Anteil des inneren
-    /// Durchmessers (92 pt → ≈ 30.39 pt), darüber bleibt sie stehen. Bei
-    /// Standardgröße (20.2 pt) greift die Kappe nicht; bei fünf Glyphen à
+    /// Public issue #6, Runde 2: `valueMinimumScale` allein reicht bei zu
+    /// großer Schrift nicht — fünf Glyphen („11/11") passen dann selbst bei
+    /// 60 % nicht in die Ringmitte, und `lineLimit(1)` antwortet mit „11/…",
+    /// was über einen Elf-Dosen-Tag genauso wenig sagt wie der Umbruch. Die
+    /// Schrift bleibt darum unter diesem Anteil des inneren Durchmessers
+    /// (92 pt → ≈ 30.39 pt); bei fünf Glyphen à
     /// ≈ 0.55 em bleibt am Floor (0.6) mit ≈ 47 pt Textbreite in ≈ 72.36 pt
     /// Innenraum Luft. Rein, damit `HLRingStrokeTests` den Vertrag ohne
     /// SwiftUI-Host prüfen kann.
@@ -79,14 +82,10 @@ public struct HLRing: View {
         max(0, side - 2 * stroke - HLSpace.xs)
     }
 
-    /// Wert-Schriftgröße: Dynamic-Type-skalierte Proportion, gekappt auf
-    /// `valueFontCap` des inneren Durchmessers. (Public issue #6.)
-    public nonisolated static func valueFontSize(
-        forSide side: CGFloat,
-        stroke: CGFloat,
-        scaledRatio: CGFloat
-    ) -> CGFloat {
-        min(side * scaledRatio, innerDiameter(forSide: side, stroke: stroke) * valueFontCap)
+    /// Wert-Schriftgröße: Anteil der Ringseite, gekappt auf `valueFontCap` des
+    /// inneren Durchmessers. (Public issue #6.)
+    public nonisolated static func valueFontSize(forSide side: CGFloat, stroke: CGFloat) -> CGFloat {
+        min(side * valueRatio, innerDiameter(forSide: side, stroke: stroke) * valueFontCap)
     }
 
     /// Pure helper — als `static` extrahiert, damit der Stroke-Derivations-
@@ -150,7 +149,7 @@ public struct HLRing: View {
                 VStack(spacing: HLSpace.xxs) {
                     if let value {
                         Text(value)
-                            .font(.hlMetric(HLRing.valueFontSize(forSide: side, stroke: stroke, scaledRatio: fontRatio)))
+                            .font(.hlMetric(HLRing.valueFontSize(forSide: side, stroke: stroke)))
                             .foregroundStyle(HLText.primary)
                             .monospacedDigit()
                             // Public issue #6 — the value NEVER wraps. Without

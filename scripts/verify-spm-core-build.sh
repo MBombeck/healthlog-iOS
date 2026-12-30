@@ -124,7 +124,8 @@ _spm_check_package() {
     compiled="$(grep -c "Compiling ${target} " "$log" || true)"
     tests_run=0
     if [[ -f "$test_log" ]]; then
-        tests_run="$(sed -n 's/.*Test run with \([0-9][0-9]*\) tests\{0,1\} .*/\1/p' "$test_log" | tail -n 1)"
+        # Bytes, not characters: a log cut inside a character stops sed.
+        tests_run="$(LC_ALL=C sed -n 's/.*Test run with \([0-9][0-9]*\) tests\{0,1\} .*/\1/p' "$test_log" | tail -n 1)"
         tests_run="${tests_run:-0}"
     fi
 

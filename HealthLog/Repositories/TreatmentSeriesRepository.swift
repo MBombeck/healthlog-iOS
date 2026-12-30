@@ -33,8 +33,9 @@ public actor TreatmentSeriesRepository {
         try await api.send(.get("/api/treatment-series/\(id)"))
     }
 
-    public func create(_ body: TreatmentSeriesWrite) async throws -> TreatmentSeriesDTO {
-        try await api.send(.post("/api/treatment-series", body: body))
+    /// The key belongs to the form (``CreateAttempt``).
+    public func create(_ body: TreatmentSeriesWrite, idempotencyKey: IdempotencyKey) async throws -> TreatmentSeriesDTO {
+        try await api.send(.post("/api/treatment-series", body: body, idempotencyKey: idempotencyKey))
     }
 
     public func update(id: String, _ body: TreatmentSeriesWrite) async throws -> TreatmentSeriesDTO {

@@ -15,6 +15,8 @@ import Foundation
 ///   person switches that off (`forceSlotInstant`);
 /// - anything else, or a medication without dose times, is an extra dose
 ///   outside the schedule (no slot field);
+/// - while the day's doses cannot be read, the take says nothing about a dose
+///   and the server binds it by its time (``unresolved``);
 /// - a skip always names the slot it skips, the nearest one on that day.
 ///
 /// A mirror of the web's `intake-form/slot-attribution.ts`. Pure: the caller
@@ -31,6 +33,9 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
     case skip(Slot)
     /// A skip with no slot to skip (no dose times).
     case noSlot
+    /// The day's doses are not known here: a take that names no slot and
+    /// claims no extra dose either.
+    case unresolved
 
     /// A dose time on the day of the chosen time.
     public struct Slot: Equatable, Sendable {
@@ -187,6 +192,44 @@ public enum IntakeSlotAttribution: Equatable, Sendable {
         daySlots
             .map { Slot(time: $0.time, instant: $0.instant, gapMinutes: abs($0.instant.timeIntervalSince(takenAt)) / 60) }
             .min { $0.gapMinutes < $1.gapMinutes }
+    }
+
+    /// What is known of the chosen day's doses. "Not read" is not "none": a
+    /// take offline used to go out as an extra dose, and the dose it was for
+    /// stayed open and reminded again.
+    public enum DayRead: Equatable, Sendable {
+        case loading
+        /// Offline, too slow, or a server without the route.
+        case unknown
+        case known([DaySlot])
+
+        /// The open doses, once they are known.
+        public var slots: [DaySlot]? {
+            if case let .known(slots) = self { return slots }
+            return nil
+        }
+    }
+
+    /// ``resolve(takenAt:daySlots:skipped:countNear:)`` with what is known of
+    /// the day.
+    public static func resolve(
+        takenAt: Date,
+        day: DayRead,
+        skipped: Bool,
+        countNear: Bool
+    ) -> IntakeSlotAttribution {
+        guard let slots = day.slots else { return skipped ? .noSlot : .unresolved }
+        return resolve(takenAt: takenAt, daySlots: slots, skipped: skipped, countNear: countNear)
+    }
+
+    /// Whether the form may save: the day is read or known to be unreadable,
+    /// and a skip names the dose it skips.
+    public static func canSave(day: DayRead, skipped: Bool) -> Bool {
+        switch day {
+        case .loading: false
+        case .unknown: !skipped
+        case let .known(slots): !skipped || !slots.isEmpty
+        }
     }
 
     /// ``resolve(takenAt:times:skipped:countNear:calendar:)`` on the server's

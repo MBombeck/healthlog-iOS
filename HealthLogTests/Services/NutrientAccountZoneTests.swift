@@ -33,7 +33,8 @@ struct NutrientAccountZoneTests {
         _ reader: ZonedWater,
         at now: Date,
         keychain: InMemoryKeychain,
-        defaults: @escaping @Sendable () -> UserDefaults
+        defaults: @escaping @Sendable () -> UserDefaults,
+        dayTotals: DayTotalLedger
     ) async {
         let api = APIClient(
             environment: AppEnvironment(
@@ -51,7 +52,8 @@ struct NutrientAccountZoneTests {
             keychain: keychain,
             isModuleEnabled: { true },
             clock: { now },
-            defaultsProvider: defaults
+            defaultsProvider: defaults,
+            dayTotals: dayTotals
         ).sync()
     }
 
@@ -71,10 +73,17 @@ struct NutrientAccountZoneTests {
         let posted = recordPosts()
         let keychain = try keychain()
         let defaults = isolatedDefaults()
+        let dayTotals = DayTotalLedger.onDevice()
         let reader = ZonedWater(zone: Self.accountZone, identifier: Self.water)
         // Three days, once an hour: every distance between the two midnights.
         for hour in 0 ..< 72 {
-            await sweep(reader, at: Self.start.addingTimeInterval(Double(hour) * 3600), keychain: keychain, defaults: defaults)
+            await sweep(
+                reader,
+                at: Self.start.addingTimeInterval(Double(hour) * 3600),
+                keychain: keychain,
+                defaults: defaults,
+                dayTotals: dayTotals
+            )
         }
         #expect(posted.entries.contains { $0.amount > 0 })
         #expect(posted.entries.filter { $0.amount == 0 }.map(\.day) == [])
@@ -85,11 +94,12 @@ struct NutrientAccountZoneTests {
         let posted = recordPosts()
         let keychain = try keychain()
         let defaults = isolatedDefaults()
+        let dayTotals = DayTotalLedger.onDevice()
         let reader = ZonedWater(zone: Self.accountZone, identifier: Self.water)
-        await sweep(reader, at: Self.start, keychain: keychain, defaults: defaults)
+        await sweep(reader, at: Self.start, keychain: keychain, defaults: defaults, dayTotals: dayTotals)
         let yesterday = reader.key(Self.start.addingTimeInterval(-86400))
         reader.empty(yesterday)
-        await sweep(reader, at: Self.start.addingTimeInterval(60), keychain: keychain, defaults: defaults)
+        await sweep(reader, at: Self.start.addingTimeInterval(60), keychain: keychain, defaults: defaults, dayTotals: dayTotals)
         #expect(posted.entries.filter { $0.amount == 0 }.map(\.day) == [yesterday])
     }
 
@@ -100,13 +110,14 @@ struct NutrientAccountZoneTests {
         let posted = recordPosts()
         let keychain = try keychain()
         let defaults = isolatedDefaults()
+        let dayTotals = DayTotalLedger.onDevice()
         let partition = HealthKitBackfillWindowStore.partitionToken(for: "user-123")
         defaults().set(true, forKey: NutrientDailySyncCoordinator.backfillDoneKeyPrefix + partition)
         defaults().set(Self.start.addingTimeInterval(-3600), forKey: NutrientDailySyncCoordinator.lastSweepEndKeyPrefix + partition)
         let reader = ZonedWater(zone: Self.accountZone, identifier: Self.water)
         let oldest = reader.key(Self.start.addingTimeInterval(-2 * 86400))
 
-        await sweep(reader, at: Self.start, keychain: keychain, defaults: defaults)
+        await sweep(reader, at: Self.start, keychain: keychain, defaults: defaults, dayTotals: dayTotals)
         #expect(posted.entries.contains { $0.amount > 0 })
         #expect(posted.entries.map(\.day).filter { $0 < oldest } == [])
     }
@@ -118,13 +129,14 @@ struct NutrientAccountZoneTests {
         let posted = recordPosts()
         let keychain = try keychain()
         let defaults = isolatedDefaults()
+        let dayTotals = DayTotalLedger.onDevice()
         let partition = HealthKitBackfillWindowStore.partitionToken(for: "user-123")
         defaults().set(Self.start.addingTimeInterval(-6 * 3600), forKey: NutrientDailySyncCoordinator.lastSweepEndKeyPrefix + partition)
         let reader = ZonedWater(zone: Self.accountZone, identifier: Self.water)
         let days = (0 ..< 30).map { reader.key(Self.start.addingTimeInterval(Double(-$0) * 86400)) }
-        let ledger = NutrientMacroDayLedger(defaults: defaults(), partition: partition)
-        ledger.remember(
-            days.map { NutrientIntakeEntryDTO(day: $0, nutrient: .water, unit: "ml", amount: 1500) }, oldestDay: "2000-01-01"
+        let ledger = NutrientDayTotals(defaults: defaults(), ledger: dayTotals, ownerID: "user-123")
+        ledger.rememberStored(
+            days.map { NutrientIntakeEntryDTO(day: $0, nutrient: .water, unit: "ml", amount: 1500) }, now: Self.start
         )
         let known = ledger.postedDays
         let shown = newestFirst ? Set(days.prefix(3)) : Set(days.suffix(20))
@@ -132,7 +144,7 @@ struct NutrientAccountZoneTests {
             reader.empty(day)
         }
 
-        await sweep(reader, at: Self.start, keychain: keychain, defaults: defaults)
+        await sweep(reader, at: Self.start, keychain: keychain, defaults: defaults, dayTotals: dayTotals)
         #expect(posted.entries.contains { $0.amount > 0 })
         #expect(posted.entries.filter { $0.amount == 0 }.map(\.day) == [])
         #expect(known.subtracting(ledger.postedDays) == [], "the days stay remembered")
@@ -143,14 +155,14 @@ struct NutrientAccountZoneTests {
         let posted = recordPosts()
         let keychain = try keychain()
         let defaults = isolatedDefaults()
-        let partition = HealthKitBackfillWindowStore.partitionToken(for: "user-123")
+        let dayTotals = DayTotalLedger.onDevice()
         let reader = ZonedWater(zone: Self.accountZone, identifier: Self.water)
         let yesterday = reader.key(Self.start.addingTimeInterval(-86400))
-        NutrientMacroDayLedger(defaults: defaults(), partition: partition).remember(
-            [NutrientIntakeEntryDTO(day: yesterday, nutrient: .water, unit: "ml", amount: 1500)], oldestDay: "2000-01-01"
+        NutrientDayTotals(defaults: defaults(), ledger: dayTotals, ownerID: "user-123").rememberStored(
+            [NutrientIntakeEntryDTO(day: yesterday, nutrient: .water, unit: "ml", amount: 1500)], now: Self.start
         )
         reader.empty(yesterday)
-        await sweep(reader, at: Self.start, keychain: keychain, defaults: defaults)
+        await sweep(reader, at: Self.start, keychain: keychain, defaults: defaults, dayTotals: dayTotals)
         #expect(posted.entries.filter { $0.amount == 0 }.map(\.day) == [yesterday])
     }
 }

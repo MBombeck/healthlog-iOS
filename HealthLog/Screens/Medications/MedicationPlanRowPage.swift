@@ -18,6 +18,10 @@ struct MedicationPlanRowPage: View {
     @State private var times: [ScheduleTimeRow]
     @State private var errorText: String?
     @State private var isStored = false
+    /// The edit as the page opened with it, what a change is measured
+    /// against. Kept as state: a new row starts from the present moment, and
+    /// the parent's next pass would start another one.
+    @State private var opened: MedicationPlanRowEdit
     /// The row as it opened; `nil` for a new one.
     private let openedRow: MedicationScheduleDTO?
 
@@ -27,8 +31,10 @@ struct MedicationPlanRowPage: View {
         self.onChanged = onChanged
         openedRow = Self.row(target, in: model.plan)
         let start = openedRow.flatMap { MedicationPlanRowEdit($0) } ?? .new()
+        let rows = ScheduleTimeRow.rows(start.times)
+        _opened = State(initialValue: MedicationPlanRowEdit(kind: start.kind, sub: start.sub, times: ScheduleTimeRow.times(rows)))
         _edit = State(initialValue: start)
-        _times = State(initialValue: ScheduleTimeRow.rows(start.times))
+        _times = State(initialValue: rows)
     }
 
     var body: some View {
@@ -62,8 +68,12 @@ struct MedicationPlanRowPage: View {
         .onChange(of: edit.kind) { _, kind in
             times = Array(times.prefix(max(MedicationCadenceLogic.maxTimes(for: kind), 1)))
         }
-        .hlConfirmBar(.save(isEnabled: canSave) { await save() }, identifier: "med.plan.save")
-        .interactiveDismissDisabled(model.isWorking)
+        .hlConfirmBar(
+            .save(isEnabled: canSave) { await save() },
+            identifier: "med.plan.save",
+            isDirty: !isStored && current != opened,
+            isBusy: model.isWorking
+        )
     }
 
     private static func row(_ target: Target, in plan: MedicationPlanRows?) -> MedicationScheduleDTO? {

@@ -214,6 +214,7 @@ struct SyncDiagnosticsReport: Equatable {
         case .unmappable: "type unknown to server"
         case .refusalNotRecorded: "refusal not recorded"
         case .retryBudgetExhausted: "retry budget exhausted"
+        case .unconfirmedTooLong: "unconfirmed past the resend window"
         }
     }
 

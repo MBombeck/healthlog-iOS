@@ -1,5 +1,4 @@
 import Foundation
-import ImageIO
 import Observation
 import SwiftUI
 import UIKit
@@ -267,13 +266,7 @@ public final class AvatarStore {
     /// bytes stay `nil` so the display primitive falls back to the initials
     /// monogram: never a broken state.
     nonisolated static func thumbnailCGImage(from data: Data) -> CGImage? {
-        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
-        let options: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceThumbnailMaxPixelSize: thumbnailMaxPixelSize
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+        ImageThumbnail.cgImage(from: data, maxPixelSize: thumbnailMaxPixelSize)
     }
 
     /// The decode `load()` uses: the ImageIO pass runs off the main actor, and

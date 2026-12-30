@@ -2,6 +2,28 @@
 
 > This changelog resumes at v0.6.2; earlier detailed release notes are not included in this repository.
 
+## 1.8.0 (365, beta)
+
+This source state corresponds to beta build 365 and carries what builds 364 and 365 added to 1.8.0. The App Store has 1.7.3 at this point. Parts marked with a server version need that server; on an older one the app keeps what it had.
+
+New:
+
+- Questions for a visit work without a connection and go out by themselves. A report and a link name the visit whose questions they print.
+- With server 1.51: readiness and recovery also list training load, sleep debt, temperature and blood oxygen, nutrients show chloride, folic acid, trans fat, unsaturated fat and the energy from fat, and every part of a report has a name in your language.
+- Chinese rules for the Coach's safety filter, contributed by @Remedy233 in #61. Thank you.
+
+Changed:
+
+- HealthLog no longer pairs a blood pressure monitor over Bluetooth, which only ever worked with a few Omron models. Any monitor whose own app writes to Apple Health works, and the steps are under Settings, Integrations. Readings from a paired monitor that were never saved are offered once on Home, and only to the account that was signed in then. The app no longer asks for Bluetooth.
+
+Fixed:
+
+- Undo on a poor connection. When the answer to a dose or to archiving a medication was lost, undo now takes it back on the server too, also after the app was closed in between. It never removes a dose recorded on another device, and it restores the time, the slot, the amount and the injection site.
+- Changing a taken dose to skipped applies to the dose you saw. When someone else recorded or changed it in the meantime, theirs stays and you are told.
+- With server 1.51 a new or restored iPhone no longer lowers a day's steps, energy, distance or nutrients, and a meal that returns to Apple Health returns in HealthLog.
+- Older readings are written to Apple Health on a new iPhone only after a week, so none appears twice.
+- A changed app language takes effect at once for the names the server words, and a name this version does not know no longer shows as an internal word.
+
 ## 1.8.0 (363, beta)
 
 This source state corresponds to beta build 363. The App Store has 1.7.3 at this point. A large release for iPad, the Apple Watch and the widgets, with visits you can manage in the app. Parts of it need HealthLog server 1.51; on an older server the app keeps what it had.

@@ -51,7 +51,7 @@
                 // On a cold start today's doses can land before the list they
                 // belong to; an empty list then would take back every planned
                 // Activity. The list's own arrival reconciles, a sign-out too.
-                guard let controller, let medicationsStore, hasList(medicationsStore), let deliveryPreferences else { return }
+                guard let controller, let medicationsStore, medicationsStore.hasMedicationList, let deliveryPreferences else { return }
                 Self.reconcileMedicationLiveActivity(
                     controller: controller,
                     medications: medicationsStore.medications,
@@ -110,12 +110,6 @@
                     isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
                 )
             }
-        }
-
-        /// Whether an intake change has a medication list to be read against.
-        @MainActor
-        static func hasList(_ store: MedicationsStore) -> Bool {
-            store.hasLoadedMedications || !store.medications.isEmpty
         }
 
         /// Re-evaluate the Live Activity against the current medications +

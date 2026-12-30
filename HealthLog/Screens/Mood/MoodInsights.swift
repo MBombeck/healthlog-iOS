@@ -259,9 +259,7 @@ extension MoodAnalyticsEnrichment {
         let today = calendar.startOfDay(for: now)
         let cutoff = windowDays.flatMap { calendar.date(byAdding: .day, value: -$0, to: today) }
         let averages: [MoodDailyAverage] = days.compactMap { day in
-            let parts = day.date.split(separator: "-").compactMap { Int($0) }
-            guard parts.count == 3,
-                  let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+            guard let date = CalendarDate.localMidnight(day.date, calendar: calendar),
                   day.score.isFinite else { return nil }
             if let cutoff, date < cutoff { return nil }
             return MoodDailyAverage(day: date, average: day.score, sampleCount: day.samples)

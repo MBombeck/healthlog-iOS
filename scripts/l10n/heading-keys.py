@@ -91,15 +91,34 @@ def scan(keys: set[str]) -> dict[str, list[str]]:
             with open(os.path.join(directory, name), encoding="utf-8") as handle:
                 for kind, hits in scan_text(handle.read(), keys).items():
                     found[kind] |= hits
-    found["tabTitle"] -= shortened_titles()
+    found["tabTitle"] -= shortened_titles() | unused_short_forms()
     return {kind: sorted(found[kind]) for kind in KINDS}
+
+
+def full_names(source: str) -> list[str]:
+    """The metrics that keep their full name although they have a short form (`keepsFullName`)."""
+    match = re.search(r"keepsFullName: Set<MetricKind> = \[([^\]]*)\]", source)
+    if not match:
+        raise SystemExit("heading-keys: keepsFullName not found in MetricKindDescriptor+ShortTitle.swift")
+    return re.findall(r"\.(\w+)", match.group(1))
+
+
+def unused_short_forms() -> set[str]:
+    """Short form keys of the metrics that keep their full name: they head nothing."""
+    path = os.path.join(SOURCES, "Models", "MetricKindDescriptor+ShortTitle.swift")
+    with open(path, encoding="utf-8") as handle:
+        source = handle.read()
+    pairs = dict(re.findall(r'\.(\w+): LocalizedStringResource\(\s*"(measurements\.shortType\w+)"', source))
+    return {pairs[kind] for kind in full_names(source)}
 
 
 def shortened_titles() -> set[str]:
     """Title keys of the metrics with a shared short form: the short form heads their page."""
     models = os.path.join(SOURCES, "Models")
     with open(os.path.join(models, "MetricKindDescriptor+ShortTitle.swift"), encoding="utf-8") as handle:
-        short_kinds = set(re.findall(r"\.(\w+): LocalizedStringResource\(\s*\"measurements\.shortType", handle.read()))
+        source = handle.read()
+    short_kinds = set(re.findall(r"\.(\w+): LocalizedStringResource\(\s*\"measurements\.shortType", source))
+    short_kinds -= set(full_names(source))
     titles = set()
     for name in os.listdir(models):
         if name.startswith("MetricKindDescriptor") and name.endswith(".swift"):

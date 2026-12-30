@@ -281,6 +281,13 @@ struct ClinicalLabRecordCursorStore: Sendable {
         return cursor
     }
 
+    /// After a data reset the server has no lab result: read from the beginning.
+    func startOverAfterDataReset(owner: String) {
+        guard let reset = HealthDataResetResync.owed(by: .clinicalLabRecords, ownerID: owner, defaults: defaults) else { return }
+        clear(owner: owner)
+        reset.settle()
+    }
+
     /// Sign-out: the leaving account's position in the device's records.
     func clear(owner: String) {
         defaults.removeObject(forKey: Self.key(owner: owner))

@@ -38,7 +38,7 @@ enum MedicationCadenceLogic {
             let d = clamp(sub.dayOfMonth, 1, 31)
             return value(kind, rrule: "FREQ=MONTHLY;INTERVAL=\(n);BYMONTHDAY=\(d)")
         case .yearly:
-            let comps = calendar.dateComponents([.month, .day], from: sub.yearlyDate)
+            let comps = calendar.wireDays.dateComponents([.month, .day], from: sub.yearlyDate)
             let month = comps.month ?? 1
             let day = comps.day ?? 1
             return value(kind, rrule: "FREQ=YEARLY;BYMONTH=\(month);BYMONTHDAY=\(day)")
@@ -456,13 +456,7 @@ enum MedicationCadenceLogic {
     }
 
     static func isoDay(_ date: Date, calendar: Calendar = .current) -> String {
-        let comps = calendar.dateComponents([.year, .month, .day], from: date)
-        let y = comps.year ?? 2000
-        let m = comps.month ?? 1
-        let d = comps.day ?? 1
-        // The server's "YYYY-MM-DD" day, never shown to anyone.
-        // swiftlint:disable:next hl_number_via_helper
-        return String(format: "%04d-%02d-%02d", y, m, d)
+        CalendarDate.key(forPicked: date, calendar: calendar)
     }
 
     // MARK: - Internal helpers
@@ -504,10 +498,12 @@ enum MedicationCadenceLogic {
         now: Date,
         calendar: Calendar
     ) -> Date {
-        var comps = calendar.dateComponents([.year], from: now)
+        // Month and day are the plan's, so they count in its calendar.
+        let days = calendar.wireDays
+        var comps = days.dateComponents([.year], from: now)
         comps.month = max(1, min(12, month))
         comps.day = max(1, min(31, day))
-        return calendar.date(from: comps) ?? now
+        return days.date(from: comps) ?? now
     }
 
     private static func clamp(_ n: Int, _ lo: Int, _ hi: Int) -> Int {

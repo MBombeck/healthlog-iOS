@@ -98,7 +98,7 @@ struct EP2C2RecordCardTapTests {
         )
         return PersonalRecord(
             id: dto.id, base: dto, kind: kind, sparklineValues: [], peakIndex: nil,
-            previousValue: nil, bucket: .month, impressiveness: 0.5
+            previousValue: nil, buckets: [.month, .year, .allTime], impressiveness: 0.5
         )
     }
 

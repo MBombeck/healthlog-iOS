@@ -185,7 +185,7 @@ struct VisitLinkOption: Identifiable, Equatable, Sendable {
             }
         case .medications:
             try await container.medicationsRepo.list().map { medication in
-                VisitLinkOption(id: medication.id, title: medication.name, detail: VisitsPresentation.trimmed(medication.dose))
+                VisitLinkOption(id: medication.id, title: medication.name, detail: VisitsPresentation.trimmed(medication.shownDose))
             }
         case .conditions:
             try await container.illnessRepo.episodes().map { episode in

@@ -1,0 +1,45 @@
+{
+  "data": {
+    "id": "cmy1yl7yk00b1cvzk2slc8uxv",
+    "occurredAt": "2026-12-31T19:32:52.734Z",
+    "status": "PLANNED",
+    "kind": "SPECIALIST",
+    "practitioner": null,
+    "reason": "Annual check",
+    "outcome": null,
+    "bodySite": null,
+    "laterality": null,
+    "reminderNextDueAt": "2026-12-31T19:32:52.734Z",
+    "questions": [
+      {
+        "id": "cmy1yl7zf00b6cvzkzqcmhuar",
+        "text": "Is a new blood test needed?",
+        "done": true
+      },
+      {
+        "id": "cmy1yl7z500b4cvzk5pimnjdq",
+        "text": "Can I take the tablet in the evening?",
+        "done": false
+      },
+      {
+        "id": "cmy1yl83800bccvzk7vxb9lan",
+        "text": "Can I travel by plane?",
+        "done": false
+      }
+    ],
+    "questionsRevision": "8e8e9906b6a5fac1",
+    "links": {
+      "documents": [],
+      "labResults": [],
+      "conditions": []
+    },
+    "skipped": {
+      "catalogueKeys": [],
+      "links": 0
+    },
+    "createdAt": "2026-12-24T19:32:52.748Z",
+    "updatedAt": "2026-12-24T19:32:52.753Z",
+    "series": null
+  },
+  "error": null
+}

@@ -92,8 +92,14 @@ enum MedicationReminderRunway {
     }
 
     struct Runway: Equatable, Sendable {
-        /// The armed occurrence instants, ascending.
-        var occurrences: [Date]
+        /// The armed doses, ascending: each with its slot and the moment the
+        /// phone rings for it.
+        var doses: [MedicationReminderClock.Dose]
+        /// The moments the armed doses ring.
+        var occurrences: [Date] {
+            doses.map(\.rings)
+        }
+
         /// `true` when the course has a dose after the last armed one, i.e. the
         /// budget or the horizon cut the runway short.
         var continuesAfterLast: Bool
@@ -103,9 +109,13 @@ enum MedicationReminderRunway {
         var runways: [EntryKey: Runway]
         /// Slots taken by repeating triggers, reserved before any runway.
         var repeatingSlots: Int
+        /// Doses of a repeating entry the phone flew past: the trigger rings
+        /// on the phone's clock and cannot, so each gets a request of its own.
+        var skipped: [EntryKey: [MedicationReminderClock.Dose]] = [:]
 
         var armedRequestCount: Int {
-            repeatingSlots + runways.values.reduce(0) { $0 + $1.occurrences.count }
+            repeatingSlots + skipped.values.reduce(0) { $0 + $1.count }
+                + runways.values.reduce(0) { $0 + $1.occurrences.count }
         }
 
         /// The instant up to which every planned medication has its doses
@@ -121,30 +131,37 @@ enum MedicationReminderRunway {
     /// Plans the runways for `medications`, as `MedicationsSchedulerModule`
     /// arms them. Only medications the planner reminds of take part
     /// (``MedicationReminderDeliveryPolicy/plansLocalReminder(for:)``).
+    ///
+    /// `clock` holds both zones: the slots are read on the account's clock and
+    /// ring on the phone's.
     static func plan(
         for medications: [Medication],
         now: Date,
-        timeZone: TimeZone = .current,
+        clock: MedicationReminderClock = .current,
         budget: Int = currentBudget
     ) -> Plan {
         var sources: [Source] = []
         var repeatingSlots = 0
+        var skipped: [EntryKey: [MedicationReminderClock.Dose]] = [:]
+        // What the account's clock reads when it shows the phone's time: a
+        // repeating trigger counts days on the phone's clock.
+        let accountNow = clock.slot(ringing: now)
         for medication in medications where MedicationReminderDeliveryPolicy.plansLocalReminder(for: medication) {
-            let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: timeZone, now: now)
-            let repeats = MedicationRecurrenceEngine.repeatingRuleFits(context: context, now: now, endHorizon: horizon)
+            let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: clock.account, now: now)
+            let repeats = MedicationRecurrenceEngine.repeatingRuleFits(context: context, now: accountNow, endHorizon: horizon)
             for (entryIndex, entry) in medication.schedule.entries.enumerated() where entry.cadence != .asNeeded {
-                if ridesRunway(entry, repeats: repeats, context: context, now: now) {
-                    sources.append(Source(
-                        key: EntryKey(medicationID: medication.id, entryIndex: entryIndex),
-                        entry: entry,
-                        context: context
-                    ))
+                let key = EntryKey(medicationID: medication.id, entryIndex: entryIndex)
+                if ridesRunway(entry, repeats: repeats, context: context, now: accountNow) {
+                    sources.append(Source(key: key, entry: entry, context: context))
                 } else {
                     repeatingSlots += repeatingSlotCount(entry)
+                    let doses = clock.skippedDoses(after: now, entry: entry, context: context, now: now)
+                    if !doses.isEmpty { skipped[key] = doses }
                 }
             }
         }
-        return fill(sources: sources, repeatingSlots: repeatingSlots, now: now, budget: budget)
+        let empty = Plan(runways: [:], repeatingSlots: repeatingSlots, skipped: skipped)
+        return fill(empty, sources: sources, now: now, clock: clock, budget: budget)
     }
 
     /// Whether `entry` is armed as single occurrences rather than one repeating
@@ -230,37 +247,44 @@ enum MedicationReminderRunway {
     /// slots go to the earliest occurrence across all entries, one at a time,
     /// until the budget or the horizon is reached. Ties go to the entry listed
     /// first, so the plan is deterministic.
-    private static func fill(sources: [Source], repeatingSlots: Int, now: Date, budget: Int) -> Plan {
+    private static func fill(
+        _ reserved: Plan,
+        sources: [Source],
+        now: Date,
+        clock: MedicationReminderClock,
+        budget: Int
+    ) -> Plan {
+        func next(after ring: Date, _ source: Source) -> MedicationReminderClock.Dose? {
+            clock.nextDose(after: ring, entry: source.entry, context: source.context, now: now)
+        }
         let horizonEnd = now.addingTimeInterval(horizon)
         var runways: [EntryKey: Runway] = [:]
-        var pending: [Date?] = Array(repeating: nil, count: sources.count)
-        var armed = repeatingSlots
+        var pending: [MedicationReminderClock.Dose?] = Array(repeating: nil, count: sources.count)
+        var armed = reserved.armedRequestCount
         for (index, source) in sources.enumerated() {
             guard let first = next(after: now, source) else { continue }
-            runways[source.key] = Runway(occurrences: [first], continuesAfterLast: false)
+            runways[source.key] = Runway(doses: [first], continuesAfterLast: false)
             armed += 1
-            pending[index] = next(after: first, source)
+            pending[index] = next(after: first.rings, source)
         }
         while armed < budget {
-            var earliest: (index: Int, at: Date)?
+            var earliest: (index: Int, dose: MedicationReminderClock.Dose)?
             for (index, candidate) in pending.enumerated() {
-                guard let candidate, candidate <= horizonEnd else { continue }
-                if let current = earliest, current.at <= candidate { continue }
+                guard let candidate, candidate.rings <= horizonEnd else { continue }
+                if let current = earliest, current.dose.rings <= candidate.rings { continue }
                 earliest = (index, candidate)
             }
             guard let earliest else { break }
             let source = sources[earliest.index]
-            runways[source.key]?.occurrences.append(earliest.at)
+            runways[source.key]?.doses.append(earliest.dose)
             armed += 1
-            pending[earliest.index] = next(after: earliest.at, source)
+            pending[earliest.index] = next(after: earliest.dose.rings, source)
         }
         for (index, source) in sources.enumerated() where pending[index] != nil {
             runways[source.key]?.continuesAfterLast = true
         }
-        return Plan(runways: runways, repeatingSlots: repeatingSlots)
-    }
-
-    private static func next(after instant: Date, _ source: Source) -> Date? {
-        MedicationRecurrenceEngine.nextOccurrence(after: instant, entry: source.entry, context: source.context)?.at
+        var plan = reserved
+        plan.runways = runways
+        return plan
     }
 }

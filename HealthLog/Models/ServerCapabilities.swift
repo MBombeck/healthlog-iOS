@@ -224,6 +224,10 @@ public struct ServerCapabilities: Decodable, Sendable, Equatable {
         /// vocabulary: never mirrored into an app-side constant, always read
         /// from here.
         public let leaves: [String]
+        /// The server's name of each leaf, by id, in the interface language
+        /// (server 1.51). Empty on an older server; an entry without words is
+        /// left out. Only shown: what is stored and sent is always the id.
+        public let labels: [String: String]
 
         public init(
             supported: Bool = false,
@@ -232,7 +236,8 @@ public struct ServerCapabilities: Decodable, Sendable, Equatable {
             selectionVersion: Int = 0,
             groups: [String] = [],
             groupDescriptors: [Group]? = nil,
-            leaves: [String] = []
+            leaves: [String] = [],
+            labels: [String: String] = [:]
         ) {
             self.supported = supported
             self.maxDays = maxDays
@@ -242,10 +247,11 @@ public struct ServerCapabilities: Decodable, Sendable, Equatable {
             self.groupDescriptors = descriptors
             self.groups = descriptors.map(\.id)
             self.leaves = leaves
+            self.labels = labels
         }
 
         private enum CodingKeys: String, CodingKey {
-            case supported, maxDays, reportDownload, selectionVersion, groups, leaves
+            case supported, maxDays, reportDownload, selectionVersion, groups, leaves, labels
         }
 
         public init(from decoder: Decoder) throws {
@@ -258,6 +264,8 @@ public struct ServerCapabilities: Decodable, Sendable, Equatable {
                 .compactMap(\.value) ?? []
             groups = groupDescriptors.map(\.id)
             leaves = (try? c.decode([String].self, forKey: .leaves)) ?? []
+            labels = ((try? c.decode([String: Lossy<String>].self, forKey: .labels)) ?? [:])
+                .compactMapValues { ServerName.shown(own: nil, label: $0.value) }
         }
 
         public struct Group: Decodable, Sendable, Equatable {
@@ -266,6 +274,8 @@ public struct ServerCapabilities: Decodable, Sendable, Equatable {
             /// Exact optional metadata from the server. `nil` means legacy,
             /// omitted, or a future value this build does not understand.
             public let declaredSensitive: Bool?
+            /// The group's name in the interface language (server 1.51).
+            public let label: String?
 
             public var isSensitive: Bool {
                 declaredSensitive != false
@@ -275,14 +285,15 @@ public struct ServerCapabilities: Decodable, Sendable, Equatable {
                 self.init(id: legacyID, leaves: [], declaredSensitive: nil)
             }
 
-            private init(id: String, leaves: [String], declaredSensitive: Bool?) {
+            private init(id: String, leaves: [String], declaredSensitive: Bool?, label: String? = nil) {
                 self.id = id
                 self.leaves = leaves
                 self.declaredSensitive = declaredSensitive
+                self.label = label
             }
 
             private enum CodingKeys: String, CodingKey {
-                case id, leaves, sensitive
+                case id, leaves, sensitive, label
             }
 
             public init(from decoder: Decoder) throws {
@@ -294,7 +305,8 @@ public struct ServerCapabilities: Decodable, Sendable, Equatable {
                 try self.init(
                     id: c.decode(String.self, forKey: .id),
                     leaves: (try? c.decode([String].self, forKey: .leaves)) ?? [],
-                    declaredSensitive: try? c.decode(Bool.self, forKey: .sensitive)
+                    declaredSensitive: try? c.decode(Bool.self, forKey: .sensitive),
+                    label: ServerName.shown(own: nil, label: try? c.decode(String.self, forKey: .label))
                 )
             }
         }

@@ -42,6 +42,8 @@ enum MeasurementListFilter {
         return rangeFiltered.filter { measurement in
             if measurement.note?.lowercased().contains(needle) == true { return true }
             if sourceSearchLabel(measurement.source).contains(needle) { return true }
+            // "withings" also finds the scale that came through Apple Health.
+            if measurement.origin?.searchText.lowercased().contains(needle) == true { return true }
             // Weekday, day and month in both widths, so "nov" and "november"
             // both find the reading.
             let date = measurement.recordedAt
@@ -125,7 +127,7 @@ enum MeasurementListFilter {
     /// appear once their first measurement lands (A4 MEDIUM #2 parity seed).
     static func availableSources(in measurements: [Measurement]) -> [MeasurementSource] {
         // Build 3 / item 3.3 — `.computed` was MISSING from this order list even
-        // though `SourceFilterChips.label(for:)` and `sourceSearchLabel` both
+        // though the source's label and `sourceSearchLabel` both
         // already knew it. The effect: server-derived rows (the screener sum
         // scores since v1.27.6) could be searched for by name but never
         // filtered by chip, because a chip is only offered for a source in this
@@ -199,40 +201,13 @@ struct SourceFilterChips: View {
         HLFlowLayout {
             HLChip(verbatim: String(localized: "All"), isSelected: selection == nil) { selection = nil }
             ForEach(available, id: \.self) { source in
-                HLChip(verbatim: Self.label(for: source), isSelected: selection == source) {
+                HLChip(verbatim: source.measurementRowLabel, isSelected: selection == source) {
                     selection = selection == source ? nil : source
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
-    }
-
-    /// Compact source label (distinct from the long-form "Manuelle
-    /// Eingabe" used in the per-row badge) so the chip-row stays narrow
-    /// enough to fit four entries on a 393pt iPhone width. One arm per source,
-    /// so the complexity grows by one with every source the server adds.
-    static func label(for source: MeasurementSource) -> String { // swiftlint:disable:this cyclomatic_complexity
-        switch source {
-        case .appleHealth: String(localized: "Apple Health")
-        case .withings: String(localized: "Withings")
-        case .whoop: String(localized: "WHOOP")
-        case .fitbit: String(localized: "Fitbit")
-        case .googleHealth: String(localized: "Google Health")
-        case .strava: String(localized: "Strava")
-        case .oura: String(localized: "Oura")
-        case .polar: String(localized: "Polar")
-        case .nightscout: String(localized: "Nightscout")
-        case .healthConnect: String(localized: "Health Connect")
-        case .garmin: String(localized: "Garmin")
-        case .telegram: String(localized: "Telegram")
-        case .mcp: String(localized: "MCP")
-        case .external: String(localized: "measurement.source.external")
-        case .manual: String(localized: "Manual")
-        case .computed: String(localized: "measurement.source.computed")
-        case .import_: String(localized: "Import")
-        case .unknown: String(localized: "measurement.source.unknown")
-        }
     }
 }
 

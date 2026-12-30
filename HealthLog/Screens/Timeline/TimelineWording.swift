@@ -29,6 +29,8 @@ struct TimelineWording: Sendable {
 
     // MARK: - Names
 
+    /// The line's name. A type this build cannot name reads as words: its
+    /// line is a choice of the person's.
     func title(forValue key: String) -> String {
         switch key {
         case "BLOOD_PRESSURE_SYS": return String(localized: "timeline.values.bloodPressureSys")
@@ -48,7 +50,13 @@ struct TimelineWording: Sendable {
         if let kind = Self.kind(forServerName: key) {
             return String(localized: MetricKindDescriptor.descriptor(for: kind).title)
         }
-        return key.split(separator: "_").map { $0.prefix(1) + $0.dropFirst().lowercased() }.joined(separator: " ")
+        return ServerName.measurement(key) ?? ServerName.readable(key)
+    }
+
+    /// Whether a measurement line has a name of its own. One without is not
+    /// newly offered, but stays where the person shows it.
+    static func names(measurement key: String) -> Bool {
+        key == "MOOD" || kind(forServerName: key) != nil || ServerName.measurement(key) != nil
     }
 
     func title(forLane key: TimelineLaneKey) -> String {
@@ -96,7 +104,7 @@ struct TimelineWording: Sendable {
             item.sub.flatMap(Int.init).map { String(localized: "timeline.item.labDay \($0)") }
                 ?? String(localized: "timeline.lanes.labs")
         case .medication, .doseChange, .course:
-            [item.label, item.sub].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+            [item.label, item.shownDose].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
         default:
             item.label
         }

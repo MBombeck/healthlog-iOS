@@ -253,6 +253,51 @@ struct HLSheetScaffoldContractTests {
         #expect(HLSheetBar.closeStep(isDirty: false, isBusy: false) == .leaves)
     }
 
+    // MARK: - Pages pushed on a stack
+
+    @Test("a pushed page gives back up for the cross only while there is something to lose or running")
+    func pushedPageHoldsBack() {
+        func holds(_ step: HLSheetBar.CloseStep, presented: Bool = true, column: Bool = false) -> Bool {
+            HLConfirmBarModifier.holdsBack(step: step, isPresented: presented, isDetailColumn: column)
+        }
+        #expect(holds(.asksFirst) && holds(.locked) && !holds(.leaves))
+        #expect(holds(.asksFirst, column: true), "a page pushed inside the column goes back too")
+        #expect(!holds(.asksFirst, presented: false, column: true), "the column's own root has no way back")
+    }
+
+    @Test("a sheet counts the input of every page pushed inside it")
+    func pushedInputCounts() {
+        let input = HLPushedInput()
+        let first = UUID(), second = UUID()
+        #expect(!input.isHeld)
+        input.set(first, holds: true)
+        input.set(second, holds: true)
+        input.set(first, holds: false)
+        #expect(input.isHeld)
+        #expect(!HLDiscardGuard.closesForDeepLink(isDirty: input.isHeld, isSaving: false))
+        input.set(second, holds: false)
+        #expect(!input.isHeld)
+    }
+
+    /// Input under a stack of its own would leave without a question: the
+    /// scaffold is the only sheet frame that asks.
+    @Test("no screen frames input in a navigation stack of its own")
+    func inputStandsInTheScaffold() throws {
+        let root = Phase8SourceScan.repositoryRoot.appendingPathComponent("HealthLog/Screens").resolvingSymlinksInPath()
+        let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+        var scanned = 0
+        var found: [String] = []
+        for case let url as URL in files where url.pathExtension == "swift" {
+            scanned += 1
+            let path = "HealthLog/Screens" + url.resolvingSymlinksInPath().path.dropFirst(root.path.count)
+            let source = try Phase8SourceScan.stripped(path)
+            let takesInput = ["TextField(", "TextEditor(", "SecureField("].contains(where: source.contains)
+            if takesInput, source.contains("NavigationStack {"), !source.contains("HLSheetScaffold(") { found.append(path) }
+        }
+        #expect(scanned > 300, "the scan has to see the tree")
+        #expect(found.isEmpty, "\(found)")
+    }
+
     @Test("a busy sheet is not closed by a link from outside")
     func busyKeepsSheetOnDeepLink() {
         #expect(!HLDiscardGuard.closesForDeepLink(isDirty: false, isSaving: true))

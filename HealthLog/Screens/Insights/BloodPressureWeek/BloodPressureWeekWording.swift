@@ -32,7 +32,8 @@ enum BloodPressureWeekWording {
         case .outsidePair: String(localized: "bpWeek.reason.outsidePair")
         case .cuffless: String(localized: "bpWeek.reason.cuffless")
         case .duplicate: String(localized: "bpWeek.reason.duplicate")
-        case .other, nil: String(localized: "bpWeek.reason.other")
+        case .other: String(localized: "bpWeek.reason.other")
+        case nil: String(localized: "bpWeek.reason.waiting")
         }
     }
 
@@ -48,8 +49,22 @@ enum BloodPressureWeekWording {
         guard let first = week.days.first.flatMap({ CalendarDate.localDay($0.day) }),
               let last = week.days.last.flatMap({ CalendarDate.localDay($0.day) }) else { return nil }
         if week.status == .completed { return HLDateFormat.range(first, last, now: now) }
-        if let today = week.dayIndexToday { return String(localized: "bpWeek.day \(today) \(week.plannedDays)") }
+        if let today = week.currentDay { return String(localized: "bpWeek.day \(today) \(week.plannedDays)") }
         return String(localized: "bpWeek.startsOn \(HLDateFormat.weekday(first))")
+    }
+
+    /// Between midnight and 04:00 the day before still runs for the week, so
+    /// "today" is yesterday's weekday and "tomorrow" the day that has just
+    /// begun. The start sheet names it then; at every other hour `nil`.
+    static func startAtNight(
+        _ first: BloodPressureWeekStart.FirstDay,
+        now: Date = .now,
+        calendar: Calendar = ProfileDay.calendar()
+    ) -> String? {
+        guard calendar.component(.hour, from: now) < BloodPressureWeekStart.dayBegins,
+              let day = calendar.date(byAdding: .day, value: first == .today ? -1 : 0, to: now),
+              let local = CalendarDate.localDay(ProfileDay.key(for: day, timeZone: calendar.timeZone)) else { return nil }
+        return String(localized: "bpWeek.startsOn \(HLDateFormat.weekday(local))")
     }
 
     /// "128/82" in the chosen unit, `nil` without a mean.

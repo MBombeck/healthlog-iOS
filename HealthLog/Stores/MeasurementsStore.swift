@@ -312,6 +312,7 @@ public final class MeasurementsStore {
                     latestPageMirrorTask = Task { [weak self] in
                         guard let self, authenticatedEffectIsCurrent(lease) else { return }
                         await healthKit.mirrorServerMeasurements(page)
+                        await followServerChanges(healthKit: healthKit, lease: lease)
                     }
                     // One-shot historical backfill. The
                     // latest-page mirror above only ever sees this 400-row page;
@@ -397,17 +398,11 @@ public final class MeasurementsStore {
         let effectiveContext: GlucoseContext? = measurement.kind == .glucose
             ? (glucoseContext ?? measurement.glucoseContext)
             : nil
-        let optimistic = Measurement(
-            id: measurement.id,
-            kind: measurement.kind,
-            recordedAt: recordedAt,
-            value: value,
-            note: note,
-            source: measurement.source,
-            externalUUID: measurement.externalUUID,
-            bloodPressureDiastolicId: measurement.bloodPressureDiastolicId,
-            glucoseContext: effectiveContext
-        )
+        var optimistic = measurement
+        optimistic.recordedAt = recordedAt
+        optimistic.value = value
+        optimistic.note = note
+        optimistic.glucoseContext = effectiveContext
         // Bump so an in-flight stale `.fresh` can't clobber
         // this optimistic edit back to the server-cached (pre-edit) value.
         bumpMutationGeneration()
@@ -430,42 +425,7 @@ public final class MeasurementsStore {
             replaceOwnHealthKitCopy(of: measurement, with: saved)
             noteWriteSettled()
             if let i = recent.firstIndex(where: { $0.id == measurement.id }) {
-                // Preserve the diastolic peer id across the merge.
-                // The non-fanout PUT response (or a server that doesn't echo the
-                // dia row id) can return a `saved` row with a nil
-                // `bloodPressureDiastolicId`, which would unlink the BP pair so a
-                // SUBSEQUENT edit falls back to the systolic-only PATCH path and
-                // the diastolic row drifts. Carry the original peer id forward
-                // whenever the server didn't echo one. The glucose path likewise
-                // re-applies its optimistic context until SB-25 lands wire-side
-                // support; for non-glucose, non-BP rows both branches are
-                // no-ops over `saved`.
-                let mergedDiastolicId = saved.bloodPressureDiastolicId
-                    ?? measurement.bloodPressureDiastolicId
-                let merged = measurement.kind == .glucose
-                    ? Measurement(
-                        id: saved.id,
-                        kind: saved.kind,
-                        recordedAt: saved.recordedAt,
-                        value: saved.value,
-                        note: saved.note,
-                        source: saved.source,
-                        externalUUID: saved.externalUUID,
-                        bloodPressureDiastolicId: mergedDiastolicId,
-                        glucoseContext: effectiveContext
-                    )
-                    : Measurement(
-                        id: saved.id,
-                        kind: saved.kind,
-                        recordedAt: saved.recordedAt,
-                        value: saved.value,
-                        note: saved.note,
-                        source: saved.source,
-                        externalUUID: saved.externalUUID,
-                        bloodPressureDiastolicId: mergedDiastolicId,
-                        glucoseContext: saved.glucoseContext
-                    )
-                recent[i] = merged
+                recent[i] = saved.completed(after: measurement, glucoseContext: effectiveContext)
             }
             return true
         } catch let err as HLError {
@@ -574,7 +534,7 @@ public final class MeasurementsStore {
             externalId: nil,
             createdAt: now
         )
-        let bucket = TimeBucket.classify(achievedAt: measurement.recordedAt, now: now)
+        let buckets = TimeBucket.buckets(achievedAt: measurement.recordedAt, now: now)
         return PersonalRecord(
             id: dto.id,
             base: dto,
@@ -582,10 +542,10 @@ public final class MeasurementsStore {
             sparklineValues: priorLeader.sparklineValues,
             peakIndex: priorLeader.peakIndex,
             previousValue: priorLeader.base.value,
-            bucket: bucket,
+            buckets: buckets,
             impressiveness: PersonalRecordsStore.impressivenessScore(
                 record: dto,
-                bucket: bucket,
+                bucket: TimeBucket.narrowest(of: buckets),
                 now: now
             )
         )

@@ -121,9 +121,12 @@ struct LockScreenPrivacyTests {
             var steps: [String] = []
             await AppContainer.applyLockScreenPrivacyChange(
                 endMedicationLiveActivities: { steps.append("end") },
-                replan: { steps.append("replan") }
+                replan: { steps.append("replan") },
+                redrawWidgets: { steps.append("widgets") }
             )
-            #expect(steps == ["end", "replan"])
+            // A widget waits for nothing: it reads the switch as it draws.
+            #expect(steps == ["widgets", "end", "replan"])
+            #expect(AppContainer.medicationNamingWidgets == [WidgetKind.nextDose, WidgetKind.overview])
         }
 
         /// The name is baked into the Activity planned for the next dose, so

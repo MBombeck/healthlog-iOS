@@ -33,14 +33,52 @@ struct MetricRangeDelta: View {
     /// Where the figure comes from.
     enum Source {
         /// The server's `change`, already in the account's unit.
-        case server(delta: Double, unit: String, sentiment: TrendSentiment)
+        case server(
+            delta: Double,
+            unit: String,
+            sentiment: TrendSentiment,
+            fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
+        )
         /// A server before v1.43: the chart's loaded points for the selected
         /// range (chronological or not, the resolver sorts by date).
         case ownComparison([SeriesPoint])
         /// #176 (v1.48): the server's comparison with the previous window of
         /// the same length (`/api/analytics/range`), already in the account's
         /// unit, with the server's direction.
-        case priorWindow(delta: Double, unit: String, trend: TrendIndicator)
+        case priorWindow(
+            delta: Double,
+            unit: String,
+            trend: TrendIndicator,
+            fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
+        )
+
+        /// The change the page's store holds, in the account's unit and with
+        /// the decimals of its metric. `nil` without anything to compare.
+        @MainActor
+        init?(store: ChartDetailStore, preferences: UnitPreferences) {
+            guard let change = store.rangeChange else { return nil }
+            let units = store.effectiveUnits(preferences)
+            let digits = units.detailFractionDigits(for: store.kind)
+            switch change.basis {
+            case .firstToLastDay:
+                self = .server(
+                    delta: store.convertDelta(change.delta, units: units),
+                    unit: store.displayUnit(units: units),
+                    sentiment: change.sentiment ?? .neutral,
+                    fractionDigits: digits
+                )
+            case .priorWindow:
+                self = .priorWindow(
+                    delta: store.displayDelta(of: change, units: units),
+                    unit: store.displayUnit(of: change, units: units),
+                    trend: change.trend ?? .unknown,
+                    fractionDigits: digits
+                )
+            case .priorHalf:
+                guard let points = store.displaySeries?.points, !points.isEmpty else { return nil }
+                self = .ownComparison(points)
+            }
+        }
     }
 
     let source: Source
@@ -153,23 +191,35 @@ struct MetricRangeDelta: View {
 
     nonisolated static func resolve(_ source: Source) -> Result? {
         switch source {
-        case let .server(delta, unit, sentiment):
-            resolve(serverDelta: delta, unit: unit, sentiment: sentiment)
+        case let .server(delta, unit, sentiment, digits):
+            resolve(serverDelta: delta, unit: unit, sentiment: sentiment, fractionDigits: digits)
         case let .ownComparison(points):
             resolve(points: points)
-        case let .priorWindow(delta, unit, trend):
-            resolve(priorWindowDelta: delta, unit: unit, trend: trend)
+        case let .priorWindow(delta, unit, trend, digits):
+            resolve(priorWindowDelta: delta, unit: unit, trend: trend, fractionDigits: digits)
         }
+    }
+
+    /// `delta` at the last decimal that is printed, so the sign and the arrow
+    /// speak of the figure on screen and not of digits behind it.
+    private nonisolated static func rounded(_ delta: Double, to fractionDigits: ClosedRange<Int>) -> Double {
+        let scale = pow(10, Double(fractionDigits.upperBound))
+        return (delta * scale).rounded() / scale
     }
 
     /// The server's window-over-window change: signed, in the metric's unit,
     /// with the server's direction for the arrow (`flat` is a dash even for a
     /// small non-zero delta). Grey like every caption; `nil` for a figure
     /// that is not finite or a direction the server did not know.
-    nonisolated static func resolve(priorWindowDelta delta: Double, unit: String, trend: TrendIndicator) -> Result? {
+    nonisolated static func resolve(
+        priorWindowDelta delta: Double,
+        unit: String,
+        trend: TrendIndicator,
+        fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
+    ) -> Result? {
         guard delta.isFinite, trend != .unknown else { return nil }
-        let rounded = (delta * 10).rounded() / 10
-        let magnitude = HLValueFormat.number(abs(rounded), fractionDigits: 0 ... 1)
+        let rounded = Self.rounded(delta, to: fractionDigits)
+        let magnitude = HLValueFormat.number(abs(rounded), fractionDigits: fractionDigits)
         let number = trend == .flat || rounded == 0 ? "±" + magnitude : (rounded > 0 ? "+" : "−") + magnitude
         return Result(
             deltaText: unit.isEmpty ? number : "\(number) \(unit)",
@@ -183,10 +233,15 @@ struct MetricRangeDelta: View {
 
     /// The server's change as sent: signed, in the metric's unit, coloured by
     /// the server's verdict. `nil` for a figure that is not finite.
-    nonisolated static func resolve(serverDelta delta: Double, unit: String, sentiment verdict: TrendSentiment) -> Result? {
+    nonisolated static func resolve(
+        serverDelta delta: Double,
+        unit: String,
+        sentiment verdict: TrendSentiment,
+        fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
+    ) -> Result? {
         guard delta.isFinite else { return nil }
-        let rounded = (delta * 10).rounded() / 10
-        let magnitude = HLValueFormat.number(abs(rounded), fractionDigits: 0 ... 1)
+        let rounded = Self.rounded(delta, to: fractionDigits)
+        let magnitude = HLValueFormat.number(abs(rounded), fractionDigits: fractionDigits)
         let number = rounded == 0 ? "±" + magnitude : (rounded > 0 ? "+" : "−") + magnitude
         let sentiment: Sentiment = switch verdict {
         case .positive: .favourable

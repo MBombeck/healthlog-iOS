@@ -357,6 +357,12 @@ struct CriticalAlarmIntakeSuspensionTests {
         )
     }
 
+    /// Next week's 08:00, planned and ringing at home.
+    private var nextMonday: CriticalMedAlarmRouting.PlannedAlarm {
+        let at = monday(8, 0).addingTimeInterval(7 * 24 * 3600)
+        return .fixed(at: at, slot: at)
+    }
+
     private func taken08() -> [MedicationReminderCompletion.ResolvedSlot] {
         [.init(medicationId: "m1", scheduledAt: monday(8, 0))]
     }
@@ -376,14 +382,14 @@ struct CriticalAlarmIntakeSuspensionTests {
         let planned = plan(.daily, now: monday(7, 50), slots: taken08())
         #expect(planned == [
             .weekly(.init(hour: 8, minute: 0, weekdays: [.sun, .tue, .wed, .thu, .fri, .sat])),
-            .fixed(at: monday(8, 0).addingTimeInterval(7 * 24 * 3600))
+            nextMonday
         ])
     }
 
     @Test("a once-a-week dose taken today moves to next week's occurrence")
     func weeklyOnlyToday() {
         let planned = plan(.weekdays([.mon]), now: monday(7, 50), slots: taken08())
-        #expect(planned == [.fixed(at: monday(8, 0).addingTimeInterval(7 * 24 * 3600))])
+        #expect(planned == [nextMonday])
     }
 
     @Test("no resolved slot, or the occurrence has passed: the alarm is unchanged")
@@ -501,7 +507,7 @@ struct ExternalTakeUndoTests {
             idempotencyKey: "k"
         ) == nil)
         #expect(ExternalTakeLog.Binding.forCommit(error: nil, receipt: receipt, idempotencyKey: "k")
-            == ExternalTakeLog.Binding(rowID: "row-1", idempotencyKey: "k"))
+            == ExternalTakeLog.Binding(rowID: "row-1", idempotencyKey: "k", syncVersion: 2))
         #expect(ExternalTakeLog.Binding.forCommit(error: HLError.offline, receipt: nil, idempotencyKey: "k")
             == ExternalTakeLog.Binding(rowID: nil, idempotencyKey: "k"))
         let log = tempLog()

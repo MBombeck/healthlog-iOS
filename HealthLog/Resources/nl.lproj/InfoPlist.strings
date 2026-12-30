@@ -7,4 +7,3 @@
 "NSSpeechRecognitionUsageDescription" = "HealthLog gebruikt spraakherkenning om je ingesproken vraag aan de Coach om te zetten in tekst, waar mogelijk op het apparaat zelf. Je controleert de tekst voordat je hem verstuurt.";
 "NSMicrophoneUsageDescription" = "HealthLog gebruikt de microfoon zodat je een vraag aan de Coach kunt inspreken. De opname wordt op het apparaat omgezet in tekst en niet bewaard.";
 "NSCameraUsageDescription" = "HealthLog gebruikt de camera om medicijnverpakkingen en labuitslagen op het apparaat te lezen, om het adres van je server uit een QR-code te lezen, of om scans die je kiest te uploaden naar je documentenkluis op je ingestelde HealthLog-server. Als je daarvoor kiest, gaat een foto van een labuitslag of etiket ook naar je HealthLog-server om te worden gelezen.";
-"NSBluetoothAlwaysUsageDescription" = "HealthLog maakt via Bluetooth verbinding met bloeddrukmeters (op dit moment Omron-manchetten), zodat je metingen automatisch binnenkomen.";

@@ -189,8 +189,7 @@
                     password: "fixture-password"
                 )
             }
-            try await Task.sleep(for: .milliseconds(50))
-            #expect(fixture.loginRequests.calls == 0, "B must wait while A anchor cleanup is blocked")
+            #expect(await stays { fixture.loginRequests.calls == 0 }, "B must wait while A anchor cleanup is blocked")
             #expect(
                 fixture.genericUnauthorizedCleanup.calls == 0,
                 "the production 401 bridge must defer its generic cascade to deletion cleanup"
@@ -198,8 +197,7 @@
 
             fixture.anchorCleanup.release()
             try await waitUntilStarted(fixture.localCleanup)
-            try await Task.sleep(for: .milliseconds(50))
-            #expect(fixture.loginRequests.calls == 0, "B must wait while A local cleanup is blocked")
+            #expect(await stays { fixture.loginRequests.calls == 0 }, "B must wait while A local cleanup is blocked")
 
             fixture.localCleanup.release()
             await reconciliation.value

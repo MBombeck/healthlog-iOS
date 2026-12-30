@@ -223,6 +223,7 @@ extension MedicationsStore {
         contract.todayListAsOf = nil
         contract.todayListDay = nil
         contract.droppedTodayAnswer = false
+        contract.changeAwaitsList = false
         contract.dayBefore = nil
         contract.doseDays?.clear()
         doseConfirmation = DoseStateConfirmation()

@@ -347,9 +347,13 @@ public enum WorkoutFormatter {
         if let mapped = sportTitles[normalised] {
             return String(localized: mapped)
         }
-        // Title-case the raw token so the user reads "Tennis" rather
-        // than "tennis" / "TENNIS" / "HKWorkoutActivityTypeTennis".
-        return normalised.capitalized
+        // A token with a number or an id in it is no name.
+        guard !normalised.contains(where: { $0 == ":" || $0.isNumber }) else {
+            return String(localized: "Workout")
+        }
+        // Title-case a plain word (WHOOP and Strava send the sport's own
+        // name) so the user reads "Tennis" rather than "tennis" / "TENNIS".
+        return normalised.contains("_") ? ServerName.readable(normalised) : normalised.capitalized
     }
 
     /// SF Symbol best-effort match. Falls back to a generic activity icon

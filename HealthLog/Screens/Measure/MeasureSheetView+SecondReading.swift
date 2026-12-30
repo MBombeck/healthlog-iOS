@@ -18,7 +18,12 @@ extension MeasureSheetView {
     /// save it: "Try again" files the same reading, not a second one.
     func fixReadingTime() -> Date {
         guard secondReading != nil else { return recordedAt }
-        let time = BloodPressureWeekFollowUp.fixTime(chosen: &recordedAt, prefilled: &secondReadingPrefill, now: .now)
+        let time = BloodPressureWeekFollowUp.fixTime(
+            chosen: &recordedAt,
+            prefilled: &secondReadingPrefill,
+            first: firstReadingAt,
+            now: .now
+        )
         recordedAtBound = max(recordedAtBound, time)
         return time
     }
@@ -49,6 +54,7 @@ extension MeasureSheetView {
     /// Empty fields for the second reading, at the time it is taken.
     func stayForSecondReading(_ step: BloodPressureWeek.NextStep) {
         let now = Date.now
+        firstReadingAt = recordedAt
         secondReading = step
         kind = .bloodPressure
         recordedAtBound = now

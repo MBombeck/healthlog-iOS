@@ -7,6 +7,43 @@ import Foundation
 // `beginRun`/`endRun`, a superseded pass sends nothing more, and `runPhase`
 // names the step for the watchdog's log lines.
 
+/// What one pass must not send yet, so that no write overtakes the one it needs.
+private struct OutboxPassOrder {
+    /// Records whose earlier op failed retriably THIS pass, or only waits for
+    /// its turn. A later update/delete on the same record is SKIPPED (not
+    /// attempted, so never 404-dropped): a dependent write can never fire before
+    /// its create lands, and no change overtakes an older one of its record
+    /// (`OutboxQueue+WriteOrder.swift`).
+    private var blocked: Set<String> = []
+    /// Creates that have not landed. A row naming one waits for it.
+    private var waitingCreates: Set<String>
+
+    init(_ snapshot: [OutboxQueue.Operation]) {
+        waitingCreates = Set(snapshot.compactMap(\.ownProvisionalID))
+    }
+
+    /// Whether `op` has to wait. What it changes waits with it.
+    mutating func holds(_ op: OutboxQueue.Operation) -> Bool {
+        guard !op.orderKeys.isDisjoint(with: blocked) || op.waitsBehind(waitingCreates) else { return false }
+        block(op)
+        return true
+    }
+
+    mutating func block(_ op: OutboxQueue.Operation) {
+        blocked.formUnion(op.orderKeys)
+    }
+
+    mutating func landed(_ op: OutboxQueue.Operation) {
+        if let own = op.ownProvisionalID { waitingCreates.remove(own) }
+    }
+
+    /// Refused for good: with no dependents held there is nothing to wait for.
+    mutating func refused(_ op: OutboxQueue.Operation, holding held: Set<String>) {
+        blocked.formUnion(held)
+        if held.isEmpty { landed(op) }
+    }
+}
+
 extension OutboxReplayService {
     /// One pass over the outbox. Re-entrant-safe via the `isRunning` guard,
     /// which the watchdog (`+Watchdog`) releases when a pass hangs.
@@ -44,14 +81,14 @@ extension OutboxReplayService {
         // One pass for all the triggers this one turned away. It is a pass
         // like any other, so it is followed by another only when a trigger of
         // its own was turned away: no pass arms the next by itself.
-        guard ownedTheGuard, rerun.triggerTurnedAway else { return }
-        await runGuardedPass()
+        if ownedTheGuard, rerun.triggerTurnedAway { return await runGuardedPass() }
+        await publishSettledDoses()
     }
 
     private func runPass(_ generation: UInt64) async {
         // `runPhase` names the step in the watchdog's log lines.
         runPhase = "snapshot"
-        let snapshot = await outbox.snapshot
+        let snapshot = await rowsForPass(now: clock())
         await reportUnreadableRows()
         guard !snapshot.isEmpty else {
             runPhase = "transfer unconfirmed HealthKit rows"
@@ -66,17 +103,12 @@ extension OutboxReplayService {
         let now = clock()
         idRemap.removeAll()
         peerRemap.removeAll()
-        // Entity ids whose earlier op failed retriably THIS
-        // pass. A later update/delete on the same entity is SKIPPED (not
-        // attempted → never 404-dropped) so a dependent write can never fire
-        // before its create lands. Keyed on `clientEntityId`, which a create and
-        // its dependents all share while the create is still offline. The
-        // records an older row still has to change stand here too
-        // (`OutboxQueue+WriteOrder.swift`).
-        var blockedEntities: Set<String> = []
+        var order = OutboxPassOrder(snapshot)
 
         // A pass the watchdog superseded sends nothing more.
-        for op in snapshot where isCurrentRun(generation) {
+        for stored in snapshot.leavingOutTakenBack() where isCurrentRun(generation) {
+            // The snapshot is older than the creates that landed in this pass.
+            let op = stored.retargeted(by: idRemap)
             // #2 — the signed-in user is read again for every row: a sign-out
             // and another sign-in can land while the pass works through a
             // backlog or sits out a 429 pause.
@@ -127,42 +159,33 @@ extension OutboxReplayService {
             // back-off holds of `isOnHoldThisPass`.
             //
             // One gate call, so the loop stays inside its complexity budget.
-            //
-            // A create that waits, for whatever reason, holds back what was queued
-            // on its `local-` id: sent first, an edit meets a 404 and is lost.
-            let order = op.orderKeys
             if await holdsThisPass(op, now: now) {
-                blockedEntities.formUnion([Self.remapKey(of: op)].compactMap(\.self))
-                if await stillHasItsTurn(op, now: now) { blockedEntities.formUnion(order) }
+                if await stillHasItsTurn(op, now: now) { order.block(op) }
                 continue
             }
 
-            // Dependent-op guard: an earlier op for this entity
-            // failed retriably this pass, so skip its dependents entirely.
-            if !order.isDisjoint(with: blockedEntities) {
-                blockedEntities.formUnion(order)
-                continue
-            }
+            if order.holds(op) { continue }
 
             do {
                 runPhase = "dispatch \(op.kind.rawValue)"
+                await noteSend(op, now: now)
                 let createdServerId = try await pausingOnRateLimit(op, passStartedAt: now) {
                     try await dispatchBoundToOwner(op)
                 }
                 try await onReplaySuccess(op, createdServerId: createdServerId, generation: generation)
+                order.landed(op)
             } catch let error where Self.isInterruption(error) {
                 return onInterrupted(op) // "stopped", not "no": row untouched, the pass ends.
             } catch where !isCurrentRun(generation) {
                 return onSuperseded(op) // The pass that replaced this one owns the row.
             } catch let err as HLError where err.shouldPersistToOutbox {
-                // Block dependents of this entity for the pass.
-                blockedEntities.formUnion(order)
+                order.block(op)
                 await onRetriableFailure(op, err: err, degraded: degraded, now: now)
             } catch let err as DecodingError {
                 // Our own stored payload no longer decodes: retained.
                 await onUndecodablePayload(op, error: err, now: now)
             } catch {
-                await blockedEntities.formUnion(holdingDependents(op, afterNonRetriable: error, now: now))
+                await order.refused(op, holding: holdingDependents(op, afterNonRetriable: error, now: now))
             }
         }
 

@@ -47,6 +47,12 @@ public struct MeasurementSeries: Codable, Sendable {
     /// The lines the server asks the chart to draw, in this series'
     /// unit. `nil` on a server before v1.43, `[]` when there is nothing to draw.
     public let referenceLines: [SeriesReferenceLine]?
+    /// The steps of each day as the server counts them (server 1.51.0,
+    /// `measurements.series-day-totals`), oldest first; `nil` for every other
+    /// kind and on an older server. Where they are there, ``points`` holds one
+    /// point per day built from them, so nothing downstream adds up single
+    /// readings of several sources again.
+    public let dayTotals: [SeriesDayTotal]?
     /// M8 — the per-day statistics of the full series, kept when the points
     /// are thinned out for drawing (``SeriesDayStats``). Never on the wire.
     public let dayStats: SeriesDayStats?
@@ -59,6 +65,7 @@ public struct MeasurementSeries: Codable, Sendable {
         direction: TrendVerdict? = nil,
         change: SeriesChange? = nil,
         referenceLines: [SeriesReferenceLine]? = nil,
+        dayTotals: [SeriesDayTotal]? = nil,
         dayStats: SeriesDayStats? = nil
     ) {
         self.kind = kind
@@ -68,6 +75,7 @@ public struct MeasurementSeries: Codable, Sendable {
         self.direction = direction
         self.change = change
         self.referenceLines = referenceLines
+        self.dayTotals = dayTotals
         self.dayStats = dayStats
     }
 
@@ -86,12 +94,13 @@ public struct MeasurementSeries: Codable, Sendable {
             direction: direction,
             change: change,
             referenceLines: referenceLines,
+            dayTotals: dayTotals,
             dayStats: dayStats ?? self.dayStats
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, points, stats, unit, direction, change, referenceLines
+        case kind, points, stats, unit, direction, change, referenceLines, dayTotals
     }
 
     public init(from decoder: Decoder) throws {
@@ -108,8 +117,12 @@ public struct MeasurementSeries: Codable, Sendable {
             )
             kind = .unknown
         }
-        points = try c.decode([SeriesPoint].self, forKey: .points)
-        stats = try c.decode(SeriesStats.self, forKey: .stats)
+        let rows = try c.decode([SeriesPoint].self, forKey: .points)
+        let rowStats = try c.decode(SeriesStats.self, forKey: .stats)
+        dayTotals = kind == .steps ? try? c.decodeIfPresent([SeriesDayTotal].self, forKey: .dayTotals) : nil
+        // `stats` counts single rows, so it goes with the points.
+        points = dayTotals.map(SeriesDayTotal.points) ?? rows
+        stats = dayTotals == nil ? rowStats : SeriesDayTotal.stats(points)
         // Tolerant: absent OR JSON `null` both decode to `nil` (older server).
         unit = try c.decodeIfPresent(String.self, forKey: .unit)
         // Additive v1.43 fields, each tolerant on its own: a block this
@@ -135,6 +148,73 @@ public struct SeriesPoint: Codable, Sendable, Identifiable {
     public let at: Date
     public let value: Double
     public let secondary: Double? // diastolic for BP
+    /// The calendar day a day's value stands for (`YYYY-MM-DD`), `nil` for a
+    /// reading. Set by ``MeasurementSeries/onDeviceDays(accountZone:device:)``.
+    public internal(set) var dayKey: String?
+
+    /// The same point with another value.
+    func with(value: Double, secondary: Double?) -> SeriesPoint {
+        SeriesPoint(id: id, at: at, value: value, secondary: secondary, dayKey: dayKey)
+    }
+}
+
+/// One day of `dayTotals` on the step series: the person's own calendar day,
+/// one source per day. A day without a reading is missing, never 0.
+public struct SeriesDayTotal: Codable, Sendable, Equatable {
+    /// `YYYY-MM-DD`.
+    public let day: String
+    public let value: Double
+    /// The source the day is counted from, as sent (`GARMIN`).
+    public let source: String
+
+    public init(day: String, value: Double, source: String) {
+        self.day = day
+        self.value = value
+        self.source = source
+    }
+
+    var rowID: String {
+        "day:\(day)"
+    }
+
+    /// One point per day at its noon, which falls on that day in every zone
+    /// the app reads it in; today no later than now. The last day can be the
+    /// profile's tomorrow, for somebody who travelled east: it stays. The id is no row to edit
+    /// (``Measurement/isSyntheticServerRowID(_:)``).
+    static func points(_ totals: [SeriesDayTotal]) -> [SeriesPoint] {
+        let now = Date.now
+        return totals.compactMap { total in
+            CalendarDate.localDay(total.day).map {
+                SeriesPoint(
+                    id: total.rowID,
+                    at: Calendar.current.isDateInToday($0) ? min($0, now) : $0,
+                    value: total.value,
+                    secondary: nil
+                )
+            }
+        }
+    }
+
+    static func stats(_ points: [SeriesPoint]) -> SeriesStats {
+        let values = points.map(\.value)
+        guard let low = values.min(), let high = values.max() else {
+            return SeriesStats(mean: 0, min: 0, max: 0, stdDev: 0, count: 0)
+        }
+        let mean = values.reduce(0, +) / Double(values.count)
+        let variance = values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Double(values.count)
+        return SeriesStats(mean: mean, min: low, max: high, stdDev: variance.squareRoot(), count: values.count)
+    }
+}
+
+public extension MeasurementSeries {
+    /// Whether the phone's own step count may stand in for today: where the
+    /// server counts today from another source, the phone would show one number
+    /// today and another one tomorrow.
+    func phoneCountsToday(on day: Date = .now, calendar: Calendar = .current) -> Bool {
+        let key = CalendarDate.key(forPicked: day, calendar: calendar)
+        guard let today = dayTotals?.last(where: { $0.day == key }) else { return true }
+        return today.source == "APPLE_HEALTH"
+    }
 }
 
 public struct SeriesStats: Codable, Sendable {

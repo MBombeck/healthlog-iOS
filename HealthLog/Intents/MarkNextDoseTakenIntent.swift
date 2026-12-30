@@ -73,10 +73,15 @@ struct MarkNextDoseTakenIntent: AppIntent {
         let nextDose: WidgetSnapshot.NextDose
         switch decision {
         case .noDose: return .result(dialog: IntentCopy.noDoseDue)
+        case .stillOpen: return .result(dialog: IntentCopy.earlierDoseOpen)
         case .stale: return .result(dialog: IntentCopy.snapshotStale)
         case .alreadyRecorded: return .result(dialog: IntentCopy.alreadyRecorded)
         case let .record(dose): nextDose = dose
         }
+        // A second press while the first one is still on its way.
+        guard !Self.isBooking else { return .result(dialog: IntentCopy.alreadyRecorded) }
+        Self.isBooking = true
+        defer { Self.isBooking = false }
 
         // Booked on the dose's slot, like the widget button, so the server
         // lands it on that slot instead of guessing one from the tap time.
@@ -111,44 +116,47 @@ struct MarkNextDoseTakenIntent: AppIntent {
         return .result(dialog: IntentCopy.writeFailed)
     }
 
+    /// A press is being written. The next one waits for nothing and books
+    /// nothing: by the time the first has landed, "the next dose" is another.
+    @MainActor private static var isBooking = false
+
+    /// A press right after a saved one is the same press. The person sees no
+    /// dose on the control, only that it was pressed.
+    static let doublePressWindow: TimeInterval = 10
+
     /// What one tap on the control does.
     enum Decision: Equatable {
         case noDose
-        /// The snapshot is older than the widget's own next-dose cutoff.
+        /// None is next, but an earlier dose of today is open. It is not
+        /// booked unnamed hours later; the app shows which one it is.
+        case stillOpen
+        /// The snapshot is older than the widget's own next-dose cutoff, or a
+        /// dose has come due that it cannot vouch for.
         case stale
         /// A widget or control tap already saved this slot.
         case alreadyRecorded
         case record(WidgetSnapshot.NextDose)
     }
 
-    /// Pure rule: the same freshness cutoff the widget applies before it shows
-    /// its button, and no second write for a slot a tap already saved.
+    /// Pure rule: the dose the widget names, by the widget's own rule
+    /// (``WidgetSnapshot/doseMoment(at:now:ledger:tap:calendar:)``), and no
+    /// second write for a dose that is already settled or for a double press.
     static func decide(
         snapshot: WidgetSnapshot?,
         outcome: WidgetDoseOutcomeStore.Outcome?,
+        ledger: [ResolvedDose] = ResolvedDoseLedger().read(),
         now: Date
     ) -> Decision {
-        guard let snapshot, let dose = snapshot.nextDose else { return .noDose }
-        guard !WidgetTimelinePolicy.isNextDoseUntrusted(
-            generatedAt: snapshot.generatedAt,
-            scheduledAt: dose.scheduledAt,
-            now: now
-        ) else {
-            return .stale
-        }
-        // #189 (1): taken elsewhere, as the confirmation push recorded.
-        if ResolvedDoseLedger().contains(
-            medicationId: dose.medicationId,
-            slotAt: dose.scheduledAt,
-            recordedAfter: snapshot.generatedAt
-        ) {
+        guard let snapshot else { return .stale }
+        if let outcome, outcome.kind.settlesDose, (0 ... doublePressWindow).contains(now.timeIntervalSince(outcome.at)) {
             return .alreadyRecorded
         }
-        switch WidgetDoseOutcomeStore.applicableKind(
-            outcome, to: dose, snapshotGeneratedAt: snapshot.generatedAt, now: now
-        ) {
-        case .recorded, .queued: return .alreadyRecorded
-        case .notSaved, nil: return .record(dose)
+        let moment = snapshot.doseMoment(at: now, now: now, ledger: ledger, tap: outcome)
+        switch moment.glance {
+        case .unknown: return .stale
+        case .stillOpen: return .stillOpen
+        case .nothing: return .noDose
+        case let .dose(dose): return moment.outcome?.settlesDose == true ? .alreadyRecorded : .record(dose)
         }
     }
 

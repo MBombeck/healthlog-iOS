@@ -94,7 +94,8 @@ extension AppContainer {
 
         // 5. Apple Health uploads again in full (Alex, 1.7): the server holds
         //    nothing this device sent, but the cursors and the day-total cache
-        //    said it was all delivered. See `HealthDataResetResync`.
+        //    said it was all delivered. Every importer forgets its own note,
+        //    see `HealthDataResetResync`.
         await rearmHealthUploadsAfterReset()
     }
 
@@ -102,7 +103,11 @@ extension AppContainer {
     /// reset by the next collection pass (``HealthDataResetResync``), which
     /// re-establishes each partition two days back and walks the history in
     /// its usual per-pass budget, so the re-upload has the pace of a first
-    /// one, not a burst.
+    /// one, not a burst. Workouts, mood, doses and the rest start over with
+    /// their own next pass.
+    ///
+    /// A reset on the web or another device is not noticed here: the server
+    /// does not say so yet in anything the app reads.
     func rearmHealthUploadsAfterReset(defaults: UserDefaults = .standard) async {
         guard let owner = keychain.getString(forKey: KeychainKey.userID) else { return }
         HealthDataResetResync.arm(ownerID: owner, defaults: defaults)

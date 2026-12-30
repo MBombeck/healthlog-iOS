@@ -11,7 +11,8 @@ struct CycleCapturePeriodSection: View {
     let store: CycleStore
     @Binding var date: Date
     @Binding var periodAction: CyclePeriodAction?
-    let isSaving: Bool
+    /// A save runs, or the day has not been read yet.
+    let isLocked: Bool
 
     private var context: CycleCaptureDayContext {
         CycleCaptureDayContext(
@@ -44,7 +45,7 @@ struct CycleCapturePeriodSection: View {
                     Text("cycle.capture.period.end").tag(CyclePeriodAction?.some(.end))
                 }
             }
-            .disabled(isSaving)
+            .disabled(isLocked)
         } header: {
             HLSectionHeader("cycle.capture.period.header", rank: .group)
         }

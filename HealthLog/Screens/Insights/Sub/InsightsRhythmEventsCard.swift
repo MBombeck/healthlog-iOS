@@ -36,6 +36,7 @@ struct InsightsRhythmEventsCard: View {
     var body: some View {
         // Self-suppress: no events → nothing. Calm doctrine, web parity
         // (`if (!data.hasEvents) return null`).
+        let events = events.filter(Self.isNameable)
         if !events.isEmpty {
             VStack(alignment: .leading, spacing: HLLayout.cardGap) {
                 HLSectionHeader("Device health notifications", rank: .area)
@@ -77,7 +78,9 @@ struct InsightsRhythmEventsCard: View {
 
     /// `nonisolated static` so the resolvers are unit-testable off the main
     /// actor. Localized strings resolve through the catalog (EN source + DE).
-    nonisolated static func eventLabel(for type: String) -> String {
+    /// `nil` for a type this build cannot name: the row then leads with the
+    /// device's verdict and is left out without one.
+    nonisolated static func eventLabel(for type: String) -> String? {
         switch type {
         case "IRREGULAR_RHYTHM_NOTIFICATION": String(localized: "Irregular rhythm notification")
         case "HIGH_HEART_RATE_EVENT": String(localized: "High heart rate notification")
@@ -86,8 +89,13 @@ struct InsightsRhythmEventsCard: View {
         case "BREATHING_DISTURBANCE_EVENT": String(localized: "Breathing disturbance during sleep")
         case "HYPERTENSION_EVENT": String(localized: "Hypertension notification")
         case "LOW_CARDIO_FITNESS_EVENT": String(localized: "Low cardio fitness notification")
-        default: type
+        default: ServerName.measurement(type)
         }
+    }
+
+    /// Whether a row has words for the event.
+    nonisolated static func isNameable(_ event: RhythmEventsDTO.Event) -> Bool {
+        eventLabel(for: event.type) != nil || verdictLabel(for: event.classification) != nil
     }
 
     /// The device's verdict for a classification code, or `nil` when the row
@@ -151,8 +159,10 @@ struct DeviceEventRow: View {
     var leadsWithDay = false
 
     var body: some View {
-        let label = InsightsRhythmEventsCard.eventLabel(for: event.type)
-        let verdict = InsightsRhythmEventsCard.verdictLabel(for: event.classification)
+        let ownLabel = InsightsRhythmEventsCard.eventLabel(for: event.type)
+        let ownVerdict = InsightsRhythmEventsCard.verdictLabel(for: event.classification)
+        let label = ownLabel ?? ownVerdict ?? ""
+        let verdict = ownLabel == nil && !leadsWithDay ? nil : ownVerdict
         let when = HLDateFormat.dateTime(event.occurredAt)
         // The ingest source attributed to the DEVICE that produced the alert
         // (Apple Watch via Apple Health, Withings ScanWatch, …). The server

@@ -10,7 +10,7 @@ import Foundation
 /// Active energy, exercise minutes and stand hours are never on this list.
 /// The Human Interface Guidelines forbid Move, Exercise and Stand progress in
 /// any ring but Apple's own.
-public enum WidgetRingKind: String, CaseIterable, Sendable, Codable {
+public enum WidgetRingKind: String, CaseIterable, Sendable, Codable, Identifiable {
     case health = "HEALTH_SCORE"
     case sleep = "SLEEP_SCORE"
     case readiness = "READINESS"
@@ -20,6 +20,10 @@ public enum WidgetRingKind: String, CaseIterable, Sendable, Codable {
     /// Not a ring of the server: the day's step total against the person's
     /// own target range.
     case steps = "STEPS"
+
+    public var id: String {
+        rawValue
+    }
 
     /// The one symbol of the ring, wherever a widget draws it.
     public var symbol: String {
@@ -72,6 +76,15 @@ struct WidgetRingItem: Identifiable, Equatable, Sendable {
     let line: String?
     /// One value per day, oldest first. Only the steps carry one.
     let trend: [Double]
+    /// The day of a number that is not from today ("Mon"), beside its symbol.
+    /// The Watch keeps such a number in the neutral colour (#370).
+    let note: String?
+    /// The symbol of what the value is waiting for, in place of the ring's
+    /// own: a dose being sent, a finished day. Such a ring needs no band shape
+    /// besides (#370).
+    let state: String?
+    /// The line names a medication.
+    let isDetailPrivate: Bool
     let spoken: WidgetSpokenLabel
 
     var id: String {
@@ -79,7 +92,7 @@ struct WidgetRingItem: Identifiable, Equatable, Sendable {
     }
 
     var symbol: String {
-        kind.symbol
+        state ?? kind.symbol
     }
 
     init(
@@ -92,6 +105,9 @@ struct WidgetRingItem: Identifiable, Equatable, Sendable {
         bandRaw: String? = nil,
         line: String? = nil,
         trend: [Double] = [],
+        note: String? = nil,
+        state: String? = nil,
+        isDetailPrivate: Bool = false,
         spokenParts: [String?]
     ) {
         self.kind = kind
@@ -100,9 +116,12 @@ struct WidgetRingItem: Identifiable, Equatable, Sendable {
         self.value = value
         self.fraction = value == nil ? 0 : max(0, min(1, fraction))
         self.tone = tone
-        bandSymbol = tone.band == nil ? nil : WidgetTintPolicy.healthScoreBandSymbol(band: bandRaw?.lowercased())
+        bandSymbol = tone.band == nil || state != nil ? nil : WidgetTintPolicy.healthScoreBandSymbol(band: bandRaw?.lowercased())
         self.line = line
         self.trend = trend
+        self.note = note
+        self.state = state
+        self.isDetailPrivate = isDetailPrivate
         spoken = .make(name: name, parts: spokenParts)
     }
 
@@ -122,7 +141,25 @@ struct WidgetRingItem: Identifiable, Equatable, Sendable {
         self.bandSymbol = bandSymbol
         line = nil
         trend = []
+        note = nil
+        state = item.state
+        isDetailPrivate = item.isDetailPrivate
         spoken = item.spoken
+    }
+}
+
+extension WidgetRingContent {
+    /// Any ring in the small round sizes.
+    init(_ item: WidgetRingItem) {
+        self.init(
+            symbol: item.symbol,
+            bandSymbol: item.bandSymbol,
+            value: item.value ?? Self.missing,
+            fraction: item.fraction,
+            tone: item.tone,
+            spoken: item.spoken,
+            note: item.note
+        )
     }
 }
 

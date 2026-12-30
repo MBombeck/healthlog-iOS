@@ -1,0 +1,15 @@
+# The twelve screens of the award matrix (#350), one test per line as
+# <class>/<method>, for scripts/run-sweep-subset.sh. award-matrix.py passes
+# this file as SWEEP_SUBSET_FILE.
+QASweepScreenshotsTest/test_60_01_home
+QASweepScreenshotsTest/test_60_02_insights
+QASweepScreenshotsTest/test_60_03_bloodPressure
+QASweepScreenshotsTest/test_60_04_sleep
+QASweepScreenshotsTest/test_60_05_medications
+QASweepScreenshotsTest/test_60_06_measurements
+QASweepScreenshotsTest/test_60_07_labs
+QASweepScreenshotsTest/test_60_08_visits
+QASweepScreenshotsTest/test_60_09_documents
+QASweepScreenshotsTest/test_60_10_settings
+QASweepScreenshotsTest/test_60_11_onboarding
+QASweepScreenshotsTest/test_60_12_capture

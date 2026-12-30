@@ -55,6 +55,8 @@ struct TodayHeroHost: View {
     @State private var scoreDetail: InsightsScoreCardDetail?
 
     var body: some View {
+        // The digest is read from the page (``TodayHomeDReads``): a hidden
+        // hero starts no read, and the wait for midnight would end with it.
         content
             .sheet(item: $scoreDetail) { detail in
                 InsightsScoreDetailRoute(
@@ -63,23 +65,12 @@ struct TodayHeroHost: View {
                     onSelectMood: { router.selectInsightsSpecial(.mood) }
                 )
             }
-            .task {
-                // Server-authoritative. M2: no longer "warm only once": the
-                // store re-reads after a profile-day change or when the last
-                // read has aged (single-flighted, SWR-free).
-                await store.refreshIfStale()
-                // Midnight while the screen is open: the store checks the
-                // profile day itself, so a device-zone event is only a nudge.
-                for await _ in NotificationCenter.default.notifications(named: .NSCalendarDayChanged) {
-                    await store.refreshIfStale()
-                }
-            }
     }
 
     @ViewBuilder
     private var content: some View {
         if !store.hasLoadedOnce {
-            // First load in flight (or about to start on `.task`)
+            // First load in flight (or about to start on the page)
             // — paint the no-layout-shift skeleton from the first frame so the
             // hero never flashes empty → skeleton → data.
             TodayHeroSkeleton(isShortWindow: isShortWindow)

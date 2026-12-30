@@ -184,13 +184,13 @@ enum VaccinationsPresentation {
     /// The earliest day the server takes (from 1900) up to today: a dose is
     /// recorded after the fact.
     static func pickerRange(calendar: Calendar = .current, now: Date = .now) -> ClosedRange<Date> {
-        let earliest = calendar.date(from: DateComponents(year: 1900, month: 1, day: 1, hour: 12)) ?? .distantPast
+        let earliest = CalendarDate.earliestAccepted(calendar: calendar)
         return earliest ... max(earliest, now)
     }
 
     /// A printed expiry may lie years ahead, or long past on an old card.
     static func expiryRange(calendar: Calendar = .current, now: Date = .now) -> ClosedRange<Date> {
-        let earliest = calendar.date(from: DateComponents(year: 1900, month: 1, day: 1, hour: 12)) ?? .distantPast
+        let earliest = CalendarDate.earliestAccepted(calendar: calendar)
         let latest = calendar.date(byAdding: .year, value: 20, to: now) ?? now
         return earliest ... latest
     }

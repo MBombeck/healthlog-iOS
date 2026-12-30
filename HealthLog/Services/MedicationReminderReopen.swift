@@ -51,13 +51,15 @@ enum MedicationReminderReopen {
     /// How long a slot is remembered after its time.
     static let memory: TimeInterval = 36 * 60 * 60
 
-    /// Pure rule.
+    /// Pure rule. A reopened slot is armed while its reminder still lies ahead
+    /// on the phone's clock (``MedicationReminderClock``).
     static func plan(
         resolved: [Slot],
         open: [Slot],
         silenced: Set<Slot>,
         armed: Set<Slot>,
-        now: Date
+        now: Date,
+        clock: MedicationReminderClock = .current
     ) -> Plan {
         var plan = Plan(silenced: silenced, armed: armed)
         for slot in resolved {
@@ -66,7 +68,7 @@ enum MedicationReminderReopen {
         }
         for slot in open where plan.silenced.contains(slot) {
             plan.silenced.remove(slot)
-            if slot.scheduledAt > now, plan.armed.insert(slot).inserted {
+            if clock.rings(for: slot.scheduledAt) > now, plan.armed.insert(slot).inserted {
                 plan.schedule.append(slot)
             }
         }
@@ -161,7 +163,7 @@ enum MedicationReminderReopen {
                 content.title = String(localized: "Medication reminder")
             } else {
                 content.title = medication.name
-                content.body = medication.dose
+                content.body = medication.shownDose
             }
             content.sound = .default
             content.interruptionLevel = .timeSensitive
@@ -171,6 +173,7 @@ enum MedicationReminderReopen {
                 scheduleId: nil,
                 scheduledFor: slot.scheduledAt
             )
+            content.userInfo[ResolvedReminderPlan.plannedSlotKey] = NotificationService.iso8601String(from: slot.scheduledAt)
             NotificationGrouping.apply(to: content)
             // Hide content in notifications: only the neutral text is stored.
             NotificationContentPrivacy.apply(to: content, kind: .reminder)
@@ -179,7 +182,13 @@ enum MedicationReminderReopen {
 
         /// Applies a plan to the notification center.
         @MainActor
-        static func apply(_ plan: Plan, medications: [Medication], plansLocally: Bool = true, now: Date = .now) {
+        static func apply(
+            _ plan: Plan,
+            medications: [Medication],
+            plansLocally: Bool = true,
+            now: Date = .now,
+            clock: MedicationReminderClock = .current
+        ) {
             let plan = plan.restricted(plansLocally: plansLocally)
             let center = UNUserNotificationCenter.current()
             let removed = plan.remove.map(identifier(for:))
@@ -193,7 +202,7 @@ enum MedicationReminderReopen {
                     identifier: identifier(for: slot),
                     content: content(for: medication, slot: slot),
                     trigger: UNTimeIntervalNotificationTrigger(
-                        timeInterval: max(1, slot.scheduledAt.timeIntervalSince(now)),
+                        timeInterval: max(1, clock.rings(for: slot.scheduledAt).timeIntervalSince(now)),
                         repeats: false
                     )
                 )

@@ -37,19 +37,20 @@ extension QASweepScreenshotsTest {
                     self.visit("settings.hkdiag.supportDiagnosticsEntry", "14-syncdiag-support")
                 }
             }
+            self.visit("settings.integrations.vendorMonitorRow", "14-vendormonitor")
             self.visit("settings.integrations.withingsRow", "14-withings")
             self.visit("settings.integrations.whoopRow", "14-whoop")
         }
     }
 
-    /// The second half of the Settings walk (devices to about).
+    /// The second half of the Settings walk (Siri to about).
     func test_17a2_settingsAreaRest() {
         boot()
         tab("ellipsis")
         guard tap(app.buttons["more.toolbar.gear"], "settings gear") else { return }
         settle(2)
         for (row, name) in [
-            ("devices", "14-devices"), ("siri", "14-siri"), ("mcp", "14-mcp"), ("apiTokens", "14-apitokens")
+            ("siri", "14-siri"), ("widgets", "14-widgets"), ("mcp", "14-mcp"), ("apiTokens", "14-apitokens")
         ] {
             visit("settings.hub.\(row)", name)
         }
@@ -264,7 +265,7 @@ extension QASweepScreenshotsTest {
         openMore()
     }
 
-    private func visit(_ identifier: String, _ name: String, then: (() -> Void)? = nil) {
+    func visit(_ identifier: String, _ name: String, then: (() -> Void)? = nil) {
         scrollUpToTop()
         guard let row = deepProbe(identifier) else {
             note("row not present: \(identifier)")

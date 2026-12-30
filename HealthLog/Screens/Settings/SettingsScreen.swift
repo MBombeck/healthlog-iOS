@@ -288,14 +288,14 @@ enum HubRow: String, CaseIterable, Identifiable {
     case notifications
     case dashboard
     case integrations
-    /// BLE device pairing. Sits right after Integrations (Apple Health /
-    /// Withings) since "what's connected to my account" reads as one cluster.
-    case devices
     /// Siri & Shortcuts discovery surface. Sits after Devices
     /// ("what's connected") and before Source priority: it's about how the OS
     /// reaches the app (voice / Shortcuts / Spotlight), a system-integration
     /// concern adjacent to Integrations and Devices.
     case siri
+    /// How widgets, the watch's controls and double tap are set up. Beside
+    /// Siri: both are ways into the app from outside it.
+    case widgets
     /// MCP connector. Sits in the "what's connected to my
     /// account" cluster, right after Siri: it is the surface where a user sees
     /// and cuts an external assistant's live access to their record.
@@ -331,15 +331,13 @@ enum HubRow: String, CaseIterable, Identifiable {
         switch self {
         case .account: "person.crop.circle.fill"
         case .integrations: "link.circle.fill"
-        // Same glyph `SettingsDevicesScreen` uses internally so the
-        // hub→detail transition reads continuous.
-        case .devices: "dot.radiowaves.left.and.right"
         case .notifications: "bell.fill"
         // Matches the Personalisierung card icon inside
         // SettingsDashboardScreen so the hub→detail transition reads as one
         // continuous surface.
         case .dashboard: "paintpalette.fill"
         case .siri: "mic.fill"
+        case .widgets: "applewatch"
         // The "who can reach my data" pair. `powerplug`
         // matches the web MCP card's plug glyph; `key.fill` matches the web
         // API-token card.
@@ -369,12 +367,12 @@ enum HubRow: String, CaseIterable, Identifiable {
         switch self {
         case .account: "Account"
         case .integrations: "Integrations"
-        case .devices: "Devices"
         case .notifications: "Notifications"
         // The sub-screen hosts the visual configuration (layout,
         // Erscheinungsbild picker, tile editor), so it is named for that.
         case .dashboard: "Appearance"
         case .siri: "Siri & Shortcuts"
+        case .widgets: "settings.widgets.title"
         case .mcp: "MCP connector"
         case .apiTokens: "API tokens"
         // The row is priority-only (the cross-source ladder); the per-type
@@ -427,10 +425,10 @@ enum HubRow: String, CaseIterable, Identifiable {
         // The five U7 nils, written. Each names what the screen
         // behind it actually contains, checked against that screen rather than
         // guessed: R7 outranks brevity.
-        case .devices: "Paired devices, add new"
         case .notifications: "Reminders, channels, delivery"
         case .dashboard: "Tiles, rings, Insights layout"
         case .siri: "Voice logging, phrases, automations"
+        case .widgets: "settings.widgets.subtitle"
         case .mcp: "Connected assistants, tokens"
         case .apiTokens: "See and revoke API access"
         case .sources: "Which source wins per metric"
@@ -474,8 +472,8 @@ enum HubRow: String, CaseIterable, Identifiable {
         switch self {
         case .account: SettingsAccountScreen(routesByValue: true)
         case .integrations: SettingsIntegrationsScreen()
-        case .devices: SettingsDevicesScreen()
         case .siri: SettingsSiriShortcutsScreen()
+        case .widgets: SettingsWidgetsScreen()
         case .mcp: SettingsMcpScreen()
         case .apiTokens: SettingsApiTokensScreen()
         case .notifications: SettingsNotificationsScreen()

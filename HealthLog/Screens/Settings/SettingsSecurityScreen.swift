@@ -180,8 +180,7 @@ struct SettingsSecurityScreen: View {
             webSecurityRow
         case let .failed(message):
             Text(verbatim: message)
-                .font(.hlSubhead)
-                .foregroundStyle(HLColor.statusBad)
+                .hlText(.prose, status: HLColor.statusBad)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityIdentifier("settings.security.twoFactorNote")
             // „Erneut versuchen" ist app-weit `.secondary`.

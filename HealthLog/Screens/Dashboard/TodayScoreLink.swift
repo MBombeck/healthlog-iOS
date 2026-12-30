@@ -11,7 +11,7 @@ struct TodayScoreLink: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: router.pendingScore, initial: true) { _, _ in
+            .onChange(of: router.edge(router.pendingScore), initial: true) { _, _ in
                 guard let ring = router.consumePendingScore() else { return }
                 TodayScoreDetail.open(TodayScoreTile.Score(ring), store: derivedStore, router: router) { detail = $0 }
             }

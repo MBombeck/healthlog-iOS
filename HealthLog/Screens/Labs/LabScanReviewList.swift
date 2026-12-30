@@ -266,10 +266,12 @@ struct LabScanReviewList: View {
                     .hlText(.footnote)
             }
             // The name as printed, where only the marker's stands above.
-            if row.isLinked, !row.rawLine.contains(row.analyte),
-               let name = row.biomarkerId.flatMap(scan.marker(id:))?.name, name != row.analyte
-            {
-                Text(verbatim: row.analyte)
+            if let printed = LabScanStore.printedName(
+                row.analyte,
+                shown: row.biomarkerId.flatMap(scan.marker(id:))?.name ?? row.analyte,
+                quote: row.rawLine
+            ) {
+                Text(verbatim: printed)
                     .hlText(.footnote)
             }
         }

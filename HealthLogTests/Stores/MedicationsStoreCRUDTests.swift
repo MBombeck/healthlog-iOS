@@ -154,6 +154,32 @@ struct MedicationsStoreCRUDTests {
         #expect(snap.first?.kind == .updateMedication)
     }
 
+    /// The row is back at once; the server hears of it unless the archiving
+    /// never left the device. A paused medication is not switched on by it.
+    @Test("undo of an archiving: the row returns at once, the server is told when it may have it", arguments: [
+        (HLError.network(.timeout), true, [true]),
+        (HLError.offline, true, []),
+        (HLError.network(.timeout), false, [])
+    ])
+    func undoArchive(error: HLError, wasActive: Bool, waiting: [Bool?]) async throws {
+        let api = StubAPIClient()
+        let outbox = try OutboxQueue(inMemory: true)
+        let undo = UndoCoordinator()
+        let store = MedicationsStore(repo: MedicationsRepository(api: api, outbox: outbox), undoCoordinator: undo)
+        store._test_seed([medT3Domain(id: "srv-1", name: "Ozempic", dose: "1 mg", active: wasActive)])
+        await api.setHandler { _ in throw error }
+        #expect(await store.archive(id: "srv-1") == .queued)
+        await api.setHandler { _ in throw HLError.offline }
+
+        await undo.performUndo()
+        #expect(store.medications.first?.active == wasActive)
+        #expect(store.medications.first?.archivedAt == nil)
+        let sent = await outbox.snapshot.map {
+            try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.UpdateMedication.self, from: $0.payload).patch.active
+        }
+        #expect(sent == waiting, "only the switching on waits, never the archiving")
+    }
+
     @Test("archive() non-retriable rolls back the optimistic patch")
     func archiveNonRetriableRollsBack() async throws {
         let api = StubAPIClient()

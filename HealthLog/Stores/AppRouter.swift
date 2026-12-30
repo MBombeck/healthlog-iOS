@@ -34,6 +34,12 @@ final class AppRouter {
     /// app lock took off screen.
     @ObservationIgnored var shellRequestMarks = ShellRequestMarks()
 
+    /// True while the app lock is due or up, or not yet decided: from a real
+    /// trip to the background until the foreground stands or Face ID passed.
+    /// Every one-shot request stays parked until then
+    /// (``AppRouter+ShellRequests``). Set by `RootView`.
+    var holdsRequests = false
+
     /// One path per sidebar tab (regular width only). A tab that disappears
     /// takes its path with it (``applyShellLayout(_:)``).
     var sectionPaths: [SidebarDestination: NavigationPath] = [:]
@@ -89,6 +95,9 @@ final class AppRouter {
     /// **D3 #12** — whether a medication is hidden from the Meds list on this
     /// device; wired to `MedicationVisibilityStore`. `nil` hides nothing.
     @ObservationIgnored var isHiddenFromMedicationsList: (@MainActor (String) -> Bool)?
+    /// The search field of the sidebar has the keyboard; two-way, so Cmd-F
+    /// opens it and the field's own cancel gives it back (``requestSearch()``).
+    var isSidebarSearchPresented = false
     /// Whether a module is on for the account; wired to ``ModuleGate``. A
     /// link into a switched-off module lands on Home with a notice
     /// (``AppRouter+ModuleOff``). `nil` treats every module as on.
@@ -242,6 +251,7 @@ final class AppRouter {
 
     /// The parked score, once.
     func consumePendingScore() -> HeroRingID? {
+        guard !holdsRequests else { return nil }
         defer { pendingScore = nil }
         return pendingScore
     }
@@ -253,7 +263,7 @@ final class AppRouter {
     /// a fresh request exists, returns `.some(slug)` where the INNER `slug` may be
     /// `nil` (= "Übersicht / root"). Clears the parked slug on consume.
     func consumePendingInsightsMetric() -> String?? {
-        guard insightsMetricRequestCount > lastConsumedInsightsCount else { return .none }
+        guard !holdsRequests, insightsMetricRequestCount > lastConsumedInsightsCount else { return .none }
         lastConsumedInsightsCount = insightsMetricRequestCount
         let slug = pendingInsightsMetricSlug
         pendingInsightsMetricSlug = nil
@@ -539,6 +549,13 @@ final class AppRouter {
         morePath.append(SettingsRoute.appleHealthDetail)
     }
 
+    /// #316: the three steps from any blood pressure monitor's own app to
+    /// Apple Health, under Settings → Integrationen. Back stack as above.
+    func requestVendorMonitor() {
+        requestSettingsIntegrations()
+        morePath.append(SettingsRoute.vendorMonitor)
+    }
+
     /// #42 (v1.27.6) — lands the operator on the mental-health check-in surface
     /// (`MentalWellbeingScreen`). Called when a **screening reminder**
     /// (`PHQ9_SCORE` / `GAD7_SCORE` / `WHO5_SCORE`) is actioned: a screening sum
@@ -610,7 +627,7 @@ final class AppRouter {
             morePath = .init()
             morePath.append(PersonalRecordRoute(id: id))
         case .settingsNotifications, .checkups, .checkupsVisit, .checkupsSeries, .cycle, .timeline, .seizures, .seizureEvent,
-             .labs, .settingsSecurity, .settingsIntegrations, .aboutMe, .score, .capture:
+             .labs, .settingsSecurity, .settingsIntegrations, .aboutMe, .score, .capture, .captureKind, .ownMetric:
             // Every More-stack screen a link opens, and what a widget's slot
             // opens on Home (see `+PushPaths`).
             applyMoreStackRoute(route)

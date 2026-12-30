@@ -32,21 +32,33 @@ struct HeroStrip: View {
         // The only caller (`lastMeasurementBlock`) mounts the strip only with
         // a latest point, so there is no empty or loading form of it.
         if let latest = store.latestPoint {
-            HLReadingHero(
-                number: formattedValue(latest),
-                // Glucose from the server's unit at source; weight and
-                // pressure in the account's unit, the value converted to
-                // match. A duration ("7 Std. 12 Min.") names its units itself.
-                unit: MetricDurationFormat.unit(store.displayUnit(units: units), kind: store.kind),
-                date: Text(verbatim: HLReadingHeroStyle.dateText(for: latest.at)),
-                zoom: matchedNamespace.map {
-                    HLReadingHeroZoom(id: DashboardMatchedGeometryID.value(for: store.kind), namespace: $0)
-                }
-            ) {
-                changeChip
-            } details: {
-                readingDetails(latest)
+            ReadingBackgroundDisclosure(
+                background: store.headlineReading.flatMap {
+                    ReadingBackground($0, namesSource: true, explainsLock: false)
+                },
+                isCard: true
+            ) { note in
+                hero(latest, note: note)
             }
+        }
+    }
+
+    private func hero(_ latest: SeriesPoint, note: ReadingBackgroundNote?) -> some View {
+        HLReadingHero(
+            number: formattedValue(latest),
+            // Glucose from the server's unit at source; weight and
+            // pressure in the account's unit, the value converted to
+            // match. A duration ("7 Std. 12 Min.") names its units itself.
+            unit: MetricDurationFormat.unit(store.displayUnit(units: units), kind: store.kind),
+            date: Text(verbatim: HLReadingHeroStyle.dateText(for: latest.at)),
+            zoom: matchedNamespace.map {
+                HLReadingHeroZoom(id: DashboardMatchedGeometryID.value(for: store.kind), namespace: $0)
+            }
+        ) {
+            changeChip
+        } details: {
+            readingDetails(latest)
+            note
         }
     }
 
@@ -63,7 +75,8 @@ struct HeroStrip: View {
                 sentiment: change.sentiment,
                 basis: change.basis,
                 kind: store.kind,
-                symbol: change.symbol
+                symbol: change.symbol,
+                fractionDigits: units.detailFractionDigits(for: store.kind)
             )
         }
     }
@@ -85,15 +98,8 @@ struct HeroStrip: View {
         // "Vor 1 Jahr" baseline + delta, sourced
         // verbatim from `avg30LastYear`. Hidden when the server has no
         // year-old window (user onboarded < 1y ago).
-        if let lastYear = store.avg30LastYear {
-            // The year-over-year baseline + delta come from the
-            // analytics SUMMARY (canonical for every family, incl. glucose), so
-            // convert both and use the summary label.
-            YearOverYearRow(
-                baseline: store.convertSummaryValue(lastYear, units: units),
-                delta: store.deltaVsLastYear.map { store.convertSummaryValue($0, units: units) },
-                unit: store.summaryDisplayUnit(units: units)
-            )
+        if let comparison = store.yearComparison(units: units) {
+            YearOverYearRow(comparison: comparison)
         }
     }
 
@@ -454,7 +460,8 @@ struct ChartCard: View {
                     descriptor: ChartsAccessibility.makeDescriptor(
                         for: store.chartCardAccessibilitySeries(units: units),
                         kind: kind,
-                        unit: store.displayUnit(units: units)
+                        unit: store.displayUnit(units: units),
+                        fractionDigits: units.detailFractionDigits(for: kind)
                     )
                 )
             )

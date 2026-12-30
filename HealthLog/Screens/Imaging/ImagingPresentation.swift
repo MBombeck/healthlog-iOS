@@ -73,7 +73,7 @@ enum ImagingPresentation {
 
     /// The earliest day the server takes (from 1900).
     static func pickerRange(calendar: Calendar = .current, now: Date = .now) -> ClosedRange<Date> {
-        let earliest = calendar.date(from: DateComponents(year: 1900, month: 1, day: 1, hour: 12)) ?? .distantPast
+        let earliest = CalendarDate.earliestAccepted(calendar: calendar)
         return earliest ... now
     }
 }

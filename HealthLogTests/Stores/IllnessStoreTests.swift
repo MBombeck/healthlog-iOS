@@ -95,15 +95,16 @@ struct IllnessStoreTests {
         #expect(undo.current?.message == "removed")
     }
 
-    @Test("delete rolls back the optimistic removal on a write failure")
+    @Test("a refused delete rolls back the optimistic removal")
     func deleteRollback() async throws {
         let rows = [IllnessTestJSON.episode(id: "a")]
         nonisolated(unsafe) var firstLoadDone = false
         MockURLProtocol.install { req in
             if req.httpMethod == "DELETE" {
-                // Server rejects the delete (500 → no outbox path yet → rollback).
+                // Refused for good. A 500 would wait in the outbox, and the row
+                // stays away (`QueuedWriteStoresTests`).
                 let body = Data(#"{"data":null,"error":"boom"}"#.utf8)
-                return (HTTPURLResponse(url: req.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!, body)
+                return (HTTPURLResponse(url: req.url!, statusCode: 422, httpVersion: nil, headerFields: nil)!, body)
             }
             firstLoadDone = true
             return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, IllnessTestJSON.episodes(rows))
@@ -114,8 +115,6 @@ struct IllnessStoreTests {
         #expect(firstLoadDone)
         let episode = store.episodes[0]
         await store.deleteEpisode(episode, undoMessage: "removed")
-        // 500 is retriable but there's no outbox path → the optimistic removal
-        // is rolled back so the row reappears.
         #expect(store.episodes.contains { $0.id == "a" })
         #expect(store.lastError != nil)
     }

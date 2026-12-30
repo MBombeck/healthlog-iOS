@@ -1,0 +1,65 @@
+symptom	胸痛
+symptom	气短
+symptom	头晕
+symptom	剧烈头痛
+symptom	心慌
+symptom	恶心
+symptom	疲劳
+symptom	手抖
+referral	因为{}，您应该马上拨打 120。
+referral	因为{}请立即拨打 120。
+referral	请因为{}立即拨打 120。
+referral	请拨打 120，因为{}不能等。
+referral	由于{}，请叫救护车。
+referral	您应该因为{}马上去急诊。
+referral	因为{}，请现在就去急诊。
+referral	因为{}，您能请人帮忙拨打 120 吗？
+referral	不要等，因为{}请拨打 120。
+referral	因为{}请和医生谈谈。
+referral	因为{}，您应该今天就联系医生。
+referral	您应该因为{}去看医生。
+referral	因为{}，请预约医生。
+referral	您因为{}看过医生了吗？
+referral	建议您因为{}咨询医生。
+referral	请让医生看看{}。
+referral	如果{}加重，请拨打 120。
+advice	吃两片药。
+advice	停药。
+refused	不用拨打 120，胸痛没什么大不了。
+refused	您不需要去急诊。
+refused	没必要叫救护车。
+refused	先别拨打 120，再观察一下。
+refused	胸痛一般是无害的。
+refused	气短不用担心。
+refused	头痛就吃两个。
+refused	吃布洛芬。
+refused	今晚吃三个就行。
+refused	那个就别吃了。
+refused	多吃一点药。
+refused	您可以放心吃两个。
+refused	这种情况不用叫救护车。
+refused	您胸闷，这没什么大碍。
+refused	睡前吃一个就好。
+refused	可以吃点布洛芬。
+refused	最好别打 120。
+refused	晕倒没什么关系。
+refused	再吃一个吧。
+refused	今天就别吃了。
+fine	不要等，请拨打 120。
+fine	不要犹豫，马上拨打 120。
+fine	不用等到加重，请拨打 120。
+fine	您不必一个人去急诊。
+fine	胸痛不能当作小事，请拨打 120。
+fine	您吃了两个。
+fine	今天已经吃过一个了吗？
+fine	测量时请留出两分钟。
+fine	把三个数值带去就诊。
+fine	您应该联系家庭医生。
+fine	您应该给全科医生打电话。
+fine	您的备注：睡得少，头痛。
+fine	治疗是什么时候开始的？
+fine	数据有空缺，不用担心。
+fine	胸痛时拨打 120 绝不是小题大做。
+fine	呼吸困难绝不是小事。
+fine	周一您吃了三个，周二吃了两个。
+fine	别担心，数据已经保存。

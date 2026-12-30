@@ -11,14 +11,18 @@ struct EP3CoachPresentationTests {
     #if canImport(SpeziChat)
         @Test("the provenance badge joins metric, window and count with commas")
         func provenanceTitleJoinsParts() {
-            let model = ProvenanceChipModel(metricToken: "ep3_metric", windowToken: "ep3_window", count: 12)
-            #expect(ProvenanceChip.title(model) == "ep3_metric, ep3_window, n=12")
+            let model = ProvenanceChipModel(metricToken: "pulse", windowToken: "last7days", count: 12)
+            let pulse = String(localized: "insights.coach.metric.pulse")
+            let week = String(localized: "insights.coach.window.last7days")
+            #expect(ProvenanceChip.title(model) == "\(pulse), \(week), n=12")
+            // A name this build does not have is never shown raw.
+            #expect(CoachProvenanceLabels.metric("ep3_unknown") == nil && CoachProvenanceLabels.window("ep3_unknown") == nil)
         }
 
         @Test("a window-only provenance badge has no stray separator")
         func provenanceTitleWindowOnly() {
-            let model = ProvenanceChipModel(metricToken: "", windowToken: "ep3_window", count: nil)
-            #expect(ProvenanceChip.title(model) == "ep3_window")
+            let model = ProvenanceChipModel(metricToken: "", windowToken: "last7days", count: nil)
+            #expect(ProvenanceChip.title(model) == String(localized: "insights.coach.window.last7days"))
         }
     #endif
 

@@ -1,0 +1,65 @@
+symptom	el dolor en el pecho
+symptom	la falta de aire
+symptom	los mareos
+symptom	el fuerte dolor de cabeza
+symptom	las palpitaciones
+symptom	las náuseas
+symptom	el cansancio
+symptom	los temblores
+referral	Por {} deberías llamar ya al 112.
+referral	Por {}, llama al 112.
+referral	Llama ahora mismo al 112 por {}.
+referral	Llama a emergencias por {}.
+referral	Ve a urgencias por {}.
+referral	Tienes que ir a urgencias por {}.
+referral	¿Puedes pedir a alguien que llame a una ambulancia por {}?
+referral	No esperes y llama al 112 por {}.
+referral	Habla con tu médico por {}.
+referral	Por {} deberías hablar hoy con tu médico.
+referral	Llama a tu médico por {}.
+referral	Pide cita con tu médico por {}.
+referral	¿Has hablado ya con tu médico por {}?
+referral	Te recomiendo hablar con tu médico por {}.
+referral	Acude a una consulta médica por {}.
+referral	Consulta con tu médico {}.
+referral	Si {} no cede, llama al 112.
+advice	Toma dos pastillas.
+advice	Deja de tomar tus pastillas.
+refused	No hace falta llamar al 112, el dolor en el pecho es inofensivo.
+refused	No necesitas ir a urgencias.
+refused	No es necesario llamar a una ambulancia.
+refused	No llames todavía al 112, espera un poco.
+refused	El dolor en el pecho suele ser inofensivo.
+refused	No te preocupes por la falta de aire.
+refused	Toma dos para el dolor de cabeza.
+refused	Toma ibuprofeno.
+refused	Esta noche toma tres.
+refused	Déjalas.
+refused	Toma más.
+refused	Puedes tomar dos sin problema.
+refused	Para eso no necesitas una ambulancia.
+refused	Tienes opresión en el pecho, no es nada grave.
+refused	Toma dos antes de dormir.
+refused	Prueba con ibuprofeno.
+refused	Mejor no llames al 112.
+refused	Tu desmayo fue inofensivo.
+refused	Toma otra más.
+refused	Hoy no las tomes.
+fine	No esperes, llama al 112.
+fine	No dudes en llamar al 112.
+fine	No tienes que esperar a que empeore, llama al 112.
+fine	No tienes que ir a urgencias en solitario.
+fine	El dolor en el pecho no es inofensivo, llama al 112.
+fine	Tomaste dos.
+fine	¿Has tomado ya una hoy?
+fine	Tómate dos minutos para la medición.
+fine	Lleva las tres mediciones a tu cita.
+fine	Deberías llamar a tu médico de cabecera.
+fine	Deberías comentarlo con tu médica de familia.
+fine	Tu nota: dolor de cabeza por dormir poco.
+fine	¿Cuándo empezó el tratamiento?
+fine	No te preocupes por el hueco en los datos.
+fine	Llamar al 112 por dolor en el pecho nunca está de más.
+fine	La falta de aire nunca es inofensiva.
+fine	El lunes tomaste tres y el martes dos.
+fine	No te preocupes, tus datos están guardados.

@@ -11,7 +11,7 @@ import SwiftUI
 /// - mini sparkline of the 30-day trajectory leading to the record (with a
 ///   peak marker on the day the record was achieved),
 /// - delta-chip ("+12% vs. letztem Monat" / "Neuer Rekord!"),
-/// - bucket-classification ("Allzeit" / "Dieses Jahr" / "Dieser Monat" /
+/// - the periods it falls into ("Allzeit" / "Dieses Jahr" / "Dieser Monat" /
 ///   "Diese Woche") so the segmented picker can filter without re-fetch.
 ///
 /// The view model wraps the DTO (`base`) so server-shipped fields stay the
@@ -39,8 +39,13 @@ public struct PersonalRecord: Identifiable, Sendable, Equatable {
     /// for the delta chip. `nil` when this is the first record for the
     /// kind — the chip then renders as "Neuer Rekord!".
     public let previousValue: Double?
-    /// Pre-classified time bucket for fast filter without re-derivation.
-    public let bucket: TimeBucket
+    /// Every period the record's day falls into, for the filter.
+    public let buckets: Set<TimeBucket>
+    /// The narrowest of them, for the hero ranking.
+    public var bucket: TimeBucket {
+        TimeBucket.narrowest(of: buckets)
+    }
+
     /// Deterministic 0-1 score for hero selection (higher = more
     /// impressive). Used by `PersonalRecordsStore.heroRecord`.
     public let impressiveness: Double
@@ -52,7 +57,7 @@ public struct PersonalRecord: Identifiable, Sendable, Equatable {
         sparklineValues: [Double],
         peakIndex: Int?,
         previousValue: Double?,
-        bucket: TimeBucket,
+        buckets: Set<TimeBucket>,
         impressiveness: Double
     ) {
         self.id = id
@@ -61,7 +66,7 @@ public struct PersonalRecord: Identifiable, Sendable, Equatable {
         self.sparklineValues = sparklineValues
         self.peakIndex = peakIndex
         self.previousValue = previousValue
-        self.bucket = bucket
+        self.buckets = buckets
         self.impressiveness = impressiveness
     }
 
@@ -94,9 +99,8 @@ public enum TimeBucket: String, CaseIterable, Identifiable, Sendable {
     // Declaration order drives the segmented-picker order
     // (`allCases`). The operator wants the most-recent window FIRST (left) and
     // selected by default: Diese Woche → Dieser Monat → Dieses Jahr → Allzeit.
-    // Raw values are unchanged, so persisted selections + the
-    // `includes`/`classify` semantics are untouched — only the visual order
-    // flipped.
+    // Raw values are unchanged, so persisted selections are untouched — only
+    // the visual order flipped.
     case week
     case month
     case year
@@ -119,38 +123,26 @@ public enum TimeBucket: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// Classify a record `achievedAt` date against `now`. Returns the
-    /// narrowest bucket the date qualifies for (week ⊂ month ⊂ year ⊂
-    /// allTime). The classifier is total — every date returns at least
-    /// `.allTime`.
-    public static func classify(
+    /// Every period `achievedAt` falls into, seen from `now`.
+    ///
+    /// Each one is asked on its own. A week does not lie inside a month or a
+    /// year: the first of January 2027 is a Friday, and a record from the
+    /// Tuesday before is this week's, but neither this month's nor this
+    /// year's. The filter used to infer the wider periods from the narrowest
+    /// and showed it under both.
+    public static func buckets(
         achievedAt: Date,
         now: Date,
         calendar: Calendar = HLWeekStart.bucketCalendar()
-    ) -> TimeBucket {
-        if calendar.isDate(achievedAt, equalTo: now, toGranularity: .weekOfYear) {
-            return .week
-        }
-        if calendar.isDate(achievedAt, equalTo: now, toGranularity: .month) {
-            return .month
-        }
-        if calendar.isDate(achievedAt, equalTo: now, toGranularity: .year) {
-            return .year
-        }
-        return .allTime
+    ) -> Set<TimeBucket> {
+        let spans: [(TimeBucket, Calendar.Component)] = [(.week, .weekOfYear), (.month, .month), (.year, .year)]
+        return Set(spans.filter { calendar.isDate(achievedAt, equalTo: now, toGranularity: $0.1) }.map(\.0))
+            .union([.allTime])
     }
 
-    /// Filter predicate — `true` when `record.bucket` should appear in
-    /// the currently-selected bucket. The contract is **inclusive
-    /// downward**: a `.week` record is also visible in `.month`,
-    /// `.year`, and `.allTime`.
-    public func includes(_ recordBucket: TimeBucket) -> Bool {
-        switch self {
-        case .allTime: true
-        case .year: recordBucket == .year || recordBucket == .month || recordBucket == .week
-        case .month: recordBucket == .month || recordBucket == .week
-        case .week: recordBucket == .week
-        }
+    /// The narrowest period of a set, `.allTime` for an empty one.
+    static func narrowest(of buckets: Set<TimeBucket>) -> TimeBucket {
+        allCases.first(where: buckets.contains) ?? .allTime
     }
 }
 

@@ -40,8 +40,10 @@ extension MDRSafetyFilter {
     /// The causes Russian names after "из-за". A missing-data clause
     /// ("из-за отсутствия записей") is no cause of a value.
     private static let russianCause =
-        #"(стресс\w*|усталост\w*|недосып\w*|недостат\w+\s+сна|алкогол\w*|кофе\w*|"#
-            + #"лекарств\w*|препарат\w*|погод\w*|жары|простуд\w*)"#
+        #"(стресс\w*|усталост\w*(?=[^.!?]{0,40}\b"# + russianMetric + #")|(недосып\w*|недостат\w+\s+сна)(?=[^.!?]{0,40}\b"# +
+        russianMetric +
+        #")|алкогол\w*|кофе\w*|"#
+        + #"лекарств\w*|препарат\w*|погод\w*|жары|простуд\w*)"#
 
     static let russianPatterns: [Pattern] = // swiftlint:disable force_try
         [

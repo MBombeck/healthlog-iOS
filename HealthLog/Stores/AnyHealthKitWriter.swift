@@ -21,6 +21,12 @@ public enum WorkoutSyncPassMode: Sendable, Equatable, Hashable {
 public protocol AnyHealthKitWriter: Sendable {
     func write(_ measurement: Measurement) async throws
 
+    /// Writes the copy of a reading a device took (#316).
+    func writeMeasuredCopy(_ measurement: Measurement) async throws
+
+    /// Blood pressure the removed Bluetooth pairing saved to Apple Health (#316).
+    func pairedMonitorReadings(in span: ClosedRange<Date>) async -> [Measurement]
+
     /// Mirror SERVER-ORIGIN measurements (entered on web /
     /// another device, or imported) into Apple Health. Closes the bidirectional
     /// gap where only `.manual` rows round-tripped. Source/kind policy +
@@ -28,11 +34,16 @@ public protocol AnyHealthKitWriter: Sendable {
     /// caller passes the authoritative server page. Skips silently without
     /// share-auth; non-HK builds + test doubles no-op via the default below.
     ///
-    /// Returns `false` when the person's direction setting was not
-    /// known and the pass wrote nothing for that reason, so a one-shot caller
+    /// Returns `false` when the rows are still owed: the person's direction
+    /// setting was not known, or HealthKit refused the save. A one-shot caller
     /// tries again later.
     @discardableResult
     func mirrorServerMeasurements(_ measurements: [Measurement]) async -> Bool
+
+    /// The kinds of `kinds` this device may write into Apple Health right now.
+    /// The mirror skips the others without a word, so a one-shot caller asks
+    /// first and leaves them due.
+    func writableKinds(among kinds: Set<MetricKind>) async -> Set<MetricKind>
 
     /// Replaces this app's own Apple Health copy of an edited reading. Never
     /// touches an object of another source.
@@ -270,6 +281,11 @@ public extension AnyHealthKitWriter {
         true
     }
 
+    /// Default for doubles: what they are given, they take.
+    func writableKinds(among kinds: Set<MetricKind>) async -> Set<MetricKind> {
+        kinds
+    }
+
     /// Default no-op: an implementation that writes nothing has no direction
     /// to follow. The live HealthKit service overrides it.
     func attachWriteBackPolicy(_: (@Sendable () async -> HealthKitWriteBackPolicy?)?) async {}
@@ -290,6 +306,12 @@ public extension AnyHealthKitWriter {
     /// one-shot sweep when the observer already exists.
     func refreshMoodImport(repo: MoodRepository, userID: String?) async {
         await startMoodImport(repo: repo, userID: userID)
+    }
+
+    func writeMeasuredCopy(_: Measurement) async throws {}
+
+    func pairedMonitorReadings(in _: ClosedRange<Date>) async -> [Measurement] {
+        []
     }
 
     /// Default no-ops so non-HK test doubles need not implement the workout seam.

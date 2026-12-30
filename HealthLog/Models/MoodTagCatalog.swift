@@ -188,9 +188,9 @@ public struct MoodTagCategoryDTO: Codable, Sendable, Equatable, Identifiable {
             return label
         }
         if let labelKey, !labelKey.isEmpty {
-            return MoodTagCatalogL10n.resolve(labelKey)
+            return MoodTagCatalogL10n.known(labelKey) ?? label ?? ServerName.readable(labelKey)
         }
-        return label ?? key
+        return label ?? ServerName.readable(key)
     }
 
     /// SF Symbol for the category header (Lucide name mapped). Falls back to a
@@ -327,16 +327,11 @@ public struct MoodTagDTO: Codable, Sendable, Equatable, Identifiable {
         if custom, let label, !label.isEmpty {
             return label
         }
-        if isRated, let canonicalKey = MoodTagCatalog.ratedFactorLabelKey[key] {
-            let viaLabelKey = MoodTagCatalogL10n.resolve(labelKey)
-            // `resolve` echoes the raw labelKey when it's absent from the
-            // catalog (un-ported server key) — prefer the canonical key then.
-            if viaLabelKey != labelKey, !viaLabelKey.contains(".") {
-                return viaLabelKey
-            }
-            return MoodTagCatalogL10n.resolve(canonicalKey)
-        }
-        return MoodTagCatalogL10n.resolve(labelKey)
+        if custom { return String(localized: "mood.tag.customFallback") }
+        let canonical = isRated ? MoodTagCatalog.ratedFactorLabelKey[key].flatMap(MoodTagCatalogL10n.known) : nil
+        // A tag nobody has named stays readable: someone may have used it.
+        return ServerName.shown(own: MoodTagCatalogL10n.known(labelKey) ?? canonical, label: label)
+            ?? ServerName.readable(labelKey.isEmpty ? key : labelKey)
     }
 
     /// SF Symbol for the tile (Lucide name mapped). Falls back to a neutral
@@ -353,7 +348,8 @@ public struct MoodTagDTO: Codable, Sendable, Equatable, Identifiable {
 /// (`mood.tag.*`, `mood.tagCategory.*`) so the catalog resolves with no
 /// per-key switch — `String(localized:)` over the key itself.
 enum MoodTagCatalogL10n {
-    static func resolve(_ key: String) -> String {
+    /// The words behind a key, `nil` where this build has none.
+    static func known(_ key: String) -> String? {
         // v1.13.0 — a custom-tag key (`custom:<uuid>`) is NOT an i18n key. A
         // present custom resolves via its `label` upstream (`localizedLabel` /
         // `label(forTagKey:)`); this fallback only fires for a custom key whose
@@ -362,19 +358,13 @@ enum MoodTagCatalogL10n {
         if key.hasPrefix("custom:") {
             return String(localized: "mood.tag.customFallback")
         }
-        let resolved = String(localized: String.LocalizationValue(key))
-        // `String(localized:)` echoes the key back verbatim when it is not in
-        // the catalog — fall through to a humanized last path component so an
-        // un-ported future server key still reads as words, not `mood.tag.x`.
-        if resolved == key {
-            return key
-                .split(separator: ".")
-                .last
-                .map { $0.replacingOccurrences(of: "_", with: " ") }
-                .map { $0.prefix(1).uppercased() + $0.dropFirst() }
-                ?? key
-        }
-        return resolved
+        return ServerName.catalog(key)
+    }
+
+    /// The words behind the key of a tag or factor the person uses, readable
+    /// where this build has none.
+    static func resolve(_ key: String) -> String {
+        known(key) ?? ServerName.readable(key)
     }
 }
 

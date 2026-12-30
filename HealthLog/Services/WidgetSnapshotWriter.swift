@@ -103,6 +103,7 @@ public struct WidgetSnapshotWriter {
                 healthScore: current?.healthScore,
                 latestMeasurement: current?.latestMeasurement,
                 metricGlances: current?.metricGlances ?? [],
+                personalGlances: current?.personalGlances ?? [],
                 rings: current?.rings ?? [],
                 steps: current?.steps,
                 timeFormatRaw: mapped.timeFormatRaw,
@@ -110,6 +111,7 @@ public struct WidgetSnapshotWriter {
                 // widget knows only a dose already inside its surface window
                 // and reads "Nothing due" until the app runs again.
                 upcomingDoses: mapped.upcomingDoses,
+                doseDetail: mapped.doseDetail,
                 generatedAt: mapped.generatedAt,
                 moodAsOf: current?.moodAsOf ?? .distantPast
             )
@@ -121,6 +123,7 @@ public struct WidgetSnapshotWriter {
             // per-day reload budget nor extension wake energy.
             let doseChanged = current?.nextDose != snapshot.nextDose
                 || current?.upcomingDoses != snapshot.upcomingDoses
+                || current?.doseDetail != snapshot.doseDetail
             let complianceChanged = current?.compliance != snapshot.compliance
             // Unchanged content still moves the stamp once it ages: the widgets
             // read `generatedAt` as "the app looked", and an old stamp on a quiet
@@ -163,12 +166,14 @@ public struct WidgetSnapshotWriter {
                     healthScore: current.healthScore,
                     latestMeasurement: current.latestMeasurement,
                     metricGlances: current.metricGlances,
+                    personalGlances: current.personalGlances,
                     rings: current.rings,
                     steps: current.steps,
                     // Preserve the med-refresh-owned time-format so a mood-only
                     // write doesn't reset the widget's clock to AUTO.
                     timeFormatRaw: current.timeFormatRaw,
                     upcomingDoses: current.upcomingDoses,
+                    doseDetail: current.doseDetail,
                     generatedAt: current.generatedAt,
                     moodAsOf: now
                 ),
@@ -201,10 +206,12 @@ public struct WidgetSnapshotWriter {
                     healthScore: glance,
                     latestMeasurement: current.latestMeasurement,
                     metricGlances: current.metricGlances,
+                    personalGlances: current.personalGlances,
                     rings: current.rings,
                     steps: current.steps,
                     timeFormatRaw: current.timeFormatRaw,
                     upcomingDoses: current.upcomingDoses,
+                    doseDetail: current.doseDetail,
                     generatedAt: current.generatedAt,
                     moodAsOf: current.moodAsOf
                 ),
@@ -245,10 +252,12 @@ public struct WidgetSnapshotWriter {
                     healthScore: current.healthScore,
                     latestMeasurement: latest,
                     metricGlances: glances,
+                    personalGlances: current.personalGlances,
                     rings: current.rings,
                     steps: current.steps,
                     timeFormatRaw: current.timeFormatRaw,
                     upcomingDoses: current.upcomingDoses,
+                    doseDetail: current.doseDetail,
                     generatedAt: current.generatedAt,
                     moodAsOf: current.moodAsOf
                 ),

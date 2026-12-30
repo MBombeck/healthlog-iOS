@@ -293,14 +293,52 @@ struct IntakeSlotAttributionTests {
     // MARK: - Words
 
     @MainActor
-    @Test("the line under the fields says something for every case but a skip without a slot")
+    @Test("the line under the fields says something of its own for every case")
     func lines() {
         let slot = IntakeSlotAttribution.Slot(time: Self.tod(8), instant: Self.at(8, 0), gapMinutes: 0)
-        #expect(MedicationIntakeForm.line(for: .slot(slot)) != nil)
-        #expect(MedicationIntakeForm.line(for: .late(slot)) != nil)
-        #expect(MedicationIntakeForm.line(for: .skip(slot)) != nil)
-        #expect(MedicationIntakeForm.line(for: .extra(nearSlot: nil)) != nil)
-        #expect(MedicationIntakeForm.line(for: .noSlot) == nil)
+        let cases: [IntakeSlotAttribution] = [
+            .slot(slot), .late(slot), .skip(slot), .extra(nearSlot: slot), .extra(nearSlot: nil), .noSlot, .unresolved
+        ]
+        let lines = cases.map(MedicationIntakeForm.line(for:))
+        #expect(lines.allSatisfy { !$0.isEmpty && !$0.contains("med.intake_form") })
+        #expect(Set(lines).count == lines.count)
+    }
+
+    // MARK: - "Not read" is not "none"
+
+    /// A take offline went out as `extraDose: true`: the 08:00 dose it was for
+    /// stayed open, reminded again, and invited a second tablet.
+    @Test("while the day cannot be read a take names no dose and claims no extra one")
+    func unknownDay() {
+        let attribution = IntakeSlotAttribution.resolve(takenAt: Self.at(8, 5), day: .unknown, skipped: false, countNear: true)
+        #expect(attribution == .unresolved)
+        let write = IntakeFormWrite(attribution: attribution, takenAt: Self.at(8, 5), skipped: false, dose: "5 mg", configuredDose: "5 mg")
+        #expect(!write.extraDose && write.scheduledFor == nil && write.forceSlotInstant == nil)
+        let fields = DoseTakeRule.singleRouteFields(
+            scheduledFor: write.scheduledFor, forceSlotInstant: write.forceSlotInstant,
+            takenAt: write.takenAt, skipped: write.skipped, extraDose: write.extraDose
+        )
+        #expect(!fields.extraDose && fields.scheduledFor == nil && fields.forceSlotInstant == nil)
+    }
+
+    @Test("a day known to have no dose still makes an extra dose, an open one counts")
+    func knownDay() {
+        #expect(IntakeSlotAttribution
+            .resolve(takenAt: Self.at(8, 5), day: .known([]), skipped: false, countNear: true) == .extra(nearSlot: nil))
+        let eight = IntakeSlotAttribution.DaySlot(instant: Self.at(8, 0), time: Self.tod(8))
+        let counted = IntakeSlotAttribution.resolve(takenAt: Self.at(8, 5), day: .known([eight]), skipped: false, countNear: true)
+        #expect(counted.scheduledFor == Self.at(8, 0))
+    }
+
+    @Test("nothing is saved while the day loads, and a skip only with a dose to skip")
+    func savingWaits() {
+        let eight = IntakeSlotAttribution.DaySlot(instant: Self.at(8, 0), time: Self.tod(8))
+        for skipped in [false, true] {
+            #expect(!IntakeSlotAttribution.canSave(day: .loading, skipped: skipped))
+            #expect(IntakeSlotAttribution.canSave(day: .unknown, skipped: skipped) == !skipped)
+            #expect(IntakeSlotAttribution.canSave(day: .known([]), skipped: skipped) == !skipped)
+            #expect(IntakeSlotAttribution.canSave(day: .known([eight]), skipped: skipped))
+        }
     }
 
     // MARK: - Update path: a medication from an older cache

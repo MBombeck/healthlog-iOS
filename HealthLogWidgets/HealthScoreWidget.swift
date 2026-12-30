@@ -64,12 +64,12 @@ struct HealthScoreProvider: AppIntentTimelineProvider {
     }
 
     func snapshot(for configuration: RingsWidgetIntent, in context: Context) async -> HealthScoreEntry {
-        entry(for: configuration, family: context.family, snapshot: store.read() ?? .placeholder, date: .now)
+        entry(for: configuration, family: context.family, snapshot: store.readForDisplay() ?? .placeholder, date: .now)
     }
 
     func timeline(for configuration: RingsWidgetIntent, in context: Context) async -> Timeline<HealthScoreEntry> {
         let now = Date.now
-        let snapshot = store.read() ?? .placeholder
+        let snapshot = store.readForDisplay() ?? .placeholder
         let midnight = WidgetTimelinePolicy.complianceReload(after: now)
         return Timeline(
             entries: [now, midnight].map { entry(for: configuration, family: context.family, snapshot: snapshot, date: $0) },
@@ -261,18 +261,4 @@ private struct HealthScoreWidgetView: View {
     /// Insights root (`.insights(metric: nil)` → pager index 0) rather than a
     /// per-metric page.
     private static let insightsDeepLink = URL(string: InsightsLatestMeasurementDeepLink.rootURLString)
-}
-
-extension WidgetRingContent {
-    /// Any chosen ring in the Lock Screen circle.
-    init(_ item: WidgetRingItem) {
-        self.init(
-            symbol: item.symbol,
-            bandSymbol: item.bandSymbol,
-            value: item.value ?? Self.missing,
-            fraction: item.fraction,
-            tone: item.tone,
-            spoken: item.spoken
-        )
-    }
 }

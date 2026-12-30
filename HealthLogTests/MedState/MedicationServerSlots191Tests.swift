@@ -134,6 +134,54 @@ struct IntakeDaySlotTests {
         #expect(IntakeSlotAttribution.resolve(takenAt: base, daySlots: [], skipped: true, countNear: true) == .noSlot)
     }
 
+    @Test("offline the store says the day is unknown, and the queued entry claims no extra dose")
+    @MainActor
+    func offlineEntry() async throws {
+        let outbox = try OutboxQueue(inMemory: true)
+        let store = MedicationsStore(repo: MedicationsRepository(api: OfflineAPI(), outbox: outbox))
+        let time = TimeOfDay(hour: 8, minute: 0)
+        let daily = Medication(
+            id: "med-1", name: "Med", dose: "5 mg",
+            schedule: MedicationSchedule(entries: [ScheduleEntry(cadence: .daily, timesOfDay: [time], windowStart: time)])
+        )
+        let day = await store.dayRead(for: daily, day: base)
+        #expect(day == .unknown)
+        let write = IntakeFormWrite(
+            attribution: .resolve(takenAt: base, day: day, skipped: false, countNear: true),
+            takenAt: base, skipped: false, dose: "5 mg", configuredDose: "5 mg"
+        )
+        let outcome = await store.logIntakeFree(
+            medicationId: "med-1", takenAt: write.takenAt, skipped: false,
+            scheduledFor: write.scheduledFor, forceSlotInstant: write.forceSlotInstant, extraDose: write.extraDose
+        )
+        #expect(outcome == .queued)
+        let row = try #require(await outbox.snapshot.first)
+        let queued = try JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.LogMedicationIntake.self, from: row.payload)
+        #expect(queued.body.extraDose == nil && queued.body.scheduledFor == nil && queued.body.forceSlotInstant == nil)
+    }
+
+    @Test("a medication without dose times is not asked for: its take is an extra dose")
+    @MainActor
+    func asNeeded() async throws {
+        let store = try MedicationsStore(repo: MedicationsRepository(api: OfflineAPI(), outbox: OutboxQueue(inMemory: true)))
+        let asNeeded = Medication(id: "prn", name: "Prn", dose: "1", schedule: MedicationSchedule(entries: []), asNeeded: true)
+        #expect(await store.dayRead(for: asNeeded, day: base) == .known([]))
+    }
+
+    private struct OfflineAPI: APIClientProtocol {
+        func send<T: Decodable & Sendable>(_: APIRequest<T>) async throws -> T {
+            throw HLError.offline
+        }
+
+        func sendVoid(_: APIRequest<EmptyPayload>) async throws {
+            throw HLError.offline
+        }
+
+        func download(_: APIRequest<Data>) async throws -> (Data, HTTPURLResponse) {
+            throw HLError.offline
+        }
+    }
+
     @Test("422 force_slot.invalid gets its own sentence")
     func invalidSlot() {
         let refusal = HLError.server(status: 422, code: IntakeWriteRefusal.forceSlotInvalidCode, message: "raw")

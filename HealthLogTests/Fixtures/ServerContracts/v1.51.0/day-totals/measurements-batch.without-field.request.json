@@ -1,0 +1,13 @@
+{
+  "entries": [
+    {
+      "hkIdentifier": "HKQuantityTypeIdentifierStepCount",
+      "value": 500,
+      "unit": "count",
+      "startDate": "2026-12-19T00:00:00.000Z",
+      "endDate": "2026-12-19T20:00:00.000Z",
+      "externalId": "stats:HKQuantityTypeIdentifierStepCount:2026-12-19",
+      "computedAt": "2026-12-24T10:00:00.000Z"
+    }
+  ]
+}

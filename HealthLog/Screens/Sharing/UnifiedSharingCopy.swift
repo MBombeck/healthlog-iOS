@@ -20,7 +20,16 @@ enum UnifiedSharingCopy {
     }
 
     static func droppedSummary(_ store: UnifiedSharingStore) -> String {
-        String(format: String(localized: "sharing.unified.dropped"), store.droppedForForm.count)
+        named(
+            String(format: String(localized: "sharing.unified.dropped"), store.droppedForForm.count),
+            store.droppedForForm, labels: store.profile.labels
+        )
+    }
+
+    /// The sentence, and under it the names of what it speaks of.
+    private static func named(_ sentence: String, _ leaves: [String], labels: [String: String]) -> String {
+        let names = leaves.map { ReportLeafDisplay.label(for: $0, labels: labels) }.joined(separator: ", ")
+        return names.isEmpty ? sentence : sentence + "\n" + names
     }
 
     static func periodLabel(_ days: Int) -> LocalizedStringKey {
@@ -74,12 +83,13 @@ enum UnifiedSharingCopy {
     /// The two things the selection panel may have to say about itself, moved
     /// here with the panel it used to live on (`ReportSelectionCard`, removed
     /// in 18-03).
-    static func noticeText(_ notice: ReportSelectionStore.Notice) -> String {
-        switch notice {
+    static func noticeText(_ notice: ReportSelectionStore.Notice, profile: ReportSelectionStore) -> String {
+        let sentence = switch notice {
         case .rebuiltFromCapabilities:
             String(localized: "report.selection.notice.rebuilt")
         case let .droppedRetiredLeaves(count):
             String(format: String(localized: "report.selection.notice.dropped"), count)
         }
+        return named(sentence, profile.droppedLeaves, labels: profile.labels)
     }
 }

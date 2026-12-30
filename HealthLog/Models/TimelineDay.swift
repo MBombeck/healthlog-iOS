@@ -133,6 +133,6 @@ public enum TimelineDay {
     /// Midday of a day number in `calendar`, for formatting a day as text.
     public static func date(_ number: Int, calendar: Calendar = .current) -> Date {
         let parts = components(number)
-        return calendar.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12)) ?? .distantPast
+        return calendar.wireDays.date(from: DateComponents(year: parts.year, month: parts.month, day: parts.day, hour: 12)) ?? .distantPast
     }
 }

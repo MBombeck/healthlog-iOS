@@ -9,13 +9,6 @@ import Testing
 /// ``PushServerDiagnosticsRead``) or to a view that is always there.
 @Suite("No read hangs on an empty view")
 struct EmptyViewReadGuardTests {
-    /// Known and not yet moved. The list may only get shorter.
-    private static let known: Set<String> = [
-        "HealthLog/DesignSystem/ReachabilityBanner.swift",
-        "HealthLog/Screens/Insights/Sub/SameTimeBaselineBlock.swift",
-        "HealthLog/Screens/Notifications/VorsorgeTrendStripView.swift"
-    ]
-
     @Test("a Group that starts empty carries no task")
     func noTaskOnAnEmptyGroup() throws {
         var found: Set<String> = []
@@ -26,8 +19,7 @@ struct EmptyViewReadGuardTests {
             guard source.contains("Group {"), Self.hasReadOnEmptyGroup(source) else { continue }
             found.insert(file.path.replacingOccurrences(of: Self.root.path + "/", with: ""))
         }
-        #expect(found.subtracting(Self.known).isEmpty, "a read that never starts")
-        #expect(Self.known.subtracting(found).isEmpty, "fixed: take it off the list")
+        #expect(found.isEmpty, "a read that never starts")
     }
 
     @Test("the scan tells the two shapes apart")

@@ -33,7 +33,7 @@ struct MedicationsIntakeRetroMutateRoundTripTests {
             outbox: outbox,
             measurementsRepo: MeasurementsRepository(api: api, outbox: outbox),
             moodRepo: MoodRepository(api: api, outbox: outbox),
-            medicationsRepo: MedicationsRepository(api: api, outbox: outbox),
+            medicationsRepo: MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes),
             maxAttempts: 4
         )
     }
@@ -48,7 +48,7 @@ struct MedicationsIntakeRetroMutateRoundTripTests {
     func updateIntakeOnlineHappyPath() async throws {
         let api = makeAPI()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         let captured = RetroMethodRecorder()
@@ -83,7 +83,7 @@ struct MedicationsIntakeRetroMutateRoundTripTests {
     func updateIntakeOfflineReplayRoundTrip() async throws {
         let api = makeAPI()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         // Offline retro-mark.
@@ -133,7 +133,7 @@ struct MedicationsIntakeRetroMutateRoundTripTests {
     func deleteIntakeOnlineHappyPath() async throws {
         let api = makeAPI()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         let captured = RetroMethodRecorder()
@@ -155,7 +155,7 @@ struct MedicationsIntakeRetroMutateRoundTripTests {
                 Data(#"{"data":null,"error":null}"#.utf8)
             )
         }
-        let outcome = await store.deleteIntake(medicationId: "srv-med-1", eventId: "srv-intake-1")
+        let outcome = await store.deleteIntake(medicationId: "srv-med-1", eventId: "srv-intake-1", seen: .versionTwo)
         #expect(outcome == .success)
         #expect(captured.contains(method: "DELETE", path: "/api/medications/srv-med-1/intake/srv-intake-1"))
         let snap = await outbox.snapshot
@@ -167,13 +167,13 @@ struct MedicationsIntakeRetroMutateRoundTripTests {
     func deleteIntakeOfflineReplayRoundTrip() async throws {
         let api = makeAPI()
         let outbox = try OutboxQueue(inMemory: true)
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         MockURLProtocol.install { _ in
             throw URLError(.notConnectedToInternet)
         }
-        let outcome = await store.deleteIntake(medicationId: "srv-med-1", eventId: "srv-intake-1")
+        let outcome = await store.deleteIntake(medicationId: "srv-med-1", eventId: "srv-intake-1", seen: .versionTwo)
         #expect(outcome == .queued)
         let queued = await outbox.snapshot
         #expect(queued.count == 1)
@@ -213,7 +213,7 @@ struct MedicationsIntakeRetroMutateRoundTripTests {
         let api = makeAPI()
         let container = try OutboxStore.makeInMemory()
         let outboxA = OutboxQueue(testContainer: container)
-        let repoA = MedicationsRepository(api: api, outbox: outboxA)
+        let repoA = MedicationsRepository(api: api, outbox: outboxA, capabilitySuite: MedicationsRepository.checksDeletes)
         let storeA = MedicationsStore(repo: repoA)
 
         // Offline — enqueue both kinds on the first facade.
@@ -225,7 +225,7 @@ struct MedicationsIntakeRetroMutateRoundTripTests {
             eventId: "srv-intake-1",
             patch: .init(status: "skipped", takenAt: nil)
         )
-        let del = await storeA.deleteIntake(medicationId: "srv-med-2", eventId: "srv-intake-2")
+        let del = await storeA.deleteIntake(medicationId: "srv-med-2", eventId: "srv-intake-2", seen: .versionTwo)
         #expect(upd == .queued)
         #expect(del == .queued)
         #expect(await (outboxA.snapshot).count == 2)

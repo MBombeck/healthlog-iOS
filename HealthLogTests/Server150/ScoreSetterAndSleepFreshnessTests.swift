@@ -42,7 +42,7 @@ struct ScoreSetterAndSleepFreshnessTests {
         let yellow = try healthScore(#","bandSetterBand":"yellow","bandSetterLine":"x""#)
         #expect(yellow.displayBand == .yellow)
         // The widget and the watch read the same worse band.
-        #expect(WidgetSnapshot.HealthScoreGlance.make(from: red)?.band == "red")
+        #expect(WidgetSnapshot.HealthScoreGlance.make(from: red, asOf: .now)?.band == "red")
         // A setter band never lightens a worse score band.
         let redScore = HealthScore(score: 30, band: .red, delta: nil, bandSetterBand: .yellow)
         #expect(redScore.displayBand == .red)

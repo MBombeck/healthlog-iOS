@@ -176,11 +176,12 @@ struct ImagingExamTests {
         var draft = ImagingExamDraft(exam: nil)
         draft.modality = .ct
         let body = try #require(draft.createBody())
-        let key = IdempotencyKey()
-        #expect(await store.create(body, idempotencyKey: key) == nil)
+        let attempt = CreateAttempt<ImagingExamCreate>()
+        let key = attempt.key
+        #expect(await store.create(body, attempt: attempt) == nil)
         #expect(store.lastError != nil)
         fail.value = false
-        let created = await store.create(body, idempotencyKey: key)
+        let created = await store.create(body, attempt: attempt)
         #expect(created?.id == "new")
         #expect(store.exams.map(\.id) == ["new"])
         #expect(Set(keys.values) == [key.raw], "every attempt under one key")

@@ -194,10 +194,11 @@ struct MedicationCardLayoutTests {
         #expect(label == "Blutdrucksenker")
     }
 
-    @Test("Unknown category falls back to a humanised raw form")
-    func unknownCategoryHumanises() {
+    @Test("A category nobody names stays readable and keeps its pill")
+    func unknownCategoryStaysReadable() {
         let label = MedicationCard.localizedCategory("BRAND_NEW_CLASS")
         #expect(label == "Brand New Class")
+        #expect(MedicationCard.categoryPillLabel(category: "BRAND_NEW_CLASS", label: nil) == label)
     }
 
     @Test("OTHER resolves to Sonstiges")

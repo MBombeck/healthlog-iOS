@@ -13,6 +13,9 @@ struct MedicationContractState {
     /// 1.7: raised while a wake reconciles from a dose state nobody
     /// confirmed (``MedicationsStore/topUpRemindersFromCache()``).
     var wakeRemovesOnly = false
+    /// A dose changed before the medication list was there
+    /// (``MedicationsStore/hasListForChange()``).
+    var changeAwaitsList = false
     /// Server 1.49.0: `HealthLog-As-Of` of the today read the rows on screen
     /// came from, the instant a dose push's `asOf` is held against. `nil`
     /// when the rows are from disk, from an older server or not loaded.

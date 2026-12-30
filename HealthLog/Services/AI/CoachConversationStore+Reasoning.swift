@@ -144,7 +144,10 @@ public final class CoachLiveTrail {
     @concurrent
     nonisolated static func planIsClean(_ plan: CoachServerService.CoachPlanProposal, filter: MDRSafetyFilter) async -> Bool {
         for part in [plan.ifCue, plan.thenAction] + (plan.target.map { [$0] } ?? []) {
-            guard await screened(part, filter: filter) != nil else { return false }
+            // A plan names a habit by design ("then I go for a walk"); a dose,
+            // a diagnosis or a forecast in it is refused like anywhere else.
+            let text = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, await !filter.containsForbiddenPattern(in: text, planStep: true) else { return false }
         }
         return true
     }

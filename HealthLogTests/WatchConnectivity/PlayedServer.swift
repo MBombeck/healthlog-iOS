@@ -24,8 +24,11 @@ final class PlayedServer: APIClientProtocol, @unchecked Sendable {
         var history: [(slot: Date, state: String)]?
         /// The `takenAt` each slot was last written with.
         var settledAt: [Date: Date] = [:]
+        /// The version the rows of the intake list carry.
+        var version = 3
         var movesEditsTo: Date?
         var namesSlots = false
+        var listsMedications = false
     }
 
     private let state = Mutex(State())
@@ -77,7 +80,8 @@ final class PlayedServer: APIClientProtocol, @unchecked Sendable {
     }
 
     /// Since 1.49.0: a skip that names a taken slot is answered
-    /// `alreadyTaken` and writes nothing. One that names the row still does.
+    /// `alreadyTaken` and writes nothing. One that names the row still does,
+    /// and so does an edit (`PUT`), whatever slot it carries.
     var keepsTakes: Bool {
         get { state.withLock(\.keepsTakes) }
         set { state.withLock { $0.keepsTakes = newValue } }
@@ -96,6 +100,12 @@ final class PlayedServer: APIClientProtocol, @unchecked Sendable {
         set { state.withLock { $0.namesSlots = newValue } }
     }
 
+    /// `/api/medications` answers with the one medication; `false` fails.
+    var listsMedications: Bool {
+        get { state.withLock(\.listsMedications) }
+        set { state.withLock { $0.listsMedications = newValue } }
+    }
+
     /// The query of every delete.
     var deletes: [String] {
         state.withLock(\.deletes)
@@ -109,6 +119,7 @@ final class PlayedServer: APIClientProtocol, @unchecked Sendable {
     /// A take on the web, on Telegram, on another phone.
     func takeElsewhere(_ slot: Date) {
         settle(slot, id: nil, as: .taken)
+        state.withLock { $0.version += 1 }
     }
 
     /// A take the person recorded. One the server recorded on its own does
@@ -143,10 +154,16 @@ final class PlayedServer: APIClientProtocol, @unchecked Sendable {
             try await Task.sleep(for: todayDelay)
             if let value = answer as? T { return value }
         }
+        if T.self == [MedicationWireDTO].self, listsMedications {
+            return try JSONDecoder.hlDefault.decode(T.self, from: Data(#"[{"id":"m1","name":"Lisinopril","dose":"5 mg"}]"#.utf8))
+        }
         if request.path.hasSuffix("/dose-history"), let history {
             try await Task.sleep(for: todayDelay)
             let envelope = historyEnvelope(of: history)
             if let value = envelope as? T { return value }
+        }
+        if request.method == .get, request.path == "/api/medications/m1/intake" {
+            return try JSONDecoder.hlDefault.decode(T.self, from: intakeList())
         }
         if T.self == ResolvedSlotsWindow.self, let history {
             try await Task.sleep(for: todayDelay)
@@ -163,8 +180,19 @@ final class PlayedServer: APIClientProtocol, @unchecked Sendable {
         return try JSONDecoder.hlDefault.decode(T.self, from: answer)
     }
 
+    private func intakeList() -> Data {
+        let (rows, version) = state.withLock { ($0.today, $0.version) }
+        let events = rows.map { row in
+            #"{"id":"\#(row.id)","scheduledFor":"\#(Self.iso(row.scheduledAt))","syncVersion":\#(version),"#
+                + (row.takenAt.map { #""takenAt":"\#(Self.iso($0))","# } ?? "")
+                + #""skipped":\#(row.status == .skipped)}"#
+        }
+        return Data(#"{"events":[\#(events.joined(separator: ","))],"meta":{"total":\#(events.count)}}"#.utf8)
+    }
+
     private func answer(to fields: Fields, at path: String, isEdit: Bool) -> Data {
-        if keepsTakes, fields.status == "skipped", let slot = fields.slot, holdsTake(at: slot) {
+        // An edit names its row; the slot beside it says where the row stands.
+        if keepsTakes, !isEdit, fields.status == "skipped", let slot = fields.slot, holdsTake(at: slot) {
             return Self.alreadyTaken(at: slot, bulk: path.hasSuffix("/bulk"))
         }
         state.withLock { $0.writes.append(Write(path: path, status: fields.status)) }
@@ -181,7 +209,7 @@ final class PlayedServer: APIClientProtocol, @unchecked Sendable {
         let json = if path.hasSuffix("/bulk") {
             #"{"processed":1,"inserted":1,"entries":[{"index":0,"status":"inserted","id":"\#(id)","slotInstant":"\#(Self.iso(slot))"}]}"#
         } else {
-            #"{"id":"\#(id)","medicationId":"m1","scheduledFor":"\#(Self.iso(slot))""#
+            #"{"id":"\#(id)","medicationId":"m1","syncVersion":\#(state.withLock(\.version)),"scheduledFor":"\#(Self.iso(slot))""#
                 + (status == .taken ? #","takenAt":"\#(Self.iso(.now))""# : "")
                 + (status == .snoozed ? #","snoozedUntil":"\#(Self.iso(.now.addingTimeInterval(1800)))""# : "")
                 + (namesSlots ? #","slotInstant":"\#(Self.iso(slot))""# : "")

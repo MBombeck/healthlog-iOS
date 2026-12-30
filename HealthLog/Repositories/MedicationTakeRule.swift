@@ -217,6 +217,10 @@ public enum OwnDoseWrite {
     /// saved and is open again, or, where the write was to change a take into
     /// a skip (`replacedTake`), taken as before.
     @MainActor public static var onGivenUp: (@MainActor (_ dose: Dose, _ replacedTake: Bool) -> Void)?
+    /// #388 — a corrected time or a released pin that waited in the outbox
+    /// was written: its entry, the row as the server answered it, and the dose
+    /// it stood on before (`nil` from an older build's queue).
+    @MainActor public static var onEdited: (@MainActor (_ eventId: String, _ updated: MedicationIntake, _ slotBefore: Date?) -> Void)?
 
     /// The dose a write resolved. An answer that names no slot recorded an
     /// extra dose: the planned dose is still open, and nothing ends.

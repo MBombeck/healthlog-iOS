@@ -24,6 +24,18 @@ struct TodayScoreTile: Identifiable, Equatable {
             }
         }
 
+        /// The other way round.
+        var ring: HeroRingID {
+            switch self {
+            case .health: .healthScore
+            case .sleep: .sleepScore
+            case .readiness: .readiness
+            case .recovery: .recovery
+            case .medications: .medCompliance
+            case .cycle: .cycle
+            }
+        }
+
         /// The ring id this tile answers to in `DailyMorning.heroRings`.
         init(_ ring: HeroRingID) {
             switch ring {

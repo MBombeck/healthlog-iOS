@@ -166,6 +166,11 @@ struct VorsorgeReminderHistoryTests {
         #expect(VorsorgeCard.ledgerState(unsupported) == .unsupported)
 
         #expect(VorsorgeCard.ledgerState(Self.ledger(events: [], total: 0)) == .empty)
+
+        // Read again on the next visit, it stays away instead of flashing up.
+        var reread = Self.ledger(events: [], total: 0)
+        reread.isLoading = true
+        #expect(VorsorgeCard.ledgerState(reread) == .empty)
     }
 
     /// The reminder row carries `lastSatisfiedAt`, `lastSkippedAt` and a

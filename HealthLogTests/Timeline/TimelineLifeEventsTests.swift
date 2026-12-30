@@ -192,14 +192,16 @@ struct TimelineLifeEventsTests {
     @Test("create, edit and delete reach their routes; a refusal says so, a missing event counts as deleted")
     func writes() async throws {
         let server = Self.serve([
-            "POST /api/life-events": (201, #"{"data":{"id":"new"},"error":null}"#),
+            "POST /api/life-events": (201, #"""
+            {"data":{"id":"new","category":"HOME","startDate":"2023-09-14","endDate":null,"precision":"DAY","title":"Umzug","note":null},"error":null}
+            """#),
             "PATCH /api/life-events/le1": (422, #"{"data":null,"error":"invalid","meta":{"errorCode":"life_event.invalid"}}"#)
         ])
         let events = Self.events()
         var draft = LifeEventDraft(day: "2023-09-14")
         draft.title = "Umzug"
         draft.category = .home
-        #expect(try await events.create(#require(draft.createBody()), idempotencyKey: IdempotencyKey()) == .done)
+        #expect(try await events.create(#require(draft.createBody()), attempt: CreateAttempt(), landed: { _ in }) == .done)
         #expect(server.requests.last?.method == "POST")
         #expect(server.requests.last?.body["title"] as? String == "Umzug")
         #expect(await events.update(id: "le1", LifeEventWrite()) == .done)
@@ -217,7 +219,7 @@ struct TimelineLifeEventsTests {
         let events = Self.events(writesAllowed: false)
         var patch = LifeEventWrite()
         patch.title = "Anders"
-        #expect(await events.create(patch, idempotencyKey: IdempotencyKey()) == .held)
+        #expect(await events.create(patch, attempt: CreateAttempt(), landed: { _ in }) == .held)
         #expect(await events.update(id: "le1", patch) == .held)
         #expect(await events.delete(id: "le1") == .held)
         #expect(server.requests.isEmpty)

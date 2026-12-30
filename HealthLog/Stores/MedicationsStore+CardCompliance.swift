@@ -177,6 +177,12 @@ public extension MedicationsStore {
         return Self.offlineSnapshot(for: medication)
     }
 
+    /// The medications whose card shows an adherence. One kept as a record has
+    /// none to fetch (v1.39.1); its card says "not tracked" without a request.
+    private var adherenceIDs: [String] {
+        medications.filter { $0.countsAsActive && $0.tracksIntake }.map(\.id)
+    }
+
     /// Fan-out: refresh the per-medication snapshot for every active
     /// medication in `medications`.
     ///
@@ -197,9 +203,7 @@ public extension MedicationsStore {
 
     internal func refreshAllCardComplianceSnapshots(sessionLease: AuthenticatedSessionLease) async {
         guard authenticatedEffectIsCurrent(sessionLease) else { return }
-        // v1.39.1 — a medication kept as a record has no adherence to
-        // fetch; its card says "not tracked" without a request.
-        let active = medications.filter { $0.countsAsActive && $0.tracksIntake }.map(\.id)
+        let active = adherenceIDs
         guard !active.isEmpty else { return }
         // Build 6.3 — one batched round trip (`GET /api/medications/compliance`)
         // warms every scheduled card, replacing the per-card N-request fan-out.
@@ -240,33 +244,41 @@ public extension MedicationsStore {
         }
     }
 
-    /// **Coalesced fan-out for the SWR `.fresh` re-emit.** The
-    /// medications SWR stream emits `.cached` then `.fresh` and re-emits
-    /// identical rows on every revalidate; firing the full N-request fan-out on
-    /// each is pure radio-wake waste because compliance doesn't change just
-    /// because the list re-emitted the same rows. This no-ops when the active
-    /// med-id set is unchanged from the last fan-out AND that fan-out is inside
-    /// the throttle window; a NEW/removed med (post-create / unarchive) changes
-    /// the set and forces a refresh through.
-    func refreshAllCardComplianceSnapshotsThrottled(now: Date = .now) async {
-        guard let sessionLease = captureAuthenticatedSessionLease() else { return }
-        await refreshAllCardComplianceSnapshotsThrottled(now: now, sessionLease: sessionLease)
+    /// **One fan-out per screen-open, and it runs to its end.** A load asks
+    /// for the adherence when its list arrives and once more when it is done,
+    /// and the list stream repeats identical rows on every revalidate. The
+    /// first asker starts the fan-out, the others wait for the same one, and
+    /// a finished one stands for ``complianceFanoutThrottle``
+    /// (``LoadFreshness``); a new or removed medication changes the key and
+    /// asks again.
+    ///
+    /// The window used to open when a fan-out *started*, and the next list
+    /// emission cancelled it and was then turned away by that same window:
+    /// the cards kept their placeholder until somebody opened the page again
+    /// half a minute later. A left tab, which cancels its load, did the same.
+    /// So the fan-out belongs to nobody who asks (``OutlivingLoads``), only
+    /// the end of the account ends it, and it counts as done when every card
+    /// has an answer or a noted failure.
+    @discardableResult
+    internal func startCardComplianceFanout(sessionLease: AuthenticatedSessionLease) -> _Concurrency.Task<Void, Never> {
+        let key = (["\(sessionLease.generation)"] + adherenceIDs.sorted()).joined(separator: "|")
+        let run = _Concurrency.Task { @MainActor [weak self, complianceFreshness] in
+            await complianceFreshness.runOutlivingView(key, within: Self.complianceFanoutThrottle) { [weak self] in
+                guard let self else { return false }
+                await refreshAllCardComplianceSnapshots(sessionLease: sessionLease)
+                return authenticatedEffectIsCurrent(sessionLease) && adherenceIDs.allSatisfy {
+                    complianceCardSnapshots[$0] != nil || failedComplianceFetchIDs.contains($0)
+                }
+            }
+        }
+        medicationsFanoutTask = run
+        return run
     }
 
-    internal func refreshAllCardComplianceSnapshotsThrottled(
-        now: Date = .now,
-        sessionLease: AuthenticatedSessionLease
-    ) async {
+    /// Waits for the fan-out of ``startCardComplianceFanout(sessionLease:)``,
+    /// or until the caller is cancelled; the fan-out goes on without it.
+    internal func refreshAllCardComplianceSnapshotsThrottled(sessionLease: AuthenticatedSessionLease) async {
         guard authenticatedEffectIsCurrent(sessionLease) else { return }
-        let active = Set(medications.filter { $0.countsAsActive && $0.tracksIntake }.map(\.id))
-        if active == lastComplianceFanoutIDs,
-           let last = lastComplianceFanoutAt,
-           now.timeIntervalSince(last) < Self.complianceFanoutThrottle
-        {
-            return
-        }
-        lastComplianceFanoutIDs = active
-        lastComplianceFanoutAt = now
-        await refreshAllCardComplianceSnapshots(sessionLease: sessionLease)
+        await OwnedReloadWait.untilDoneOrCancelled(startCardComplianceFanout(sessionLease: sessionLease))
     }
 }

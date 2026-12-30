@@ -243,6 +243,29 @@ extension MedicationsStore {
         _Concurrency.Task { @MainActor [weak self] in await self?.load(force: true) }
     }
 
+    /// Queued dose writes are settled, as asked or not: the server's today
+    /// replaces what the surfaces showed meanwhile. A tap during the read makes
+    /// `load` drop the answer, so it reads again.
+    func readTodayAfterOutbox() async {
+        dosesSettledByOutbox += 1
+        for _ in 0 ..< 3 {
+            let generation = mutationGeneration
+            await load(force: true)
+            if generation == mutationGeneration { return }
+        }
+    }
+
+    /// The server refused to take a mark back: its row replaces the mark put
+    /// back on screen. A read that works clears the notice, so it is set again.
+    func readTodayKeepingNotice() async {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { return }
+        let notice = error
+        await load(force: true)
+        guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        // Why nothing was undone matters more than a read that failed after it.
+        error = notice ?? error
+    }
+
     /// **1.7 (R1 #8)** — a mark the server refused. Without a take there the
     /// row returns to what it was; with one (`alreadyTaken`) reopening it
     /// stood the dose there as open again, so it shows taken at the server's

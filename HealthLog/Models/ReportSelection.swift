@@ -34,12 +34,6 @@ public struct ReportSelection: Codable, Sendable, Equatable, Hashable {
     /// report-selection.body.invalid_shape`.
     public static let currentVersion = 2
 
-    /// Upper bound on `leaves`, straight off the server schema
-    /// (`z.array(...).max(ALL_LEAF_IDS.length)` — 77 `MeasurementType` members
-    /// plus 14 structured sections). This is a *cardinality* bound, not a
-    /// vocabulary: it says how many ids may ride, never which ones.
-    public static let maxLeafCount = 91
-
     /// Per-id length bound from the server schema (`z.string().min(1).max(64)`).
     public static let leafIdLengthRange = 1 ... 64
 
@@ -101,9 +95,6 @@ public struct ReportSelection: Codable, Sendable, Equatable, Hashable {
         /// `v` is not ``ReportSelection/currentVersion``. Server: `422
         /// report-selection.body.invalid_shape`.
         case unsupportedVersion(Int)
-        /// More than ``ReportSelection/maxLeafCount`` ids. Server: `422
-        /// …invalid_shape`.
-        case tooManyLeaves(count: Int, max: Int)
         /// An id outside ``ReportSelection/leafIdLengthRange``. Server: `422
         /// …invalid_shape`.
         case leafIdLengthOutOfRange(String)
@@ -130,9 +121,6 @@ public struct ReportSelection: Codable, Sendable, Equatable, Hashable {
         var issues: [ValidationIssue] = []
         if v != Self.currentVersion {
             issues.append(.unsupportedVersion(v))
-        }
-        if leaves.count > Self.maxLeafCount {
-            issues.append(.tooManyLeaves(count: leaves.count, max: Self.maxLeafCount))
         }
         for leaf in leaves where !Self.leafIdLengthRange.contains(leaf.count) {
             issues.append(.leafIdLengthOutOfRange(leaf))

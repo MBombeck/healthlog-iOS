@@ -63,6 +63,10 @@ final class WatchConnectivityClient: NSObject {
         entries.measurements
     }
 
+    /// The dose a button on the watch face opened the app for (#320). The
+    /// views take it up and clear it.
+    var requestedChoice: WatchFaceDose?
+
     private let session: WCSession?
     private let snapshotStore = WatchSnapshotStore()
     private let doseStore = WatchLocalStore.doses
@@ -147,6 +151,38 @@ final class WatchConnectivityClient: NSObject {
             )
         }
         send(action)
+    }
+
+    /// "Mark all as taken" for the doses of one time: one take after the other,
+    /// each the way a single one goes.
+    func markAllTaken(_ doses: [WatchSnapshot.Dose]) {
+        doses.forEach { markIntake($0, status: .taken) }
+    }
+
+    /// The confirming tap on the watch face (watchOS 27, #320), handled in
+    /// the background. It goes the way of a tap in the app, so the face says
+    /// "Sending…" until the phone answers and the dose is booked once.
+    func takeFromFace(_ face: WatchFaceDose) async {
+        if WatchTakeConfirmation.secondTap(on: face, isSignedIn: signedIn) == .take {
+            markIntake(face.dose, status: .taken)
+            await handOver()
+        }
+        // Also when the dose was settled meanwhile and nothing was sent.
+        reload(WatchWidgetKind.withDoses)
+    }
+
+    /// Waits until the system has the action. A launch for one tap ends when
+    /// this returns; what is not handed over by then goes with the next one.
+    private func handOver() async {
+        for _ in 0 ..< 50 where !entries.unsent.isEmpty {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+    }
+
+    /// Puts the row of an earlier day's dose away that was not saved, or that
+    /// the iPhone never answered.
+    func putAway(_ dose: WatchSnapshot.Dose) {
+        updateDoses { $0.forget(doseID: dose.id, now: Date()) }
     }
 
     /// Log a mood from the wrist. Multi-log: every tap mints a NEW durable
@@ -287,14 +323,25 @@ final class WatchConnectivityClient: NSObject {
         change(&doseTracker)
         guard doseTracker != before else { return }
         doseStore.write(doseTracker)
-        reloadDoseWidget(from: (snapshot, before))
+        reload(doseKinds(from: (snapshot, before)))
     }
 
-    private func reloadDoseWidget(from old: (snapshot: WatchSnapshot, tracker: WatchDoseTracker)?) {
+    /// The widgets with a dose in them, when what they say about it changed.
+    private func doseKinds(from old: (snapshot: WatchSnapshot, tracker: WatchDoseTracker)?) -> Set<String> {
         let drawn = UserDefaults.standard.object(forKey: Self.drawnStampKey) as? Date
-        guard WatchWidgetReload.dosesChanged(from: old, to: (snapshot, doseTracker), drawnStamp: drawn, now: Date()) else { return }
+        guard WatchWidgetReload.dosesChanged(from: old, to: (snapshot, doseTracker), drawnStamp: drawn, now: Date()) else { return [] }
         UserDefaults.standard.set(snapshot.generatedAt, forKey: Self.drawnStampKey)
-        WidgetCenter.shared.reloadTimelines(ofKind: WatchWidgetKind.nextDose)
+        return WatchWidgetKind.withDoses
+    }
+
+    private func reload(_ kinds: Set<String>) {
+        for kind in kinds {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
+        // #368: a dose taken or put off moves its card in the Smart Stack.
+        if kinds.contains(WatchWidgetKind.doseNow) {
+            WidgetCenter.shared.invalidateRelevance(ofKind: WatchWidgetKind.doseNow)
+        }
     }
 
     // MARK: - Apply
@@ -338,11 +385,14 @@ final class WatchConnectivityClient: NSObject {
             doseStore.write(doseTracker)
             entryStore.write(entries)
         }
-        // #366: only the widgets this snapshot changes.
-        for kind in WatchWidgetReload.kinds(from: before?.snapshot, to: snapshot) where kind != WatchWidgetKind.nextDose {
-            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        // #366: only the widgets this snapshot changes, each once.
+        let changed = WatchWidgetReload.kinds(from: before?.snapshot, to: snapshot).subtracting([WatchWidgetKind.nextDose])
+        reload(changed.union(doseKinds(from: endsAccount ? nil : before)))
+        // #370: watchOS 11 offers "My rings" by the rings there are; from
+        // watchOS 26 on the wearer picks them in the widget's own editor.
+        if #unavailable(watchOS 26.0), before?.snapshot.extras?.rings?.map(\.id) != snapshot.extras?.rings?.map(\.id) {
+            WidgetCenter.shared.invalidateConfigurationRecommendations()
         }
-        reloadDoseWidget(from: endsAccount ? nil : before)
     }
 
     /// WW/F2 — apply a phone ack to the matching action's state.

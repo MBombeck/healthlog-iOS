@@ -86,7 +86,7 @@ struct MedicationsStoreUndoMarkTests {
             """
             return (Self.ok(req), Data(body.utf8))
         }
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
         store._testForceSet(todayIntakes: [pending()])
 
@@ -104,7 +104,7 @@ struct MedicationsStoreUndoMarkTests {
         } else {
             Issue.record("Expected .realIntake token, got \(token.kind)")
         }
-        #expect(token.serverRowID == "intake-1")
+        #expect(token.mark?.rowId == "intake-1")
         #expect(token.ownWriteKey != nil)
 
         // Undo → the row returns to pending, on the server by a delete.
@@ -117,7 +117,7 @@ struct MedicationsStoreUndoMarkTests {
         let delete = try #require(requests.first { $0.method == "DELETE" }, "The undo must delete the take")
         #expect(delete.path == "/api/medications/med-1/intake/intake-1")
         // The server keeps no key on a row it updated in place.
-        #expect(!delete.query.contains("expectedIdempotencyKey"))
+        #expect(delete.query == "expectedSyncVersion=2")
     }
 
     @Test("Real-intake undo of a queued take withdraws it from the outbox (bughunt #1)")
@@ -130,7 +130,7 @@ struct MedicationsStoreUndoMarkTests {
             requests.append((request.httpMethod ?? "", request.url?.path ?? ""))
             throw URLError(.notConnectedToInternet)
         }
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
         store._testForceSet(todayIntakes: [pending()])
 
@@ -174,7 +174,7 @@ struct MedicationsStoreUndoMarkTests {
             let body = #"{"processed":1,"inserted":1,"duplicates":0,"entries":[{"index":0,"status":"inserted","id":"row-1","reason":null}]}"#
             return (Self.ok(req), Data(body.utf8))
         }
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
 
         let synthID = MedicationIntake.synthesizedPlaceholderID(
@@ -231,7 +231,7 @@ struct MedicationsStoreUndoMarkTests {
             requests.append((request.httpMethod ?? "", request.url?.path ?? ""))
             throw URLError(.notConnectedToInternet)
         }
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
         let synthID = MedicationIntake.synthesizedPlaceholderID(
             medicationId: "med-queued",
@@ -267,7 +267,7 @@ struct MedicationsStoreUndoMarkTests {
                 Data(#"{"error":"validation"}"#.utf8)
             )
         }
-        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let repo = MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes)
         let store = MedicationsStore(repo: repo)
         store._testForceSet(todayIntakes: [pending()])
 

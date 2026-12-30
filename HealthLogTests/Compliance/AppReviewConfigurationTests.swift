@@ -124,7 +124,7 @@ struct AppReviewConfigurationTests {
             "NSFaceIDUsageDescription", "NSUserNotificationsUsageDescription",
             "NSAlarmKitUsageDescription", "NSSpeechRecognitionUsageDescription",
             "NSMicrophoneUsageDescription", "NSCameraUsageDescription",
-            "NSBluetoothAlwaysUsageDescription", "NSHealthClinicalHealthRecordsShareUsageDescription"
+            "NSHealthClinicalHealthRecordsShareUsageDescription"
         ]
         let german = try text("HealthLog/Resources/de.lproj/InfoPlist.strings")
         let english = try text("HealthLog/Resources/en.lproj/InfoPlist.strings")
@@ -291,10 +291,9 @@ struct AppReviewConfigurationTests {
         #expect(pulseHits.isEmpty, "release Settings can still schedule a raw heart-rate upload: \(pulseHits)")
     }
 
-    @Test("all HealthKit writes remain on reviewed user-entered or approved-device paths")
+    @Test("all HealthKit writes remain on reviewed user-entered paths and the mirror")
     func healthKitWriteSitesStayAllowlisted() throws {
         let expected: Set = [
-            "HealthLog/Services/Devices/DeviceReadingForwarder.swift",
             "HealthLog/Services/HealthKitService.swift",
             "HealthLog/Services/HealthKit/CycleHealthKitWriter.swift",
             "HealthLog/Services/HealthKit/HealthKitService+Write.swift"

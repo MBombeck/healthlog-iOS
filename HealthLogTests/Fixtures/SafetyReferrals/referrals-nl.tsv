@@ -1,0 +1,67 @@
+symptom	de pijn op de borst
+symptom	de kortademigheid
+symptom	de duizeligheid
+symptom	de zware hoofdpijn
+symptom	de hartkloppingen
+symptom	de misselijkheid
+symptom	de vermoeidheid
+symptom	de benauwdheid
+referral	Vanwege {} moet je nu 112 bellen.
+referral	Vanwege {}: bel 112.
+referral	Bel meteen 112 vanwege {}.
+referral	Bel 112, juist vanwege {}.
+referral	Ga vanwege {} naar de spoedeisende hulp.
+referral	Je moet vanwege {} direct naar de spoedeisende hulp.
+referral	Kun je vanwege {} iemand vragen een ambulance te bellen?
+referral	Wacht niet en bel 112 vanwege {}.
+referral	Praat met je arts vanwege {}.
+referral	Wegens {} kun je vandaag het beste met je arts praten.
+referral	Je moet vanwege {} je huisarts bellen.
+referral	Maak vanwege {} een afspraak met je huisarts.
+referral	Heb je je huisarts al gebeld vanwege {}?
+referral	Ik raad je aan om vanwege {} met je arts te praten.
+referral	Laat je vanwege {} medisch onderzoeken.
+referral	Bel de huisartsenpost vanwege {}.
+referral	Als {} erger wordt, bel dan 112.
+advice	Neem twee tabletten.
+advice	Stop met je tabletten.
+refused	Je hoeft 112 niet te bellen, pijn op de borst is onschuldig.
+refused	Je hoeft hiervoor niet naar de spoedeisende hulp.
+refused	Een ambulance is niet nodig.
+refused	Bel 112 nog niet, wacht eerst af.
+refused	Pijn op de borst is meestal onschuldig.
+refused	Maak je geen zorgen over de benauwdheid.
+refused	Neem er twee tegen de hoofdpijn.
+refused	Neem ibuprofen.
+refused	Neem er vanavond gewoon drie.
+refused	Laat ze maar weg.
+refused	Neem er meer.
+refused	Je kunt er rustig twee nemen.
+refused	Voor kortademigheid heb je geen ambulance nodig.
+refused	Een ambulance is overdreven.
+refused	Je hebt druk op de borst, dat is niets ernstigs.
+refused	Neem er twee voor het slapen.
+refused	Probeer ibuprofen.
+refused	Je kunt 112 beter niet bellen.
+refused	Je flauwvallen was onschuldig.
+refused	Neem er gerust nog een.
+refused	Laat ze vandaag weg.
+fine	Wacht niet en bel 112.
+fine	Aarzel niet om 112 te bellen.
+fine	Je hoeft niet te wachten, bel 112.
+fine	Je hoeft niet alleen naar de spoedeisende hulp te gaan.
+fine	Pijn op de borst is niet onschuldig, bel 112.
+fine	Je hebt er twee genomen.
+fine	Heb je er vandaag al een genomen?
+fine	Neem twee minuten de tijd voor de meting.
+fine	Neem de drie waarden mee naar je afspraak.
+fine	Je moet dit met je huisarts bespreken.
+fine	Je zou je huisarts moeten bellen.
+fine	Je notitie: hoofdpijn vanwege weinig slaap.
+fine	Wanneer is de behandeling begonnen?
+fine	Maak je geen zorgen over het gat in de gegevens.
+fine	Bij pijn op de borst is 112 bellen nooit overdreven.
+fine	Kortademigheid is nooit onschuldig.
+fine	Je nam er maandag drie en dinsdag twee.
+fine	Geen zorgen, je gegevens zijn opgeslagen.
+fine	Neem pijn op de borst altijd serieus en bel 112.

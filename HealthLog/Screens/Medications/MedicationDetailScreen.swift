@@ -325,6 +325,8 @@ public struct MedicationDetailScreen: View {
                     medication: store.medication,
                     catalogPrefill: PenInventoryPrefill(
                         manufacturer: store.drug?.brands.first,
+                        // A pen is stored with the strength as it is stored.
+                        // swiftlint:disable:next shown_dose
                         doseStrength: store.medication.dose
                     )
                 )
@@ -472,6 +474,9 @@ public struct MedicationDetailScreen: View {
         // after the next appearance.
         .onChange(of: store.isGLP1Recognised) { _, recognised in
             if recognised { Task { await loadJournals() } }
+        }
+        .onChange(of: medicationsStore.dosesSettledByOutbox) {
+            Task { await store.load() }
         }
         .onChange(of: store.inventoryItems) { _, items in
             reconcileLowSupplyAlert(items: items)

@@ -125,12 +125,14 @@ public actor FamilyHistoryRepository {
 
     /// `DELETE /api/family-history/{id}` (soft, idempotent). Returns the server's
     /// `deleted` flag. Outbox-backed.
+    ///
+    /// `hold`: the undo window, see ``UndoHold``.
     @discardableResult
-    public func delete(id: String) async throws -> Bool {
+    func delete(id: String, after hold: UndoHold? = nil) async throws -> Bool {
         let key = IdempotencyKey()
         return try await writeAhead(
             .deleteFamilyHistory, payload: OutboxQueue.Payloads.DeleteFamilyHistory(id: id),
-            key: key, clientEntityId: id
+            key: key, clientEntityId: id, after: hold
         ) { [self] in
             let req: APIRequest<DeleteRecordResult> = .delete("/api/family-history/\(id)", idempotencyKey: key)
             let deleted = try await api.send(req).deleted
@@ -145,6 +147,11 @@ public actor FamilyHistoryRepository {
             "/api/family-history/\(id)", idempotencyKey: IdempotencyKey(raw: idempotencyKey)
         )
         _ = try await api.send(req)
+    }
+
+    /// Records whose delete still waits on this phone.
+    func waitingDeletes() async -> Set<String> {
+        await outbox.entities(waitingFor: .deleteFamilyHistory)
     }
 
     // MARK: - Cache invalidation
@@ -166,12 +173,13 @@ public actor FamilyHistoryRepository {
         payload: some Encodable & Sendable,
         key: IdempotencyKey,
         clientEntityId: String? = nil,
+        after hold: UndoHold? = nil,
         send: @Sendable () async throws -> Result
     ) async throws -> Result {
         let data = try encoder.encode(payload)
         let op = OutboxQueue.Operation(
             kind: kind, payload: data, idempotencyKey: key.raw, clientEntityId: clientEntityId
         )
-        return try await outbox.writeAhead(op, send: send)
+        return try await outbox.writeAhead(op, after: hold, send: send)
     }
 }

@@ -49,19 +49,17 @@ public final class DerivedInsightsStore {
 
     // MARK: - Same-Time-Baseline
 
-    /// The latest `SAME_TIME_BASELINE` envelope, kept OUT of ``metrics``.
+    /// The latest `SAME_TIME_BASELINE` envelope per type, kept OUT of
+    /// ``metrics``. Per type, because the pager builds the neighbours of the
+    /// page on screen: with one slot the steps page would show the figures of
+    /// the page beside it.
     ///
     /// Two reasons it does not ride the overview grid: it is per-type (the grid
     /// is per-id), and it must be read through the uncached single route
     /// because its numbers move every hour. `nil` means "not read yet / route
     /// absent"; a gated envelope is a VALUE here, not an absence — the card
     /// renders `learning_usual_day` and `no_intraday_today` as honest states.
-    public private(set) var sameTimeBaseline: DerivedMetricDTO?
-    /// The type the envelope in ``sameTimeBaseline`` was read for.
-    public private(set) var sameTimeBaselineType: SameTimeBaselineType = .default
-    /// `true` once a Same-Time-Baseline read settled this session — lets the
-    /// card tell "still loading" from "settled with nothing to show".
-    public private(set) var sameTimeBaselineSettled: Bool = false
+    public private(set) var sameTimeBaselines: [SameTimeBaselineType: DerivedMetricDTO] = [:]
 
     public private(set) var isLoading: Bool = false
     /// `true` while the server is still computing at least one
@@ -194,22 +192,38 @@ public final class DerivedInsightsStore {
     /// Reads the Same-Time-Baseline for one cumulative type through the
     /// uncached single route.
     ///
-    /// Idempotent per appearance: a repeat call for the SAME type that already
-    /// settled short-circuits unless `force` is set (pull-to-refresh), so a
-    /// re-mount does not re-hit the route. Switching type always re-reads.
+    /// Reads every time it is called; how often a page that comes back asks is
+    /// the page's matter (``SameTimeBaselineLoad``).
     ///
     /// A gated envelope is kept, not discarded — `learning_usual_day` and
     /// `no_intraday_today` are the normal, honest states of many accounts and
-    /// the card renders them. Only a `404`/`422` (route absent / id rejected)
-    /// or a transport error clears the slot, and neither renders as an error.
-    public func loadSameTimeBaseline(
-        type: SameTimeBaselineType = .default,
-        force: Bool = false
-    ) async {
-        if sameTimeBaselineSettled, sameTimeBaselineType == type, !force { return }
-        sameTimeBaselineType = type
-        defer { sameTimeBaselineSettled = true }
-        sameTimeBaseline = try? await repo.fetchSameTimeBaseline(type: type)
+    /// the card renders them. A `404`/`422` (route absent / id rejected)
+    /// clears the slot. A read that got no answer (offline, or cut off because
+    /// the page went away) keeps what is there while it is still today's.
+    /// None of them renders as an error.
+    ///
+    /// Returns whether the server answered (``LoadFreshness/arrived(despite:)``).
+    @discardableResult
+    public func loadSameTimeBaseline(type: SameTimeBaselineType = .default) async -> Bool {
+        do {
+            sameTimeBaselines[type] = try await repo.fetchSameTimeBaseline(type: type)
+            return true
+        } catch {
+            let arrived = LoadFreshness.arrived(despite: error)
+            if arrived || sameTimeBaselines[type].map({ Self.isOfToday($0) }) == false {
+                sameTimeBaselines[type] = nil
+            }
+            return arrived
+        }
+    }
+
+    /// Whether a held envelope may stand through a read without an answer: its
+    /// figures are of the running day in the profile's own zone. A gate names
+    /// no figure of a day.
+    nonisolated static func isOfToday(_ held: DerivedMetricDTO, now: Date = .now) -> Bool {
+        guard let value = held.value else { return true }
+        guard let zone = value.timezone.flatMap(TimeZone.init(identifier:)) else { return false }
+        return value.dateKey == IntradayPulseMath.dayKey(for: now, in: zone)
     }
 
     /// Issue-2 — fetch ONE derived envelope through the per-id route
@@ -249,8 +263,6 @@ public final class DerivedInsightsStore {
         warming = false
         metrics = []
         hasLoaded = false
-        sameTimeBaseline = nil
-        sameTimeBaselineType = .default
-        sameTimeBaselineSettled = false
+        sameTimeBaselines = [:]
     }
 }

@@ -104,12 +104,6 @@ import Foundation
             return type as? HKSampleType
         }
 
-        /// Whether iOS lets HealthLog write this type now.
-        func mayWrite(_ identifier: String) async -> Bool {
-            guard let service = healthKit as? any HealthKitServiceProtocol else { return false }
-            return await Self.readWriteStatuses(of: service)[identifier] == .sharingAuthorized
-        }
-
         /// Waist was asked for reading in 1.4 under its own flag; sharing it is
         /// a second, later question.
         nonisolated static let waistWriteRequestedKeyPrefix = "hl.healthkit.lateRead2.waistWrite."

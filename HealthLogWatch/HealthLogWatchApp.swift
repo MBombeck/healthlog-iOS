@@ -24,6 +24,9 @@ struct HealthLogWatchApp: App {
     init() {
         let client = WatchConnectivityClient()
         client.activate()
+        // #320: buttons on the watch face ask here.
+        WatchFaceRequests.take = { [client] in await client.takeFromFace($0) }
+        WatchFaceRequests.choose = { [client] in client.requestedChoice = $0 }
         _client = State(initialValue: client)
     }
 

@@ -21,6 +21,7 @@ struct InsightsHealthScoreSheet: View {
     /// Optional: a host without the gate shows no rest-mode line.
     @Environment(ModuleGate.self) private var moduleGate: ModuleGate?
     @Environment(\.dismiss) private var dismiss
+    @State private var pageHeight: CGFloat?
 
     /// The page "Verlauf" (concept C) on a server with `insights.score-detail-v2`.
     private var showsTimeline: Bool {
@@ -28,7 +29,7 @@ struct InsightsHealthScoreSheet: View {
     }
 
     var body: some View {
-        HLSheetScaffold("Health score", size: showsTimeline ? .wide : .standard) {
+        HLSheetScaffold("Health score", size: showsTimeline ? .wide(height: pageHeight) : .standard) {
             if let score = store.score, showsTimeline {
                 ScoreTimelineHost(
                     metric: "HEALTH_SCORE",
@@ -52,6 +53,7 @@ struct InsightsHealthScoreSheet: View {
                 } methodExtras: {
                     InsightsHealthScoreSettingsLink()
                 }
+                .hlPageSheetHeight($pageHeight)
             } else if let score = store.score {
                 ScoreDetailPage(
                     model: .health(
@@ -222,11 +224,14 @@ enum InsightsHealthScoreContent {
     /// disagreement on both sides; the names are the readiness contributors'.
     nonisolated static func tensionLine(_ tension: HealthScoreTension?) -> String? {
         guard let tension, tension.isShown else { return nil }
+        /// The snapshot sends keys alone; one the app cannot name is left out,
+        /// and with a side empty the sentence has nothing to say.
         func names(_ keys: [String]) -> String {
-            keys.map { WellnessScorePresentation.Contributor(key: $0, value: nil, weight: 0).label }
-                .joined(separator: ", ")
+            keys.compactMap { WellnessScorePresentation.Contributor.name($0, label: nil) }.joined(separator: ", ")
         }
-        return String(localized: "insights.healthScore.tension \(names(tension.positive)) \(names(tension.negative))")
+        let positive = names(tension.positive), negative = names(tension.negative)
+        guard !positive.isEmpty, !negative.isEmpty else { return nil }
+        return String(localized: "insights.healthScore.tension \(positive) \(negative)")
     }
 
     /// The server's name of a pillar where the snapshot sent one (#203),

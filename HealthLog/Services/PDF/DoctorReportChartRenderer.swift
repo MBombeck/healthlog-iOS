@@ -209,6 +209,7 @@ import SwiftUI
                 summary: series.kind.displayName,
                 // VoiceOver reads this in the interface language, like the
                 // series names around it.
+                // swiftlint:disable:next report_language
                 xAxisTitle: String(localized: "Date"),
                 yAxisTitle: series.kind.displayName,
                 seriesName: series.kind.displayName,

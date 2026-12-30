@@ -85,6 +85,11 @@ public actor OutboxReplayService {
     /// Optional (same posture as `labsRepo`); the `+Nutrients` dispatch
     /// extension reads it, so it is `internal`.
     let nutrientReadRepo: NutrientReadRepository?
+    /// Drains the questions for a visit (``+VisitQuestions``). Optional, same
+    /// posture as `labsRepo`.
+    let visitsRepo: VisitsRepository?
+    /// Whether the server lists a feature now (``isOnHoldThisPass(_:now:)``).
+    let isFeatureOpen: @Sendable (ServerFeatureKey) -> Bool
     let decoder: JSONDecoder
     let maxAttempts: Int
     /// **Cross-user outbox binding.** Resolves the *currently*
@@ -145,6 +150,9 @@ public actor OutboxReplayService {
     let healthKitDeliverySlot = Mutex<HealthKitDeliveryNotifier?>(nil)
     /// See ``setAlreadyTakenNotifier(_:)`` (`+AlreadyTaken.swift`).
     let alreadyTakenSlot = Mutex<AlreadyTakenNotifier?>(nil)
+    /// See ``setDosesSettledNotifier(_:)`` (`+DosesSettled.swift`).
+    let dosesSettledSlot = Mutex<DosesSettledNotifier?>(nil)
+    var hasSettledDoses = false
 
     /// **Operations the server took during THIS process' lifetime.**
     /// Belt to the persisted ``OutboxQueue/Operation/delivered`` brace: when even
@@ -165,7 +173,7 @@ public actor OutboxReplayService {
     /// carried by the on-disk `clientEntityId` column (see `applyEntityRemap`).
     /// Written only by the pass that owns the queue.
     var idRemap: [String: String] = [:]
-    /// The diastolic row of a blood pressure that landed in this pass, by the
+    /// The second row of a blood pressure that landed in this pass, by the
     /// server id of the pair. Cleared with ``idRemap``.
     var peerRemap: [String: String] = [:]
 
@@ -210,6 +218,8 @@ public actor OutboxReplayService {
         mentalHealthRepo: MentalHealthRepository? = nil,
         customMetricsRepo: CustomMetricsRepository? = nil,
         nutrientReadRepo: NutrientReadRepository? = nil,
+        visitsRepo: VisitsRepository? = nil,
+        isFeatureOpen: @escaping @Sendable (ServerFeatureKey) -> Bool = { ServerFeatureKeys.isOpen($0) },
         currentUserProvider: @escaping @Sendable () -> String? = OutboxQueue.defaultOwnerProvider,
         maxAttempts: Int = OutboxReplayService.defaultMaxAttempts,
         deadLetterMinAge: TimeInterval = 7 * 24 * 60 * 60,
@@ -244,6 +254,8 @@ public actor OutboxReplayService {
         self.mentalHealthRepo = mentalHealthRepo
         self.customMetricsRepo = customMetricsRepo
         self.nutrientReadRepo = nutrientReadRepo
+        self.visitsRepo = visitsRepo
+        self.isFeatureOpen = isFeatureOpen
         self.currentUserProvider = currentUserProvider
         self.maxAttempts = maxAttempts
         self.deadLetterMinAge = deadLetterMinAge
@@ -269,12 +281,17 @@ public actor OutboxReplayService {
     /// column remap (the create landed in an earlier pass and rewrote this row's
     /// `clientEntityId` to the server id), else the payload id verbatim.
     /// `internal` so the `+Records` / `+LabsIllness` dispatch arms can call it.
+    ///
+    /// Only a provisional id is ever replaced. `clientEntityId` names the row a
+    /// write belongs to, which is not always the id asked for here: the value of
+    /// a custom metric is stamped with its own id while the metric's is resolved,
+    /// and a server id swapped for the stamp went to an address that does not
+    /// exist.
     func resolveEntityId(_ payloadId: String, op: OutboxQueue.Operation) -> String {
         if let mapped = idRemap[payloadId] { return mapped }
-        if let cid = op.clientEntityId, cid != payloadId, !OutboxQueue.isProvisionalEntityID(cid) {
-            return cid
-        }
-        return payloadId
+        guard OutboxQueue.isProvisionalEntityID(payloadId), let landed = op.clientEntityId,
+              !OutboxQueue.isProvisionalEntityID(landed) else { return payloadId }
+        return landed
     }
 
     /// The server id a replayed `create` received (records, labs, custom
@@ -296,6 +313,7 @@ public actor OutboxReplayService {
              .deleteMedication,
              .updateIntake,
              .deleteIntake,
+             .undoUnansweredIntake,
              .logMedicationIntake:
             try await dispatchMedications(op)
         case .updateThresholds, .updateInsightsLayout:
@@ -330,7 +348,7 @@ public actor OutboxReplayService {
              .restoreIllnessEpisode,
              .resolveIllnessEpisode,
              .upsertIllnessDayLog, .createSymptomEvent:
-            try await dispatchIllness(op)
+            return try await dispatchIllness(op)
         case .createAllergy,
              .updateAllergy,
              .deleteAllergy,
@@ -349,6 +367,8 @@ public actor OutboxReplayService {
             return try await dispatchCustomMetrics(op)
         case .logNutrientWater:
             try await dispatchNutrients(op)
+        case .addVisitQuestion, .tickVisitQuestion:
+            try await dispatchVisitQuestion(op)
         case .syncHealthKitSample, .uploadAppleHealthSymptoms, .deleteAppleHealthRecords:
             // Operational. Re-POSTs the persisted measurement batch
             // under the row's own owner lease and its own idempotency key; a
@@ -377,7 +397,9 @@ public actor OutboxReplayService {
         case .createMeasurement:
             let measurement = try decoder.decode(Measurement.self, from: op.payload)
             let saved = try await measurementsRepo.replay(measurement, idempotencyKey: op.idempotencyKey)
-            peerRemap[saved.id] = saved.bloodPressureDiastolicId
+            if let peerID = saved.bloodPressureDiastolicId, OutboxQueue.isProvisionalEntityID(measurement.id) {
+                peerRemap[saved.id] = peerID
+            }
             return provisionalCreateLanded(measurement.id, as: saved.id)
         case .logMood:
             let entry = try decoder.decode(MoodEntry.self, from: op.payload)
@@ -429,11 +451,15 @@ public actor OutboxReplayService {
         case .updateMeasurement:
             let p = try decoder.decode(OutboxQueue.Payloads.UpdateMeasurement.self, from: op.payload)
             let id = resolveEntityId(p.id, op: op)
-            let diastolicId = p.diastolicId ?? peerRemap[id]
-            // Sent without its second row, the edit would lose the lower value
-            // and still count as delivered. Set aside and reported instead.
+            var diastolicId = p.diastolicId ?? peerRemap[id]
+            // An edit of 1.7.3 never learned the second row, so the server is
+            // asked. Without one the lower value would be left out without a
+            // word: the edit is kept and reported instead.
             if p.kind == .bloodPressure, p.diastolicValue != nil, diastolicId == nil {
-                throw HLError.server(status: 409, code: "measurement.pairUnknown", message: "Diastolic row unknown")
+                diastolicId = try await measurementsRepo.diastolicRowID(ofPair: id)
+                guard diastolicId != nil else {
+                    throw HLError.server(status: 409, code: "measurement.pairUnknown", message: "Diastolic row unknown")
+                }
             }
             _ = try await measurementsRepo.replayUpdate(
                 id: id,
@@ -501,17 +527,17 @@ public actor OutboxReplayService {
                 eventId: p.eventId,
                 patch: p.patch,
                 replacesTake: p.replacesTake == true,
+                slotAt: p.slotAt,
+                seen: p.seen,
                 queuedAt: op.createdAt,
                 idempotencyKey: op.idempotencyKey
             )
         case .deleteIntake:
             let p = try decoder.decode(OutboxQueue.Payloads.DeleteIntake.self, from: op.payload)
-            try await medicationsRepo.replayDeleteIntake(
-                medicationId: p.medicationId,
-                eventId: p.eventId,
-                expected: p.expected,
-                idempotencyKey: op.idempotencyKey
-            )
+            try await medicationsRepo.replayDeleteIntake(p, queuedAt: op.createdAt, idempotencyKey: op.idempotencyKey)
+        case .undoUnansweredIntake:
+            let mark = try decoder.decode(UnansweredIntake.self, from: op.payload)
+            try await medicationsRepo.replayTakeBack(mark, queuedAt: op.createdAt, idempotencyKey: op.idempotencyKey, now: clock())
         case .logMedicationIntake:
             // Build 6.1 — re-POST the free/back-dated intake body under the
             // persisted idempotency key; server dedup folds a replay that
@@ -526,12 +552,14 @@ public actor OutboxReplayService {
             throw HLError.unknown("dispatchMedications received unexpected kind \(op.kind.rawValue)")
         }
     }
+}
 
+private extension OutboxReplayService {
     /// The two server-first user-preference writes share one dispatch arm so the
     /// top-level `dispatch` switch stays inside its complexity budget after
     /// Phase 07 added the fail-closed `.unrecognized` arm. Behaviour-identical:
     /// each kind still reaches exactly the handler it always did.
-    private func dispatchUserPreferences(_ op: OutboxQueue.Operation) async throws {
+    func dispatchUserPreferences(_ op: OutboxQueue.Operation) async throws {
         switch op.kind {
         case .updateThresholds:
             try await dispatchThresholds(op)
@@ -547,7 +575,7 @@ public actor OutboxReplayService {
     /// server dedupes a write that may already have landed before app-kill.
     /// When the repo is unwired (tests / legacy call sites) the op is dropped
     /// as non-retriable so it can't wedge the queue.
-    private func dispatchThresholds(_ op: OutboxQueue.Operation) async throws {
+    func dispatchThresholds(_ op: OutboxQueue.Operation) async throws {
         guard let userThresholdsRepo else {
             throw HLError.unknown("updateThresholds replay skipped: repo not wired")
         }
@@ -560,7 +588,7 @@ public actor OutboxReplayService {
     /// server dedupes a write that may already have landed before app-kill.
     /// When the repo is unwired (tests / legacy call sites) the op is dropped
     /// as non-retriable so it can't wedge the queue.
-    private func dispatchInsightsLayout(_ op: OutboxQueue.Operation) async throws {
+    func dispatchInsightsLayout(_ op: OutboxQueue.Operation) async throws {
         guard let insightsLayoutRepo else {
             throw HLError.unknown("updateInsightsLayout replay skipped: repo not wired")
         }

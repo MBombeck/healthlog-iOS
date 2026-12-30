@@ -24,7 +24,7 @@ import Foundation
                 },
                 afterCollectedRequest: { [weak self] asked in
                     await self?.fillEmptyProfileHeight()
-                    await self?.mirrorWaistHistory()
+                    self?.mirrorOwedHistory()
                     await self?.adoptCollectedSyncs(asked)
                     await self?.cycleStore.restartImporterAfterAuthorization()
                     await self?.nutrientDailySync?.triggerNutrientSync()
@@ -46,13 +46,11 @@ import Foundation
             }
         }
 
-        /// #374: the waist values from before HealthLog was allowed to
-        /// write them, once per account. Asks nothing and shows nothing.
-        func mirrorWaistHistory() async {
-            guard let healthKit, !DemoMode.isActive,
-                  measurementsStore.lateMirrorHistoryIsDue(kind: .waistCircumference),
-                  await hkReadinessStore.mayWrite(HKReadinessStore.waistIdentifier) else { return }
-            measurementsStore.runLateMirrorHistoryIfNeeded(kind: .waistCircumference, healthKit: healthKit)
+        /// The readings from before HealthLog was allowed to write their kind,
+        /// once per account and kind. Asks nothing and shows nothing.
+        func mirrorOwedHistory() {
+            guard let healthKit, !DemoMode.isActive else { return }
+            measurementsStore.runHistoricalHealthKitBackfillIfNeeded(healthKit: healthKit)
         }
 
         /// #297: an account without a height takes the newest one from

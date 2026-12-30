@@ -332,7 +332,7 @@ public final class CycleStore {
             let isCycleStart = (request?.action == .start && request?.date == dto.date)
                 || isKnownCycleStartDay(dto.date)
             await mirrorToHealth(dto, source: write.source, isCycleStart: isCycleStart)
-        } catch let error as HLError where error.shouldPersistToOutbox && existingID == nil {
+        } catch let error as HLError where error.shouldPersistToOutbox {
             enqueuedOffline = true
         } catch {
             if periodStored { await load() }

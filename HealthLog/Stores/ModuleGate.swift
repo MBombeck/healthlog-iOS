@@ -36,7 +36,8 @@ public final class ModuleGate {
 
     /// Everyone who acts on a changed map outside SwiftUI: the App Group
     /// mirror for the extensions, the medication reminders, the App
-    /// Shortcuts. Called with the map before and after, once per real change.
+    /// Shortcuts. Called with the map before and after, once per real change,
+    /// and on every sign-out (``clearOnLogout()``).
     @ObservationIgnored private var modulesObservers: [@MainActor ([String: Bool]?, [String: Bool]?) -> Void] = []
 
     /// **W-PERF-SWR (High) — memoized dashboard-disabled kinds.**
@@ -343,7 +344,16 @@ public final class ModuleGate {
 
     /// Reset on logout — next user re-loads their own map; until then default
     /// to "all on" so no surface is wrongly hidden by a stale map.
+    ///
+    /// The observers hear of it also when no map was loaded: the last known
+    /// one they hold (the App Group copy, the request gate) is this account's
+    /// and must not decide for the next.
     public func clearOnLogout() {
+        if modules == nil {
+            for observer in modulesObservers {
+                observer(nil, nil)
+            }
+        }
         modules = nil
         moduleAccess = nil
         // The `ai` block rides the same `/api/auth/me` load, so it

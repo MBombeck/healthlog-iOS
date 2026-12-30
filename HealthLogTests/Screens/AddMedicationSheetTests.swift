@@ -149,6 +149,12 @@ struct MedicationCadenceLogicTests {
         s.yearlyDate = try #require(calendar.date(from: DateComponents(year: 2024, month: 3, day: 9)))
         let v = MedicationCadenceLogic.encode(.yearly, s, calendar: calendar)
         #expect(v.rrule == "FREQ=YEARLY;BYMONTH=3;BYMONTHDAY=9")
+        // The server counts Gregorian months, whatever the phone shows.
+        for system in [Calendar.Identifier.islamicUmmAlQura, .persian, .buddhist, .japanese] {
+            var phone = Calendar(identifier: system)
+            phone.timeZone = calendar.timeZone
+            #expect(MedicationCadenceLogic.encode(.yearly, s, calendar: phone).rrule == v.rrule, "\(system)")
+        }
     }
 
     @Test("rolling encodes rollingIntervalDays, no rrule")

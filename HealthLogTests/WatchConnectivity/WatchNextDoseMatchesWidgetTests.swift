@@ -61,6 +61,27 @@ struct WatchNextDoseMatchesWidgetTests {
         }
     }
 
+    @Test("a window over the whole day: a 07:00 snapshot names what the phone widget names", arguments: 14 ... 95)
+    func windowOverTheDay(quarter: Int) {
+        let time = { TimeOfDay(hour: $0, minute: 0) }
+        let web = Medication(
+            id: "a", name: "A", dose: "1",
+            schedule: MedicationSchedule(entries: [ScheduleEntry(
+                cadence: .daily, timesOfDay: [time(8), time(13), time(20)], windowStart: time(8), windowEnd: time(20)
+            )]),
+            notificationsEnabled: true, active: true
+        )
+        let rows = [row("a", 8), row("a", 13), row("a", 20)]
+        let now = date(0, quarter * 15)
+        let phone = WidgetSnapshot.make(medications: [web], derivedIntakes: rows, now: date(7), calendar: calendar)
+        let wrist = watch([web], rows, at: date(7))
+        if let named = phone.surfacedDose(at: now) {
+            #expect(wrist.nextOpenDose(now: now)?.scheduledAt == named.scheduledAt)
+        }
+        if quarter == 53 { #expect(wrist.nextOpenDose(now: now)?.id == "a-13") }
+        if quarter >= 72 { #expect(wrist.nextOpenDose(now: now)?.id == "a-20") }
+    }
+
     @Test("a 07:00 snapshot names the evening dose at 19:00, the morning never confirmed")
     func oldSnapshotMovesOn() {
         let meds = [med("a", hours: [8, 20], grace: 60)]

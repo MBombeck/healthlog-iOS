@@ -135,20 +135,24 @@ public final class MeasurementRemindersStore {
     // MARK: - Mutations
 
     /// Create a Vorsorge reminder, then re-list authoritatively so the new row
-    /// lands in the server's `nextDueAt`-sorted order. Returns `true` on success.
+    /// lands in the server's `nextDueAt`-sorted order. Returns the filed row,
+    /// `body` or an earlier try whose answer was lost.
     @discardableResult
-    public func create(_ body: MeasurementReminderCreate) async -> Bool {
+    func create(
+        _ body: MeasurementReminderCreate,
+        attempt: CreateAttempt<MeasurementReminderCreate>
+    ) async -> MeasurementReminderRow? {
         do {
-            _ = try await repo.create(body)
+            let filed = try await attempt.send(body) { try await repo.create($0, idempotencyKey: $1) }
             await reload()
             error = nil
-            return true
+            return filed
         } catch let err as HLError {
             error = err
-            return false
+            return nil
         } catch {
             self.error = .unknown(String(describing: error))
-            return false
+            return nil
         }
     }
 
@@ -388,8 +392,9 @@ public extension MeasurementRemindersStore {
     func loadHistory(id: String, limit: Int? = nil, reset: Bool = false) async {
         let held = ledger(for: id)
         guard !held.isLoading, !held.isUnsupported else { return }
-        var ledger = reset ? MeasurementReminderLedger() : held
-        let offset = ledger.nextOffset
+        // The held rows stay on screen until the answer replaces them.
+        var ledger = held
+        let offset = reset ? 0 : held.nextOffset
         ledger.isLoading = true
         ledger.error = nil
         ledgers[id] = ledger

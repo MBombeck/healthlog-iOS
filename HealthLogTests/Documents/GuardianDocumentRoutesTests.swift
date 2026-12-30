@@ -104,6 +104,15 @@ struct GuardianDocumentRoutesTests {
         #expect(!ManagedProfileContext.isGuardian(shared))
     }
 
+    @Test("The owner and the guardian confirm what a document states; no other share does (#291)")
+    func reviewsFacts() throws {
+        #expect(AccountAccess.ownerOnly.reviewsDocumentFacts)
+        let guardian = try entry(level: "manage", kind: "managed")
+        #expect(AccountAccess(accounts: [guardian], active: guardian, recordKind: .managed, canSwitch: true).reviewsDocumentFacts)
+        let adult = try entry(level: "manage", kind: "shared")
+        #expect(!AccountAccess(accounts: [adult], active: adult, recordKind: .shared, canSwitch: true).reviewsDocumentFacts)
+    }
+
     @Test("record-settings documents decodes the standard envelope; autoAiRead defaults off")
     func settingsDecode() throws {
         let json = #"{"recordId":"rec_1","family":"documents","settings":{"autoAiRead":true}}"#

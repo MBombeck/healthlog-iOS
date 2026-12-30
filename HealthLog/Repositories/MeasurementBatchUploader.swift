@@ -334,8 +334,9 @@ public actor MeasurementBatchUploader {
     }
 
     /// One chunk until the server accepts it. A `502`/`504` that survives one
-    /// resend under the same key halves the chunk; each half goes out on its
-    /// own, under its own key, and passes the acceptance gate on its own.
+    /// resend under the same key halves the chunk, and so does a `413`: the
+    /// body is too large, packed or not. Each half goes out on its own, under
+    /// its own key, and passes the acceptance gate on its own.
     private func deliver(
         _ chunk: [HealthKitBatchEntryDTO],
         requiring authLease: MeasurementUploadAuthenticationLease?,
@@ -347,10 +348,10 @@ public actor MeasurementBatchUploader {
                 reducedChunkSize = nil
             }
             return [BatchUploadOutcome(chunk: chunk, response: response)]
-        } catch where Self.isGatewayFailure(error) && chunk.count / 2 >= Self.minEntriesPerBatch {
+        } catch where Self.asksForLess(error, than: chunk.count) {
             let half = (chunk.count + 1) / 2
             reducedChunkSize = (half, clock())
-            HLLog.api.warning("MeasurementBatchUploader: gateway timeout, chunk halved")
+            HLLog.api.warning("MeasurementBatchUploader: timeout or body too large, chunk halved")
             var outcomes: [BatchUploadOutcome] = []
             for part in [Array(chunk.prefix(half)), Array(chunk.dropFirst(half))] {
                 try await throttle.acquire()
@@ -415,6 +416,12 @@ public actor MeasurementBatchUploader {
                 try await throttle.acquire()
             }
         }
+    }
+
+    /// Whether a smaller chunk can get through where this one did not.
+    nonisolated static func asksForLess(_ error: Error, than count: Int) -> Bool {
+        if case HLError.server(413, _, _) = error { return count > 1 }
+        return isGatewayFailure(error) && count / 2 >= minEntriesPerBatch
     }
 
     nonisolated static func isGatewayFailure(_ error: Error) -> Bool {

@@ -58,7 +58,7 @@ struct VorsorgeReminderLedgerActions: View {
             // while the longer label fits, stacked when it would break.
             switch placement {
             case .tile:
-                HLTileActions(tileItems)
+                HLTileActions(tileItems, subject: VorsorgeCard.title(for: row))
                     .disabled(isBusy)
             case .sheet:
                 HLTileActionRow(spacing: HLSpace.sm) {

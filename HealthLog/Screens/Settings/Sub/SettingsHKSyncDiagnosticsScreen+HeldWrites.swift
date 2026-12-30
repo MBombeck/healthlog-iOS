@@ -56,6 +56,8 @@ extension SettingsHKSyncDiagnosticsScreen {
             String(localized: "settings.hkdiag.held_reason_not_recorded")
         case .retryBudgetExhausted:
             String(localized: "settings.hkdiag.held_reason_budget")
+        case .unconfirmedTooLong:
+            String(localized: "settings.hkdiag.held_reason_unconfirmed")
         }
     }
 

@@ -150,7 +150,7 @@ public final class MedicationDetailStore {
     /// state instead of falling back to a default curve (MDR boundary).
     public let drug: GLP1DrugCatalog.DrugRecord?
 
-    private let repo: MedicationsRepository
+    let repo: MedicationsRepository
     /// Server seam for the generic inventory read. `nil` in
     /// unit tests — the section then never renders from this store (the
     /// GLP-1 local pen mechanism stays available independently).
@@ -201,7 +201,7 @@ public final class MedicationDetailStore {
     /// one round-trip, and a 2×-daily medication's 14-day glyph
     /// window. Higher cadences still need a "Mehr laden" tap, which
     /// is acceptable (rare cadence + UX seam already present).
-    private let intakesPageSize: Int = 30
+    let intakesPageSize: Int = 30
 
     public init(
         medication: Medication,

@@ -34,7 +34,8 @@ public extension MedicationDetailStore {
                 takenAt: min(original.scheduledFor, now),
                 skipped: false,
                 scheduledFor: original.scheduledFor,
-                injectionSite: original.injectionSite
+                injectionSite: original.injectionSite,
+                doseTaken: original.doseTaken
             )
         case .skipped:
             PaginatedIntakeEvent(
@@ -42,7 +43,8 @@ public extension MedicationDetailStore {
                 takenAt: nil,
                 skipped: true,
                 scheduledFor: original.scheduledFor,
-                injectionSite: original.injectionSite
+                injectionSite: original.injectionSite,
+                doseTaken: original.doseTaken
             )
         case .pending, .snoozed, .missed, .unknown:
             // The retro-mutate UI doesn't surface these directly. Keep the
@@ -75,7 +77,8 @@ public extension MedicationDetailStore {
             takenAt: takenAt,
             skipped: original.skipped,
             scheduledFor: original.scheduledFor,
-            injectionSite: original.injectionSite
+            injectionSite: original.injectionSite,
+            doseTaken: original.doseTaken
         )
         return original
     }
@@ -93,6 +96,25 @@ public extension MedicationDetailStore {
             return
         }
         intakes[idx] = original
+    }
+
+    /// Reads the history again once a mark was answered. **#387** — an
+    /// "already taken" is an answer as well: the notice names the take, and
+    /// the row shows it.
+    internal func settleHistory(after outcome: MedicationsStore.WriteOutcome, eventId: String) async {
+        switch outcome {
+        case .success:
+            await reloadDoseHistory()
+        case let .failed(error) where MedicationAlreadyTaken.isNotice(error):
+            await reloadDoseHistory()
+            // Without the ledger the rows of the page are the history.
+            guard let page = try? await repo.intakeHistory(medicationID: medication.id, limit: intakesPageSize),
+                  let recorded = page.events.first(where: { $0.id == eventId }),
+                  let idx = intakes.firstIndex(where: { $0.id == eventId }) else { return }
+            intakes[idx] = recorded
+        case .queued, .failed:
+            break
+        }
     }
 
     /// Optimistic delete — drops the row immediately and returns its

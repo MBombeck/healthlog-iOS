@@ -45,7 +45,7 @@ extension AppContainer {
         let previous = medicationsStore.onIntakesDidChange
         medicationsStore.onIntakesDidChange = { [weak medicationsStore] in
             previous?()
-            guard let medicationsStore else { return }
+            guard let medicationsStore, medicationsStore.knowsDoses else { return }
             backgroundSync.noteNextOpenDose(MedicationsStore.nextOpenSlot(in: medicationsStore.derivedTodayIntakes, now: .now))
         }
     }

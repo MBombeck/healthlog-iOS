@@ -66,10 +66,10 @@ public struct NutrientServerCatalogEntry: Codable, Sendable, Hashable, Identifia
     }
 
     /// The name the form shows: the server's label, else the app's own name
-    /// for the code, else the raw code.
+    /// for the code, else the code as words.
     public var displayName: String {
         if !label.trimmingCharacters(in: .whitespaces).isEmpty { return label }
-        return NutrientDisplay.name(for: NutrientCode(tolerant: code), rawCode: code)
+        return NutrientDisplay.name(for: NutrientCode(tolerant: code), label: nil) ?? ServerName.readable(code)
     }
 
     /// The units the form offers, in the server's order. The canonical unit

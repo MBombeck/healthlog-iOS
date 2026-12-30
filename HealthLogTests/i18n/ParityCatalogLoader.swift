@@ -45,10 +45,10 @@ enum ParityCatalog {
 
     // MARK: - Loading
 
-    /// Loads `HealthLog/Resources/Localizable.xcstrings` from the repository
+    /// Loads `<target>/Resources/Localizable.xcstrings` from the repository
     /// source tree, anchored via this file's `#filePath` so it works regardless
     /// of build location (DerivedData / CI / local worktree).
-    nonisolated static func load(file: String = #filePath) throws -> Root {
+    nonisolated static func load(target: String = "HealthLog", file: String = #filePath) throws -> Root {
         // <repo>/HealthLogTests/i18n/ParityCatalogLoader.swift
         //   → <repo>/HealthLog/Resources/Localizable.xcstrings
         let repoRoot = URL(fileURLWithPath: file)
@@ -56,7 +56,7 @@ enum ParityCatalog {
             .deletingLastPathComponent() // HealthLogTests
             .deletingLastPathComponent() // <repo>
         let catalogURL = repoRoot
-            .appendingPathComponent("HealthLog")
+            .appendingPathComponent(target)
             .appendingPathComponent("Resources")
             .appendingPathComponent("Localizable.xcstrings")
         let data = try Data(contentsOf: catalogURL)

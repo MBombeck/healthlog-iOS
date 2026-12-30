@@ -1,7 +1,7 @@
 import Foundation
 
-/// The reads behind the "Unterwegs" section of the
-/// environment screen and the Dawarich row in Settings › Integrations.
+/// The reads behind the "Unterwegs" section of the environment screen.
+/// Connecting Dawarich is ``ConnectionRepository``'s.
 ///
 /// A thin read-only `actor` like ``EnvironmentRepository``: no outbox, no disk
 /// cache. Movement is the owner's own: `/api/dawarich` and `/api/day` are not
@@ -43,12 +43,5 @@ public actor MovementRepository {
     public func weather(on day: String) async throws -> DayWeather? {
         let req: APIRequest<DayMovementPayload> = .get("/api/day/\(day)")
         return try await api.send(req).weather
-    }
-
-    /// The `dawarich` entry of `GET /api/integrations/status`, or `nil` when
-    /// the server does not list it.
-    func integrationEntry() async throws -> DawarichIntegrationPayload.Entry? {
-        let req: APIRequest<DawarichIntegrationPayload> = .get("/api/integrations/status")
-        return try await api.send(req).dawarich
     }
 }

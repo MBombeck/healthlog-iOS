@@ -9,10 +9,26 @@ enum BloodPressureWeekGate {
         kind == .bloodPressure && ServerFeatureKeys.isOpen(.bloodPressureWeek, in: featureKeys)
     }
 
-    /// Starting and ending take the right to write the record's measurements.
+    /// Starting and ending take the right to manage the record's measurements.
     static func mayChange(active: AccountAccessEntry?) -> Bool {
+        guard let active else { return true }
+        return active.level == .manage && mayLog(active: active)
+    }
+
+    /// Logging a reading takes the right to write them.
+    static func mayLog(active: AccountAccessEntry?) -> Bool {
         active?.allows(section: .measurements, write: true) ?? true
     }
+}
+
+/// What came of a start.
+enum BloodPressureWeekStartResult {
+    case runs
+    /// The server judged the start and repeats that answer under its key for a
+    /// day: the next try needs a new one.
+    case refused
+    /// Nobody knows whether it arrived; the same key stays good.
+    case failed
 }
 
 /// The week of the open blood pressure page: read, started and ended. Owned
@@ -50,13 +66,13 @@ final class BloodPressureWeekModel {
     }
 
     /// Starts a week. A week that already runs (started on another device) is
-    /// shown instead of an error. Returns whether a week runs now.
+    /// shown instead of an error.
     func start(
         _ start: BloodPressureWeekStart,
         idempotencyKey: IdempotencyKey,
         with service: some BloodPressureWeekServing
-    ) async -> Bool {
-        guard !isChanging else { return false }
+    ) async -> BloodPressureWeekStartResult {
+        guard !isChanging else { return .failed }
         isChanging = true
         defer { isChanging = false }
         do {
@@ -66,16 +82,21 @@ final class BloodPressureWeekModel {
             DataChangeEpoch.bump()
             endFailed = false
             show(answer)
-            return true
-        } catch {
-            guard Self.isAlreadyActive(error) else { return false }
+            // A repeated answer is the week as it stood at the first try.
             await load(from: service)
-            return week?.status == .active
+            return .runs
+        } catch {
+            guard Self.code(of: error, is: BloodPressureWeekRepository.alreadyActiveCode) else {
+                return CreateAttempt<BloodPressureWeekStart>.isRefusal(error) ? .refused : .failed
+            }
+            await load(from: service)
+            return week?.status == .active ? .runs : .refused
         }
     }
 
     /// Ends the running week. The readings stay; the week is read again
-    /// because an earlier finished one may show in its place.
+    /// because an earlier finished one may show in its place. A week that is
+    /// over or gone already is read again as well.
     func end(with service: some BloodPressureWeekServing) async {
         guard !isChanging, let running = week, running.status == .active else { return }
         isChanging = true
@@ -86,6 +107,9 @@ final class BloodPressureWeekModel {
             endFailed = false
             week = nil
             await load(from: service)
+        } catch where Self.code(of: error, is: BloodPressureWeekRepository.notActiveCode, BloodPressureWeekRepository.notFoundCode) {
+            revision += 1
+            endFailed = await !load(from: service)
         } catch {
             endFailed = true
         }
@@ -102,9 +126,9 @@ final class BloodPressureWeekModel {
         week = answer.flatMap { $0.isShown ? $0 : nil }
     }
 
-    nonisolated static func isAlreadyActive(_ error: Error) -> Bool {
-        guard case let HLError.server(status, code, _) = error else { return false }
-        return status == 409 && code == BloodPressureWeekRepository.alreadyActiveCode
+    private nonisolated static func code(of error: Error, is codes: String...) -> Bool {
+        guard case let HLError.server(_, code?, _) = error else { return false }
+        return codes.contains(code)
     }
 }
 
@@ -118,7 +142,7 @@ enum BloodPressureWeekFollowUp {
     /// the second reading.
     static func isRunning(_ service: some BloodPressureWeekServing) async -> Bool {
         guard let week = try? await service.current() else { return false }
-        return week.status == .active && week.dayIndexToday != nil
+        return week.currentDay != nil
     }
 
     /// The step the server names once the reading is saved, or `nil`: no
@@ -144,16 +168,19 @@ enum BloodPressureWeekFollowUp {
 
     /// The time a second reading is filed under: the moment of its save while
     /// the person left the time alone, else the time they set. The sheet was
-    /// opened for the first reading, whose time would make both one.
-    static func recordedAt(chosen: Date, prefilled: Date?, now: Date) -> Date {
-        chosen == prefilled ? now : chosen
+    /// opened for the first reading, whose time would make both one: set to
+    /// the minute of the `first`, the second one follows it by a second.
+    static func recordedAt(chosen: Date, prefilled: Date?, first: Date? = nil, now: Date) -> Date {
+        if chosen == prefilled { return now }
+        guard let first, Int(first.timeIntervalSince1970) == Int(chosen.timeIntervalSince1970) else { return chosen }
+        return chosen.addingTimeInterval(1)
     }
 
     /// Fixes that time with the first attempt to save. An attempt that failed
     /// may stand in the outbox already: under the same time the server knows
     /// the next one as the same reading and keeps one of them.
-    static func fixTime(chosen: inout Date, prefilled: inout Date?, now: Date) -> Date {
-        chosen = recordedAt(chosen: chosen, prefilled: prefilled, now: now)
+    static func fixTime(chosen: inout Date, prefilled: inout Date?, first: Date? = nil, now: Date) -> Date {
+        chosen = recordedAt(chosen: chosen, prefilled: prefilled, first: first, now: now)
         prefilled = nil
         return chosen
     }

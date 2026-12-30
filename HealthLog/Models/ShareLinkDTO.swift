@@ -217,14 +217,19 @@ public struct CreateShareLinkBody: Encodable, Sendable {
     /// Membership is inclusion: an empty `leaves` is legal and means the link
     /// carries no health data at all.
     public let selection: ReportSelection
+    /// The visit whose open questions the link shows, fixed when it is made
+    /// (server feature `encounters.questions`). Absent: not sent at all.
+    public let encounterId: String?
 
     public init(
         label: String,
         rangeStart: String,
         rangeEnd: String?,
         expiresAt: String,
-        selection: ReportSelection
+        selection: ReportSelection,
+        encounterId: String? = nil
     ) {
+        self.encounterId = encounterId
         self.label = label
         self.rangeStart = rangeStart
         self.rangeEnd = rangeEnd
@@ -233,7 +238,7 @@ public struct CreateShareLinkBody: Encodable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case label, rangeStart, rangeEnd, expiresAt, selection
+        case label, rangeStart, rangeEnd, expiresAt, selection, encounterId
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -248,5 +253,6 @@ public struct CreateShareLinkBody: Encodable, Sendable {
         try c.encode(rangeEnd, forKey: .rangeEnd) // encodes `null` when nil → rolling
         try c.encode(expiresAt, forKey: .expiresAt)
         try c.encode(selection, forKey: .selection)
+        try c.encodeIfPresent(encounterId, forKey: .encounterId)
     }
 }

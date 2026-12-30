@@ -9,7 +9,7 @@ import SwiftUI
 
 extension ProfileRejectedField {
     /// The form's own label for the field. A path this build has no label for
-    /// is shown verbatim rather than guessed.
+    /// reads as "An entry": the notice stays, because something was not saved.
     var fieldLabel: String {
         switch path {
         case "displayName": String(localized: "Display name")
@@ -28,7 +28,7 @@ extension ProfileRejectedField {
         case "email": String(localized: "profile.rejected.field.email")
         case "locale": String(localized: "profile.rejected.field.locale")
         case "timezone": String(localized: "profile.rejected.field.timezone")
-        default: path
+        default: String(localized: "profile.rejected.field.other")
         }
     }
 

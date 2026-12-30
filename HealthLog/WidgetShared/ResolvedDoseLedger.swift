@@ -348,17 +348,38 @@ public enum ResolvedReminderPlan {
 
     /// Builds the descriptor from a notification's content: `userInfo`
     /// carries `medicationId` and `scheduledFor`; Spezi-built banners
-    /// (`speziScheduled`) stand for their delivery or trigger date instead.
+    /// (`speziScheduled`) carry the slot they were planned for
+    /// (``plannedSlotKey``) or, when they repeat, stand for their delivery or
+    /// trigger date read on the account's clock (``accountTimeZoneKey``).
     public static func reminder(
         identifier: String,
         userInfo: [AnyHashable: Any],
         firesAt: Date?,
-        repeats: Bool = false
+        repeats: Bool = false,
+        deviceTimeZone: TimeZone = .current
     ) -> Reminder {
         let medicationId = userInfo["medicationId"] as? String
         let isSpezi = userInfo["speziScheduled"] as? Bool == true
-        let slot = isSpezi || repeats ? firesAt : (MedicationIntakeRecordedPush.date(userInfo["scheduledFor"]) ?? firesAt)
+        let slot: Date? = if isSpezi || repeats {
+            plannedSlot(in: userInfo) ?? firesAt.map { ring in
+                guard let account = (userInfo[accountTimeZoneKey] as? String).flatMap(TimeZone.init(identifier:)) else { return ring }
+                return MedicationReminderClock(account: account, device: deviceTimeZone).slot(ringing: ring)
+            }
+        } else {
+            MedicationIntakeRecordedPush.date(userInfo["scheduledFor"]) ?? firesAt
+        }
         return Reminder(identifier: identifier, medicationId: medicationId, slotAt: slot, repeats: repeats)
+    }
+
+    /// `userInfo`: the server's slot a single reminder was planned for.
+    public static let plannedSlotKey = "accountSlot"
+    /// `userInfo`: the account's zone when the reminder was built.
+    public static let accountTimeZoneKey = "accountTimeZone"
+
+    /// The slot the plan gave a reminder; `nil` for a repeating one and for
+    /// one an older build armed.
+    public static func plannedSlot(in userInfo: [AnyHashable: Any]) -> Date? {
+        MedicationIntakeRecordedPush.date(userInfo[plannedSlotKey])
     }
 
     public static func isResolved(_ reminder: Reminder, by doses: [ResolvedDose]) -> Bool {
@@ -475,7 +496,7 @@ public enum ResolvedReminderPlan {
                 guard let dose = doses.first(where: { ResolvedReminderPlan.isResolved(reminder, by: [$0]) }) else { continue }
                 withdrawn.append(request.identifier)
                 guard let calendarTrigger, calendarTrigger.repeats else { continue }
-                carried.append(Carried(request: request, trigger: calendarTrigger, dose: dose))
+                carried.append(Carried(request: request, trigger: calendarTrigger, rings: firesAt ?? dose.slotAt))
             }
             if !withdrawn.isEmpty { center.removePendingNotificationRequests(withIdentifiers: withdrawn) }
             // 1.7 (D3 #7): the free budget decides how far the single requests
@@ -488,7 +509,7 @@ public enum ResolvedReminderPlan {
             for item in carried {
                 let request = item.request
                 let dates = ResolvedReminderPlan.carryDates(
-                    matching: item.trigger.dateComponents, after: item.dose.slotAt, calendar: calendar, limit: budget
+                    matching: item.trigger.dateComponents, after: item.rings, calendar: calendar, limit: budget
                 )
                 for date in dates {
                     let components = calendar.dateComponents([.year, .month, .day, .hour, .minute, .second], from: date)
@@ -501,11 +522,11 @@ public enum ResolvedReminderPlan {
             }
         }
 
-        /// A withdrawn repeating request with the dose that withdrew it.
+        /// A withdrawn repeating request and when it would have rung.
         private struct Carried {
             let request: UNNotificationRequest
             let trigger: UNCalendarNotificationTrigger
-            let dose: ResolvedDose
+            let rings: Date
         }
 
         /// The last single request: the reminder plus the line that asks to

@@ -36,16 +36,16 @@ struct MoodRelationsViewResolverTests {
     @Test("Known better-days metric keys resolve to a label + an SF Symbol")
     func metricResolution() {
         for key in ["sleep", "steps", "pulse", "weight", "bloodPressureSystolic"] {
-            #expect(!MoodBetterDayRowView.metricLabel(for: key).isEmpty)
+            #expect(MoodBetterDayRowView.metricLabel(for: key)?.isEmpty == false)
             let symbol = MoodBetterDayRowView.metricSymbol(for: key)
             #expect(!symbol.isEmpty)
             #expect(symbol != "tag")
         }
     }
 
-    @Test("An unknown metric key falls back to a de-snaked label + a neutral chart glyph")
+    @Test("An unknown metric key has no label + a neutral chart glyph")
     func metricFallback() {
-        #expect(MoodBetterDayRowView.metricLabel(for: "FUTURE_CHANNEL").contains("future"))
+        #expect(MoodBetterDayRowView.metricLabel(for: "FUTURE_CHANNEL") == nil)
         #expect(MoodBetterDayRowView.metricSymbol(for: "FUTURE_CHANNEL") == "chart.xyaxis.line")
     }
 

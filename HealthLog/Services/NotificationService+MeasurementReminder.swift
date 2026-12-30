@@ -97,6 +97,12 @@ import Foundation
                 deepLinks.handle(DeepLinkRoute.fromPushPath(path))
                 return
             }
+            // #308: the reminder of the blood pressure week through the
+            // relay, which carries no `url`.
+            if payload?.bpHomeWeekId != nil {
+                deepLinks.handle(DeepLinkRoute.insights(metric: "blood-pressure"))
+                return
+            }
             HLLog.notifications.info(
                 "MEASUREMENT_REMINDER body-tap without deepLink — falling back to dashboard"
             )

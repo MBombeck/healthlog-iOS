@@ -9,7 +9,7 @@ import SwiftUI
 /// This banner names the affected meds and offers a re-arm retry (a forced
 /// medications reload re-runs the reconcile).
 ///
-/// It intentionally mirrors `ErrorBanner`'s serious `statusBad` treatment but is
+/// It intentionally mirrors `ErrorBanner`'s serious `statusBadFill` treatment but is
 /// a *persistent* inline warning rather than the transient, auto-hiding
 /// `store.error` overlay — it must stay visible until the alarm actually arms.
 /// Lives in `DesignSystem/` alongside `ErrorBanner` so the banner chrome is one
@@ -29,26 +29,32 @@ public struct CriticalAlarmFailureBanner: View {
         return String(format: String(localized: "med.criticalAlarm.failed.body"), joined)
     }
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     public var body: some View {
-        HStack(alignment: .top, spacing: HLSpace.sm) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: HLSpace.xs) {
-                Text(LocalizedStringKey("med.criticalAlarm.failed.title"))
-                    .font(.hlCaption.weight(.semibold))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                Text(bodyText)
-                    .font(.hlCaption)
-                    .multilineTextAlignment(.leading)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        // The button under the words from the accessibility sizes on, as in
+        // `ErrorBanner`: beside them both broke in the middle of a word.
+        let stacked = dynamicTypeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: HLSpace.sm))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: HLSpace.sm))
+        layout {
+            HStack(alignment: .top, spacing: HLSpace.sm) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: HLSpace.xs) {
+                    Text(LocalizedStringKey("med.criticalAlarm.failed.title"))
+                        .font(.hlCaption.weight(.semibold))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text(bodyText)
+                        .font(.hlCaption)
+                        .multilineTextAlignment(.leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .fixedSize(horizontal: false, vertical: stacked)
             }
             Button(action: onRetry) {
-                Text("Try again")
-                    .font(.hlCaption.weight(.semibold))
-                    .padding(.horizontal, HLSpace.sm)
-                    .padding(.vertical, HLSpace.xs)
-                    .background(Color.white.opacity(0.18))
-                    .clipShape(Capsule())
+                HLBannerRetryLabel(stacked: stacked)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(Text("Try again"))
@@ -59,12 +65,13 @@ public struct CriticalAlarmFailureBanner: View {
         .padding(.vertical, HLSpace.sm)
         .background(
             RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)
-                .fill(HLColor.statusBad)
+                .fill(HLColor.statusBadFill)
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(LocalizedStringKey("med.criticalAlarm.failed.title")))
         .accessibilityValue(Text(bodyText))
         .accessibilityIdentifier("medications.criticalAlarmFailureBanner")
+        .hlAnnounces("\(String(localized: "med.criticalAlarm.failed.title")). \(bodyText)", urgent: true)
     }
 }
 

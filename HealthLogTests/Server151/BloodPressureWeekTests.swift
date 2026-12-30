@@ -149,7 +149,7 @@ struct BloodPressureWeekTests {
         let running = try Self.week(.running)
         let model = BloodPressureWeekModel()
         #expect(model.canStart)
-        #expect(await model.start(BloodPressureWeekStart(), idempotencyKey: IdempotencyKey(), with: Service(answer: running)))
+        #expect(await model.start(BloodPressureWeekStart(), idempotencyKey: IdempotencyKey(), with: Service(answer: running)) == .runs)
         #expect(model.week == running)
         #expect(!model.canStart)
 
@@ -159,15 +159,15 @@ struct BloodPressureWeekTests {
             BloodPressureWeekStart(),
             idempotencyKey: IdempotencyKey(),
             with: Service(answer: running, failure: conflict)
-        ))
+        ) == .runs)
         #expect(second.week == running)
 
         let third = BloodPressureWeekModel()
-        #expect(await !third.start(
+        #expect(await third.start(
             BloodPressureWeekStart(),
             idempotencyKey: IdempotencyKey(),
             with: Service(answer: running, failure: .offline)
-        ))
+        ) == .failed)
         #expect(third.week == nil)
     }
 
@@ -246,7 +246,7 @@ struct BloodPressureWeekTests {
         var chosen = opened
         var prefilled: Date? = opened
         for attempt in 1 ... 2 {
-            let saved = await store.captureReturningSaved(
+            let captured = await store.captureEntry(
                 kind: .bloodPressure,
                 value: .bloodPressure(systolic: 126, diastolic: 81),
                 note: nil,
@@ -256,7 +256,7 @@ struct BloodPressureWeekTests {
                     now: opened.addingTimeInterval(Double(attempt) * 60)
                 )
             )
-            #expect(saved == nil)
+            #expect(captured.outcome == .queued)
         }
         #expect(store.recent.count == 2)
         #expect(Set(store.recent.map(\.recordedAt)) == [opened.addingTimeInterval(60)])
@@ -267,8 +267,12 @@ struct BloodPressureWeekTests {
         #expect(try await BloodPressureWeekFollowUp.isRunning(Service(answer: Self.week(.running))))
         #expect(try await BloodPressureWeekFollowUp.isRunning(Service(answer: Self.week(.new))))
         #expect(try await !BloodPressureWeekFollowUp.isRunning(Service(answer: Self.week(.finished))))
-        let tomorrow = try Self.week(replacing: #""dayIndexToday":4"#, with: #""dayIndexToday":null"#, in: .running)
-        #expect(await !BloodPressureWeekFollowUp.isRunning(Service(answer: tomorrow)))
+        let tomorrow: BloodPressureWeekEnvelope = try Contract151.answer("home-week-planned")
+        #expect(await !BloodPressureWeekFollowUp.isRunning(Service(answer: tomorrow.week)))
+        // In the night after the seventh day the evening still runs.
+        let night = try Self.week(replacing: #""dayIndexToday":4"#, with: #""dayIndexToday":null"#, in: .running)
+        #expect(night.currentDay == 4)
+        #expect(await BloodPressureWeekFollowUp.isRunning(Service(answer: night)))
         #expect(await !BloodPressureWeekFollowUp.isRunning(Service()))
         #expect(try await !BloodPressureWeekFollowUp.isRunning(Service(answer: Self.week(.running), readFailure: .offline)))
     }
@@ -287,13 +291,11 @@ struct BloodPressureWeekTests {
 
         let own = #""citationId":"\#(MedicalSourceID.esh2021HomeBloodPressure.rawValue)""#
         // Known to the app, but no source for a value at home.
-        for other in [#""citationId":null"#, #""citationId":"some-new-paper""#, #""citationId":"who-2000-bmi""#] {
+        for other in [#""citationId":null"#, #""citationId":"some-new-paper""#, #""citationId":"esh-2023-hypertension""#] {
             let changed = try Self.week(replacing: own, with: other, in: .finished)
             #expect(changed.summary.reference != nil)
             #expect(BloodPressureWeekWording.citedReference(changed.summary.reference) == nil)
         }
-        let guideline = try Self.week(replacing: own, with: #""citationId":"esh-2023-hypertension""#, in: .finished)
-        #expect(BloodPressureWeekWording.citedReference(guideline.summary.reference) != nil)
         let few = try Self.week(.few)
         #expect(BloodPressureWeekWording.pair(few.summary.overall, units: .standard) == nil)
     }

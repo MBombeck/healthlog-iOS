@@ -100,7 +100,8 @@ public extension WatchSnapshot {
     }
 
     /// Whether today's doses stand as in `other`. What only the clock moves
-    /// (which dose is next, due or overdue) does not count.
+    /// (which dose is next, due or overdue) does not count. Whether the face
+    /// may name them does: a name just hidden must not wait on the wrist.
     func hasSameDoseStates(as other: WatchSnapshot) -> Bool {
         func states(_ snapshot: WatchSnapshot) -> [String] {
             snapshot.doses.map { dose in
@@ -114,6 +115,7 @@ public extension WatchSnapshot {
             }
         }
         return ownerHash == other.ownerHash && signedIn == other.signedIn && states(self) == states(other)
+            && hidesMedicationNames == other.hidesMedicationNames
     }
 
     private static func withoutStamps(_ snapshot: WatchSnapshot) -> WatchSnapshot? {

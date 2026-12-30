@@ -10,9 +10,9 @@ import Observation
 /// through `LogSanitizer.redact`; the note is never logged.
 ///
 /// **Deferred-delete undo (no restore endpoint).** Mirrors ``AllergiesStore``: a
-/// swipe-delete removes the row optimistically and schedules the network `DELETE`
-/// to fire only after the undo window elapses, so an undo cancels the pending
-/// call and re-inserts the row losslessly.
+/// swipe-delete removes the row and stores the delete at once, only its request
+/// waits for the undo window, so an undo takes the stored delete away and
+/// re-inserts the row losslessly.
 @MainActor
 @Observable
 public final class FamilyHistoryStore {
@@ -20,15 +20,22 @@ public final class FamilyHistoryStore {
     public private(set) var isLoading = false
     public private(set) var lastError: String?
 
-    /// The undo window (seconds) the optimistic delete defers the network call by.
+    /// The undo window an optimistic delete asks for, in seconds. The window it
+    /// gets is ``UndoCoordinator/Action/ttl``.
     public static let deleteUndoWindow: TimeInterval = 5
+    private let undoWindow: TimeInterval
 
     private let repository: FamilyHistoryRepository
     private let undo: UndoCoordinator?
     private var isReloading = false
-    private var pendingDeletes: [String: Task<Void, Never>] = [:]
+    private let deletes = UndoableDeletes()
 
-    public init(repository: FamilyHistoryRepository, undo: UndoCoordinator? = nil) {
+    public init(
+        repository: FamilyHistoryRepository,
+        undo: UndoCoordinator? = nil,
+        undoWindow: TimeInterval = FamilyHistoryStore.deleteUndoWindow
+    ) {
+        self.undoWindow = undoWindow
         self.repository = repository
         self.undo = undo
     }
@@ -46,9 +53,10 @@ public final class FamilyHistoryStore {
         }
         do {
             let fetched = try await repository.list()
-            // A refresh during the undo window must NOT re-surface a row that
-            // is mid-deferred-delete (the pending DELETE still fires → flicker).
-            records = pendingDeletes.isEmpty ? fetched : fetched.filter { pendingDeletes[$0.id] == nil }
+            // An entry whose delete is stored here and not yet at the server is
+            // still in the server's list. It stays away.
+            let going = await repository.waitingDeletes()
+            records = going.isEmpty ? fetched : fetched.filter { !going.contains($0.id) }
             lastError = nil
         } catch {
             applyError(error)
@@ -70,7 +78,7 @@ public final class FamilyHistoryStore {
         // Stamp the optimistic id on the queued create so a
         // later offline edit/delete of this entry is remapped to the server id
         // once the create replays.
-        let clientEntityId = "optimistic-\(UUID().uuidString)"
+        let clientEntityId = OutboxQueue.makeProvisionalEntityID()
         do {
             let created = try await repository.create(body, clientEntityId: clientEntityId)
             await load()
@@ -107,58 +115,51 @@ public final class FamilyHistoryStore {
     }
 
     /// Optimistically remove an entry + surface a `HLUndoToast`. The network
-    /// soft-delete is DEFERRED until the undo window elapses (no restore
-    /// endpoint); undo cancels it and re-inserts the row in place.
+    /// soft-delete is stored now and sent when the undo window elapses (no
+    /// restore endpoint); undo removes it and re-inserts the row in place.
     public func delete(_ record: FamilyHistoryEntryDTO, undoMessage: String) {
         guard let index = records.firstIndex(where: { $0.id == record.id }) else { return }
         records.remove(at: index)
         lastError = nil
 
-        pendingDeletes[record.id]?.cancel()
-        let task = Task { @MainActor [weak self] in
-            let nanos = UInt64(Self.deleteUndoWindow * 1_000_000_000)
-            try? await Task.sleep(nanoseconds: nanos)
-            if Task.isCancelled { return }
-            await self?.commitDelete(record, originalIndex: index)
-        }
-        pendingDeletes[record.id] = task
-
-        undo?.enqueue(message: undoMessage, ttl: Self.deleteUndoWindow) { [weak self] in
-            await self?.cancelPendingDelete(record, originalIndex: index)
-        }
-    }
-
-    private func cancelPendingDelete(_ record: FamilyHistoryEntryDTO, originalIndex: Int) {
-        pendingDeletes[record.id]?.cancel()
-        pendingDeletes[record.id] = nil
-        if !records.contains(where: { $0.id == record.id }) {
-            records.insert(record, at: min(originalIndex, records.count))
+        // The request waits exactly as long as the hint stands: the
+        // coordinator keeps it longer while VoiceOver runs.
+        let window = undo?.enqueue(message: undoMessage, ttl: undoWindow) { [weak self] in
+            await self?.takeBack(record, at: index)
+        }.ttl ?? undoWindow
+        deletes.start(record.id, for: window) { [repository] hold in
+            _ = try await repository.delete(id: record.id, after: hold)
+        } refused: { [weak self] error in
+            if FamilyHistoryRepository.isNotFound(error) { return } // already gone — benign
+            self?.showAgain(record, at: index)
+            self?.applyError(error)
         }
     }
 
-    private func commitDelete(_ record: FamilyHistoryEntryDTO, originalIndex: Int) async {
-        pendingDeletes[record.id] = nil
-        do {
-            _ = try await repository.delete(id: record.id)
-        } catch let err as HLError where err.shouldPersistToOutbox {
-            return // durably queued — keep the optimistic removal
-        } catch {
-            if FamilyHistoryRepository.isNotFound(error) { return }
-            if !records.contains(where: { $0.id == record.id }) {
-                records.insert(record, at: min(originalIndex, records.count))
-            }
-            applyError(error)
-        }
+    /// Undo. A delete already on its way cannot be taken back, and the row
+    /// stays away instead of pretending it was.
+    private func takeBack(_ record: FamilyHistoryEntryDTO, at index: Int) async {
+        guard await deletes.takeBack(record.id) else { return }
+        showAgain(record, at: index)
+    }
+
+    /// Puts a row back where it stood.
+    private func showAgain(_ record: FamilyHistoryEntryDTO, at index: Int) {
+        guard !records.contains(where: { $0.id == record.id }) else { return }
+        records.insert(record, at: min(index, records.count))
+    }
+
+    /// Before a sign-out: a delete still in its undo window goes out.
+    func finishDeletes() async {
+        await deletes.sendNow()
     }
 
     // MARK: - Logout
 
-    /// Drop every in-memory snapshot + cancel pending deletes on logout (PHI).
+    /// Drop every in-memory snapshot on logout (PHI). A stored delete stays
+    /// with its account.
     public func clearOnLogout() {
-        for task in pendingDeletes.values {
-            task.cancel()
-        }
-        pendingDeletes = [:]
+        deletes.postponeAll()
         records = []
         isLoading = false
         isReloading = false

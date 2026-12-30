@@ -79,7 +79,7 @@ struct CycleCalendarGrid: View {
             .onTapGesture { onSelectDay(key) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(Self.accessibilityLabel(
-                dayNumber: cell.dayNumber, dto: dto, suppressFertility: suppressFertility
+                key: key, isToday: key == today, dto: dto, suppressFertility: suppressFertility
             )))
             .accessibilityAddTraits(.isButton)
         }
@@ -124,13 +124,24 @@ struct CycleCalendarGrid: View {
 
     // MARK: - Helpers
 
+    /// A day as VoiceOver says it: "Thursday, 24 Dec, today, period logged".
+    ///
+    /// Built from the day's key, not from the number in the cell: swiping
+    /// through "13, 14, 15" said neither the weekday nor the month, and the
+    /// ring around today was for the eye only. The year stands in the head of
+    /// the month.
     static func accessibilityLabel(
-        dayNumber: Int,
+        key: String,
+        isToday: Bool,
         dto: CalendarDayDTO?,
-        suppressFertility: Bool = false
+        suppressFertility: Bool = false,
+        locale: Locale = .current,
+        calendar: Calendar = .current
     ) -> String {
-        guard let dto else { return "\(dayNumber)" }
-        var parts = ["\(dayNumber)"]
+        let day = CalendarDate.localDay(key, calendar: calendar)
+        var parts = [day.map { HLDateFormat.weekdayDayMonth($0, locale: locale, calendar: calendar) } ?? key]
+        if isToday { parts.append(String(localized: "cycle.legend.today")) }
+        guard let dto else { return parts.joined(separator: ", ") }
         if dto.isPeriodLogged {
             parts.append(String(localized: "cycle.calendar.a11y.periodLogged"))
         } else if dto.isPredictedPeriod {

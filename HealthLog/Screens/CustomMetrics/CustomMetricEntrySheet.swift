@@ -146,16 +146,10 @@ struct CustomMetricEntrySheet: View {
         existing?.unit ?? metric.unit
     }
 
-    /// N4 — the field shows the value in the metric's decimals (7,5 as "8"
-    /// with none). Left as it opened, it saves the stored value, not the
-    /// rounded one.
-    nonisolated static func valueToSave(typed: String, prefilled: String, stored: Double?, parsed: Double?) -> Double? {
-        if let stored, typed == prefilled { return stored }
-        return parsed
-    }
-
     private func save() async -> Bool {
-        guard let value = Self.valueToSave(
+        // N4: the field shows the value in the metric's decimals (7,5 as "8"
+        // with none).
+        guard let value = RecordedNumber.entryValue(
             typed: valueText,
             prefilled: Self.initialValueText(existing, decimals: metric.decimals),
             stored: existing?.value,

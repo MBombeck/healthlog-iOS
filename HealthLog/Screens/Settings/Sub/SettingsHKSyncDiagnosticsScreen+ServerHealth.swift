@@ -237,7 +237,7 @@ extension SettingsHKSyncDiagnosticsScreen {
                 HLEmptyNote("settings.hkdiag.freshness_empty")
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                ForEach(freshness) { row in
+                ForEach(freshness.filter { HKSyncDiagnosticsVocabulary.namesFreshnessType($0.type) }) { row in
                     ServerFreshnessRow(row: row, seenText: relativeOrNever(row.lastSeenAt))
                 }
             }

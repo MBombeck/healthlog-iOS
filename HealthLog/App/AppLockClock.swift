@@ -115,6 +115,14 @@ struct AppLockClock: Equatable {
         }
     }
 
+    /// Whether a request from outside (a notification, a widget) has to wait:
+    /// the lock is up, or the app was in the background and the foreground has
+    /// not decided yet. The views that would act on it may be gone in a
+    /// moment (``AppRouter/holdsRequests``).
+    func holdsRequests(locked: Bool) -> Bool {
+        locked || backgroundedAt != nil
+    }
+
     /// The person unlocked; no pending re-lock survives it.
     mutating func didUnlock() {
         backgroundedAt = nil

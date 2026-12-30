@@ -22,13 +22,12 @@ public enum NutrientDisplay {
 
     /// **The display name for a row whose code may be unnameable.**
     ///
-    /// There is no catalogue key for ``NutrientCode/unknown`` and there must not
-    /// be one: the sentinel is a bucket, and a shared "Unknown nutrient" label
-    /// across two different server codes says less than the codes themselves.
-    /// So the row is labelled by the RAW code the server sent — the most
-    /// specific true thing this build can say about it.
-    public static func name(for code: NutrientCode, rawCode: String) -> String {
-        code == .unknown ? rawCode : name(for: code)
+    /// There is no catalogue key for ``NutrientCode/unknown``: the sentinel is
+    /// a bucket two different codes can share. Such a row shows the server's
+    /// `label`; without one it has no name (`nil`) and the caller says
+    /// what stands there.
+    public static func name(for code: NutrientCode, label: String?) -> String? {
+        ServerName.shown(own: code == .unknown ? nil : name(for: code), label: label)
     }
 
     /// Human unit glyph for a wire unit string — `ug` renders as `µg`, `ml`/`mg`

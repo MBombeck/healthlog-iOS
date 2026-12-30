@@ -63,7 +63,7 @@ struct ReminderTakeCancelTests {
         #expect(await outbox.snapshot.count == 1)
         #expect(row.kind == .takeMedication)
         #expect(row.idempotencyKey == key, "the replay must carry the key the first request left with")
-        #expect(row.lastError == nil, "the server folds a dose by itself, so the row is held to no window")
+        #expect(OutboxReplayService.unconfirmedSince(row.lastError) != nil, "for its undo: the server may have it")
         #expect(await outbox.waitingCount(in: [row]) == 1, "the replay may send it now")
     }
 
@@ -224,7 +224,11 @@ struct ReminderTakeCancelTests {
             },
             IntentWrite(name: "custom value", kind: .createCustomMetricEntry) {
                 _ = try await CustomMetricsRepository(api: api, outbox: outbox)
-                    .createEntry(metricID: "metric-1", CustomMetricEntryCreate(value: 3, measuredAt: "2026-06-13T06:00:00.000Z"))
+                    .createEntry(
+                        metricID: "metric-1",
+                        CustomMetricEntryCreate(value: 3, measuredAt: "2026-06-13T06:00:00.000Z"),
+                        clientEntityId: "optimistic-test"
+                    )
             }
         ]
     }
@@ -376,7 +380,7 @@ struct ReminderTakeCancelTests {
             let row = try #require(await outbox.snapshot.first, "\(name): on disk")
             #expect(row.kind == kind, "\(name)")
             #expect(row.idempotencyKey == key, "\(name): the replay carries the key the first request left with")
-            #expect(row.lastError == nil, "\(name): the server folds a dose by itself")
+            #expect(OutboxReplayService.unconfirmedSince(row.lastError) != nil, "\(name): for its undo; the server folds a dose by itself")
         }
         #expect(OutboxQueue.takeKinds == [.takeMedication, .logMedicationIntake])
     }

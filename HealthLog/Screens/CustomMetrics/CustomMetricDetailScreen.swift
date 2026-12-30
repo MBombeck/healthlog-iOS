@@ -175,7 +175,8 @@ struct CustomMetricDetailScreen: View {
             StatsRow(
                 stats: stats,
                 median: CustomMetricSeries.median(for: windowedEntries),
-                unit: metric?.unit ?? ""
+                unit: metric?.unit ?? "",
+                fractionDigits: CustomMetricSeries.statisticFractionDigits(decimals: metric?.decimals)
             )
         }
     }
@@ -198,6 +199,7 @@ struct CustomMetricDetailScreen: View {
             title: metric.name,
             points: CustomMetricSeries.chartPoints(windowedEntries),
             unit: metric.unit,
+            fractionDigits: CustomMetricSeries.fractionDigits(decimals: metric.decimals),
             referenceLow: metric.targetLow,
             referenceHigh: metric.targetHigh,
             caption: inBandCaption(metric),

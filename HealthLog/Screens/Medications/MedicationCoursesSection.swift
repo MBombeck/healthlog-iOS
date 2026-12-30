@@ -50,7 +50,7 @@ struct MedicationCoursesSection: View {
                             }
                             .transition(.opacity)
                         if case .loaded = model.state, let planHistory {
-                            MedicationPlanHistoryCard(history: planHistory)
+                            MedicationPlanHistoryCard(history: planHistory, oneShot: medication.oneShot == true)
                                 .transition(.opacity)
                         }
                     }

@@ -195,8 +195,8 @@ enum TodayHomeD {
     /// with the ask card takes.
     private static func gate(of kind: HeroItemKind) -> ServerFeatureKey? {
         switch kind {
-        case .featureOffer: .dailyAskEmergencyWallet
-        case .sleepRating: .sleepNightRating
+        case .featureOffer: ServerFeatureKey.dailyAskEmergencyWallet
+        case .sleepRating: ServerFeatureKey.sleepNightRating
         default: nil
         }
     }

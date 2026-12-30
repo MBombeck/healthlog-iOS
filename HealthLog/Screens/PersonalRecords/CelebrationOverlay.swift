@@ -288,7 +288,7 @@ struct Particle: Identifiable, Equatable {
         sparklineValues: [],
         peakIndex: nil,
         previousValue: nil,
-        bucket: .week,
+        buckets: [.week, .month, .year, .allTime],
         impressiveness: 0.95
     )
     return CelebrationOverlay(record: record, onDismiss: {})

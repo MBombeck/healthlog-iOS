@@ -15,4 +15,11 @@ public struct IntegrationOverviewRepository: Sendable {
         let request: APIRequest<IntegrationOverview> = .get(Self.path)
         return try await api.send(request)
     }
+
+    /// `GET /api/integrations/status`: the connections a server without the
+    /// overview lists.
+    func listedConnections() async throws -> ListedConnections {
+        let request: APIRequest<ListedConnections> = .get("/api/integrations/status")
+        return try await api.send(request)
+    }
 }

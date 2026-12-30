@@ -58,6 +58,9 @@ public final class DailyDigestStore {
     private var lastLoadedAt: Date?
     /// A capability change arrived while a read was in flight.
     private var reloadAfterFlight = false
+    /// Moves with every clear. A read that began before it asked for the
+    /// account, or the record, that left: its answer writes nothing.
+    @ObservationIgnored private var generation: UInt64 = 0
 
     /// Server 1.50 (#203): the asks taken off the card before the server
     /// confirmed it, by `itemKey`. A row leaves the moment its action is
@@ -95,6 +98,11 @@ public final class DailyDigestStore {
 
     private func dayKey() -> String {
         MedicationDayKey.string(for: now(), timeZone: profileTimeZoneProvider())
+    }
+
+    /// Whether what Home shows was read on the current profile day.
+    var isReadToday: Bool {
+        loadedDayKey == dayKey()
     }
 
     /// M2: the hero used to load exactly once per process, so an app that
@@ -151,10 +159,11 @@ public final class DailyDigestStore {
     /// clears to the hidden state; on error the last-good digest is preserved.
     public func load() async {
         if isLoading { return }
+        let started = generation
         await loadOnce()
         // Server features read while the read above was in flight (sign-in):
         // it asked with the old ones, so it goes once more.
-        while reloadAfterFlight {
+        while started == generation, reloadAfterFlight {
             reloadAfterFlight = false
             await loadOnce()
         }
@@ -173,11 +182,15 @@ public final class DailyDigestStore {
     }
 
     private func loadOnce() async {
+        let started = generation
         isLoading = true
         defer {
-            isLoading = false
-            hasLoadedOnce = true
-            onDidLoad?()
+            // After a clear these belong to the next account's own read.
+            if started == generation {
+                isLoading = false
+                hasLoadedOnce = true
+                onDidLoad?()
+            }
         }
         // The two reads run side by side, as on the web's server render.
         async let morningRead = readMorning()
@@ -185,18 +198,20 @@ public final class DailyDigestStore {
         let settled = settledAskKeys
         do {
             let result = try await repo.fetch()
+            guard started == generation else { return }
             digest = result
             heldAskKeys.subtract(settled)
             settledAskKeys.subtract(settled)
             error = nil
             loadedDayKey = dayKey()
             lastLoadedAt = now()
-        } catch let err as HLError {
-            error = err
         } catch {
-            self.error = .unknown(String(describing: error))
+            guard started == generation else { return }
+            self.error = error as? HLError ?? .unknown(String(describing: error))
         }
-        switch await morningRead {
+        let read = await morningRead
+        guard started == generation else { return }
+        switch read {
         case let .read(read): morning = read
         case .closed: morning = nil
         // A failed read keeps the last good morning, like the digest.
@@ -261,6 +276,8 @@ public final class DailyDigestStore {
     }
 
     public func clearOnLogout() {
+        generation &+= 1
+        reloadAfterFlight = false
         toDoHolds = [:]
         defaults.removeObject(forKey: Self.toDoHoldsKey)
         digest = nil

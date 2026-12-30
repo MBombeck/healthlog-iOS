@@ -122,7 +122,7 @@ struct NutrientTargetEditorSheet: View {
         guard seeded == nil else { return }
         if let existing {
             direction = existing.direction
-            valueText = HLValueFormat.number(existing.value, fractionDigits: 0 ... 2)
+            valueText = RecordedNumber.entryText(existing.value)
         }
         seeded = draft
     }

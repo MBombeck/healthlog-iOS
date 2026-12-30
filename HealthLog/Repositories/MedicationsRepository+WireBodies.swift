@@ -65,6 +65,40 @@ public extension MedicationsRepository {
         /// purpose. Kept in the outbox only, never sent: a queued skip
         /// without it must find the dose still untaken.
         public var replacesTake: Bool?
+        /// **#385** — the dose the row stands for. Kept in the outbox
+        /// only, never sent: a skip that waits for days is asked about by its
+        /// slot, which the shared ledger forgets after a day and a half.
+        public var dose: RowDose?
+        /// The server keeps this write's key on the row. Outbox only, too.
+        public var keyIsOnRow: Bool?
+        /// The take a skip changes on purpose, as the person saw it. Outbox
+        /// only (``MedicationsRepository/versionToReplace(_:medicationId:eventId:)``).
+        public var seen: SeenIntake?
+        /// The version of that take. Sent only behind
+        /// ``MedicationCapability/statusAlreadyTaken``: without it the server
+        /// leaves a recorded take alone and answers `alreadyTaken`.
+        public var expectedSyncVersion: Int?
+
+        /// What goes out: without what only the outbox needs.
+        func wire(replacing version: Int?) -> IntakeUpdate {
+            var wire = self
+            wire.replacesTake = nil
+            wire.dose = nil
+            wire.keyIsOnRow = nil
+            wire.seen = nil
+            wire.expectedSyncVersion = version
+            return wire
+        }
+
+        public struct RowDose: Codable, Sendable, Equatable {
+            public let medicationId: String
+            public let slotAt: Date
+
+            public init(medicationId: String, slotAt: Date) {
+                self.medicationId = medicationId
+                self.slotAt = slotAt
+            }
+        }
 
         public init(
             intakeId: String,
@@ -434,6 +468,16 @@ public extension MedicationsRepository {
         /// `.null` clears it, `.absent` keeps it. A site the medication does
         /// not allow answers 422 `medications.intake.injection_site.disallowed`.
         public let injectionSite: PatchField<String>
+        /// The slot the row stood on, named only by an undo that puts a row
+        /// back (``MedicationsRepository/restoreIntake(_:rowId:clearsSite:idempotencyKey:)``).
+        /// The server then keeps the row there with its attribution instead of
+        /// finding a slot for the take. The instants go out to the
+        /// millisecond, or the row would count as moved.
+        public var scheduledFor: Date?
+        /// The version of the row this edit is about, from the app's own
+        /// write. Sent only behind ``MedicationCapability/editPrecondition``;
+        /// the server answers 409 `changedSinceSeen` when it changed since.
+        public var expectedSyncVersion: Int?
 
         public init(
             status: String? = nil,
@@ -456,10 +500,14 @@ public extension MedicationsRepository {
             case takenAt
             case forceSlotInstant
             case injectionSite
+            case scheduledFor
+            case expectedSyncVersion
         }
 
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
+            scheduledFor = try container.decodeIfPresent(Date.self, forKey: .scheduledFor)
+            expectedSyncVersion = try container.decodeIfPresent(Int.self, forKey: .expectedSyncVersion)
             status = try container.decodeIfPresent(String.self, forKey: .status)
             skipped = try container.decodeIfPresent(Bool.self, forKey: .skipped)
             takenAt = try Self.decodeField(container, key: .takenAt)
@@ -471,7 +519,13 @@ public extension MedicationsRepository {
             var container = encoder.container(keyedBy: CodingKeys.self)
             try container.encodeIfPresent(status, forKey: .status)
             try container.encodeIfPresent(skipped, forKey: .skipped)
-            try Self.encodeField(takenAt, into: &container, key: .takenAt)
+            try container.encodeIfPresent(expectedSyncVersion, forKey: .expectedSyncVersion)
+            if let scheduledFor {
+                try container.encode(WireDate.exact(scheduledFor), forKey: .scheduledFor)
+                try Self.encodeField(takenAt.exact, into: &container, key: .takenAt)
+            } else {
+                try Self.encodeField(takenAt, into: &container, key: .takenAt)
+            }
             try Self.encodeField(forceSlotInstant, into: &container, key: .forceSlotInstant)
             try Self.encodeField(injectionSite, into: &container, key: .injectionSite)
         }
@@ -498,6 +552,17 @@ public extension MedicationsRepository {
             case let .value(value):
                 try container.encode(value, forKey: key)
             }
+        }
+    }
+}
+
+private extension MedicationsRepository.PatchField<Date> {
+    /// The same field with its instant as text, to the millisecond.
+    var exact: MedicationsRepository.PatchField<String> {
+        switch self {
+        case .absent: .absent
+        case .null: .null
+        case let .value(instant): .value(WireDate.exact(instant))
         }
     }
 }

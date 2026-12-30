@@ -41,15 +41,16 @@ struct TimelineBoardContent: Equatable {
             wording.words($0)
         }
         let values = chosenValues.compactMap { key in
-            track(for: key, read: read, window: window).map { track in
-                TimelineValueRow(
-                    track: track,
-                    title: wording.title(forValue: key),
-                    latest: track.latest.map { wording.value($0.value, key: key) },
-                    trend: wording.trend(track.trend),
-                    color: TimelinePalette.color(forValue: key)
-                )
+            guard let track = track(for: key, read: read, window: window) else {
+                return TimelineValueRow?.none
             }
+            return TimelineValueRow(
+                track: track,
+                title: wording.title(forValue: key),
+                latest: track.latest.map { wording.value($0.value, key: key) },
+                trend: wording.trend(track.trend),
+                color: TimelinePalette.color(forValue: key)
+            )
         }
         return TimelineBoardContent(window: window, today: today, bucket: read.bucket, lanes: lanes, values: values)
     }

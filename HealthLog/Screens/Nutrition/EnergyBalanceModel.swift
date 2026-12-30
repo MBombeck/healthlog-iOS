@@ -124,10 +124,7 @@ enum EnergyBalanceFormat {
 
     /// The day in the user's date format; today and yesterday by name.
     static func dayTitle(_ day: EnergyBalanceDTO.Day, now: Date = .now, calendar: Calendar = .current) -> String {
-        let parts = day.day.split(separator: "-").compactMap { Int($0) }
-        if parts.count == 3,
-           let date = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
-        {
+        if let date = CalendarDate.localDay(day.day, calendar: calendar) {
             if calendar.isDate(date, inSameDayAs: now) { return String(localized: "Today") }
             if let yesterday = calendar.date(byAdding: .day, value: -1, to: now),
                calendar.isDate(date, inSameDayAs: yesterday) { return String(localized: "Yesterday") }

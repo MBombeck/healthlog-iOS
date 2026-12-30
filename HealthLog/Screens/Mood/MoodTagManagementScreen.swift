@@ -55,8 +55,7 @@ struct MoodTagManagementScreen: View {
     private func mutationErrorCard(_ error: HLError) -> some View {
         HLCard("Error") {
             Text(error.userFacingDescription)
-                .font(.hlSubhead)
-                .foregroundStyle(HLColor.statusBad)
+                .hlText(.prose, status: HLColor.statusBad)
         }
     }
 

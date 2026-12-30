@@ -17,13 +17,6 @@ import Foundation
 //     A row with no recorded owner, and a row whose `kindRaw` this build cannot
 //     name. Both are health writes; both are retained, neither is transmitted,
 //     deleted, or re-stamped.
-//
-// The enqueue conformance the device forwarder uses was extracted here from
-// `DeviceReadingForwarder.swift`; the forwarder's protocol conformance now
-// delegates to it. The protocol itself stays in the forwarder because it is
-// declared inside `#if canImport(HealthKit)` in an app-only file, while this
-// file compiles into the platform-free `HealthLogCore` module and the widget
-// extension as well.
 
 /// Why a row cannot be attributed, and therefore cannot move.
 ///
@@ -63,23 +56,6 @@ public extension OutboxQueue.Operation {
 }
 
 public extension OutboxQueue {
-    /// Device-forwarder path — the batch has no externally stable identity of
-    /// its own, so the queue mints the retry key and the enqueue chokepoint
-    /// stamps whichever owner is signed in.
-    ///
-    /// Extracted verbatim from the `DeviceReadingOutboxEnqueuing` conformance
-    /// so the payload shape has exactly one definition.
-    func enqueueHealthKitBatch(
-        _ entries: [HealthKitBatchEntryDTO],
-        encoder: JSONEncoder
-    ) async throws {
-        guard !entries.isEmpty else { return }
-        try await enqueue(.init(
-            kind: .syncHealthKitSample,
-            payload: Self.encodeBatch(entries, encoder: encoder)
-        ))
-    }
-
     /// Importer path — restart-stable identity and an explicitly captured owner.
     ///
     /// `idempotencyKey` is expected to be *derived* rather than minted (see

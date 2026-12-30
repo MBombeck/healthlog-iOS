@@ -153,6 +153,7 @@ public extension AppContainer {
             seizuresStore,
             imagingStore,
             visitsStore,
+            recordSearchStore,
             practitionersStore,
             vaccinationsStore,
             documentsStore,
@@ -173,18 +174,14 @@ public extension AppContainer {
             accountSecurityStore,
             sessionsStore,
             mfaEnrollmentGateStore,
-            withingsIntegrationStore,
+            connectionStores,
             whoopIntegrationStore,
-            ouraIntegrationStore,
-            polarIntegrationStore,
-            fitbitIntegrationStore,
-            stravaIntegrationStore,
-            nightscoutIntegrationStore,
             avatarStore,
             hkReadinessStore,
             wellnessCardVisibilityStore,
             medicationVisibilityStore,
-            liveHealthKitTodayStore
+            liveHealthKitTodayStore,
+            retiredCuffQuestionStore
         ]
     }
 
@@ -279,6 +276,7 @@ public extension AppContainer {
         if reason.clearsOutbox {
             await outbox.clearAll()
         }
+        settleRetiredCuffReadings(after: reason)
         if reason.clearsLocalRepos {
             // W-PHI-HARDENING precedent — a PHI wipe failure is a hard
             // shared-device invariant, so it is NO LONGER a silent `try?`. If the
@@ -361,13 +359,10 @@ public extension AppContainer {
         // device can never inherit a working device→provider key. Idempotent.
         BYOKeyStore(keychain: keychain).wipeAll()
 
-        // 4. @MainActor store resets. The 401 bridge previously also
-        // called `store.handleUnauthorized()` here — that path stays
-        // outside this helper because (a) it transitions auth phase,
-        // which only the bridge wants, and (b) it lives in the
-        // HealthLogCore module which can't import AppContainer.
-        unauthorizedRef.reset()
-
+        // 4. @MainActor store resets. The auth phase is not among them: it
+        // belongs to the 401 bridge and lives in the HealthLogCore module,
+        // which can't import AppContainer.
+        //
         // **Registry-driven store clear.** Every
         // `LogoutClearable` stored `AppContainer` property (the ~50 plain
         // synchronous `clearOnLogout()` stores — settings, measurements,
@@ -420,6 +415,10 @@ public extension AppContainer {
         // widgets get a best-effort repaint to their empty/placeholder state
         // even on a write failure; the cascade continues either way. It
         // is AWAITED too: admission closes, the epoch retires and the queued widget writes drain before the placeholder lands.
+        // The reset below repaints every widget. Whatever they lay over the
+        // snapshot has to be gone by then, or a widget keeps the last tap of
+        // the person who left until its next timeline.
+        Self.removeAccountFiles()
         do {
             try await widgetSnapshotWriter.reset()
         } catch {
@@ -731,5 +730,7 @@ extension AppContainer {
     static func clearSkipRegister(for reason: LogoutReason) async {
         guard reason.clearsOutbox else { return }
         await HealthKitSkippedRowRegister.shared.clearOnLogout()
+        // The totals this device sent were sent to the server being left.
+        DayTotalLedger.shared.forgetAll()
     }
 }

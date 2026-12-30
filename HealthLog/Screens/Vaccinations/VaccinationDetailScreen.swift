@@ -5,7 +5,8 @@ import SwiftUI
 /// site and the day of a planned booster; then the note in full and the
 /// documents filed against it, each opening in the vault. Edit and delete in
 /// the page's menu while the record allows MANAGE on the profile section;
-/// without it the page is read-only. A delete can be taken back.
+/// without it the page is read-only. A delete can be taken back. The page reads
+/// its dose itself, so one that is not in the list yet opens as well.
 ///
 /// Pushed on its own it heads itself with the system title; beside the list
 /// (``VaccinationsScreen`` on a wide window) it takes a column header and its
@@ -19,7 +20,9 @@ struct VaccinationDetailScreen: View {
     let permissions: VaccinationPermissions
     var isEmbedded = false
 
-    @State private var showEdit = false
+    @State private var editing: Vaccination?
+    /// What reading the dose on its own came to; `nil` until it answered.
+    @State private var answer: RecordRefreshResult?
 
     private var dose: Vaccination? {
         store.vaccination(id: doseID)
@@ -40,30 +43,37 @@ struct VaccinationDetailScreen: View {
                 if let error = store.lastError {
                     HLFormErrorText(error)
                 }
-            } else if store.isLoading || !store.hasLoaded {
-                HLInlineProgress()
-                    .hlStateFreeArea()
             } else {
-                HLEmptyState(icon: VaccinationsPresentation.symbol, title: "vaccinations.notFound")
-                    .hlStateFreeArea()
-                    .accessibilityIdentifier("vaccinations.detail.notFound")
+                RecordUnreadState(
+                    answer: answer,
+                    icon: VaccinationsPresentation.symbol,
+                    goneTitle: "vaccinations.notFound",
+                    goneIdentifier: "vaccinations.detail.notFound",
+                    retry: read
+                )
             }
         }
         .navigationTitle(Text(verbatim: isEmbedded ? "" : dose
                 .map(VaccinationsPresentation.title) ?? String(localized: "vaccinations.title")))
         .navigationBarTitleDisplayMode(.inline)
         .hlPageActions(isEmbedded ? .none : Self.actions(dose: dose, permissions: permissions, store: store, edit: {
-            showEdit = true
+            editing = dose
         }, deleted: { dismiss() }))
         .hlDeleteConfirmation()
         .accessibilityIdentifier("vaccinations.detail")
-        .task(id: doseID) {
-            if !store.hasLoaded { await store.load() }
-            await store.loadDocuments(id: doseID)
+        .task(id: doseID) { await read() }
+        .sheet(item: $editing) { dose in
+            VaccinationSheet(store: store, dose: dose, permissions: permissions)
         }
-        .sheet(isPresented: $showEdit) {
-            if let dose { VaccinationSheet(store: store, dose: dose, permissions: permissions) }
-        }
+    }
+
+    /// The dose first, then the list when nothing has read it yet: the booster
+    /// comes from there, and offline the stored list may still have the dose.
+    private func read() async {
+        let result = await store.refresh(id: doseID)
+        if !store.hasLoaded { await store.load() }
+        guard !Task.isCancelled else { return }
+        answer = result
     }
 
     /// Edit and delete in one menu; none without MANAGE.

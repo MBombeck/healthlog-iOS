@@ -70,6 +70,9 @@ public struct HealthRecordExportRequest: Encodable, Sendable {
     public let includeCharts: Bool?
     /// FHIR only — derives from a German-region locale when omitted.
     public let germanAtc: Bool?
+    /// The visit whose open questions `VISIT_QUESTIONS` prints, whatever the
+    /// range (server feature `encounters.questions`).
+    public let encounterId: String?
 
     public init(
         format: Format,
@@ -78,7 +81,8 @@ public struct HealthRecordExportRequest: Encodable, Sendable {
         locale: String? = nil,
         practiceName: String? = nil,
         includeCharts: Bool? = nil,
-        germanAtc: Bool? = nil
+        germanAtc: Bool? = nil,
+        encounterId: String? = nil
     ) {
         self.format = format
         self.selection = selection
@@ -87,10 +91,11 @@ public struct HealthRecordExportRequest: Encodable, Sendable {
         self.practiceName = practiceName
         self.includeCharts = includeCharts
         self.germanAtc = germanAtc
+        self.encounterId = encounterId
     }
 
     private enum CodingKeys: String, CodingKey {
-        case format, selection, range, locale, practiceName, includeCharts, germanAtc
+        case format, selection, range, locale, practiceName, includeCharts, germanAtc, encounterId
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -106,6 +111,7 @@ public struct HealthRecordExportRequest: Encodable, Sendable {
         try c.encodeIfPresent(practiceName, forKey: .practiceName)
         try c.encodeIfPresent(includeCharts, forKey: .includeCharts)
         try c.encodeIfPresent(germanAtc, forKey: .germanAtc)
+        try c.encodeIfPresent(encounterId, forKey: .encounterId)
     }
 }
 

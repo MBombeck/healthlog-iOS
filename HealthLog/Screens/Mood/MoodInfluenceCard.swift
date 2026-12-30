@@ -83,7 +83,7 @@ struct MoodInfluenceCard: View {
         // M13: a custom tag's own name comes first.
         if let custom = MoodCustomTagLabel.resolve(row.label) { return custom }
         if let key = row.labelKey {
-            return MoodTagCatalogL10n.resolve(key)
+            return MoodTagCatalogL10n.known(key) ?? catalog.label(forTagKey: row.tag) ?? ServerName.readable(key)
         }
         return catalog.label(forTagKey: row.tag) ?? row.tag
     }

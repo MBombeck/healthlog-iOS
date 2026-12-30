@@ -64,15 +64,15 @@ struct FormFixTests {
     func untouchedNumbersKeepPrecision() {
         let locale = Locale(identifier: "de_DE")
         for stored in [0.0005, 159.6147, 1234.5, 7.5] {
-            let prefilled = EditLabResultSheet.editableValueText(stored, locale: locale)
+            let prefilled = RecordedNumber.entryText(stored, locale: locale)
             #expect(LocaleDecimalParser.parse(prefilled, locale: locale) == stored)
         }
         // The marker editor and the custom metric editor seed through it.
-        #expect(CustomMetricEditorSheet.initialText(0.0005) == EditLabResultSheet.editableValueText(0.0005))
+        #expect(CustomMetricEditorSheet.initialText(0.0005) == RecordedNumber.entryText(0.0005))
         // A custom entry shown as "8" for a stored 7,5 saves 7,5 when untouched.
-        #expect(CustomMetricEntrySheet.valueToSave(typed: "8", prefilled: "8", stored: 7.5, parsed: 8) == 7.5)
-        #expect(CustomMetricEntrySheet.valueToSave(typed: "9", prefilled: "8", stored: 7.5, parsed: 9) == 9)
-        #expect(CustomMetricEntrySheet.valueToSave(typed: "4", prefilled: "", stored: nil, parsed: 4) == 4)
+        #expect(RecordedNumber.entryValue(typed: "8", prefilled: "8", stored: 7.5, parsed: 8) == 7.5)
+        #expect(RecordedNumber.entryValue(typed: "9", prefilled: "8", stored: 7.5, parsed: 9) == 9)
+        #expect(RecordedNumber.entryValue(typed: "4", prefilled: "", stored: nil, parsed: 4) == 4)
         // The target band row is dirty only against its seeded text.
         let seeded = InsightsTargetBandEditorSheet.Draft(min: "149,9", max: "159,61")
         #expect(!InsightsTargetBandEditorSheet.rowIsDirty(draft: seeded, seeded: seeded))

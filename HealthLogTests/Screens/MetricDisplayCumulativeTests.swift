@@ -163,6 +163,103 @@ struct MetricDisplayCumulativeTests {
                 || display.valueText.contains("7,777")
                 || display.valueText.contains("7.777")
         )
+        // The figure stands with its day, not as today's.
+        #expect(display.totalDay == HLDateFormat.dayMonth(twoDaysAgo))
+        #expect(display.secondaryLine == display.totalDay)
+    }
+
+    // MARK: - A total without today's rows names its day
+
+    /// 06:30, before the first upload of the day.
+    private static let morning = Calendar.current.startOfDay(for: now).addingTimeInterval(6.5 * 3600)
+
+    private static func row(
+        _ kind: MetricKind,
+        _ value: Double,
+        at date: Date,
+        source: MeasurementSource = .appleHealth
+    ) -> HealthLog.Measurement {
+        HealthLog.Measurement(id: UUID().uuidString, kind: kind, recordedAt: date, value: .scalar(value), source: source)
+    }
+
+    private static func card(_ kind: MetricKind, latest: Double? = nil, updatedAt: Date? = nil) -> DashboardMetric {
+        DashboardMetric(
+            id: kind.rawValue, kind: kind, title: "", latestValue: latest, secondaryValue: nil,
+            unit: "", trend: .flat, sparkline: [], updatedAt: updatedAt
+        )
+    }
+
+    private static func state(_ rows: [HealthLog.Measurement]) throws -> MetricDataState {
+        try .ready(latest: #require(rows.max { $0.recordedAt < $1.recordedAt }), samples: rows)
+    }
+
+    @Test("Yesterday's total says so in the morning, for every sum-per-day kind", arguments: MetricKind.allCases.filter(\.isCumulative))
+    func yesterdayIsNamed(kind: MetricKind) throws {
+        let yesterday = Self.morning.addingTimeInterval(-9 * 3600) // 21:30, nine hours ago
+        let state = try Self.state([Self.row(kind, 11240, at: yesterday)])
+        let display = MetricDisplay(metric: Self.card(kind), dataState: state, now: Self.morning)
+        #expect(display.valueText != "—")
+        #expect(display.totalDay == String(localized: "Yesterday"))
+        #expect(display.secondaryLine == String(localized: "Yesterday"))
+        #expect(!display.isEmptyForDisplay)
+
+        // Before the state resolves, the summary card's own date says it.
+        let snapshot = MetricDisplay(
+            metric: Self.card(kind, latest: 11240, updatedAt: yesterday), dataState: .loading, now: Self.morning
+        )
+        #expect(snapshot.valueText == display.valueText)
+        #expect(snapshot.totalDay == String(localized: "Yesterday"))
+    }
+
+    @Test("Today's rows and a live read carry no day")
+    func todayIsPlain() throws {
+        let yesterday = Self.morning.addingTimeInterval(-9 * 3600)
+        let both = try Self.state([Self.row(.steps, 11240, at: yesterday), Self.row(.steps, 80, at: Self.morning)])
+        let today = MetricDisplay(metric: Self.card(.steps), dataState: both, now: Self.morning)
+        #expect(today.valueText == "80")
+        #expect(today.totalDay == nil && today.secondaryLine == nil)
+
+        let old = try Self.state([Self.row(.steps, 11240, at: yesterday)])
+        let live = MetricDisplay(metric: Self.card(.steps), dataState: old, now: Self.morning, liveTodayStepsOverride: 42)
+        #expect(live.valueText == "42")
+        #expect(live.totalDay == nil && live.secondaryLine == nil)
+    }
+
+    @Test("An earlier day is one source's total too, not the last row and not two sources added")
+    func earlierDayIsOneSourcesTotal() throws {
+        let evening = Self.morning.addingTimeInterval(-9 * 3600)
+        let rows = [
+            Self.row(.activeEnergy, 300, at: evening.addingTimeInterval(-6 * 3600)),
+            Self.row(.activeEnergy, 220, at: evening.addingTimeInterval(-3600)),
+            Self.row(.activeEnergy, 505, at: evening, source: .oura)
+        ]
+        let display = try MetricDisplay(metric: Self.card(.activeEnergy), dataState: Self.state(rows), now: Self.morning)
+        #expect(display.valueText == MetricDisplay(
+            metric: Self.card(.activeEnergy, latest: 520), dataState: .loading, now: Self.morning
+        ).valueText)
+    }
+
+    @Test("The 25 hour day of the clock change is still one day back")
+    func clockChange() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let monday = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 26, hour: 0, minute: 30)))
+        let sunday = try #require(calendar.date(from: DateComponents(year: 2026, month: 10, day: 25, hour: 0, minute: 10)))
+        #expect(MetricDisplay.dayName(sunday, now: monday, calendar: calendar) == String(localized: "Yesterday"))
+        #expect(MetricDisplay.dayName(monday, now: monday, calendar: calendar) == nil)
+        #expect(MetricDisplay.dayName(sunday.addingTimeInterval(-3600), now: monday, calendar: calendar) != String(localized: "Yesterday"))
+    }
+
+    @Test("The tile prints and speaks the same figure and day")
+    @MainActor
+    func tileFollows() throws {
+        let yesterday = Calendar.current.startOfDay(for: .now).addingTimeInterval(-3 * 3600)
+        let tile = try HLDashboardTile(
+            metric: Self.card(.activeEnergy), size: .row, dataState: Self.state([Self.row(.activeEnergy, 480, at: yesterday)])
+        )
+        #expect(tile.formattedValueText == tile.display.valueText)
+        #expect(tile.display.totalDay == String(localized: "Yesterday"))
+        #expect(tile.spokenLabel(tile.display).contains(String(localized: "Yesterday")))
     }
 
     @Test("Non-cumulative kind .weight still uses latest.primaryValue (no day-sum)")

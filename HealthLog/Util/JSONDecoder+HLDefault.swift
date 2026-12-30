@@ -63,6 +63,12 @@ extension JSONDecoder.DateDecodingStrategy {
 /// arrive are read here digit by digit. Anything else goes to the formatters,
 /// so what they accept, what they refuse and what they return stays theirs.
 enum WireDate {
+    /// An instant with its milliseconds, as the server writes it.
+    static func exact(_ date: Date) -> String {
+        // The formatter cuts off; .123 held as .12299 would lose one.
+        ISO8601DateFormatter.fractional.string(from: date.addingTimeInterval(0.0004))
+    }
+
     /// `ISO8601DateFormatter.fractional`, then `.plain`.
     static func instant(_ raw: String) -> Date? {
         fast(raw, dayKey: false) ?? formatterInstant(raw)

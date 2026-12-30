@@ -136,7 +136,7 @@ struct SettingsHKSkippedRowsScreen: View {
 
     static func kindTitle(_ row: HealthKitSkippedRow) -> String {
         if let nutrient = row.nutrient {
-            return NutrientDisplay.name(for: nutrient.nutrient, rawCode: nutrient.nutrient.rawValue)
+            return NutrientDisplay.name(for: nutrient.nutrient)
         }
         if row.mood != nil { return String(localized: "health.permissions.type.stateOfMind") }
         if row.symptom != nil { return String(localized: "health.permissions.group.symptoms") }

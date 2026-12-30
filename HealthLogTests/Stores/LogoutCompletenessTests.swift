@@ -126,12 +126,12 @@
             "$__lazy_storage_$_dismissedHintsStore",
             // #203: the leaving account's setup state and card (`clearOnLogout`).
             "$__lazy_storage_$_setupStore",
-            "fitbitIntegrationStore", // v1.18.7 web-parity — clearOnLogout in cascade
             "healthScoreStore", "hkReadinessStore",
             "illnessStore", // v1.18.6 PHI — clearOnLogout in cascade
             "seizuresStore", // seizure diary PHI and the quick-log timer — clearOnLogout in cascade
             "imagingStore", // imaging exams PHI (server 1.50) — clearOnLogout in cascade
             "visitsStore", // visit reason and outcome PHI (HealthLog#2043) — clearOnLogout in cascade
+            "recordSearchStore", // the words searched for and the hits (#289), clearOnLogout in cascade
             "practitionersStore", // the address book, who treats the person (#279) — clearOnLogout in cascade
             "vaccinationsStore", // doses, lot and note PHI (HealthLog#2057) — clearOnLogout in cascade
             "injectionSitePrefsStore", "insightsLayoutStore", "insightsStore",
@@ -147,24 +147,21 @@
             "mfaEnrollmentGateStore",
             "moodHealthSyncStore",
             "moodStore", "moodTagCatalogStore", "moodTagManagementStore",
-            "nightscoutIntegrationStore", // v1.18.7 web-parity — clearOnLogout in cascade
             "nutrientStore", // Build 7.6 — clearOnLogout (nutrient read cache)
             "environmentStore", // Build 7.7 — clearOnLogout (environment read cache)
-            "stravaIntegrationStore", // Build 7.10 — clearOnLogout (connector state)
             "onboardingTourStore", // clearOnLogout in cascade (next user reconciles own tour flag)
-            "ouraIntegrationStore", // v1.18.7 web-parity — clearOnLogout in cascade
             // pushRelay (#190/#191): account-bound keys, the relay binding and
             // the domains of the last DATA_CHANGED. `handleSignOut()` rides
             // `notificationClearOnLogoutHook` at the tail of the cascade.
             "passkeyManagementStore", "pushRelay",
-            "polarIntegrationStore", // v1.18.7 web-parity — clearOnLogout in cascade
+            "retiredCuffQuestionStore", // blood pressure PHI (#316) — clearOnLogout in cascade
             // Per-user security inventory; leaving it behind would
             // show the previous account's sessions to the next sign-in.
             "sessionsStore",
             "serverStatsStores", "settingsStore",
             "wellnessCardVisibilityStore", // clearOnLogout in cascade (UI-pref hidden-set)
             "whoopIntegrationStore",
-            "withingsIntegrationStore"
+            "connectionStores"
         ]
 
         /// Stores that deliberately survive `performFullLocalLogout` — each
@@ -245,20 +242,19 @@
             "dailyBriefingStore", "dashboardLayoutStore", "dashboardStore",
             "deliveryPreferencesStore", "diabetesStore", "disclaimerAckStore",
             "doctorReportStore", "documentsStore",
-            "fitbitIntegrationStore",
             "healthScoreStore", "hkReadinessStore", "illnessStore", "seizuresStore", "imagingStore", "visitsStore", "vaccinationsStore",
-            "practitionersStore",
+            "practitionersStore", "recordSearchStore",
             "injectionSitePrefsStore", "insightsLayoutStore", "insightsStore",
             "labsStore", "liveHealthKitTodayStore", "localDoctorReportStore",
             "measurementsStore", "medicationsStore", "mentalHealthStore", "medicationVisibilityStore",
             "moodStore", "moodTagCatalogStore", "moodTagManagementStore",
-            "nightscoutIntegrationStore", "nutrientStore", "environmentStore",
-            "stravaIntegrationStore", "onboardingTourStore",
-            "ouraIntegrationStore", "passkeyManagementStore",
-            "polarIntegrationStore", "settingsStore",
+            "nutrientStore", "environmentStore",
+            "onboardingTourStore",
+            "passkeyManagementStore",
+            "retiredCuffQuestionStore", "settingsStore",
             "wellnessCardVisibilityStore", // UI-pref hidden-set
             "whoopIntegrationStore",
-            "withingsIntegrationStore"
+            "connectionStores"
         ]
 
         /// The `logoutClearables` Mirror registry must collect EXACTLY the

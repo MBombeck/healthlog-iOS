@@ -134,7 +134,8 @@
         private func makeStore(_ session: MockURLProtocolSession) throws -> MedicationsStore {
             let repo = try MedicationsRepository(
                 api: makeAPI(session),
-                outbox: OutboxQueue(inMemory: true)
+                outbox: OutboxQueue(inMemory: true),
+                capabilitySuite: MedicationsRepository.checksDeletes
             )
             let store = MedicationsStore(repo: repo)
             store._testForceSet(todayIntakes: [seededRow])
@@ -450,7 +451,7 @@
             }
             let store = try makeStore(session)
 
-            let outcome = await store.deleteIntake(medicationId: Self.medicationID, eventId: Self.eventID)
+            let outcome = await store.deleteIntake(medicationId: Self.medicationID, eventId: Self.eventID, seen: .versionTwo)
 
             #expect(outcome == .success)
             #expect(store.todayIntakes.isEmpty)

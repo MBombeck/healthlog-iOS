@@ -36,6 +36,13 @@ final class ServerCapabilityFreshness {
     /// When this process last read the features, `nil` before the first read.
     private(set) var readAt: Date?
     private let defaults: UserDefaults
+    /// Moves with every server change: a reload that ends after it belongs
+    /// to the server before.
+    private var epoch: UInt64 = 0
+    /// The foreground read under way. A read outlives the foreground pass
+    /// that asked for it, so the next one waits for it instead of asking
+    /// beside it.
+    private var running: Task<Void, Never>?
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -52,17 +59,12 @@ final class ServerCapabilityFreshness {
         return now.timeIntervalSince(readAt) >= Self.staleAfter || readAt > now
     }
 
-    /// Notes a read. Returns whether it differs from the last applied one,
-    /// in this process or an earlier one. With none applied yet (a sign-in
-    /// whose own read failed, a new server, the first launch of this build)
-    /// every read is a change.
-    @discardableResult
-    func note(_ features: [String], at now: Date) -> Bool {
-        let next = Set(features)
-        let changed = appliedFeatures != next
-        defaults.set(next.sorted(), forKey: Self.appliedFeaturesKey)
-        readAt = now
-        return changed
+    /// Whether `features` differ from the last applied ones, in this process
+    /// or an earlier one. With none applied yet (a sign-in whose own read
+    /// failed, a new server, the first launch of this build) every read is a
+    /// change.
+    func isChange(_ features: [String]) -> Bool {
+        appliedFeatures != Set(features)
     }
 
     /// A sign-in: the next foreground reads again whatever the clock says,
@@ -74,6 +76,7 @@ final class ServerCapabilityFreshness {
 
     /// A server change: nothing applied belongs to the new server.
     func forget() {
+        epoch &+= 1
         readAt = nil
         defaults.removeObject(forKey: Self.appliedFeaturesKey)
     }
@@ -88,20 +91,61 @@ final class ServerCapabilityFreshness {
     ) async {
         expire()
         guard let features = await read() else { return }
-        note(features, at: now)
-        await reload()
+        await apply(features, at: now, reload: reload)
     }
 
     /// A return to the foreground: read only when stale, reload only on a
     /// change.
+    ///
+    /// The read is a task only so that a later foreground can wait for it.
+    /// Whoever started it still ends it: the foreground step is cancelled when
+    /// the account ends, never by the pass's deadline, and passes that on.
     func refreshIfStale(
         now: Date,
-        read: @MainActor () async -> [String]?,
+        read: @escaping @MainActor () async -> [String]?,
+        reload: @escaping @MainActor () async -> Void
+    ) async {
+        // One under way may still fail (the app was suspended meanwhile):
+        // then this return to the foreground asks itself.
+        while let running {
+            await running.value
+        }
+        guard isStale(at: now) else { return }
+        let run = Task {
+            // Here, not after the wait below: whoever waits resumes later.
+            defer { running = nil }
+            guard let features = await read() else { return }
+            guard isChange(features) else {
+                readAt = now
+                return
+            }
+            await apply(features, at: now, reload: reload)
+        }
+        running = run
+        await withTaskCancellationHandler {
+            await run.value
+        } onCancel: {
+            run.cancel()
+        }
+    }
+
+    /// The features count as applied once the surfaces have loaded with them,
+    /// not before: a reload that was cut short, by a cancellation or the end
+    /// of the process, is still owed and the next foreground makes it up.
+    private func apply(
+        _ features: [String],
+        at now: Date,
         reload: @MainActor () async -> Void
     ) async {
-        guard isStale(at: now) else { return }
-        guard let features = await read() else { return }
-        if note(features, at: now) { await reload() }
+        let started = epoch
+        readAt = now
+        await reload()
+        guard started == epoch else { return }
+        guard !Task.isCancelled else {
+            readAt = nil
+            return
+        }
+        defaults.set(Set(features).sorted(), forKey: Self.appliedFeaturesKey)
     }
 }
 
@@ -126,6 +170,20 @@ extension AppContainer {
             read: { await self.refreshMedicationSlotGate() },
             reload: { await self.reloadCapabilityDependents() }
         )
+    }
+
+    /// Whether an answer still belongs to the server and the account it was
+    /// asked for. A read outlives the foreground pass, so a server change or
+    /// a sign-out can come first; its answer is then nobody's.
+    @MainActor
+    func serverReadFence() -> @MainActor () -> Bool {
+        let server = environment.baseURL
+        let lease = AuthStore.sessionOwner(in: authStore.phase)
+            .flatMap { authStore.captureAuthenticatedSession(ownerID: $0) }
+        return { [weak self] in
+            guard let self, environment.baseURL == server else { return false }
+            return lease?.ownsRegistryGeneration ?? true
+        }
     }
 
     /// The surfaces that read the features when they load.

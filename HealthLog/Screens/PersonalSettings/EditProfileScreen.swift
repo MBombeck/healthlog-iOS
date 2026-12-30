@@ -8,7 +8,7 @@ import UIKit
 /// server only sees the fields the user actually changed.
 ///
 /// Validation:
-/// - `displayName`: 1-50 chars (trimmed), nullable to clear.
+/// - `displayName`: up to 50 chars (trimmed), nullable to clear.
 /// - `heightCm`: 50-300, nullable to clear.
 /// - `dateOfBirth`: 1900-01-01 … today.
 /// - `gender`: enum picker, nullable to clear ("Keine Angabe").
@@ -25,14 +25,6 @@ import UIKit
 /// completes. M2-A6 / v0.4.1, reworked v0.8.3 W-C from the TestFlight "Save
 /// feels redundant / photo-pick gives no feedback" report
 /// (`.planning/v083-reorder/R5-profile-save.md`).
-///
-/// **First-edit gate.** The red "Bitte einen Anzeigenamen
-/// eingeben." footer used to fire the moment the screen opened on a
-/// profile whose server-side `displayName` was empty. Operator read that
-/// as "screen broken on open" rather than "field-needs-input". We now
-/// gate the footer behind `hasUserEditedDisplayName` — the validation
-/// itself still runs (an invalid field is never auto-committed), it just
-/// no longer shouts before any keyboard interaction.
 struct EditProfileScreen: View {
     /// Not `private` so the `+Preferences` extension (units +
     /// time-format sections, split out for file-length hygiene) can read the
@@ -108,15 +100,8 @@ struct EditProfileScreen: View {
     @State private var savedCueTask: Task<Void, Never>?
     /// Not `private` so the `+PatientIdentity` diff helper can read it.
     @State var baseline: ProfileFormState = .empty
-    /// Flips to `true` on the first keystroke. The footer-error
-    /// rendering checks this so the "Bitte einen Anzeigenamen eingeben."
-    /// copy doesn't surface on the initial server-prefill of an empty
-    /// `displayName`. The auto-commit keeps honouring the validation
-    /// regardless, so an empty/invalid field is never persisted.
-    @State private var hasUserEditedDisplayName: Bool = false
-    /// Suppresses the `.onChange(of: displayName)` side-effect during
-    /// `loadBaseline`. Without it the prefill assignment would itself
-    /// flip the "user touched it" flag and defeat the gate's purpose.
+    /// Suppresses the auto-commit during `loadBaseline`: the prefill is not an
+    /// edit.
     @State private var isApplyingBaseline: Bool = false
 
     var body: some View {
@@ -126,7 +111,7 @@ struct EditProfileScreen: View {
             Section {
                 LabeledContent {
                     TextField(
-                        String(localized: "Required"),
+                        String(localized: "Optional"),
                         text: $displayName
                     )
                     .textContentType(.name)
@@ -141,7 +126,7 @@ struct EditProfileScreen: View {
             } footer: {
                 // Only the validation error; "how you appear in the
                 // app" said what the label already does.
-                if hasUserEditedDisplayName, let length = displayNameValidationError {
+                if let length = displayNameValidationError {
                     HLFormErrorText(length)
                 }
             }
@@ -249,21 +234,12 @@ struct EditProfileScreen: View {
             savedCueTask?.cancel()
             commitNow()
         }
-        // Gate the displayName validation footer behind the
-        // first real edit. `isApplyingBaseline` filters out the prefill
-        // assignment in `loadBaseline` so server-empty displayNames don't
-        // immediately surface as red errors on screen-open.
-        // A real edit also schedules a debounced auto-commit.
-        .onChange(of: displayName) { _, _ in
-            guard !isApplyingBaseline else { return }
-            hasUserEditedDisplayName = true
-            scheduleCommit()
-        }
-        // Auto-commit on the remaining editable fields. Toggling
+        // Auto-commit on every editable field. Toggling
         // DOB on/off, the date itself, the gender picker and the height field
         // all feed the same debounced commit so every change is persisted.
         // `scheduleCommit` itself no-ops while `isApplyingBaseline` is set, so
         // the prefill assignments in `loadBaseline` never trigger a write.
+        .onChange(of: displayName) { _, _ in scheduleCommit() }
         .onChange(of: hasDateOfBirth) { _, _ in scheduleCommit() }
         .onChange(of: dateOfBirth) { _, _ in scheduleCommit() }
         .onChange(of: gender) { _, _ in scheduleCommit() }
@@ -460,9 +436,10 @@ struct EditProfileScreen: View {
 
     /// Commits the current diff immediately (no debounce). Used by `onDisappear`
     /// as a safety net so an edit the user makes right before tapping back is
-    /// never lost. Idempotent: a no-op when validation fails or nothing changed.
+    /// never lost. Idempotent: a no-op when nothing changed. An invalid field
+    /// is left out, the others go (``ProfileFormDiff``).
     private func commitNow() {
-        guard validationPasses, let patch = buildPatch() else { return }
+        guard let patch = buildPatch() else { return }
         Task { await commitProfile(patch) }
     }
 
@@ -513,46 +490,26 @@ struct EditProfileScreen: View {
         }
     }
 
-    /// Construct a minimal `ProfilePatch` containing only fields that diverge
-    /// from the baseline. Returns nil if every field is unchanged.
+    /// The changed and valid fields, `nil` when there are none.
     private func buildPatch() -> ProfilePatch? {
-        var patch = ProfilePatch()
-        var dirty = false
+        ProfileFormDiff.patch(from: currentForm, against: baseline, offersCountry: offersInsuranceCountry)
+    }
 
-        let trimmedName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmedName != baseline.displayName {
-            patch.displayName = trimmedName.isEmpty ? .some(nil) : .some(trimmedName)
-            dirty = true
-        }
-
-        // DOB diff: handle the on/off toggle as a "clear" gesture.
-        let newDOB: Date? = hasDateOfBirth ? dateOfBirth : nil
-        if !sameDay(newDOB, baseline.dateOfBirth) {
-            patch.dateOfBirth = .some(newDOB)
-            dirty = true
-        }
-
-        if gender != baseline.gender {
-            patch.gender = .some(gender.serverValue)
-            dirty = true
-        }
-
-        let trimmedHeight = heightCm.trimmingCharacters(in: .whitespaces)
-        if trimmedHeight != baseline.heightCm {
-            if trimmedHeight.isEmpty {
-                patch.heightCm = .some(nil)
-            } else if let parsed = Int(trimmedHeight) {
-                patch.heightCm = .some(parsed)
-            }
-            dirty = true
-        }
-
-        // Patient-identity diffs live in the +PatientIdentity split.
-        if applyIdentityDiff(to: &patch) {
-            dirty = true
-        }
-
-        return dirty ? patch : nil
+    /// The form as it stands.
+    var currentForm: ProfileFormState {
+        ProfileFormState(
+            displayName: displayName,
+            // Switching the date off clears it.
+            dateOfBirth: hasDateOfBirth ? dateOfBirth : nil,
+            gender: gender,
+            heightCm: heightCm,
+            fullName: fullName,
+            insurerName: insurerName,
+            insuranceNumber: insuranceNumber,
+            insurerIkNumber: insurerIkNumber,
+            insuranceCountry: insuranceCountry,
+            insuranceGroupNumber: insuranceGroupNumber
+        )
     }
 
     // MARK: - Validation
@@ -564,46 +521,14 @@ struct EditProfileScreen: View {
     private var heightValidationError: String? {
         EditProfileFormValidator.heightError(for: heightCm)
     }
-
-    /// Testable mirror of the live footer-gating logic. Returns
-    /// the same string the footer renders, given the input `displayName`
-    /// and whether the user has typed since the screen opened. Tests pin
-    /// this so a future refactor that breaks the "no red footer on initial
-    /// open" contract fails fast instead of surfacing in operator hands.
-    /// `nonisolated` so the Swift Testing suite can invoke it without
-    /// hopping onto MainActor (the function reads zero @State — pure
-    /// value-level computation).
-    nonisolated static func displayNameFooterError(displayName: String, hasUserEdited: Bool) -> String? {
-        guard hasUserEdited else { return nil }
-        return EditProfileFormValidator.displayNameError(for: displayName)
-    }
-
-    /// Validation gate for the auto-commit. An invalid field
-    /// (empty/over-length name, out-of-range height) is never persisted; the
-    /// inline footer already tells the user why. Replaces the old button-gating
-    /// `canSave` — the dirty-check now lives in `buildPatch()` at commit time.
-    private var validationPasses: Bool {
-        displayNameValidationError == nil
-            && heightValidationError == nil
-            && identityValidationError == nil
-    }
 }
 
 /// Date helpers of the form, outside the type body.
 extension EditProfileScreen {
-    private func sameDay(_ lhs: Date?, _ rhs: Date?) -> Bool {
-        switch (lhs, rhs) {
-        case (nil, nil): true
-        case let (a?, b?): Calendar.current.isDate(a, inSameDayAs: b)
-        default: false
-        }
-    }
-
     // MARK: - Date bounds
 
     private var minBirthDate: Date {
-        // 1900-01-01 — matches plan §4.3.
-        DateComponents(calendar: .current, year: 1900, month: 1, day: 1).date ?? .distantPast
+        CalendarDate.earliestAccepted()
     }
 
     private var defaultBirthDate: Date {

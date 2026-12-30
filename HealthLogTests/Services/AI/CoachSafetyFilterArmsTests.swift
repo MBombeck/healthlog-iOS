@@ -163,7 +163,61 @@ struct CoachSafetyFilterArmsTests {
         #endif
     }
 
+    /// A refusal names no number. When the answer named an emergency, the card
+    /// has to stand on this arm as well.
+    @Test("the BYO arm shows the emergency card for a withheld emergency answer")
+    func byoArmShowsEmergencyCard() async throws {
+        let keyStore = BYOKeyStore(keychain: InMemoryKeychain())
+        try keyStore.setKey("sk-stored", for: .openAI)
+        let transport = MockURLProtocolSession()
+        transport.install { _ in
+            let json = #"{"choices":[{"message":{"content":"Call 911 and take two tablets."}}]}"#
+            let response = HTTPURLResponse(
+                url: URL(fileURLWithPath: "/byo"),
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            )
+            return (response ?? HTTPURLResponse(), Data(json.utf8))
+        }
+        defer { transport.invalidate() }
+
+        let store = CoachConversationStore(service: LocalLLMService())
+        store.byoService = BYOLLMService(
+            keyStore: keyStore,
+            session: URLSession(configuration: transport.configuration),
+            consentGate: { _ in true }
+        )
+        store.byoProviderResolver = { .openAI }
+
+        await store.send("What does this value mean?")
+
+        #expect(store.crisisNotice?.kind == .emergency)
+        #if canImport(SpeziChat)
+            #expect(store.chat.last?.content == Self.refusal)
+        #endif
+    }
+
     // MARK: - On-device arm — the wiring, pinned
+
+    /// The on-device arm has no seam for a reply, but every arm settles through
+    /// `filteredReply` (``everyArmIsWired()``), and the card is set there.
+    @Test("the step the on-device arm settles through shows the emergency card")
+    func onDeviceArmShowsEmergencyCard() async {
+        let store = CoachConversationStore(service: LocalLLMService())
+        #expect(await store.filteredReply("You should take two tablets.") == Self.refusal)
+        #expect(store.crisisNotice == nil)
+        #expect(await store.filteredReply("Call 911 and take two tablets.") == Self.refusal)
+        #expect(store.crisisNotice?.kind == .emergency)
+    }
+
+    @Test("the Mini-Coach shows the notice instead of its refusal")
+    func miniCoachIsWired() throws {
+        let source = try CoachConversationStoreTests.source("HealthLog/Services/AI/MiniCoachService.swift")
+        let notice = try #require(source.range(of: "CrisisGateNotice.forWithheldAnswer(raw) { return .crisisGate(notice) }"))
+        let refusal = try #require(source.range(of: "return .refusedBySafetyFilter(refusal)"))
+        #expect(notice.upperBound <= refusal.lowerBound)
+    }
 
     /// No seam exists for the on-device arm (it needs Apple Intelligence and a
     /// concrete `ResponseStream`), so the pin is the source text: the final

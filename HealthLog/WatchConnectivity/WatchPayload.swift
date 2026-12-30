@@ -133,6 +133,9 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         /// skipped so far. Taken back or given up, it is open again
         /// (``WatchSnapshot/resolving(_:)``).
         public internal(set) var isUnsynced: Bool?
+        /// The last moment the dose can still be taken; past ``openUntil`` it
+        /// is overdue until then. `nil` from an older phone build.
+        public let takeableUntil: Date?
 
         /// The ``phase`` of a snoozed dose.
         public static let snoozedPhase = "snoozed"
@@ -152,8 +155,10 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
             medicationID: String? = nil,
             isFromDayBefore: Bool? = nil,
             asOf: Date? = nil,
-            isUnsynced: Bool? = nil
+            isUnsynced: Bool? = nil,
+            takeableUntil: Date? = nil
         ) {
+            self.takeableUntil = takeableUntil
             self.asOf = asOf
             self.isUnsynced = isUnsynced
             self.isFromDayBefore = isFromDayBefore
@@ -254,7 +259,7 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
     /// Today's actionable + recently-acted doses, soonest-first.
     public internal(set) var doses: [Dose]
     /// Today's total scheduled count (for the "x/y" compliance line).
-    public let scheduledCount: Int
+    public internal(set) var scheduledCount: Int
     /// Doses already taken today.
     public internal(set) var takenCount: Int
     /// Most-recent mood score 1…5 logged *today*, or `nil` if none today.

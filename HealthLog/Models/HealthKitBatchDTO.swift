@@ -54,6 +54,10 @@ public struct HealthKitBatchEntryDTO: Codable, Sendable, Equatable {
     /// the newer total wins instead of the last post. Omitted from every
     /// other row and while the server does not take the field.
     public private(set) var computedAt: Date?
+    /// On a `stats:` day total only: the totals this device sent for the
+    /// day (server 1.51.0). Omitted from every other row and while the server
+    /// does not list `measurements.stats-replaces`.
+    public private(set) var replaces: DayTotalReplaces?
     /// Who wrote the sample, on which device and how (#295). Set only
     /// while the server lists ``HealthKitSampleDetails/originCapability``;
     /// omitted from the wire otherwise. The names stand here and nowhere else.
@@ -111,6 +115,13 @@ public struct HealthKitBatchEntryDTO: Codable, Sendable, Equatable {
     public func withComputedAt(_ computedAt: Date?) -> HealthKitBatchEntryDTO {
         var row = self
         row.computedAt = computedAt
+        return row
+    }
+
+    /// The same row with `replaces` set (or cleared with `nil`).
+    public func withReplaces(_ replaces: DayTotalReplaces?) -> HealthKitBatchEntryDTO {
+        var row = self
+        row.replaces = replaces
         return row
     }
 }

@@ -10,15 +10,6 @@ public struct RelatedLink: Codable, Sendable, Hashable, Identifiable {
     public enum Kind: String, Codable, Sendable, Hashable {
         case labResult, encounter, document, conditionEpisode, medication, vaccination
 
-        /// Kinds whose row opens a page. A vaccination's does not yet, so it
-        /// stands as a plain row.
-        public var opensInApp: Bool {
-            switch self {
-            case .labResult, .document, .conditionEpisode, .medication, .encounter: true
-            case .vaccination: false
-            }
-        }
-
         /// SF Symbol for the row, the same glyphs the kinds use elsewhere.
         public var icon: String {
             switch self {

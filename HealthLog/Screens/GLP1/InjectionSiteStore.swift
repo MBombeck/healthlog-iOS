@@ -157,7 +157,8 @@ public final class InjectionSiteStore {
             skipped: old.skipped,
             scheduledFor: old.scheduledFor,
             injectionSite: site?.serverRawValue,
-            autoRecorded: old.autoRecorded
+            autoRecorded: old.autoRecorded,
+            doseTaken: old.doseTaken
         )
     }
 

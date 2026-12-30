@@ -56,8 +56,8 @@ struct BiomarkerEditorSheet: View {
         offersNoUnit = storedWithoutUnit || LabUnit.offersNoUnit(current: existing?.unit)
         unitEditable = LabUnit.markerUnitEditable(stored: existing?.unit)
         showsUnitLock = LabUnit.markerUnitLocks(stored: existing?.unit)
-        _lowerBoundText = State(initialValue: EditLabResultSheet.editableValueText(existing?.lowerBound))
-        _upperBoundText = State(initialValue: EditLabResultSheet.editableValueText(existing?.upperBound))
+        _lowerBoundText = State(initialValue: RecordedNumber.entryText(existing?.lowerBound))
+        _upperBoundText = State(initialValue: RecordedNumber.entryText(existing?.upperBound))
         // The stored panel can be a key ("coagulation"); the field shows its label.
         _panel = State(initialValue: LabPanelName.display(existing?.panel) ?? "")
         _context = State(initialValue: existing?.context ?? "")
@@ -83,8 +83,8 @@ struct BiomarkerEditorSheet: View {
     private var isDirty: Bool {
         name != (existing?.name ?? "")
             || unitChanged
-            || lowerBoundText != EditLabResultSheet.editableValueText(existing?.lowerBound)
-            || upperBoundText != EditLabResultSheet.editableValueText(existing?.upperBound)
+            || lowerBoundText != RecordedNumber.entryText(existing?.lowerBound)
+            || upperBoundText != RecordedNumber.entryText(existing?.upperBound)
             || panel != (LabPanelName.display(existing?.panel) ?? "")
             || context != (existing?.context ?? "")
             || hidden != (existing?.hidden ?? false)
@@ -245,8 +245,8 @@ struct BiomarkerEditorSheet: View {
         // A seed in the unity (visual acuity) is "No unit", never a typed "1".
         noUnit = LabUnit.isUnity(seed.unit)
         unit = noUnit ? "" : seed.unit
-        lowerBoundText = EditLabResultSheet.editableValueText(seed.lowerBound)
-        upperBoundText = EditLabResultSheet.editableValueText(seed.upperBound)
+        lowerBoundText = RecordedNumber.entryText(seed.lowerBound)
+        upperBoundText = RecordedNumber.entryText(seed.upperBound)
         panel = seed.panel.displayName
         inlineError = nil
     }

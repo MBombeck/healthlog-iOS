@@ -51,6 +51,9 @@ extension MoreScreen {
         static let shareToolbarAccessibilityLabel = "Share with your doctor"
         static let shareToolbarAccessibilityIdentifier = "more.toolbar.share"
 
+        /// The magnifier left of the share glyph: the search over the record (#289).
+        static let searchToolbarAccessibilityIdentifier = "more.toolbar.search"
+
         /// **UI-Standard R5 — der Zeilen-Untertitel ist optional.**
         /// „maximal eine Zeile; fällt, wenn er nur den Titel umformuliert;
         /// bleibt, wenn er Inhalt aufzählt oder eingrenzt." Vor dem Umbau trug

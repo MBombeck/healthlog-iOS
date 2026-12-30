@@ -1,0 +1,373 @@
+{
+  "_doc": "Values with a number that need no plural set although a language like Russian has one, few and many (scripts/l10n/check-catalog-format.py). `unchangingWords`: words that stay the same behind every number (prepositions, abbreviations, impersonal participles). `fixedNumber`: keys whose number is fixed or no count, with the reason. `singleForm`: keys whose number takes a plural set elsewhere while the named one/other languages keep one form, with the reason. Before adding an entry, try a wording that needs none (\"Измерений: 5\"). An entry nothing needs fails.",
+  "unchangingWords": {
+    "ru": [
+      "из",
+      "до",
+      "за",
+      "и",
+      "или",
+      "без",
+      "для",
+      "дн",
+      "нед",
+      "мес",
+      "мин",
+      "ч",
+      "с",
+      "см",
+      "мм",
+      "гц",
+      "уд",
+      "прочитано",
+      "загружено",
+      "пропущено",
+      "отложено",
+      "отправлено",
+      "принято",
+      "отклонено",
+      "преобразовано",
+      "выполнено"
+    ]
+  },
+  "fixedNumber": {
+    "Pick up to %lld scores to feature in Insights.": "ScoreRingID.maxSelected, 3",
+    "At most %lld headers.": "ServerAccessHeaders.maximumCount, 8",
+    "med.wirkung.beforeAfter.needAfter": "\"около\" takes the genitive plural for every number of weeks from 2 on; the comparison never needs a single week",
+    "med.wirkung.beforeAfter.needBefore": "as med.wirkung.beforeAfter.needAfter",
+    "med.wirkung.beforeAfter.needData": "as med.wirkung.beforeAfter.needAfter",
+    "documents.trash.truncated": "the server's page limit, a round number",
+    "chart.card.rawCapped %lld": "the chart's point limit, a round number",
+    "export.encrypted.tooShort %lld": "the minimum length, genitive plural after \"не менее\"",
+    "onboarding.auth.field.passwordMinCount %lld": "the minimum length, genitive plural after \"не менее\"",
+    "onboarding.registration.passwordTooShortCount %lld": "the minimum length, genitive plural after \"не менее\"",
+    "coach.error.messageTooLong %lld": "CoachConversationStore.serverMessageLimit, 4000",
+    "Header %lld needs a name.": "a position in the list, not a count",
+    "Header %lld needs a value.": "a position in the list, not a count",
+    "Header %lld appears twice.": "a position in the list, not a count",
+    "%lld today": "\"сегодня\" is an adverb and never changes",
+    "daily.morning.toDo.medication.withRest %@ %lld": "\"сегодня\" is an adverb and never changes"
+  },
+  "singleForm": {
+    "%lld percent": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"percent\" does not change with the number"
+    },
+    "%lld percent of measurements in range": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"percent\" does not change with the number"
+    },
+    "%lld percent of measurements in range over %@": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"percent\" does not change with the number"
+    },
+    "%lld percent progress": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"percent\" does not change with the number"
+    },
+    "%lld yr above your age": {
+      "languages": [
+        "de",
+        "en",
+        "nl"
+      ],
+      "reason": "an abbreviation that does not change with the number"
+    },
+    "%lld yr below your age": {
+      "languages": [
+        "de",
+        "en",
+        "nl"
+      ],
+      "reason": "an abbreviation that does not change with the number"
+    },
+    "Based on %lld days · r = %@ (%@)": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a correlation needs several days"
+    },
+    "Cardio fitness of someone ~%lld yr younger": {
+      "languages": [
+        "de",
+        "en",
+        "nl"
+      ],
+      "reason": "an abbreviation that does not change with the number"
+    },
+    "Cardio fitness ~%lld yr above your age": {
+      "languages": [
+        "de",
+        "en",
+        "nl"
+      ],
+      "reason": "an abbreviation that does not change with the number"
+    },
+    "aboutMe.body.heightValue.imperial %lld %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"ft\" and \"in\" do not change with the number"
+    },
+    "Every %d weeks": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "one week reads \"Weekly\", another key"
+    },
+    "aboutMe.body.ageValue": {
+      "languages": [
+        "nl"
+      ],
+      "reason": "\"jaar\" does not change behind a number"
+    },
+    "med.card.compliance.a11y": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"percent\" does not change with the number"
+    },
+    "med.card.compliance.window.label": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a window of several days or nights"
+    },
+    "med.heatmap.a11y.cell %@ %lld %@": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"percent\" does not change with the number"
+    },
+    "med.verlauf.a11y": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a window of several days or nights"
+    },
+    "sleep.debt.caption %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a window of several days or nights"
+    },
+    "sleep.debt.clearCaption %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a window of several days or nights"
+    },
+    "undo.toast.a11y.label": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "the offer stands for several seconds"
+    },
+    "vorsorge.card.due.inDays": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "yesterday and tomorrow have their own keys"
+    },
+    "vorsorge.card.due.overdue": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "yesterday and tomorrow have their own keys"
+    },
+    "med.compliance.a11y.taken": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"percent\" does not change with the number"
+    },
+    "documents.trash.subtitle": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "the trash keeps for weeks"
+    },
+    "nutrients.detail.section.window %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a window of several days or nights"
+    },
+    "timeline.symptoms.days %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "one has its own key"
+    },
+    "nutrients.energyBalance.meanMeta %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "one has its own key"
+    },
+    "nutrients.energyBalance.means %lld %@ %@": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "one has its own key"
+    },
+    "nutrients.energyBalance.row.mean %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "one has its own key"
+    },
+    "insights.correlation.statLine.noTier %lld %@": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a correlation needs several days"
+    },
+    "rangeBand.share30Days %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "\"percent\" does not change with the number"
+    },
+    "insights.scoreDetail.window.lastDayAgainst %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a window of several days or nights"
+    },
+    "insights.scoreDetail.window.lastNightAgainst %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "a window of several days or nights"
+    },
+    "insights.scoreDetail.window.nights %lld": {
+      "languages": [
+        "de",
+        "en",
+        "es",
+        "nl"
+      ],
+      "reason": "one has its own key"
+    },
+    "mentalHealth.trend.verdict.improved %lld": {
+      "languages": [
+        "de",
+        "es",
+        "nl"
+      ],
+      "reason": "the smallest threshold of a questionnaire is 4 points"
+    },
+    "mentalHealth.trend.verdict.worsened %lld": {
+      "languages": [
+        "de",
+        "es",
+        "nl"
+      ],
+      "reason": "the smallest threshold of a questionnaire is 4 points"
+    },
+    "mentalHealth.trend.verdict.withinThreshold %lld": {
+      "languages": [
+        "de",
+        "es",
+        "nl"
+      ],
+      "reason": "the smallest threshold of a questionnaire is 4 points"
+    },
+    "widget.compliance.doses %lld %lld": {
+      "languages": [
+        "es"
+      ],
+      "reason": "\"dosis\" is the same in the plural"
+    }
+  }
+}

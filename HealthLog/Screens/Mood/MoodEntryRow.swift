@@ -18,7 +18,7 @@ struct MoodEntryRow: View {
     }()
 
     /// Rated factors as "Arbeit: gut", inverse-aware like the capture slider.
-    /// An unknown key (factor retired server-side) keeps a humanized key.
+    /// A factor without a name (retired on the server) stays, as readable words.
     private var ratedReadbacks: [String] {
         entry.ratedFactors.map { factor in
             let dto = tagCatalog.catalog.categories
@@ -31,7 +31,7 @@ struct MoodEntryRow: View {
         }
     }
 
-    /// Structured tag keys as their labels; an unknown key keeps its raw form.
+    /// Structured tag keys as their labels; a key without a name stays, as readable words.
     private var tagLabels: [String] {
         entry.tagKeys.map { tagCatalog.label(forTagKey: $0) ?? MoodTagCatalogL10n.resolve($0) }
     }

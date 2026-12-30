@@ -61,7 +61,9 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
                     HealthKitStatisticsService.dayKey(for: $0, calendar: calendar)
                 }
             })
-            let changed = ledger.changedRows(read.rows.filter { openKeys.contains($0.dayKey) })
+            let deletions = HourlyDeletionMark.read(ownerID: lease.ownerID, defaults: defaults)
+            let rule = zeroRule(deletions, ownerID: lease.ownerID, defaults: defaults)
+            let changed = ledger.changedRows(read.rows.filter { openKeys.contains($0.dayKey) && rule.sends($0) })
             var outcome: HourlyStatsOutcome = read.failedTypes > 0 ? .queryFailed : .upToDate
             if !changed.isEmpty {
                 if await postHours(changed, requiring: lease, computedAt: now) {
@@ -71,6 +73,9 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
                 } else {
                     outcome = .uploadFailed
                 }
+            }
+            if outcome == .uploaded || outcome == .upToDate {
+                HourlyDeletionMark.clear(deletions, ownerID: lease.ownerID, defaults: defaults)
             }
             ledger.lastLiveOutcome = outcome
             ledger.prune(before: Self.oldestKeptDayKey(today: today, calendar: calendar))
@@ -115,7 +120,8 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
             guard read.failedTypes == 0, read.timeZoneIdentifier == ledger.timeZoneIdentifier else {
                 return finishBackfill(.queryFailed, ledger: ledger, lease: lease, rows: 0)
             }
-            let byDay = Dictionary(grouping: read.rows, by: \.dayKey)
+            let rule = zeroRule([:], ownerID: lease.ownerID, defaults: defaults)
+            let byDay = Dictionary(grouping: read.rows.filter(rule.sends), by: \.dayKey)
             var plan = HourlyBackfillPlan()
             for day in days {
                 plan.add(day: day.key, rows: ledger.changedRows(byDay[day.key] ?? []))
@@ -190,9 +196,16 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
                 let authLease = try await uploader.captureAuthenticationLeaseIfConfigured()
                 let stamp = computedAt ?? clock()
                 let defaults = defaultsProvider()
-                let entries = rows.map { HealthKitStatsComputedAt.stamp($0.entry, computedAt: stamp, defaults: defaults) }
-                _ = try await uploader.upload(entries, requiring: authLease, asBackfill: asBackfill)
+                let entries = StatsHourReplaces.stamp(
+                    rows.map { HealthKitStatsComputedAt.stamp($0.entry, computedAt: stamp, defaults: defaults) },
+                    ledger: dayTotals,
+                    ownerID: lease.ownerID,
+                    defaults: defaults
+                )
+                StatsHourReplaces.open(entries, ledger: dayTotals, ownerID: lease.ownerID, now: stamp)
+                let outcomes = try await uploader.upload(entries, requiring: authLease, asBackfill: asBackfill)
                 try lease.requireCurrent()
+                StatsHourReplaces.remember(outcomes, ledger: dayTotals, ownerID: lease.ownerID, now: stamp)
                 return true
             } catch {
                 // The error's type only: a message can carry a value or a date.
@@ -204,6 +217,14 @@ public protocol HealthKitHourlyStatsBackfilling: AnyObject, Sendable {
         }
 
         // MARK: - Helpers
+
+        private func zeroRule(_ deletions: [String: Date], ownerID: String, defaults: UserDefaults) -> HourlyZeroRule {
+            HourlyZeroRule(
+                setUpAt: HealthKitAnchorDeviceBinding.setUpAt(defaults: defaults),
+                sentWithValue: StatsHourReplaces.sentWithValue(ledger: dayTotals, ownerID: ownerID),
+                deletedTypes: Set(deletions.keys)
+            )
+        }
 
         nonisolated static func hourCalendar(_ zone: TimeZone) -> Calendar {
             var calendar = Calendar(identifier: .gregorian)

@@ -18,7 +18,7 @@ struct ImagingExamSheet: View {
 
     @State private var draft: ImagingExamDraft
     @State private var initial: ImagingExamDraft
-    @State private var idempotencyKey = IdempotencyKey()
+    @State private var filing = RecordFiling<ImagingExamCreate, ImagingExam>()
     @State private var saveError: String?
     /// Names of files picked or uploaded in this sheet, by id.
     @State private var added: [String: ImagingLinkedFile] = [:]
@@ -202,7 +202,11 @@ struct ImagingExamSheet: View {
         let saved: ImagingExam? = if let exam {
             if let patch = draft.patch(for: exam) { await store.update(exam, patch) } else { nil }
         } else if let body = draft.createBody() {
-            await store.create(body, idempotencyKey: idempotencyKey)
+            await filing.save(body) {
+                await store.create($0, attempt: $1)
+            } amend: { landed in
+                if let patch = draft.patch(for: landed) { await store.update(landed, patch) } else { nil }
+            }
         } else {
             nil
         }

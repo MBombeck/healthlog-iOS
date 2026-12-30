@@ -93,6 +93,7 @@ struct EditMedicationSheet: View {
     @State var isProcessingLifecycle = false
     @State var lifecycleError: HLError?
     @State var showEndConfirm = false
+    @State var closing = HLClosingAction()
     // Non-private so the Build 6.2 lifecycle extension can drive the save haptic.
     /// Save haptic drivers (see `AddMedicationSheet`). `saveTick`
     /// bumps on a successful/queued PUT, `saveErrorTick` on a failure.
@@ -268,7 +269,7 @@ struct EditMedicationSheet: View {
         ]
     }
 
-    private var isDirty: Bool {
+    var isDirty: Bool {
         guard let baseline else { return false }
         return baseline != formFingerprint
     }

@@ -1,0 +1,23 @@
+{
+  "data": null,
+  "error": "Validation failed",
+  "details": {
+    "issues": [
+      {
+        "path": "morningHour",
+        "code": "too_big",
+        "message": "Too big: expected number to be <=11",
+        "maximum": 11,
+        "inclusive": true,
+        "origin": "number",
+        "minimum": 4,
+        "maximumInclusive": true,
+        "minimumInclusive": true
+      }
+    ]
+  },
+  "meta": {
+    "errorCode": "bpHomeWeek.invalid",
+    "requestId": "40c990a3-d774-481d-b6bc-fc27a8fb18bf"
+  }
+}

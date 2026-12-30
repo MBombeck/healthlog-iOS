@@ -22,6 +22,12 @@ public enum MedicationCapability: String, CaseIterable, Sendable {
     /// `expectedSyncVersion` / `expectedIdempotencyKey` on the intake DELETE
     /// and `409 medications.intake.changedSinceSeen`.
     case undoPrecondition = "medication.undo-precondition"
+    /// Server 1.51: `POST /api/medications/intake` keeps the key of a take or
+    /// skip on the row and answers a take of a taken row `alreadyTaken`.
+    case statusAlreadyTaken = "medication.status-already-taken"
+    /// Server 1.51: `expectedSyncVersion` in the body of the intake PUT. An
+    /// older server drops the field and writes unchecked.
+    case editPrecondition = "medication.edit-precondition"
     /// `medications.lastUpdatedAt` in `/api/sync/state`.
     case medicationsLastUpdated = "sync.medications-last-updated"
     /// `liveActivityTokens` on `POST /api/devices`, one end push per Activity.

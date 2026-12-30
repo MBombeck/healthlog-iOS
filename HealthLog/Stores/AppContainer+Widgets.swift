@@ -23,7 +23,9 @@ extension AppContainer {
         let previous = medicationsStore.onIntakesDidChange
         medicationsStore.onIntakesDidChange = { [weak medicationsStore] in
             previous?()
-            guard let medicationsStore else { return }
+            // Without the list the snapshot would say "nothing due" for every
+            // medication; the one on disk stays until the list is there.
+            guard let medicationsStore, medicationsStore.hasListForChange() else { return }
             writer.refresh(
                 medications: medicationsStore.medications,
                 derivedIntakes: medicationsStore.derivedTodayIntakes,

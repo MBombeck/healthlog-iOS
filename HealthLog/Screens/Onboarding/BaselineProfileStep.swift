@@ -315,7 +315,7 @@ struct BaselineProfileStep: View {
     // MARK: - Date bounds
 
     private var minBirthDate: Date {
-        DateComponents(calendar: .current, year: 1900, month: 1, day: 1).date ?? .distantPast
+        CalendarDate.earliestAccepted()
     }
 
     private var defaultBirthDate: Date {

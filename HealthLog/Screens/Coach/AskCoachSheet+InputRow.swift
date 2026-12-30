@@ -164,8 +164,7 @@ import SwiftUI
             // above the keyboard; three lines still show what was dictated.
             .lineLimit(dynamicTypeSize.isAccessibilitySize ? 1 ... 3 : 1 ... 6)
             .textFieldStyle(.plain)
-            .font(.hlBody)
-            .foregroundStyle(HLText.primary)
+            .hlText(.fieldText)
             .focused(focused)
             .disabled(isResponding)
             .submitLabel(.send)
@@ -396,8 +395,7 @@ import SwiftUI
 
         var body: some View {
             Text(verbatim: hint.text)
-                .font(.hlFootnote)
-                .foregroundStyle(HLText.secondary)
+                .hlText(.note)
                 // Grows only to the largest standard size, so the line and
                 // the composer still fit above the keyboard at the
                 // accessibility sizes; VoiceOver reads it out in full.

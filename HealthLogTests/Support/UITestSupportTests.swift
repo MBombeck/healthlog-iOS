@@ -139,3 +139,69 @@ struct ScrollLandmarksTests {
         #expect(marks == ["tile.steps.withChart"])
     }
 }
+
+@Suite("Fold file: which pose the Duo stands in (#351)")
+struct FoldFileTests {
+    private func withFolder(_ body: (URL) throws -> Void) throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("fold-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try body(folder)
+    }
+
+    private func write(_ regions: [FoldProbe.Record.Region], to folder: URL) {
+        FoldProbe.write(.init(width: 951, height: 669, regions: regions), to: folder)
+    }
+
+    @Test("only an active fold is the book pose; flat, folded and other devices are not")
+    func pose() throws {
+        try withFolder { folder in
+            let file = FoldFile(folder: folder)
+            #expect(file.pose == nil)
+            write([], to: folder)
+            #expect(file.pose == .undivided)
+            write([.init(x: 455, y: 0, width: 40, height: 669, active: false)], to: folder)
+            #expect(file.pose == .undivided)
+            write([.init(x: 455, y: 0, width: 40, height: 669, active: true)], to: folder)
+            #expect(file.pose == .book)
+            try file.discard()
+            #expect(file.pose == nil)
+        }
+    }
+
+    @Test("every picture gets the fold, although the app wrote it once")
+    func copies() throws {
+        try withFolder { folder in
+            write([], to: folder)
+            let file = FoldFile(folder: folder)
+            try file.copy(beside: "01")
+            try file.copy(beside: "02")
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("01.fold.json").path))
+            #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("02.fold.json").path))
+            try file.discard()
+            try file.copy(beside: "02")
+            #expect(!FileManager.default.fileExists(atPath: folder.appendingPathComponent("02.fold.json").path))
+        }
+    }
+}
+
+@Suite("Sweep display: what a tag asks for (#350)")
+struct SweepDisplayTests {
+    @Test("the tag names pose, window, account, light and text size")
+    func parts() {
+        let book = SweepDisplay(environmentValue: "duo-book-landscape")
+        #expect(book.pose == .book && book.wantsLandscape == true && book.wantsLight == true && !book.isThin)
+        let window = SweepDisplay(environmentValue: "ipad13-window620-landscape-thin")
+        #expect(window.windowWidth == 620 && window.pose == nil && window.isThin)
+        #expect(SweepDisplay(environmentValue: "duo-inner-portrait-dark").pose == .flat)
+        #expect(SweepDisplay(environmentValue: "duo-inner-portrait-dark").wantsLight == false)
+        let large = SweepDisplay(environmentValue: "ipad13-landscape-thin-ax3")
+        #expect(large.isAX3 && !large.isAX5 && large.isThin)
+    }
+
+    @Test("a display that names no window leaves it as it is", arguments: ["", "iphone", "ipad13-ax5", "ipadmini"])
+    func noWindow(tag: String) {
+        let display = SweepDisplay(environmentValue: tag)
+        #expect(display.pose == nil && display.windowWidth == nil)
+    }
+}

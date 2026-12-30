@@ -133,14 +133,13 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
 
     /// `YYYY-MM-DD` of `date` in `calendar` (the day the person picked).
     public static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        CalendarDate.key(forPicked: date, calendar: calendar)
     }
 
     /// Midnight of a `YYYY-MM-DD` key in `calendar`; `nil` for an unreadable key.
     public static func date(_ key: String, calendar: Calendar = .current) -> Date? {
         guard let parts = ReportWindow.dayComponents(key) else { return nil }
-        return calendar.date(from: parts)
+        return calendar.wireDays.date(from: parts)
     }
 
     private static func field<T>(_ value: T?) -> RecordPatchField<T> {

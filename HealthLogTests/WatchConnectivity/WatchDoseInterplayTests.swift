@@ -314,34 +314,28 @@ struct WatchDoseMidnightTests {
 
     @Test("a dose action the process could not finish is handled by the next one, once")
     func unfinishedAction() async {
-        func wait(for condition: () -> Bool) async {
-            for _ in 0 ..< 2000 where !condition() {
-                try? await Task.sleep(for: .milliseconds(5))
-            }
-        }
         let action = WatchAction.markIntake(intakeId: "r-1", status: .taken, at: .now)
-        let first = WatchSessionCoordinator()
+        let inbox = WatchActionInbox.ofOneTest()
+        let first = WatchSessionCoordinator(inbox: inbox)
         var began = false
         first.onMarkIntake = { _, _, _, _ in
             began = true
             return await withUnsafeContinuation { (_: UnsafeContinuation<WatchAckOutcome, Never>) in }
         }
         first.receive(action)
-        await wait { began }
+        #expect(await eventually { began })
 
         var handled = 0
-        let second = WatchSessionCoordinator()
+        let second = WatchSessionCoordinator(inbox: inbox)
         second.onMarkIntake = { id, _, _, _ in
             if id == "r-1" { handled += 1 }
             return .saved
         }
         second.takeUpUnanswered()
-        await wait { handled > 0 }
-        #expect(handled == 1)
+        #expect(await eventually { handled == 1 })
         second.takeUpUnanswered()
         second.receive(action)
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(handled == 1, "answered from memory")
+        #expect(await stays { handled == 1 }, "answered from memory")
     }
 }
 
@@ -353,7 +347,7 @@ struct WatchWorld {
     let store: MedicationsStore
     let repo: MedicationsRepository
     let outbox: OutboxQueue
-    let coordinator = WatchSessionCoordinator()
+    let coordinator = WatchSessionCoordinator(inbox: .ofOneTest())
     let link: RecordingWatchLink
     private let moodStore: MoodStore
     private let measurementsStore: MeasurementsStore
@@ -459,9 +453,9 @@ struct WatchWorld {
 
     /// The server says it answers `alreadyTaken` itself (1.49.0), as the
     /// phone learns it from the feature list.
-    func openCapabilities() async {
+    func openCapabilities(_ more: Set<MedicationCapability> = []) async {
         let suite = files.lastPathComponent
-        MedicationCapabilities.record([.bulkAlreadyTaken, .undoPrecondition], defaults: UserDefaults(suiteName: suite))
+        MedicationCapabilities.record(more.union([.bulkAlreadyTaken, .undoPrecondition]), defaults: UserDefaults(suiteName: suite))
         store.contract.capabilityDefaults = UserDefaults(suiteName: suite)
         await repo.useCapabilitySuite(suite)
     }
@@ -489,7 +483,11 @@ struct WatchWorld {
     /// A medication list on disk, so the medications are there before today's
     /// doses are.
     func seedMedications(_ medication: Medication = WatchWorld.daily(hour: 11)) async throws {
-        try await cache.write(.medicationsList, payload: JSONEncoder.hlDefault.encode([medication]), at: .now)
+        try await seedMedications([medication])
+    }
+
+    func seedMedications(_ medications: [Medication]) async throws {
+        try await cache.write(.medicationsList, payload: JSONEncoder.hlDefault.encode(medications), at: .now)
     }
 
     /// The account's day turns.

@@ -223,7 +223,7 @@ public enum ReminderCadence: Equatable, Sendable {
 /// free-text hint; `enabled` (default `true` server-side) can create a reminder
 /// switched off. All optionals drop from the wire when `nil` (Swift's synthesised
 /// `Encodable` omits `nil`), which the server reads as "use the default".
-public struct MeasurementReminderCreate: Encodable, Sendable {
+public struct MeasurementReminderCreate: Encodable, Sendable, Equatable {
     public let label: String
     public let measurementType: String?
     public let intervalDays: Int?

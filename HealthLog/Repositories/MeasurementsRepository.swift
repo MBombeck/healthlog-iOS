@@ -6,11 +6,34 @@ import Foundation
 /// records the externalIDs without spinning up an APIClient.
 public protocol MeasurementDeletionReconciler: Sendable {
     func reconcileDeletedExternalIDs(_ ids: [String]) async throws
+    /// `stats:` rows that now read empty. `computedAt` is taken before that
+    /// read, so a sum made earlier and still on its way does not come back.
+    func reconcileEmptiedStats(_ ids: [String], computedAt: Date) async throws
+}
+
+public extension MeasurementDeletionReconciler {
+    func reconcileEmptiedStats(_ ids: [String], computedAt _: Date) async throws {
+        try await reconcileDeletedExternalIDs(ids)
+    }
+}
+
+/// `computedAt` on `DELETE /api/measurements/by-external-ids`. A server without
+/// the key refuses the whole body over the unknown field.
+enum StatsDeletionComputedAt {
+    static let capability = "measurements.stats-deletion-computed-at"
+
+    static func isSent(defaults: UserDefaults = .standard) -> Bool {
+        KnownServerVersion.hasCapability(capability, defaults: defaults)
+    }
 }
 
 extension MeasurementsRepository: MeasurementDeletionReconciler {
     public func reconcileDeletedExternalIDs(_ ids: [String]) async throws {
         try await deleteByExternalIDs(ids)
+    }
+
+    public func reconcileEmptiedStats(_ ids: [String], computedAt: Date) async throws {
+        try await deleteByExternalIDs(ids, computedAt: StatsDeletionComputedAt.isSent() ? computedAt : nil)
     }
 }
 

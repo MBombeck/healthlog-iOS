@@ -105,6 +105,7 @@ actor ClinicalLabRecordImporter {
         guard isEnabled(), let account = owner(), !isRunning else { return .off }
         isRunning = true
         defer { isRunning = false }
+        cursors.startOverAfterDataReset(owner: account)
         var cursor = cursors.load(owner: account)
         var total = ClinicalLabBatchOutcome()
         var sent = 0
@@ -136,7 +137,10 @@ actor ClinicalLabRecordImporter {
                 // again with the page instead of being cut off the list.
                 guard resend.count <= ClinicalLabRecordCursor.maxResend else { return .held(total) }
                 cursor.resend = resend
-                cursor.anchor = page.anchor ?? cursor.anchor
+                // Health Records not allowed yet answer like none on file.
+                if HealthReadProof.keepsAnchor(read: page.read, deleted: 0, isFirst: cursor.anchor == nil) {
+                    cursor.anchor = page.anchor ?? cursor.anchor
+                }
             case .held:
                 return .held(total)
             }

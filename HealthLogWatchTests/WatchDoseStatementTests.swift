@@ -12,7 +12,7 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
     let headline: @Sendable (WatchWidgetWords) -> String
     /// The small line under it.
     let detail: @Sendable (WatchWidgetWords) -> String?
-    /// The number in the ring.
+    /// The number in the ring of a widget set to "taken today".
     let count: String
     var isDone = false
 
@@ -46,11 +46,13 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
     }
 
     /// What the iPhone sends at `hour`: the count leaves out the day before.
-    static func snapshot(_ doses: [WatchSnapshot.Dose], at hour: Double, dosesAsOf: Double? = nil) -> WatchSnapshot {
+    static func snapshot(
+        _ doses: [WatchSnapshot.Dose], at hour: Double, dosesAsOf: Double? = nil, extras: WatchSnapshotExtras? = nil
+    ) -> WatchSnapshot {
         let today = doses.filter { $0.isFromDayBefore != true }
         return WatchSnapshot(
             doses: doses, scheduledCount: today.count, takenCount: today.count(where: \.isTaken), recentMoodScore: nil,
-            signedIn: true, generatedAt: at(hour), dosesAsOf: at(dosesAsOf ?? hour), ownerHash: "a"
+            signedIn: true, generatedAt: at(hour), dosesAsOf: at(dosesAsOf ?? hour), ownerHash: "a", extras: extras
         )
     }
 
@@ -60,7 +62,7 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
         var tracker = WatchDoseTracker()
         tracker.record(
             doseID: dose.id, actionID: "a1", status: status, at: at(hour), snoozeMinutes: 30, medicationID: dose.medicationID,
-            slot: dose.scheduledAt
+            slot: dose.scheduledAt, dose: dose
         )
         if let answer { tracker.resolve(WatchAck(id: "a1", outcome: answer, at: at(hour + 0.01))) }
         return tracker
@@ -78,6 +80,18 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
 
     private static let phoneSymbol = "exclamationmark.arrow.circlepath"
 
+    /// The dose the line names.
+    var named: WatchSnapshot.Dose? {
+        frame.dose ?? frame.remembered?.dose
+    }
+
+    /// What the ring of a widget set to the next dose holds: its time, the
+    /// count while an earlier dose is open, or the symbol alone, also for a
+    /// dose of which only an old state is known.
+    func ring(_ words: WatchWidgetWords) -> String {
+        frame.dose.map { words.clock($0.scheduledAt) } ?? (frame.glance == .stillOpen ? count : "")
+    }
+
     static let all: [WatchDoseCase] = open + unknown + waiting + done
 
     private static let open: [WatchDoseCase] = {
@@ -86,7 +100,12 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
         let long = dose("Levothyroxin-Natrium", 20, text: "100 µg")
         let late = dose("Lisinopril", -0.5, dayBefore: true)
         let time: @Sendable (Double) -> @Sendable (WatchWidgetWords) -> String = { hour in { $0.clock(at(hour)) } }
+        let three = [dose("Lisinopril", 8), dose("Zink", 8), dose("Vitamin D", 8), dose("Lisinopril", 20)]
         return [
+            .init(
+                name: "three at once", frame: frame(snapshot(three, at: 7), 7.5),
+                symbol: "pills.fill", headline: time(8), detail: { $0.taken(0, of: 4) }, count: "0/4"
+            ),
             .init(
                 name: "dose", frame: frame(snapshot([dose("Lisinopril", 8, .taken), dose("Zink", 9, .taken), evening], at: 14), 14),
                 symbol: "pills.fill", headline: time(20), detail: { $0.taken(2, of: 3) }, count: "2/3"
@@ -96,12 +115,12 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
                 symbol: "pills.fill", headline: time(20), detail: { $0.taken(1, of: 2) }, count: "1/2"
             ),
             // The day's count is 2 of 2 and leaves out the dose of last night,
-            // so it is not said beside it.
+            // so it is not said beside it. A widget set to the count has it.
             .init(
                 name: "last night's dose",
                 frame: frame(snapshot([late, dose("Zink", 0.1, .taken), dose("Zink", 0.2, .taken)], at: 0.5), 0.5),
                 symbol: "pills.fill", headline: { "\(tuesday($0.locale)) \($0.clock(at(-0.5)))" }, detail: { _ in nil },
-                count: "—"
+                count: "2/2"
             ),
             .init(
                 name: "still open", frame: frame(snapshot([morning, dose("Zink", 9, .taken)], at: 14), 14),
@@ -117,15 +136,20 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
             // Yesterday's list was finished. That says nothing about today.
             .init(
                 name: "yesterday's list", frame: frame(snapshot([dose("Lisinopril", 8, .taken)], at: 21), 25),
-                symbol: phoneSymbol, headline: { $0.openPhone }, detail: { _ in nil }, count: "—"
+                symbol: phoneSymbol, headline: { $0.openPhone }, detail: { _ in nil }, count: ""
             ),
             .init(
                 name: "nothing received", frame: frame(.placeholder, 14),
-                symbol: phoneSymbol, headline: { $0.openPhone }, detail: { _ in nil }, count: "—"
+                symbol: phoneSymbol, headline: { $0.openPhone }, detail: { _ in nil }, count: ""
             ),
             .init(
                 name: "due, state from long before", frame: frame(snapshot([morning, dose("Zink", 7, .taken)], at: 8, dosesAsOf: 4), 8.1),
-                symbol: phoneSymbol, headline: { $0.openPhone }, detail: { $0.taken(1, of: 2) }, count: "1/2"
+                symbol: phoneSymbol, headline: { $0.clock(at(8)) }, detail: { $0.asOf($0.clock(at(4))) }, count: "1/2"
+            ),
+            .init(
+                name: "three due, state from long before",
+                frame: frame(snapshot([morning, dose("Zink", 8), dose("Vitamin D", 8)], at: 8, dosesAsOf: 4), 8.1),
+                symbol: phoneSymbol, headline: { $0.clock(at(8)) }, detail: { $0.asOf($0.clock(at(4))) }, count: "0/3"
             ),
             .init(
                 name: "last tap unanswered", frame: frame(last, 14.5, tapped(dose("Lisinopril", 14), at: 14)),
@@ -157,15 +181,22 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
     private static let done: [WatchDoseCase] = [
         .init(
             name: "all done", frame: frame(snapshot([dose("Lisinopril", 8, .taken), dose("Zink", 9, .taken)], at: 14), 14),
-            symbol: "checkmark.circle", headline: { $0.allDone }, detail: { $0.taken(2, of: 2) }, count: "2/2", isDone: true
+            symbol: "checkmark.circle", headline: { $0.allDone }, detail: { _ in nil }, count: "2/2", isDone: true
+        ),
+        .init(
+            name: "all done, tomorrow known",
+            frame: frame(snapshot(
+                [dose("Lisinopril", 8, .taken)], at: 14, extras: .init(upcomingDoses: [dose("Zink", 33), dose("Lisinopril", 32)])
+            ), 14),
+            symbol: "checkmark.circle", headline: { $0.allDone }, detail: { $0.tomorrow(at(32)) }, count: "1/1", isDone: true
         ),
         .init(
             name: "all done, one skipped", frame: frame(snapshot([dose("Lisinopril", 8, .taken), dose("Zink", 9, .skipped)], at: 14), 14),
-            symbol: "checkmark.circle", headline: { $0.allDone }, detail: { $0.taken(1, of: 2) }, count: "1/2", isDone: true
+            symbol: "checkmark.circle", headline: { $0.allDone }, detail: { _ in nil }, count: "1/2", isDone: true
         ),
         .init(
             name: "nothing planned", frame: frame(snapshot([], at: 14), 14),
-            symbol: "checkmark.circle", headline: { $0.nothingDue }, detail: { _ in nil }, count: "—", isDone: true
+            symbol: "calendar", headline: { $0.nothingDue }, detail: { _ in nil }, count: ""
         )
     ]
 }
@@ -176,16 +207,21 @@ struct WatchDoseCase: Sendable, CustomTestStringConvertible {
 @Suite("Watch dose widget: the statement in every size (#366)")
 @MainActor
 struct WatchDoseStatementTests {
+    private final class BundleToken {}
+
+    /// The test bundle carries the widget's catalog; without a host the main
+    /// bundle has no words at all.
     private static let words = WatchWidgetWords(
-        bundle: .main, locale: Locale(identifier: "de_DE"), calendar: WatchDoseCase.calendar
+        bundle: Bundle(for: BundleToken.self).path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)) ?? .main,
+        locale: Locale(identifier: "de_DE"), calendar: WatchDoseCase.calendar
     )
 
     /// Every text and symbol one size shows or speaks.
-    private static func said(_ frame: WatchDoseFrame, in size: WatchDoseBlock.Size) -> [String] {
-        let line = WatchWidgetContent.dose(frame, words: words)
+    private static func said(_ frame: WatchDoseFrame, in size: WatchDoseSize, setting: WatchDoseSetting) -> [String] {
+        let line = WatchWidgetContent.dose(frame, setting: setting, words: words)
         switch size {
         case .circular:
-            let ring = WatchWidgetContent.doseRing(frame, words: words)
+            let ring = WatchWidgetContent.doseRing(frame, setting: setting, words: words)
             // A ring that closes says "done" without a word.
             return [ring.symbol, ring.value, ring.spoken.full] + (ring.fraction >= 1 ? ["checkmark: closed ring"] : [])
         case .corner: return [line.symbol, line.corner, line.spoken.full]
@@ -198,8 +234,15 @@ struct WatchDoseStatementTests {
         }
     }
 
-    private static func saysDone(_ frame: WatchDoseFrame, in size: WatchDoseBlock.Size) -> Bool {
-        said(frame, in: size).contains { $0.contains("checkmark") || $0.contains(words.allDone) }
+    private static func saysDone(
+        _ frame: WatchDoseFrame, in size: WatchDoseSize, setting: WatchDoseSetting = .init()
+    ) -> Bool {
+        said(frame, in: size, setting: setting).contains { $0.contains("checkmark") || $0.contains(words.allDone) }
+    }
+
+    /// Everything the widget can be set to that says something of the day.
+    private static let settings = [nil, "A", "B"].flatMap {
+        [WatchDoseSetting(medication: $0), WatchDoseSetting(show: .taken, medication: $0)]
     }
 
     @Test("the cases cover every glance")
@@ -211,12 +254,11 @@ struct WatchDoseStatementTests {
             case .stillOpen: "stillOpen"
             case .sending: "sending"
             case .allDone: "allDone"
-            case .nothingDue: "nothingDue"
+            case .nothingPlanned: "nothingPlanned"
             }
         })
-        #expect(covered == ["dose", "unknown", "stillOpen", "sending", "allDone", "nothingDue"])
-        #expect(WatchDoseCase.all.allSatisfy { $0.isDone == [.allDone, .nothingDue].contains($0.frame.glance) })
-        #expect(Self.words.nothingDue != Self.words.allDone)
+        #expect(covered == ["dose", "unknown", "stillOpen", "sending", "allDone", "nothingPlanned"])
+        #expect(WatchDoseCase.all.allSatisfy { $0.isDone == ($0.frame.glance == .allDone) })
     }
 
     @Test("the lines say the case", arguments: WatchDoseCase.all)
@@ -224,12 +266,15 @@ struct WatchDoseStatementTests {
         let line = WatchWidgetContent.dose(item.frame, words: Self.words)
         let headline = item.headline(Self.words)
         #expect(line.symbol == item.symbol)
-        #expect(line.headline == (item.frame.dose == nil ? .message(headline) : .time(headline)))
-        #expect(line.name == item.frame.dose?.medicationName)
+        #expect(line.headline == (item.named == nil ? .message(headline) : .time(headline)))
+        let bundle = item.frame.group.count > 1 ? Self.words.medications(item.frame.group.count) : nil
+        #expect(line.name == bundle ?? item.named?.medicationName)
         #expect(line.detail == item.detail(Self.words))
-        #expect(line.inline.hasPrefix(headline), "inline and corner start with the same words")
-        #expect(line.corner == headline, "the corner never names what is taken")
-        let spoken = [item.frame.dose?.medicationName, headline, item.detail(Self.words)].compactMap(\.self)
+        let first = item.frame.remembered == nil ? headline : item.detail(Self.words) ?? ""
+        #expect(line.inline.hasPrefix(first), "inline and corner start with the same words, or with the age of an old state")
+        #expect(line.corner == first, "the corner never names what is taken")
+        let spoken = item.frame.group.map(\.medicationName) + [item.named?.medicationName, headline, item.detail(Self.words)]
+            .compactMap(\.self)
         #expect(spoken.allSatisfy(line.spoken.full.contains))
         #expect(line.spoken.hidden == Self.words.nextDose, "hidden values are not spoken")
     }
@@ -238,17 +283,74 @@ struct WatchDoseStatementTests {
     func ring(item: WatchDoseCase) {
         let ring = WatchWidgetContent.doseRing(item.frame, words: Self.words)
         #expect(ring.symbol == item.symbol)
-        #expect(ring.value == item.count)
+        #expect(ring.value == item.ring(Self.words))
         #expect(ring.spoken == WatchWidgetContent.dose(item.frame, words: Self.words).spoken)
-        #expect((ring.fraction >= 1) == (item.isDone && item.name == "all done"))
-        if item.count == WidgetRingContent.missing { #expect(ring.fraction == 0) }
+        #expect((ring.fraction >= 1) == (item.isDone && item.name != "all done, one skipped"))
+        if item.count.isEmpty { #expect(ring.fraction == 0) }
+        let count = WatchWidgetContent.doseRing(item.frame, setting: .init(show: .taken), words: Self.words)
+        #expect(count.value == item.count)
+        #expect(count.fraction == ring.fraction)
+    }
+
+    /// The phone's Lock Screen hid the name while the face on the wrist went
+    /// on showing and speaking it.
+    @Test("a hidden medication is named in no size, shown or spoken", arguments: WatchDoseSize.allCases)
+    func hiddenName(size: WatchDoseSize) {
+        var snapshot = WatchDoseCase.snapshot([WatchDoseCase.dose("Sertralin", 20)], at: 7)
+        func said(_ setting: WatchDoseSetting = .init()) -> [String] {
+            let frame = snapshot.doseFrame(at: WatchDoseCase.at(8), calendar: WatchDoseCase.calendar, tracker: .init())
+            return Self.said(frame, in: size, setting: setting)
+        }
+        let settings = [
+            WatchDoseSetting(),
+            .init(medication: "Sertralin"),
+            .init(show: .taken),
+            .init(show: .taken, medication: "Sertralin")
+        ]
+        #expect(said().contains { $0.contains("Sertralin") }, "named while nothing is hidden")
+        snapshot.extras = WatchSnapshotExtras(hidesMedicationNames: true)
+        for setting in settings {
+            #expect(!said(setting).contains { $0.contains("Sertralin") || $0.contains("5 mg") }, "\(setting)")
+        }
+        #expect(said().contains { $0.contains(Self.words.neutralDose) })
+        #expect(snapshot.doses.first?.medicationName == "Sertralin", "the Watch app itself goes on naming it")
     }
 
     @Test("only a finished day reads as done, in every size", arguments: WatchDoseCase.all)
     func doneOnlyWhenDone(item: WatchDoseCase) {
-        for size in WatchDoseBlock.Size.allCases {
+        for size in WatchDoseSize.allCases {
             #expect(Self.saysDone(item.frame, in: size) == item.isDone, "\(size)")
         }
+    }
+
+    /// An old state looked like an open dose in the sizes without a second
+    /// line: "08:00 Lisinopril", and "08:00" in the circle.
+    @Test("a dose of which only an old state is known never looks open, in every size", arguments: [
+        ("due, state from long before", "Lisinopril"), ("three due, state from long before", "3 Medikamente")
+    ])
+    func oldStateIsNamed(name: String, what: String) throws {
+        let item = try #require(WatchDoseCase.all.first { $0.name == name })
+        let open = WatchDoseCase.snapshot([WatchDoseCase.dose("Lisinopril", 8)], at: 7.9).doseFrame(
+            at: WatchDoseCase.at(8.1), calendar: WatchDoseCase.calendar, tracker: .init()
+        )
+        #expect(open.dose != nil)
+        let asOf = Self.words.asOf(Self.words.clock(WatchDoseCase.at(4)))
+        for size in WatchDoseSize.allCases {
+            let old = Self.said(item.frame, in: size, setting: .init()).dropLast()
+            let time = Self.words.clock(WatchDoseCase.at(8))
+            #expect(old.first != Self.said(open, in: size, setting: .init()).first, "another symbol: \(size)")
+            if size == .circular {
+                #expect(!old.contains(time), "no time beside a symbol that cannot say how old it is")
+            } else {
+                #expect(old.contains { $0.contains(asOf) }, "\(size)")
+                #expect(old.contains { $0.contains(what) } == (size != .corner), "the corner never names what is taken: \(size)")
+            }
+        }
+        #expect(WatchWidgetContent.dose(item.frame, words: Self.words).inline == "\(asOf), \(what)")
+        // Known from the plan alone there is no time to name.
+        var planned = item.frame
+        planned.remembered = item.frame.remembered.map { .init(dose: $0.dose, asOf: nil) }
+        #expect(WatchWidgetContent.dose(planned, words: Self.words).inline.hasPrefix(Self.words.openPhone))
     }
 
     /// Three doses in every combination, seen every half hour until the next
@@ -267,15 +369,20 @@ struct WatchDoseStatementTests {
                     let snapshot = WatchDoseCase.snapshot(doses, at: sent)
                     for hour in stride(from: sent, through: 36, by: 0.5) {
                         for tap in Self.taps(on: doses[1], at: max(sent, hour - 0.1)) {
-                            let frame = snapshot.doseFrame(
-                                at: WatchDoseCase.at(hour),
-                                calendar: WatchDoseCase.calendar,
-                                tracker: tap.tracker
+                            // Another setting from step to step, so each meets every mix.
+                            let setting = Self.settings[checked % Self.settings.count]
+                            let mine = snapshot.showing(medicationID: setting.medication, tracker: tap.tracker)
+                            let frame = mine.snapshot.doseFrame(
+                                at: WatchDoseCase.at(hour), calendar: WatchDoseCase.calendar, tracker: mine.tracker
                             )
-                            let isSettled = doses.allSatisfy { !$0.isActionable || ($0.id == doses[1].id && tap.settles) }
+                            let isSettled = doses.filter { setting.medication == nil || $0.medicationID == setting.medication }
+                                .allSatisfy { !$0.isActionable || ($0.id == doses[1].id && tap.settles) }
                             let isKnown = hour < 24 && hour - sent <= 16
-                            for size in WatchDoseBlock.Size.allCases where Self.saysDone(frame, in: size) {
-                                #expect(isSettled && isKnown, "\(first) \(second) \(third), sent \(sent), at \(hour), \(tap.name), \(size)")
+                            for size in WatchDoseSize.allCases where Self.saysDone(frame, in: size, setting: setting) {
+                                #expect(
+                                    isSettled && isKnown,
+                                    "\(first) \(second) \(third), sent \(sent), at \(hour), \(tap.name), \(size), \(setting)"
+                                )
                             }
                             checked += 1
                         }
@@ -309,7 +416,7 @@ struct WatchDoseStatementTests {
     func galleryExample(hour: Double) {
         let frame = WatchWidgetSample.doseFrame(now: WatchDoseCase.at(hour))
         #expect(frame.dose != nil && frame.counts?.scheduled == 3)
-        #expect(WatchDoseBlock.Size.allCases.allSatisfy { !Self.saysDone(frame, in: $0) })
+        #expect(WatchDoseSize.allCases.allSatisfy { !Self.saysDone(frame, in: $0) })
     }
 
     @Test("a score of an earlier day keeps its number, loses its band, and names its day")

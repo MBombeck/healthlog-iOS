@@ -107,7 +107,7 @@ struct AreaTodayInsightsCalmTests {
             sparklineValues: [],
             peakIndex: nil,
             previousValue: nil,
-            bucket: bucket,
+            buckets: [bucket, .year, .allTime],
             impressiveness: 0.5
         )
     }

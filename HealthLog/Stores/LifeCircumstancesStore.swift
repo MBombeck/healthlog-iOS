@@ -150,8 +150,7 @@ public final class LifeCircumstancesStore {
 
     /// `YYYY-MM-DD` of `date` in `calendar`'s zone.
     nonisolated static func dayString(_ date: Date, calendar: Calendar) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        CalendarDate.key(forPicked: date, calendar: calendar)
     }
 
     /// The section's editable answers; built from the server when none exist.

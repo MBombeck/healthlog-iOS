@@ -246,7 +246,7 @@ struct VaccinationFollowUpTests {
         let store = Self.store()
         await store.load()
         #expect(store.documents["flu"] == nil, "the list does not carry them")
-        await store.loadDocuments(id: "flu")
+        #expect(await store.refresh(id: "flu") == .read)
         let documents = try #require(store.documents["flu"])
         #expect(documents.map(\.id) == ["doc1", "doc2"])
         #expect(VaccinationsPresentation.files(documents).map(\.id) == ["doc1"])
@@ -319,16 +319,53 @@ struct VaccinationFollowUpTests {
         let write = try #require(CustomVaccineWrite(
             name: "Cholera oral", components: ["cholera"], typicalSeriesDoses: 2, boosterIntervalMonths: 24
         ))
-        #expect(await store.saveCustomVaccine(id: "cv", write, idempotencyKey: IdempotencyKey())
+        #expect(await store.saveCustomVaccine(id: "cv", write, filing: RecordFiling())
             == String(localized: "vaccinations.custom.nameTaken"))
         #expect(store.customVaccines.map(\.name) == ["Dukoral"])
         server.answers["PATCH /api/vaccinations/custom/cv"] = (
             200, #"{"data":{"id":"cv","name":"Cholera oral","components":["cholera"]},"error":null}"#
         )
-        #expect(await store.saveCustomVaccine(id: "cv", write, idempotencyKey: IdempotencyKey()) == nil)
+        #expect(await store.saveCustomVaccine(id: "cv", write, filing: RecordFiling()) == nil)
         #expect(store.customVaccines.map(\.name) == ["Cholera oral"])
         #expect(await store.deleteCustomVaccine(vaccine) == nil)
         #expect(store.customVaccines.isEmpty)
+    }
+
+    /// The route keeps no answers by key: the name of a vaccine whose answer was
+    /// lost is taken, by itself.
+    @Test("an own vaccine whose answer was lost is found again and gets the new name")
+    func customAnswerLost() async throws {
+        let taken = (409, #"{"data":null,"error":"exists","meta":{"errorCode":"vaccination.custom.name-taken"}}"#)
+        let server = Self.serve([
+            "GET /api/vaccinations": (200, Self.list(renewals: "[]")),
+            "GET /api/vaccinations/custom": (200, #"{"data":[],"error":null}"#),
+            "POST /api/vaccinations/custom": taken,
+            "PATCH /api/vaccinations/custom/cv": (200, #"{"data":{"id":"cv","name":"Dukoral","components":["cholera"]},"error":null}"#)
+        ])
+        let store = Self.store()
+        await store.loadCustomVaccines()
+        let filing = RecordFiling<CustomVaccineWrite, Vaccination.CustomVaccineRef>()
+        func write(_ name: String) throws -> CustomVaccineWrite {
+            try #require(CustomVaccineWrite(name: name, components: ["cholera"], typicalSeriesDoses: nil, boosterIntervalMonths: nil))
+        }
+        // Someone else's vaccine of that name: said so, and not held against
+        // the next name.
+        server.answers["GET /api/vaccinations/custom"] = (
+            200, #"{"data":[{"id":"other","name":"Dukorall","components":["typhoid"]}],"error":null}"#
+        )
+        #expect(try await store.saveCustomVaccine(id: nil, write("Dukorall"), filing: filing)
+            == String(localized: "vaccinations.custom.nameTaken"))
+
+        // Filed, but the answer never came.
+        server.answers["POST /api/vaccinations/custom"] = (503, "{}")
+        #expect(try await store.saveCustomVaccine(id: nil, write("Dukral"), filing: filing) != nil)
+        server.answers["POST /api/vaccinations/custom"] = taken
+        server.answers["GET /api/vaccinations/custom"] = (
+            200, #"{"data":[{"id":"cv","name":"Dukral","components":["cholera"]}],"error":null}"#
+        )
+        #expect(try await store.saveCustomVaccine(id: nil, write("Dukoral"), filing: filing) == nil)
+        #expect(server.requests.last { $0.method != "GET" }?.path == "/api/vaccinations/custom/cv")
+        #expect(store.customVaccines.map(\.name) == ["Dukoral"])
     }
 
     @Test("the demo stops the booster and the own vaccines before anything goes out")
@@ -344,7 +381,7 @@ struct VaccinationFollowUpTests {
             boosterIntervalMonths: nil
         ))
         #expect(await store.planBooster(for: dose, VaccinationBoosterPlan(intervalMonths: 12, label: "x")) == false)
-        #expect(await store.saveCustomVaccine(id: nil, write, idempotencyKey: IdempotencyKey()) != nil)
+        #expect(await store.saveCustomVaccine(id: nil, write, filing: RecordFiling()) != nil)
         #expect(await store.deleteCustomVaccine(Vaccination.CustomVaccineRef(id: "cv", name: "X")) != nil)
         #expect(server.requests.allSatisfy { $0.method == "GET" })
         #expect(store.lastError == nil)

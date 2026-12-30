@@ -19,6 +19,9 @@ public actor BloodPressureWeekRepository: BloodPressureWeekServing {
     public static let path = "/api/measurements/blood-pressure/home-week"
     /// `409` on a start while a week still runs.
     static let alreadyActiveCode = "bpHomeWeek.alreadyActive"
+    /// `409` and `404` on an end: the week is over, or gone.
+    static let notActiveCode = "bpHomeWeek.notActive"
+    static let notFoundCode = "bpHomeWeek.notFound"
 
     private let api: APIClientProtocol
 

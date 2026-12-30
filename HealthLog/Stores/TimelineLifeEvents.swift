@@ -46,8 +46,19 @@ final class TimelineLifeEvents {
         case failed(String)
     }
 
-    func create(_ body: LifeEventWrite, idempotencyKey: IdempotencyKey) async -> Outcome {
-        await write(fallback: "lifeEvents.saveFailed") { try await $0.create(body, idempotencyKey: idempotencyKey) }
+    /// `landed` hands over the event the server filed, `body` or an earlier try
+    /// (``CreateAttempt``).
+    func create(
+        _ body: LifeEventWrite,
+        attempt: CreateAttempt<LifeEventWrite>,
+        landed: (LifeEvent) -> Void
+    ) async -> Outcome {
+        var filed: LifeEvent?
+        let outcome = await write(fallback: "lifeEvents.saveFailed") { repository in
+            filed = try await attempt.send(body) { try await repository.create($0, idempotencyKey: $1) }
+        }
+        if let filed { landed(filed) }
+        return outcome
     }
 
     /// An empty edit is no request.
@@ -67,7 +78,7 @@ final class TimelineLifeEvents {
 
     private func write(
         fallback: String.LocalizationValue,
-        _ send: @Sendable (LifeEventsRepository) async throws -> Void
+        _ send: (LifeEventsRepository) async throws -> Void
     ) async -> Outcome {
         guard writesAllowed() else { return .held }
         do {

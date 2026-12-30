@@ -178,6 +178,15 @@ final class ForegroundSession: Sendable {
         !Task.isCancelled && generationIsCurrent(generation) && (lease?.isCurrent ?? true)
     }
 
+    /// Whether the account this pass started for is still the signed-in one.
+    ///
+    /// For work that runs in a task of its own and may answer after the pass:
+    /// a newer foreground of the same account does not make its answer wrong,
+    /// another account does.
+    var ownsAccount: Bool {
+        lease?.ownsRegistryGeneration ?? true
+    }
+
     /// Runs `body` only if this session is still the current one, and reports
     /// whether it ran.
     ///

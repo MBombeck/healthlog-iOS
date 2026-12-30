@@ -34,7 +34,7 @@ struct OutboxKindsV05xTests {
             outbox: outbox,
             measurementsRepo: MeasurementsRepository(api: api, outbox: outbox),
             moodRepo: MoodRepository(api: api, outbox: outbox),
-            medicationsRepo: MedicationsRepository(api: api, outbox: outbox),
+            medicationsRepo: MedicationsRepository(api: api, outbox: outbox, capabilitySuite: MedicationsRepository.checksDeletes),
             maxAttempts: maxAttempts
         )
     }
@@ -484,7 +484,8 @@ struct OutboxKindsV05xTests {
             kind: .deleteIntake,
             payload: OutboxQueue.Payloads.DeleteIntake(
                 medicationId: "srv-med-1",
-                eventId: "srv-intake-1"
+                eventId: "srv-intake-1",
+                expectedSyncVersion: 2
             ),
             key: "key-dintake-1"
         )
@@ -515,7 +516,8 @@ struct OutboxKindsV05xTests {
             kind: .deleteIntake,
             payload: OutboxQueue.Payloads.DeleteIntake(
                 medicationId: "srv-med-1",
-                eventId: "ghost"
+                eventId: "ghost",
+                expectedSyncVersion: 2
             ),
             key: "key-dintake-2"
         )
@@ -556,7 +558,7 @@ struct OutboxKindsV05xTests {
                 medicationId: "m", eventId: "e", patch: MedicationsRepository.IntakePatch(status: "taken")
             ))),
             (.deleteIntake, JSONEncoder.hlDefault.encode(OutboxQueue.Payloads.DeleteIntake(
-                medicationId: "m", eventId: "e"
+                medicationId: "m", eventId: "e", expectedSyncVersion: 2
             )))
         ]
         for (i, pair) in kinds.enumerated() {

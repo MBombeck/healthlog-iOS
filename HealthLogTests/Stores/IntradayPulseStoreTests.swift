@@ -120,7 +120,7 @@ struct IntradayPulseStoreTests {
         #expect(!store.loadFailed, "a gate is not a failure — no retry line")
     }
 
-    @Test("a transport failure drops the stale day and offers a retry")
+    @Test("a failed read keeps the curve of its own day, never one of another day, and offers a retry")
     func transportFailureIsHonest() async {
         let store = makeStore()
         respond(dayJSON(dateKey: "2026-07-24", buckets: #"{"startMinute":540,"mean":87,"count":2}"#))
@@ -130,8 +130,13 @@ struct IntradayPulseStoreTests {
         // A non-gate failure (400 is outside the 403/404/422 hide-arms and is
         // not retried), so the store must surface it as a retry, not as data.
         respond(#"{"data":null,"error":{"message":"Bad request"}}"#, status: 400)
-        await store.refresh(in: berlin)
+        await store.load(in: berlin)
+        #expect(store.dayOnScreen(in: berlin) != nil, "today's figures stand through a re-read that failed")
+        #expect(store.loadFailed)
+
+        await store.goToPreviousDay(in: berlin)
         #expect(store.day == nil, "a stale curve must never sit under a new day's label")
+        #expect(store.dayOnScreen(in: berlin) == nil)
         #expect(store.loadFailed)
     }
 

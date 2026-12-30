@@ -72,14 +72,17 @@ public actor DailyDigestRepository {
 
     public static let morningPath = "/api/daily/morning"
 
-    /// Server 1.51 puts the `sleep_rating` ask to an app only when the read
-    /// names the category in `X-HealthLog-Hero-Item-Kinds` (`offersSleepAsk`):
-    /// a build without the picker never gets a button that does nothing. The
-    /// app names it where the server lists `sleep.night-rating`, with every
-    /// other kind it knows, as on the layout save; else no header, as before.
+    /// Server 1.51 puts the `sleep_rating` and `bp_week_offer` asks to an app
+    /// only when the read names them in `X-HealthLog-Hero-Item-Kinds`: a build
+    /// without the picker never gets a button that does nothing. The app names
+    /// each where the server lists its key, with every other kind it knows, as
+    /// on the layout save; without either key no header, as before. The offer
+    /// of the week is no switch of its own (it follows `feature_offer`), so a
+    /// layout save never names it. The line is ``DeclaredNewNames``'s, the
+    /// one every read carries.
     nonisolated static func digestHeaders(featureKeys: String?) -> [String: String] {
-        guard ServerFeatureKeys.isOpen(.sleepNightRating, in: featureKeys) else { return [:] }
-        return [HeroItemKind.declaredHeader: HeroItemKind.declaredHeaderValue(featureKeys: featureKeys)]
+        guard let value = DeclaredNewNames.readValue(featureKeys: featureKeys) else { return [:] }
+        return [HeroItemKind.declaredHeader: value]
     }
 
     /// Dismiss / mark-seen for an OBSERVATIONAL rail item (`milestone` /

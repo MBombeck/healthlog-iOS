@@ -23,6 +23,11 @@ import Foundation
 public struct MetricDisplay: Equatable, Sendable {
     public let valueText: String
     public let secondaryLine: String?
+    /// The day a day total belongs to, named when it is not today
+    /// ("Yesterday"). A total without its day reads as today's, so every
+    /// surface that prints ``valueText`` of a cumulative kind prints this
+    /// with it, also one that leaves out ``secondaryLine``.
+    public let totalDay: String?
     public let isEmptyForDisplay: Bool
     /// Unit-aware suffix for this metric. For the re-unitable
     /// families (weight / blood-pressure / glucose) this reflects the user's
@@ -50,8 +55,26 @@ public struct MetricDisplay: Equatable, Sendable {
         let descriptor = metric.kind.descriptor
         unitSuffix = metric.unitSuffix(units: units)
 
+        if metric.kind.isCumulative, let total = Self.dayTotal(
+            metric: metric,
+            dataState: dataState,
+            liveToday: metric.kind == .steps ? liveTodayStepsOverride : nil,
+            now: now,
+            calendar: calendar
+        ) {
+            // A sum-per-day kind reads as the total of one day, never as its
+            // latest single sample. The line under it says which day when it
+            // is not today; the seven-day rule below is for single readings.
+            valueText = MetricDisplay.formatScalar(total.value, kind: metric.kind, style: descriptor.formatStyle, units: units)
+            totalDay = total.day.flatMap { Self.dayName($0, now: now, calendar: calendar) }
+            secondaryLine = totalDay
+            isEmptyForDisplay = false
+            return
+        }
+        totalDay = nil
+
         switch dataState {
-        case let .ready(latest, samples):
+        case let .ready(latest, _):
             // Composite metrics need both components — half-loaded BP would
             // render "124" with no diastolic, contradicting the accessibility
             // label ("noch keine Daten") for the same surface.
@@ -70,40 +93,6 @@ public struct MetricDisplay: Equatable, Sendable {
                 } else {
                     valueText = "—"
                 }
-            } else if metric.kind.isCumulative {
-                // **V0.5.4-BF-3.** Cumulative kinds (Steps and any future
-                // sum-per-day metric) display today's day-cumulative as the
-                // tile value, not the latest single sample. Sums every
-                // sample whose `recordedAt` falls inside today's calendar
-                // day (user TZ — `Calendar.current`); falls back to the
-                // latest sample's primary value when no same-day sample
-                // exists so the tile never silently blanks. Pre-BF-3 the
-                // tile read `latest.primaryValue` which on a HK setup
-                // that emits per-sample step rows landed as the most-
-                // recent batch's count, not the day total.
-                //
-                // For Steps the server's
-                // batch route is insert-only on `(type, stats:<id>:<day>)`,
-                // so the day-sum derived from server snapshots is stale
-                // after the first sync of the day. When the dashboard
-                // supplies a `liveTodayStepsOverride` (read straight from
-                // HK), prefer it over the derived sum so the tile reflects
-                // the operator's freshly-walked steps. Falls back to the
-                // server-derived path when the live read isn't available
-                // (no permission, simulator, transient HK error).
-                let todaySum = Self.cumulativeTodaySum(samples: samples, now: now, calendar: calendar)
-                let liveValue = (metric.kind == .steps) ? liveTodayStepsOverride : nil
-                let value = liveValue ?? todaySum ?? latest.primaryValue
-                valueText = MetricDisplay.formatScalar(value, kind: metric.kind, style: descriptor.formatStyle, units: units)
-                // The cumulative value is only stale
-                // when BOTH today-paths missed and we fell back to the latest
-                // (possibly old) sample; a live HK read or a today-sum is by
-                // definition current, so no recency hint then.
-                secondaryLine = (liveValue == nil && todaySum == nil)
-                    ? Self.recencyLine(latestAt: latest.recordedAt, now: now, calendar: calendar)
-                    : nil
-                isEmptyForDisplay = false
-                return
             } else {
                 valueText = MetricDisplay.formatScalar(latest.primaryValue, kind: metric.kind, style: descriptor.formatStyle, units: units)
             }
@@ -142,18 +131,6 @@ public struct MetricDisplay: Equatable, Sendable {
                 valueText = "—"
                 secondaryLine = String(localized: "No data yet")
                 isEmptyForDisplay = true
-                return
-            }
-            // Steps tile reads the HK-direct
-            // value even before the dashboard fan-out has resolved a per-
-            // kind `MetricDataState`. Otherwise the operator sees the
-            // (frozen) server snapshot during the ~50-300ms it takes the
-            // wide-page derivation to land, even when the live read
-            // already has the right number cached.
-            if metric.kind == .steps, let liveValue = liveTodayStepsOverride {
-                valueText = MetricDisplay.formatScalar(liveValue, kind: metric.kind, style: descriptor.formatStyle, units: units)
-                secondaryLine = nil
-                isEmptyForDisplay = false
                 return
             }
             valueText = metric.formattedPrimary(units: units)
@@ -224,14 +201,82 @@ public struct MetricDisplay: Equatable, Sendable {
         return String(localized: "Last measurement \(days) days ago")
     }
 
-    /// **V0.5.4-BF-3 helper.** Today's total from the samples whose
-    /// `recordedAt` falls inside today's calendar day in the caller's TZ
-    /// (default `Calendar.current` — picks up the user's locale TZ from the
-    /// OS). Returns `nil` when no sample is from today so the caller can fall
-    /// back to a different display (e.g. the latest sample's primary value)
-    /// rather than misleadingly rendering "0" when today's HK upload
-    /// hasn't landed yet. Pure + nonisolated — pinnable from Swift
-    /// Testing without spinning up the dashboard store.
+    /// A total and the day it was counted on; `day` is `nil` when the source
+    /// names none (a summary card without a date).
+    struct DayTotal: Equatable {
+        let value: Double
+        let day: Date?
+    }
+
+    /// The one rule for the figure of a sum-per-day kind: today's live read
+    /// from Apple Health (the server keeps the first batch of a day), unless the
+    /// server counts today from another source (``liveTodaySteps(_:samples:now:calendar:)``), else
+    /// today's rows, else the last day that has any, else before the state
+    /// resolved the summary's figure. `nil` when there is none.
+    ///
+    /// An empty today is not zero: HealthKit answers a missing read
+    /// permission the same way, so the last known day stands, with its name.
+    nonisolated static func dayTotal(
+        metric: DashboardMetric,
+        dataState: MetricDataState,
+        liveToday: Double?,
+        now: Date,
+        calendar: Calendar
+    ) -> DayTotal? {
+        switch dataState {
+        case .empty:
+            return nil
+        case let .ready(latest, samples):
+            if let live = liveTodaySteps(liveToday, samples: samples, now: now, calendar: calendar) {
+                return DayTotal(value: live, day: now)
+            }
+            for day in [now, latest.recordedAt] {
+                if let sum = total(of: samples, on: day, calendar: calendar) { return DayTotal(value: sum, day: day) }
+            }
+            return DayTotal(value: latest.primaryValue, day: latest.recordedAt)
+        case .unknown, .loading:
+            if let liveToday { return DayTotal(value: liveToday, day: now) }
+            return metric.latestValue.map { DayTotal(value: $0, day: metric.updatedAt) }
+        }
+    }
+
+    /// The phone's own count for today, unless the server's total of today
+    /// (``SeriesDayTotal``, server 1.51.0) is counted from another source: that
+    /// one stands tomorrow as well.
+    nonisolated static func liveTodaySteps(
+        _ live: Double?,
+        samples: [Measurement],
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> Double? {
+        let today = "day:\(CalendarDate.key(forPicked: now, calendar: calendar))"
+        let countedElsewhere = samples.contains { $0.id == today && $0.source != .appleHealth }
+        return countedElsewhere ? nil : live
+    }
+
+    /// "Yesterday", or the date of an earlier day; `nil` for today. Whole
+    /// calendar days, so 06:30 is a new day even six hours after the last row.
+    nonisolated static func dayName(_ day: Date, now: Date, calendar: Calendar) -> String? {
+        guard !calendar.isDate(day, inSameDayAs: now) else { return nil }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now)),
+           calendar.isDate(day, inSameDayAs: yesterday)
+        {
+            return String(localized: "Yesterday")
+        }
+        return HLDateFormat.dayMonth(day)
+    }
+
+    /// Today's total (``total(of:on:calendar:)``); `nil` when no row is from
+    /// today.
+    nonisolated static func cumulativeTodaySum(
+        samples: [Measurement],
+        now: Date = .now,
+        calendar: Calendar = .current
+    ) -> Double? {
+        total(of: samples, on: now, calendar: calendar)
+    }
+
+    /// The total of the calendar day `day` falls on. Pure and nonisolated.
     ///
     /// **One source, never the sum of several** (bughunt #4). The wide page
     /// carries raw rows without the source ladder: Apple Health and a
@@ -239,16 +284,10 @@ public struct MetricDisplay: Equatable, Sendable {
     /// total, and adding them doubled the tile. The samples are summed per
     /// source and the largest single-source total stands (ties by the
     /// source name, so the pick is stable).
-    nonisolated static func cumulativeTodaySum(
-        samples: [Measurement],
-        now: Date = .now,
-        calendar: Calendar = .current
-    ) -> Double? {
-        let dayStart = calendar.startOfDay(for: now)
-        guard let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) else { return nil }
-        let todaySamples = samples.filter { $0.recordedAt >= dayStart && $0.recordedAt < dayEnd }
-        guard !todaySamples.isEmpty else { return nil }
-        let bySource = Dictionary(grouping: todaySamples, by: \.source.rawValue)
+    nonisolated static func total(of samples: [Measurement], on day: Date, calendar: Calendar) -> Double? {
+        let rows = samples.filter { calendar.isDate($0.recordedAt, inSameDayAs: day) }
+        guard !rows.isEmpty else { return nil }
+        let bySource = Dictionary(grouping: rows, by: \.source.rawValue)
             .mapValues { rows in rows.reduce(0.0) { $0 + $1.primaryValue } }
         return bySource.max { lhs, rhs in
             lhs.value == rhs.value ? lhs.key > rhs.key : lhs.value < rhs.value

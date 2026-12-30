@@ -49,11 +49,7 @@ enum LabsDateFormat {
 
     static func readingDate(_ instant: Date, calendar: Calendar = .current) -> Date {
         guard isDateOnly(instant) else { return instant }
-        var utc = Calendar(identifier: .gregorian)
-        utc.timeZone = TimeZone(identifier: "UTC") ?? .gmt
-        var parts = utc.dateComponents([.year, .month, .day], from: instant)
-        parts.hour = 12
-        return calendar.date(from: parts) ?? instant
+        return CalendarDate.localDay(ofStored: instant, calendar: calendar)
     }
 
     /// Medium date (e.g. "17 Jun 2026"). Falls back to the raw string. Routes

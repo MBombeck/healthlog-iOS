@@ -72,6 +72,10 @@ public final class ReportSelectionStore {
     /// True once a profile has been read back or written for this account.
     public private(set) var hasSavedProfile = false
     public private(set) var notice: Notice?
+    /// The leaves behind ``notice``: what is no longer part of the selection.
+    public private(set) var droppedLeaves: [String] = []
+    /// The server's names of the leaves (``ReportLeafDisplay``).
+    public private(set) var labels: [String: String] = [:]
     /// Already-localized text of the last save failure, or `nil`.
     public private(set) var saveError: String?
     public private(set) var isSaving = false
@@ -146,6 +150,7 @@ public final class ReportSelectionStore {
             return
         }
         vocabulary = caps.share.leaves.filter(leafShown)
+        labels = caps.share.labels
         groups = caps.share.groups
 
         // A profile read that fails must not take the panel down — the
@@ -173,8 +178,8 @@ public final class ReportSelectionStore {
         let known = Set(vocabulary)
         let kept = profile.leaves.filter { known.contains($0) }
         chosen = Set(kept)
-        let dropped = profile.leaves.count - kept.count
-        notice = dropped > 0 ? .droppedRetiredLeaves(count: dropped) : nil
+        droppedLeaves = profile.leaves.filter { !known.contains($0) }
+        notice = droppedLeaves.isEmpty ? nil : .droppedRetiredLeaves(count: droppedLeaves.count)
     }
 
     // MARK: - Editing
@@ -280,8 +285,10 @@ public final class ReportSelectionStore {
             phase = .unavailable(.noVocabulary)
             return
         }
-        vocabulary = caps.share.leaves.filter { !refused.contains($0) }
+        vocabulary = caps.share.leaves.filter { leafShown($0) && !refused.contains($0) }
+        labels = caps.share.labels
         groups = caps.share.groups
+        droppedLeaves = chosen.subtracting(vocabulary).sorted()
         chosen = chosen.intersection(vocabulary)
         phase = .ready
         notice = .rebuiltFromCapabilities

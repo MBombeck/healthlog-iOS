@@ -17,8 +17,8 @@ import XCTest
 /// - **Folding and opening the Duo**, and a resize the drag did not reach,
 ///   go to an operator. With `HL_GEOMETRY_DIR` set (through `xcodebuild` as
 ///   `TEST_RUNNER_HL_GEOMETRY_DIR`, one folder per run), the test writes the change
-///   it wants as one line to `<dir>/request` (`fold 3`, `open 4`,
-///   `width 620 5`; the number counts up per request) and waits until the
+///   it wants as one line to `<dir>/request` (`fold 3`, `open 4`, `book 5`,
+///   `width 620 6`; the number counts up per request) and waits until the
 ///   window shows it. Whoever runs the case acts on the line: the Duo's fold
 ///   and open buttons or the resize mode in Xcode's Device Hub, by hand or by
 ///   a script watching the file. Without the variable a case that needs the
@@ -38,6 +38,10 @@ enum WindowGeometry {
         case fold
         /// The Duo open: the app on the inner display (669 or 951 pt).
         case open
+        /// The Duo half open like a book: the inner display, with the fold
+        /// dividing it. Only a recorded run can tell it from `open`
+        /// (`foldFile`).
+        case book
 
         var description: String {
             switch self {
@@ -45,9 +49,14 @@ enum WindowGeometry {
             case let .width(width): "width-\(Int(width))"
             case .fold: "fold"
             case .open: "open"
+            case .book: "book"
             }
         }
     }
+
+    /// Where the app says how the fold lies (`FoldProbe`), set by a recorded
+    /// run. Without it `open` takes any open Duo and `book` is never reached.
+    static var foldFile: FoldFile?
 
     /// The window of the 13-inch iPad across, the start of the resize cases.
     static let wideWidth: CGFloat = 1376
@@ -86,7 +95,8 @@ enum WindowGeometry {
         case .wide: width >= wideWidth - widthTolerance
         case let .width(target): abs(width - target) <= widthTolerance
         case .fold: width > 0 && width < foldedMaximumWidth
-        case .open: width >= foldedMaximumWidth
+        case .open: width >= foldedMaximumWidth && foldFile?.pose != .book
+        case .book: width >= foldedMaximumWidth && foldFile?.pose == .book
         }
     }
 
@@ -102,7 +112,7 @@ enum WindowGeometry {
                 pull(app, toWidth: screenSize.width, until: step)
             case let .width(target):
                 pull(app, toWidth: target, until: step)
-            case .fold, .open:
+            case .fold, .open, .book:
                 break
             }
             if !reached(step, width: settledWidth(of: app)), operatorDirectory != nil {
@@ -189,6 +199,7 @@ enum WindowGeometry {
         case let .width(width): "width \(Int(width)) \(requestNumber)"
         case .fold: "fold \(requestNumber)"
         case .open: "open \(requestNumber)"
+        case .book: "book \(requestNumber)"
         }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try? (line + "\n").write(to: directory.appendingPathComponent("request"), atomically: true, encoding: .utf8)

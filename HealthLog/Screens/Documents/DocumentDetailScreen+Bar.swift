@@ -13,6 +13,8 @@ struct DocumentPageSheet: Identifiable {
     enum Page: String {
         case chat
         case conditions
+        /// The review of what was read from the document (#291).
+        case facts
     }
 
     let page: Page
@@ -47,6 +49,11 @@ struct DocumentPageSheet: Identifiable {
     /// for the latter only.
     nonisolated static func leavesPageFree(_ page: Page?, showsColumn: Bool) -> Bool {
         page == nil || (page == .chat && showsColumn)
+    }
+
+    /// The review of what was read from `document`.
+    static func facts(of document: InboundDocument) -> DocumentPageSheet {
+        DocumentPageSheet(page: .facts, document: document, chat: nil)
     }
 }
 
@@ -131,7 +138,8 @@ struct DocumentPageChrome: ViewModifier {
 }
 
 /// Presents what a document page opened: the questions beside the document in
-/// a regular window (#359), its conditions as a sheet everywhere.
+/// a regular window (#359), its conditions and the review of what was read
+/// from it as a sheet everywhere.
 struct DocumentPagePresentation<Presented: View>: ViewModifier {
     @Binding var sheet: DocumentPageSheet?
     var onDismiss: (() -> Void)?
@@ -140,15 +148,15 @@ struct DocumentPagePresentation<Presented: View>: ViewModifier {
     func body(content: Content) -> some View {
         content
             .hlBeside(item: only(.chat), scope: .page, onDismiss: onDismiss, content: presented)
-            .sheet(item: only(.conditions), onDismiss: onDismiss, content: presented)
+            .sheet(item: only(.conditions, .facts), onDismiss: onDismiss, content: presented)
     }
 
-    /// The slot of one page: it reads and clears only its own.
-    private func only(_ page: DocumentPageSheet.Page) -> Binding<DocumentPageSheet?> {
+    /// The slot of the pages shown one way: it reads and clears only its own.
+    private func only(_ pages: DocumentPageSheet.Page...) -> Binding<DocumentPageSheet?> {
         Binding(
-            get: { sheet?.page == page ? sheet : nil },
+            get: { sheet.flatMap { pages.contains($0.page) ? $0 : nil } },
             set: { next in
-                guard next != nil || sheet?.page == page else { return }
+                guard next != nil || sheet.map({ pages.contains($0.page) }) == true else { return }
                 sheet = next
             }
         )
@@ -156,7 +164,7 @@ struct DocumentPagePresentation<Presented: View>: ViewModifier {
 }
 
 /// Picks the sheet of a ``DocumentPageSheet``: the questions about the
-/// document or its conditions, each with its own scaffold.
+/// document, its conditions or the review, each with its own scaffold.
 struct DocumentPagePresented: View {
     @Environment(\.appContainer) private var container
 
@@ -176,6 +184,8 @@ struct DocumentPagePresented: View {
                 available: container?.illnessStore.episodes ?? [],
                 onCommit: commitLinks
             )
+        case .facts:
+            DocumentFactsReviewSheet(document: sheet.document, store: store)
         }
     }
 }

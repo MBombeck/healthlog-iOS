@@ -538,11 +538,11 @@
 
         @MainActor
         @Test("the form says which dose an extra dose leaves open, before the save")
-        func formLine() throws {
+        func formLine() {
             let slot = IntakeSlotAttribution.Slot(time: TimeOfDay(hour: 19, minute: 0), instant: Clock.plus(hours: 7), gapMinutes: 120)
-            let named = try #require(MedicationIntakeForm.line(for: .extra(nearSlot: slot)))
+            let named = MedicationIntakeForm.line(for: .extra(nearSlot: slot))
             #expect(named.contains(MedicationIntakeForm.clock(slot)))
-            let plain = try #require(MedicationIntakeForm.line(for: .extra(nearSlot: nil)))
+            let plain = MedicationIntakeForm.line(for: .extra(nearSlot: nil))
             #expect(plain != named)
         }
 
@@ -643,8 +643,8 @@
 
             #expect(world.api.calls.first?.body["idempotencyKey"] as? String == key.raw)
             #expect(world.ledger.read().isEmpty, "a queued extra dose resolves no slot")
-            // The queued entry is the one the undo cancels by its operation id.
-            try await world.repo.cancelQueuedReminderIntake(operationID: operationID)
+            // The queued entry is the one the undo withdraws by its key.
+            #expect(await world.repo.withdrawQueuedTake(idempotencyKey: key.raw) == .withdrawn(mayHaveLanded: false))
         }
 
         @Test("a skip names its slot on the bulk route, however far ahead, and is never pinned")
@@ -844,7 +844,14 @@
             throws -> (MedicationsStore, ScriptedAPI)
         {
             let api = ScriptedAPI(answer)
-            let store = try MedicationsStore(repo: MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true)), swr: nil)
+            let store = try MedicationsStore(
+                repo: MedicationsRepository(
+                    api: api,
+                    outbox: OutboxQueue(inMemory: true),
+                    capabilitySuite: MedicationsRepository.checksDeletes
+                ),
+                swr: nil
+            )
             let defaults = Self.suite()
             if open { ResolvedSlotsRoute.record([ResolvedSlotsRoute.featureKey], defaults: defaults) }
             store.beyondToday.routeDefaults = defaults
@@ -945,8 +952,21 @@
 
     @Suite("1.49.0 §3.6 — deleting an intake that is already gone is done", .serialized)
     struct DoseWriteDeleteGone149Tests {
-        private static func row(_ id: String) -> MedicationIntake {
-            MedicationIntake(id: id, medicationId: "m1", scheduledAt: Clock.plus(hours: -1), takenAt: Clock.noon, status: .taken)
+        private static func row(_ id: String, status: IntakeStatus = .taken) -> MedicationIntake {
+            MedicationIntake(
+                id: id, medicationId: "m1", scheduledAt: Clock.plus(hours: -1), takenAt: status == .taken ? Clock.noon : nil, status: status
+            )
+        }
+
+        /// Today's list as the server answers it; `status` is the last row's.
+        private static func list(_ ids: String..., status: String = "taken") -> String {
+            let rows = ids.map { id in
+                let status = id == ids.last ? status : "taken"
+                let takenAt = status == "taken" ? "\"\(Clock.iso(Clock.noon))\"" : "null"
+                return #"{"id":"\#(id)","medicationId":"m1","scheduledAt":"\#(Clock.iso(Clock.plus(hours: -1)))","#
+                    + #""takenAt":\#(takenAt),"status":"\#(status)"}"#
+            }
+            return "[" + rows.joined(separator: ",") + "]"
         }
 
         @MainActor
@@ -960,7 +980,14 @@
                 if call.path.hasSuffix("/api/medications/intake") { return todayAfter }
                 throw HLError.unknown("not stubbed: \(call.path)")
             }
-            let store = try MedicationsStore(repo: MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true)), swr: nil)
+            let store = try MedicationsStore(
+                repo: MedicationsRepository(
+                    api: api,
+                    outbox: OutboxQueue(inMemory: true),
+                    capabilitySuite: MedicationsRepository.checksDeletes
+                ),
+                swr: nil
+            )
             store.todayIntakes = [Self.row("gone"), Self.row("other")]
             return (store, api)
         }
@@ -977,7 +1004,7 @@
             store.onIntakesDidChange = { hooks += 1 }
 
             let outcome = await store.deleteIntake(
-                medicationId: "m1", eventId: "gone", expected: IntakeUndoPrecondition(syncVersion: 2, idempotencyKey: nil)
+                medicationId: "m1", eventId: "gone", seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 2)
             )
 
             #expect(outcome == .success)
@@ -989,19 +1016,45 @@
         @MainActor
         @Test("409 changedSinceSeen and the row is still there: nothing was undone, the notice says so")
         func rowIsStillThere() async throws {
-            let both = """
-            [{"id":"gone","medicationId":"m1","scheduledAt":"\(Clock.iso(Clock.plus(hours: -1)))",
-              "takenAt":"\(Clock.iso(Clock.noon))","status":"taken"}]
-            """
-            let (store, _) = try makeStore(todayAfter: both)
+            let (store, _) = try makeStore(todayAfter: Self.list("gone", "other"))
 
             let outcome = await store.deleteIntake(
-                medicationId: "m1", eventId: "gone", expected: IntakeUndoPrecondition(syncVersion: 2, idempotencyKey: nil)
+                medicationId: "m1", eventId: "gone", seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 2)
             )
 
             #expect(outcome == .failed(IntakeUndoPrecondition.changedSinceSeenNotice))
             #expect(store.error == IntakeUndoPrecondition.changedSinceSeenNotice)
             #expect(store.todayIntakes.map(\.id) == ["gone", "other"])
+        }
+
+        /// The answer was on its way when the person marked another dose: it
+        /// does not know that mark and must not take it off the screen.
+        @MainActor
+        @Test("another dose marked while today is read after the 409 stays as marked", arguments: [true, false])
+        func anotherMarkDuringTheRead(isGone: Bool) async throws {
+            let (store, api) = try makeStore(todayAfter: "[]")
+            store.todayIntakes = [Self.row("gone"), Self.row("other", status: .pending)]
+            let list = isGone ? Self.list("other", status: "pending") : Self.list("gone", "other", status: "pending")
+            api.answer { call in
+                if call.method == "DELETE" {
+                    throw HLError.server(status: 409, code: IntakeUndoPrecondition.changedSinceSeenCode, message: "changed")
+                }
+                DispatchQueue.main.sync {
+                    MainActor.assumeIsolated {
+                        store.bumpMutationGeneration()
+                        store.todayIntakes = store.todayIntakes.map { $0.id == "other" ? Self.row("other") : $0 }
+                    }
+                }
+                return list
+            }
+
+            let outcome = await store.deleteIntake(
+                medicationId: "m1", eventId: "gone", seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 2)
+            )
+
+            #expect(outcome == (isGone ? .success : .failed(IntakeUndoPrecondition.changedSinceSeenNotice)))
+            #expect(store.todayIntakes.first { $0.id == "other" }?.status == .taken)
+            #expect(store.todayIntakes.contains { $0.id == "gone" } == !isGone)
         }
 
         @MainActor
@@ -1010,7 +1063,7 @@
             let (store, api) = try makeStore(todayAfter: "[]")
 
             let outcome = await store.deleteIntake(
-                medicationId: "m1", eventId: "history-row", expected: IntakeUndoPrecondition(syncVersion: 2, idempotencyKey: nil)
+                medicationId: "m1", eventId: "history-row", seen: SeenIntake(takenAt: nil, skipped: false, syncVersion: 2)
             )
 
             #expect(outcome == .failed(IntakeUndoPrecondition.changedSinceSeenNotice))

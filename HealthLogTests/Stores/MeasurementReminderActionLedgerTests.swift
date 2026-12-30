@@ -362,6 +362,40 @@ extension MeasurementRemindersStoreTests {
         #expect(store.ledger(for: "r1").meta?.total == 2)
     }
 
+    /// The sheet reads the ledger from the start each time it opens. Held rows
+    /// stay meanwhile, and an empty ledger brings its first row: the read used
+    /// to hang on the section, which an empty ledger does not draw.
+    @Test("reading from the start again keeps the held rows until the answer is in")
+    func reReadKeepsHeldRows() async {
+        let api = StubAPIClient()
+        let calls = CallCounter()
+        let gate = ActionGate()
+        await api.setHandler { request in
+            if request is APIRequest<[MeasurementReminderRow]> { return [Self.fullyPopulatedRow()] }
+            let page = calls.bump()
+            if page == 3 {
+                await gate.markEntered()
+                await gate.waitForRelease()
+                throw HLError.server(status: 500, code: nil, message: "boom")
+            }
+            let events = page == 1 ? [] : [Self.event(id: "e1", kind: .satisfied)]
+            return MeasurementReminderHistoryPage(events: events, meta: .init(total: events.count, limit: 50, offset: 0))
+        }
+        let store = MeasurementRemindersStore(repo: MeasurementReminderRepository(api: api))
+        await store.load()
+        await store.loadHistory(id: "r1", reset: true)
+        #expect(VorsorgeCard.ledgerState(store.ledger(for: "r1")) == .empty)
+        await store.loadHistory(id: "r1", reset: true)
+        #expect(store.ledger(for: "r1").events.map(\.id) == ["e1"])
+
+        let third = Task { await store.loadHistory(id: "r1", reset: true) }
+        await gate.waitUntilEntered()
+        #expect(store.ledger(for: "r1").events.map(\.id) == ["e1"], "no spinner in place of the rows")
+        await gate.release()
+        await third.value
+        #expect(store.ledger(for: "r1").events.map(\.id) == ["e1"], "a failure keeps what is held")
+    }
+
     /// Every ledger row is a dated fulfilment of a preventive-care reminder, so
     /// the ledger is PHI and drops with the rest of it.
     @Test("logout drops the ledger, the learned capabilities and any in-flight marker")

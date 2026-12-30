@@ -28,7 +28,7 @@ struct HeadingFitTests {
         let reason: String
     }
 
-    private nonisolated static let languages = ["de", "en", "nl", "ko", "es"]
+    private nonisolated static let languages = ["de", "en", "nl", "ko", "es", "ru", "zh-Hans"]
     private static let missing = "\u{0}missing"
     /// An accepted cut counts as outlived only when the heading fits with
     /// this much room to spare, so a font update of a point or two does not

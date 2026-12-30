@@ -275,6 +275,6 @@ struct RelayDoseOwnershipTests {
     @Test("logout removes the entries with the other dose files")
     @MainActor
     func logoutRemovesTheEntries() {
-        #expect(AppContainer.accountDoseFilenames.contains(RelayActivityLabels.filename))
+        #expect(AppGroupFile.liveActivityLabels.ending == .removedAtSignOut)
     }
 }

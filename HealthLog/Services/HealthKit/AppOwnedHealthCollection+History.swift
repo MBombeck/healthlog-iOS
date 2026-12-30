@@ -88,16 +88,25 @@
         }
 
         /// Switches the #128 shortcut off for every partition, after the live
-        /// leg of the round has established them.
+        /// leg of the round has established them. A partition from 1.7.3 or
+        /// older cannot say whether its walk ever saw anything; asked for
+        /// everything, it is walked once more from now.
         private func fullCatchUpMarker(
             _ typeIdentifiers: [String],
             lease: HealthSyncAuthenticatedLease
         ) -> @Sendable () async -> Void {
             let cursors = cursors
             return {
+                let now = await cursors.currentTime()
                 for typeIdentifier in typeIdentifiers {
                     guard let key = lease.cursorKey(typeIdentifier: typeIdentifier) else { continue }
-                    await cursors.updateSplit(for: key, requiring: lease) { $0.fullCatchUp = true }
+                    await cursors.updateSplit(for: key, requiring: lease) { split in
+                        split.fullCatchUp = true
+                        if split.foreignSeen == nil {
+                            split.foreignSeen = false
+                            split.reopenHistory(from: now)
+                        }
+                    }
                 }
             }
         }

@@ -90,6 +90,9 @@ struct HRBucketSyncLedger: Codable, Equatable, Sendable {
     /// stops trusting the bucket path for days that have no buckets yet.
     static let starvationLimit: TimeInterval = 3600
 
+    /// How far back a sweep reaches for a day that never got buckets.
+    static let sweepReach = 90
+
     /// Days kept in the sets; older entries are pruned on every write.
     static let retainedDays = 120
 
@@ -116,6 +119,19 @@ struct HRBucketSyncLedger: Codable, Equatable, Sendable {
     /// Open day → bucket start (whole seconds since the reference date) →
     /// fingerprint of the accepted values.
     var accepted: [Int: [Int: String]] = [:]
+
+    /// Days this device sent windows for and that may hold one a deletion in
+    /// Apple Health emptied. Only a reported deletion marks a day: an empty read
+    /// alone looks the same without permission.
+    var deletionDays: Set<Int> = []
+    /// When the last of those deletions was reported.
+    var deletionsSeenAt: Date?
+    /// How many deleted samples were reported for ``deletionDays``. They cannot
+    /// have emptied more windows than that.
+    var deletionsReported = 0
+    /// The day the person deleted all data. Days further back than a sweep
+    /// reaches from there go up per sample again.
+    var dataResetDay: Int?
 
     /// Start of the newest bucket the server accepted.
     var lastAcceptedBucket: Date?
@@ -170,6 +186,18 @@ struct HRBucketSyncLedger: Codable, Equatable, Sendable {
         }
     }
 
+    /// After a data reset the server has neither buckets nor samples.
+    mutating func startOver(today: Int) {
+        bucketDays = []
+        rawDays = []
+        settledDays = []
+        dirtyDays = []
+        accepted = [:]
+        deletionDays = []
+        deletionsReported = 0
+        dataResetDay = today
+    }
+
     mutating func prune(today: Int) {
         let floor = today - Self.retainedDays
         bucketDays = bucketDays.filter { $0 >= floor }
@@ -178,6 +206,7 @@ struct HRBucketSyncLedger: Codable, Equatable, Sendable {
         dirtyDays = dirtyDays.filter { $0 >= floor }
         reservedDays = reservedDays.filter { $0.key >= floor }
         accepted = accepted.filter { $0.key >= floor }
+        deletionDays = deletionDays.filter { $0 >= floor }
     }
 
     // MARK: - UTC day arithmetic
@@ -214,12 +243,47 @@ extension HRBucketSyncLedger {
         dirtyDays = try container.decodeIfPresent(Set<Int>.self, forKey: .dirtyDays) ?? []
         reservedDays = try container.decodeIfPresent([Int: Date].self, forKey: .reservedDays) ?? [:]
         accepted = try container.decodeIfPresent([Int: [Int: String]].self, forKey: .accepted) ?? [:]
+        deletionDays = try container.decodeIfPresent(Set<Int>.self, forKey: .deletionDays) ?? []
+        deletionsSeenAt = try container.decodeIfPresent(Date.self, forKey: .deletionsSeenAt)
+        deletionsReported = try container.decodeIfPresent(Int.self, forKey: .deletionsReported) ?? 0
+        dataResetDay = try container.decodeIfPresent(Int.self, forKey: .dataResetDay)
         lastAcceptedBucket = try container.decodeIfPresent(Date.self, forKey: .lastAcceptedBucket)
         lastSuccessAt = try container.decodeIfPresent(Date.self, forKey: .lastSuccessAt)
         lastFailureAt = try container.decodeIfPresent(Date.self, forKey: .lastFailureAt)
         owedSince = try container.decodeIfPresent(Date.self, forKey: .owedSince)
         lastEvent = try? container.decodeIfPresent(Event.self, forKey: .lastEvent)
         lastSuppression = try? container.decodeIfPresent(Event.self, forKey: .lastSuppression)
+    }
+}
+
+/// The 144 ten-minute windows of one UTC day, one bit each.
+struct HRBucketWindowSet: Equatable, Sendable {
+    static let windowsPerDay = 144
+
+    private(set) var bits: [UInt64] = [0, 0, 0]
+
+    init(bits: [UInt64] = []) {
+        if bits.count == self.bits.count { self.bits = bits }
+    }
+
+    static func index(of start: Date) -> Int {
+        let slot = HRBucketSyncLedger.slot(of: start)
+        return ((slot % 86400 + 86400) % 86400) / 600
+    }
+
+    mutating func insert(_ start: Date) {
+        let index = Self.index(of: start)
+        bits[index / 64] |= 1 << UInt64(index % 64)
+    }
+
+    mutating func remove(_ start: Date) {
+        let index = Self.index(of: start)
+        bits[index / 64] &= ~(1 << UInt64(index % 64))
+    }
+
+    func contains(_ start: Date) -> Bool {
+        let index = Self.index(of: start)
+        return bits[index / 64] & (1 << UInt64(index % 64)) != 0
     }
 }
 
@@ -276,6 +340,22 @@ enum HRBucketSyncLedgerStore {
         }
     }
 
+    /// The ledger under `key` came from another phone: what was deleted or came
+    /// late there is not owed here. The rest says what shape each day has at the server,
+    /// which is the same on every phone.
+    static func forgetOpenWork(key: String, defaults: UserDefaults) {
+        lock.withLock { _ in
+            guard let data = defaults.data(forKey: key),
+                  var ledger = try? JSONDecoder().decode(HRBucketSyncLedger.self, from: data) else { return }
+            ledger.dirtyDays = []
+            ledger.deletionDays = []
+            ledger.deletionsReported = 0
+            ledger.deletionsSeenAt = nil
+            guard let reset = try? JSONEncoder().encode(ledger) else { return }
+            defaults.set(reset, forKey: key)
+        }
+    }
+
     /// Ends the claim of ``reserve(day:userId:defaults:now:)``.
     static func release(day: Int, userId: String?, defaults: UserDefaults = .standard, now: Date = Date()) {
         update(userId: userId, defaults: defaults, now: now) { ledger in
@@ -317,6 +397,8 @@ enum HRBucketRawGate {
         var fallback: HRBucketGate?
         let drop = HRBucketSyncLedgerStore.update(userId: userId, defaults: defaults, now: now) { ledger -> Bool in
             if ledger.rawDays.contains(day) { return false }
+            // No sweep after the data reset reaches this day.
+            if let reset = ledger.dataResetDay, day < reset - HRBucketSyncLedger.sweepReach { return false }
             // #20 — a day a sweep is uploading belongs to the buckets already.
             let ownedByBuckets = ledger.bucketDays.contains(day) || ledger.settledDays.contains(day)
                 || ledger.isReserved(day, now: now)

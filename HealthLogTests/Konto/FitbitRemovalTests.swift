@@ -55,8 +55,8 @@ struct FitbitRemovalTests {
         )
     }
 
-    private static func fitbitCore() -> OAuthIntegrationCore {
-        OAuthIntegrationCore(repo: OAuthIntegrationRepository(api: makeAPI(), provider: .fitbit), provider: .fitbit)
+    private static func fitbitCore() -> ConnectionStore {
+        ConnectionStore(repo: ConnectionRepository(api: makeAPI(), provider: .fitbit))
     }
 
     /// Answers the consolidated read with `consolidated`, `/api/fitbit/status`
@@ -136,7 +136,7 @@ struct FitbitRemovalTests {
     func otherProvidersUntouched() async {
         let log = RequestLog()
         Self.install(consolidated: Self.removedWithNotice, log: log)
-        let oura = OAuthIntegrationCore(repo: OAuthIntegrationRepository(api: Self.makeAPI(), provider: .oura), provider: .oura)
+        let oura = ConnectionStore(repo: ConnectionRepository(api: Self.makeAPI(), provider: .oura))
         await oura.loadStatus()
         #expect(oura.isOffered)
         #expect(!oura.isRetired)
@@ -248,7 +248,7 @@ struct FitbitRemovalTests {
         #expect(core.isRetired)
 
         // Another provider's route.retired is still that provider's error.
-        let oura = OAuthIntegrationCore(repo: OAuthIntegrationRepository(api: Self.makeAPI(), provider: .oura), provider: .oura)
+        let oura = ConnectionStore(repo: ConnectionRepository(api: Self.makeAPI(), provider: .oura))
         await oura.disconnect()
         #expect(oura.error != nil)
     }

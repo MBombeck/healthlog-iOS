@@ -68,6 +68,9 @@ final class WatchSessionCoordinator: NSObject {
     var loadedPartsProvider: (() -> WatchLoadedParts)?
     /// The readings the widgets can show, on top of the ones the wrist had.
     var readingsProvider: ((_ known: [WatchReading]) -> [WatchReading])?
+    /// #369 — the person's own metrics and the mood, on top of the ones the
+    /// wrist had.
+    var personalProvider: ((_ known: [WatchReading]) -> [WatchReading])?
     /// The rings of the Home score row, `nil` while none is loaded.
     var ringsProvider: (() -> [WatchRing]?)?
     /// The module keys the account switched off (F16).
@@ -96,6 +99,10 @@ final class WatchSessionCoordinator: NSObject {
     /// so a future debug log here would otherwise leak verbatim; `HLLog.watch`
     /// funnels every line through `LogSanitizer.redact()` like the rest of the app.
     private let log = HLLog.watch
+    /// #386 — time to run while a dose action is handled. Reading today's
+    /// list and asking whether a dose is open can take 8 seconds each, and the
+    /// system may suspend the app in between; replaced in tests.
+    @ObservationIgnored var executionLease: any BackgroundExecutionLeasing = UIKitBackgroundExecutionLease()
 
     /// WW/F7 — coalesce a burst of snapshot re-pushes (e.g. "mark all taken"
     /// fans N store-change fires) into a single `updateApplicationContext` on
@@ -107,7 +114,7 @@ final class WatchSessionCoordinator: NSObject {
     /// Remembers the outcome per watch action id.
     private let replayGuard = WatchActionReplayGuard()
     /// Dose actions received and not answered yet, kept over a restart.
-    private let inbox = WatchActionInbox()
+    private let inbox: WatchActionInbox
     /// **#364 (P1)** — dose actions one after the other, in the order the
     /// system delivered them. "Later" and "taken" of one dose ran side by
     /// side, and the second was answered as saved without a write.
@@ -130,6 +137,7 @@ final class WatchSessionCoordinator: NSObject {
     @ObservationIgnored private var hasReadKnown = false
     /// The readings as built last, the base for the next build.
     @ObservationIgnored private var lastReadings: [WatchReading]?
+    @ObservationIgnored private var lastPersonal: [WatchReading]?
     @ObservationIgnored private var dataRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var dataRefreshedAt: Date?
 
@@ -138,7 +146,9 @@ final class WatchSessionCoordinator: NSObject {
     /// gap shows zero doses (``WatchSnapshotPushGate``).
     var hasSeenTodayIntakes = false
 
-    override init() {
+    /// A test hands in an inbox of its own; the app has one.
+    init(inbox: WatchActionInbox = WatchActionInbox()) {
+        self.inbox = inbox
         session = WCSession.isSupported() ? .default : nil
         link = session.map { WCSessionSnapshotLink(session: $0) }
         let (arriving, arrivals) = AsyncStream.makeStream(of: WatchAction.self)
@@ -146,7 +156,7 @@ final class WatchSessionCoordinator: NSObject {
         super.init()
         Task { @MainActor [weak self] in
             for await action in arriving {
-                await self?.handle(action)
+                await self?.handleInLease(action)
             }
         }
     }
@@ -164,9 +174,14 @@ final class WatchSessionCoordinator: NSObject {
     }
 
     /// What an earlier process received and could not finish: the system
-    /// delivers an action once.
-    func takeUpUnanswered() {
-        inbox.pending().forEach { doseActions.yield($0) }
+    /// delivers an action once. One that is too old by now is answered as not
+    /// saved, so the wrist says so instead of waiting for good (#386).
+    func takeUpUnanswered(now: Date = .now) {
+        for action in inbox.removeExpired(now: now) {
+            replayGuard.remember(action.id, outcome: .failed)
+            sendAck(WatchAck(id: action.id, outcome: .failed))
+        }
+        inbox.pending(now: now).forEach { doseActions.yield($0) }
     }
 
     /// An action the watch sent. A dose action is noted before anything else
@@ -220,6 +235,15 @@ final class WatchSessionCoordinator: NSObject {
         return readings
     }
 
+    /// ``currentReadings(ownerHash:)`` for the own metrics and the mood.
+    func currentPersonal(ownerHash: String?) -> [WatchReading]? {
+        guard let personalProvider else { return nil }
+        let known = knownSnapshot().flatMap { $0.ownerHash == ownerHash ? $0.extras?.personal : nil }
+        let personal = personalProvider(lastPersonal ?? known ?? [])
+        if hasReadKnown { lastPersonal = personal }
+        return personal
+    }
+
     /// **Privacy H4 — clear the watch on phone logout / account
     /// deletion.** Push the PHI-free ``WatchSnapshot/placeholder`` so the
     /// previous user's medication names, doses, mood and latest measurement stop
@@ -238,6 +262,7 @@ final class WatchSessionCoordinator: NSObject {
         hasReadKnown = true
         knownBefore = nil
         lastReadings = nil
+        lastPersonal = nil
         dataRefreshTask?.cancel()
         dataRefreshTask = nil
         dataRefreshedAt = nil
@@ -263,6 +288,7 @@ final class WatchSessionCoordinator: NSObject {
     /// right after carries `dosesAsOf`, so the wrist knows its age until the
     /// answer pushes again.
     func sessionBecameAvailable() {
+        if link?.isReady == true { takeUpUnanswered() }
         doseStateRefresh?()
         pushCurrent()
     }
@@ -322,11 +348,14 @@ final class WatchSessionCoordinator: NSObject {
     /// Offline in the morning the phone has no list of today to send. The
     /// wrist then gets the state it has, with the doses the phone resolved
     /// itself as they stand now: one just recorded is done, one taken back
-    /// is open again.
+    /// is open again. An own metric recorded by Siri in such a process goes
+    /// with it (#369): it needs no list.
     private func pushKnownWithResolvedDoses() {
         guard let owner = ownerHashProvider?(),
               let known = lastSentSnapshot ?? knownSnapshot(), known.ownerHash == owner else { return }
-        let snapshot = known.resolving(resolvedSince?(known.dosesAsOf) ?? [])
+        var snapshot = known.resolving(resolvedSince?(known.dosesAsOf) ?? [])
+        if known.extras != nil, let personal = currentPersonal(ownerHash: owner) { snapshot.extras?.personal = personal }
+        snapshot = snapshot.fitted()
         if snapshot != known { push(snapshot) }
     }
 
@@ -349,6 +378,14 @@ final class WatchSessionCoordinator: NSObject {
         pushCurrent()
     }
 
+    private func handleInLease(_ action: WatchAction) async {
+        let ran: Void? = try? await executionLease.withLease(named: "hl.watch.dose") { [weak self] in
+            await self?.handle(action)
+        }
+        // No time granted: the wake itself still has some.
+        if ran == nil { await handle(action) }
+    }
+
     private func handle(_ action: WatchAction) async {
         // At-least-once transport: a redelivered action is
         // answered with the outcome it already got, never handled twice.
@@ -361,6 +398,9 @@ final class WatchSessionCoordinator: NSObject {
         // A Watch action wakes the phone for a few seconds: its write runs in
         // the system's time budget and stays queued when that runs out.
         let outcome = await SystemBudget.run { await self.outcome(of: action) }
+        // The time ran out before anything was written: the action stays in
+        // the inbox and is taken up again (#386).
+        if Task.isCancelled, outcome == .failed, case .markIntake = action.kind { return }
         // WW/F2 — ack the watch so it shows honest state (saved / will-sync /
         // couldn't-save) instead of a blind optimistic check. Durable so it
         // survives an unreachable watch.
@@ -429,7 +469,6 @@ extension WatchSessionCoordinator: WCSessionDelegate {
         Task { @MainActor in
             if activated {
                 self.sendWaitingAcks()
-                self.takeUpUnanswered()
                 self.sessionBecameAvailable()
             } else {
                 self.pushCurrent()

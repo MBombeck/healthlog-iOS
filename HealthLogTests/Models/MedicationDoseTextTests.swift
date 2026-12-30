@@ -34,6 +34,40 @@ struct MedicationDoseTextTests {
         #expect(MedicationDoseText.shown(stored) == stored)
     }
 
+    private static let stored = "2 tablets"
+    private static let worded = MedicationDoseText.shown(stored)
+    private static let medication = Medication(
+        id: "m", name: "Test", dose: stored,
+        schedule: MedicationSchedule(times: [TimeOfDay(hour: 8, minute: 0)])
+    )
+
+    @Test("the reminders on this device say the dose in the reader's language")
+    @MainActor
+    func reminders() {
+        #expect(Self.worded != Self.stored)
+        #expect(MedicationsSchedulerModule.localizedInstructions(for: Self.medication) == String.LocalizationValue(Self.worded))
+        guard !LockScreenPrivacy.hideMedicationName() else { return }
+        let slot = MedicationReminderReopen.Slot(medicationId: "m", scheduledAt: Date(timeIntervalSince1970: 1_800_000_000))
+        #expect(MedicationReminderReopen.content(for: Self.medication, slot: slot).body == Self.worded)
+    }
+
+    @Test("the doctor's report carries the dose as stored, for its FHIR file")
+    func doctorReport() throws {
+        let block = try #require(DoctorReportSpecBuilder.makeMedicationsBlock(medications: [Self.medication]))
+        let row = try #require((block.active + block.archived).first)
+        #expect(row.dose == Self.stored)
+    }
+
+    @Test("a dose on the timeline and at a chart mark is worded too")
+    func timelineAndChart() {
+        let item = TimelineItem(id: "i", kind: .doseChange, start: "2026-12-01", label: "Test", sub: Self.stored)
+        #expect(TimelineWording(read: nil, units: UnitPreferences()).words(item) == "Test \(Self.worded)")
+        let mark = ChartContextMedicationMark(
+            id: "c", medicationId: "m", kind: .doseChange, date: "2026-12-01", name: "Test", dose: Self.stored, href: "/medications/m"
+        )
+        #expect(ChartContextWording.text(.medication(mark)) == String(localized: "chartContext.doseChange \("Test") \(Self.worded)"))
+    }
+
     @Test("editing a medication with a unit this build does not know sends the dose unchanged")
     func unknownUnitSurvivesAnEdit() {
         for stored in ["2 vials", "1 sachets", "3 pumps"] {

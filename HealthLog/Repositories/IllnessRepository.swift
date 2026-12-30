@@ -189,25 +189,27 @@ public actor IllnessRepository {
     // MARK: - Episode writes (optimistic; idempotency-keyed)
 
     /// `POST /api/illness/episodes`. Returns the created episode. Outbox-backed.
+    /// `clientEntityId`: the id the store shows until the server answers, so a
+    /// day logged on an episode begun offline finds it.
     @discardableResult
-    public func createEpisode(_ body: IllnessEpisodeCreate) async throws -> IllnessEpisodeDTO {
+    public func createEpisode(_ body: IllnessEpisodeCreate, clientEntityId: String) async throws -> IllnessEpisodeDTO {
         let key = IdempotencyKey()
         return try await writeAhead(
             .createIllnessEpisode,
             payload: OutboxQueue.Payloads.CreateIllnessEpisode(body: body),
-            key: key
+            key: key, clientEntityId: clientEntityId
         ) { [self] in
             let req: APIRequest<IllnessEpisodeDTO> = try .post("/api/illness/episodes", body: body, idempotencyKey: key)
             return try await api.send(req)
         }
     }
 
-    /// Replay drain for `createIllnessEpisode`.
-    public func replayCreateEpisode(_ body: IllnessEpisodeCreate, idempotencyKey: String) async throws {
+    /// Replay drain for `createIllnessEpisode`, returning the server's id.
+    public func replayCreateEpisode(_ body: IllnessEpisodeCreate, idempotencyKey: String) async throws -> String {
         let req: APIRequest<IllnessEpisodeDTO> = try .post(
             "/api/illness/episodes", body: body, idempotencyKey: IdempotencyKey(raw: idempotencyKey)
         )
-        _ = try await api.send(req)
+        return try await api.send(req).id
     }
 
     /// `PATCH /api/illness/episodes/{id}` partial edit. Returns the updated episode.
@@ -217,7 +219,7 @@ public actor IllnessRepository {
         return try await writeAhead(
             .updateIllnessEpisode,
             payload: OutboxQueue.Payloads.UpdateIllnessEpisode(id: id, patch: patch),
-            key: key
+            key: key, clientEntityId: id
         ) { [self] in
             let req: APIRequest<IllnessEpisodeDTO> = try .patch("/api/illness/episodes/\(id)", body: patch, idempotencyKey: key)
             return try await api.send(req)
@@ -240,7 +242,10 @@ public actor IllnessRepository {
     @discardableResult
     public func deleteEpisode(id: String) async throws -> Bool {
         let key = IdempotencyKey()
-        return try await writeAhead(.deleteIllnessEpisode, payload: OutboxQueue.Payloads.DeleteIllnessEpisode(id: id), key: key) { [self] in
+        return try await writeAhead(
+            .deleteIllnessEpisode, payload: OutboxQueue.Payloads.DeleteIllnessEpisode(id: id),
+            key: key, clientEntityId: id
+        ) { [self] in
             let req: APIRequest<DeleteIllnessEpisodeResult> = .delete("/api/illness/episodes/\(id)", idempotencyKey: key)
             return try await api.send(req).deleted
         }
@@ -264,7 +269,7 @@ public actor IllnessRepository {
         return try await writeAhead(
             .restoreIllnessEpisode,
             payload: OutboxQueue.Payloads.RestoreIllnessEpisode(id: id),
-            key: key
+            key: key, clientEntityId: id
         ) { [self] in
             let req: APIRequest<IllnessEpisodeDTO> = try .post(
                 "/api/illness/episodes/\(id)/restore", body: EmptyPayload(), idempotencyKey: key
@@ -290,7 +295,7 @@ public actor IllnessRepository {
         return try await writeAhead(
             .resolveIllnessEpisode,
             payload: OutboxQueue.Payloads.ResolveIllnessEpisode(id: id, resolvedAt: resolvedAt),
-            key: key
+            key: key, clientEntityId: id
         ) { [self] in
             let req: APIRequest<IllnessEpisodeDTO> = try .patch(
                 "/api/illness/episodes/\(id)/resolve", body: IllnessResolveBody(resolvedAt: resolvedAt), idempotencyKey: key
@@ -320,7 +325,7 @@ public actor IllnessRepository {
         return try await writeAhead(
             .upsertIllnessDayLog,
             payload: OutboxQueue.Payloads.UpsertIllnessDayLog(episodeId: episodeId, body: body),
-            key: key
+            key: key, clientEntityId: episodeId
         ) { [self] in
             let req: APIRequest<IllnessDayLogDTO> = try .post(
                 "/api/illness/episodes/\(episodeId)/day-logs", body: body, idempotencyKey: key
@@ -354,10 +359,13 @@ public actor IllnessRepository {
         _ kind: OutboxQueue.Operation.Kind,
         payload: some Encodable & Sendable,
         key: IdempotencyKey,
+        // The episode: its writes stay in order, a restore never overtakes the
+        // delete it takes back.
+        clientEntityId: String,
         send: @Sendable () async throws -> Result
     ) async throws -> Result {
         let data = try encoder.encode(payload)
-        let op = OutboxQueue.Operation(kind: kind, payload: data, idempotencyKey: key.raw)
+        let op = OutboxQueue.Operation(kind: kind, payload: data, idempotencyKey: key.raw, clientEntityId: clientEntityId)
         return try await outbox.writeAhead(op, send: send)
     }
 }

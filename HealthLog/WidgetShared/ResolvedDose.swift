@@ -48,6 +48,12 @@ public struct ResolvedDose: Codable, Sendable, Equatable {
     /// which is too coarse for an order on the server's clock.
     let asOfMs: Double?
 
+    /// ``recordedAt`` to the millisecond, for the same reason: held against a
+    /// state read a moment earlier in the same second, the whole second was
+    /// the older one, and a dose just taken stayed open. `nil` in entries an
+    /// earlier build wrote.
+    let recordedAtMs: Double?
+
     public static let ownWriteOrigin = "own"
 
     /// How far before the list's `HealthLog-As-Of` a take or skip may have
@@ -80,6 +86,7 @@ public struct ResolvedDose: Codable, Sendable, Equatable {
         self.takenAt = takenAt
         self.source = source
         self.recordedAt = recordedAt
+        recordedAtMs = recordedAt.timeIntervalSince1970 * 1000
         self.intakeId = intakeId
         self.outcome = outcome
         self.origin = origin
@@ -107,7 +114,7 @@ public struct ResolvedDose: Codable, Sendable, Equatable {
             return asOf > listAsOf.addingTimeInterval(isReopened ? 0 : -Self.serverOrderMargin)
         }
         guard let instant else { return true }
-        return recordedAt > instant
+        return (recordedAtMs.map { Date(timeIntervalSince1970: $0 / 1000) } ?? recordedAt) > instant
     }
 
     /// `true` for a take (and for an entry of a build that knew no outcome).

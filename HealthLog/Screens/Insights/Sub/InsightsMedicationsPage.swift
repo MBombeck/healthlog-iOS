@@ -199,7 +199,7 @@ struct InsightsMedicationsPage: View {
                     // `complianceDisplay` windows (weekly med → 30/90) with the
                     // server-supplied day count as label, matching the med card.
                     // `nil` while the server fetch is
-                    // pending: paint a redacted skeleton pair instead of a
+                    // pending: the bars stand without a rate instead of a
                     // local interim value that would jump on server arrival.
                     if let snapshot {
                         ForEach(snapshot.displayRows, id: \.days) { row in
@@ -224,11 +224,9 @@ struct InsightsMedicationsPage: View {
                                     format: String(localized: "med.card.compliance.window.label"),
                                     days
                                 ),
-                                rate: 0
+                                rate: nil
                             )
                         }
-                        .redacted(reason: .placeholder)
-                        .accessibilityLabel(Text(String(localized: "med.compliance.loading")))
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

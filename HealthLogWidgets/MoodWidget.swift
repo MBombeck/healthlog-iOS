@@ -67,7 +67,7 @@ struct MoodProvider: TimelineProvider {
     /// The snapshot's mood with the last face tap laid over it (M12): the
     /// app writes the snapshot, the tap only leaves a marker.
     func entry(now: Date) -> MoodEntryTimeline {
-        let snapshot = store.read() ?? .placeholder
+        let snapshot = store.readForDisplay() ?? .placeholder
         let applied = outcomes.applied(to: snapshot.recentMood, snapshotGeneratedAt: snapshot.moodAsOf, now: now)
         return MoodEntryTimeline(
             date: now,
@@ -105,13 +105,7 @@ enum MoodGlyph {
     /// SF Symbol face for a 1…5 mood score. Monochrome — the symbol renders
     /// in the widget's foreground tint, never a color emoji.
     static func symbol(for score: Int) -> String {
-        switch max(1, min(5, score)) {
-        case 1: "face.dashed"
-        case 2: "cloud.rain"
-        case 3: "minus.circle"
-        case 4: "face.smiling"
-        default: "face.smiling.inverse"
-        }
+        WidgetValueChoice.moodSymbol(score)
     }
 
     /// Localized level name, from the WIDGET's own catalog. H3: it used the

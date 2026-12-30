@@ -529,6 +529,8 @@ enum DoctorReportToFHIRBundle {
         // already the operator-edited display strings.
         let dosage = Dosage()
         if !row.dose.isEmpty {
+            // A file for another system, in no reader's language: as stored.
+            // swiftlint:disable:next shown_dose
             dosage.text = FHIRString("\(row.dose), \(row.schedule)").asPrimitive()
         } else if !row.schedule.isEmpty {
             dosage.text = FHIRString(row.schedule).asPrimitive()

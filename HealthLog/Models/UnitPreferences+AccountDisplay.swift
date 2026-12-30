@@ -150,6 +150,14 @@ public extension UnitPreferences {
         transform(for: kind).displayDelta(canonicalDelta)
     }
 
+    /// The decimals of a change, a mean or a spoken value of `kind`, already
+    /// in the account's unit: as fine as the kind itself reads in that unit,
+    /// so a change never shows more digits than its value, and at least one.
+    func detailFractionDigits(for kind: MetricKind) -> ClosedRange<Int> {
+        guard let fixed = transform(for: kind).fractionDigits else { return kind.detailFractionDigits }
+        return 0 ... max(1, fixed)
+    }
+
     /// A value typed in the account's unit, back in canonical SI.
     func canonicalValue(fromDisplayed displayed: Double, kind: MetricKind) -> Double {
         transform(for: kind).canonical(fromDisplayed: displayed)

@@ -8,8 +8,8 @@ import Foundation
 /// means and names the value they stand beside; the app draws what it gets
 /// and computes no mean, no share and no comparison.
 ///
-/// The contract is a draft between app and server. This file is the one place that knows its field
-/// names. A state this build does not know reads as "still to come", a reason
+/// This file is the one place that knows the contract's field names (server
+/// 1.51.0). A state this build does not know reads as "still to come", a reason
 /// it does not know as "does not count", so the server may add either.
 public struct BloodPressureWeek: Decodable, Sendable, Equatable, Identifiable {
     public enum Status: String, Decodable, Sendable {
@@ -51,7 +51,9 @@ public struct BloodPressureWeek: Decodable, Sendable, Equatable, Identifiable {
             case extra
             case tooClose = "too_close"
             case outsidePair = "outside_pair"
+            /// From a device without a cuff; never a reading typed in by hand.
             case cuffless
+            /// Another source counts in this morning or evening.
             case duplicate
             /// A reason of a newer server.
             case other
@@ -107,6 +109,8 @@ public struct BloodPressureWeek: Decodable, Sendable, Equatable, Identifiable {
     public struct Mean: Decodable, Sendable, Equatable {
         public let systolic: Int?
         public let diastolic: Int?
+        /// The counted readings behind it.
+        public let count: Int?
     }
 
     public struct Reference: Decodable, Sendable, Equatable {
@@ -123,6 +127,8 @@ public struct BloodPressureWeek: Decodable, Sendable, Equatable, Identifiable {
         public let evening: Mean
         public let pulse: Int?
         public let minReadings: Int
+        /// As many are needed in the mornings and again in the evenings.
+        public let minPartReadings: Int?
         public let reference: Reference?
     }
 
@@ -147,7 +153,8 @@ public struct BloodPressureWeek: Decodable, Sendable, Equatable, Identifiable {
     public let id: String
     public let status: Status
     public let plannedDays: Int
-    /// 1 to 7 while the week runs, `nil` before its first day and after.
+    /// 1 to 7 while the week runs, `nil` before its first day and after. It
+    /// moves at 04:00 and stays 7 in the night after the last day.
     public let dayIndexToday: Int?
     /// The zone the week was started in; its times are read there.
     public let timeZone: String
@@ -180,6 +187,13 @@ public struct BloodPressureWeek: Decodable, Sendable, Equatable, Identifiable {
         status != .cancelled
     }
 
+    /// The day the running week stands on, `nil` before it begins. An answer
+    /// without `dayIndexToday` stands on the last day that has begun.
+    public var currentDay: Int? {
+        guard status == .active else { return nil }
+        return dayIndexToday ?? days.last { $0.morning.state != .upcoming || $0.evening.state != .upcoming }?.dayIndex
+    }
+
     /// The step while it still helps: a step whose time has passed is not
     /// asked for, even before the next read says so.
     public func dueStep(at now: Date) -> NextStep? {
@@ -208,6 +222,8 @@ public struct BloodPressureWeekStart: Encodable, Sendable, Equatable {
     /// The hours the server takes for the two reminders.
     public static let morningHours = Array(4 ... 11)
     public static let eveningHours = Array(18 ... 23)
+    /// The hour a day of the week begins at, as its windows do.
+    static let dayBegins = 4
 
     public var startDay: FirstDay = .today
     public var morningHour = 7

@@ -184,16 +184,21 @@ struct IntegrationOverviewTests {
         #expect(Presentation.route(item("nightscout")) == .integration(.nightscout))
         #expect(Presentation.route(item("telegram", "channel")) == .notifications)
         #expect(Presentation.route(item("apns", "channel")) == .notifications)
-        #expect(Presentation.route(item("garmin")) == nil)
+        #expect(Presentation.route(item("document-sources")) == nil)
         #expect(Presentation.addRoute(item("withings")) == .integration(.withings))
         #expect(Presentation.addRoute(item("ntfy", "channel")) == .notifications)
         #expect(Presentation.addRoute(item("apns", "channel")) == nil)
         #expect(Presentation.addRoute(item("email", "channel")) == .notifications)
-        #expect(Presentation.addRoute(item("dawarich")) == nil)
+        // #286: the three that used to say "Connect on the web".
+        #expect(Presentation.addRoute(item("dawarich")) == .integration(.dawarich))
+        #expect(Presentation.addRoute(item("garmin")) == .integration(.garmin))
+        #expect(Presentation.addRoute(item("google-health")) == .integration(.googleHealth))
+        #expect(Presentation.addRoute(item("document-sources")) == nil)
         // What needs the person's own credentials says so; a web-only row says that instead.
         let own = IntegrationOverviewItem(key: "oura", group: "source", setUp: false, setupNote: "own_credentials")
         #expect(Presentation.addLine(own) != Presentation.addLine(item("oura")))
-        #expect(Presentation.addLine(item("dawarich")) == Presentation.addLine(item("garmin")))
+        #expect(Presentation.addLine(item("dawarich")) != Presentation.addLine(item("garmin")))
+        #expect(Presentation.addLine(item("document-sources")) == Presentation.addLine(item("health-connect-remote")))
     }
 
     /// The overview keys of the server (`OVERVIEW_SOURCE_KEYS` and
@@ -225,7 +230,7 @@ struct IntegrationOverviewTests {
         #expect(Presentation.addRoute(add) == nil)
         let line = Presentation.addLine(add)
         #expect(!line.isEmpty && !line.hasPrefix("integration.overview"))
-        #expect(line != Presentation.addLine(IntegrationOverviewItem(key: "dawarich", group: "source", setUp: false)))
+        #expect(line != Presentation.addLine(IntegrationOverviewItem(key: "document-sources", group: "source", setUp: false)))
         #expect(IntegrationOverview(items: [add]).addable.map(\.key) == ["health-connect-app"])
         // A paired device is a set-up row the app only shows.
         let paired = IntegrationOverviewItem(key: "health-connect-app", group: "source", setUp: true, status: "active")

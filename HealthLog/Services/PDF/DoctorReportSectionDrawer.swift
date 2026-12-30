@@ -141,29 +141,29 @@ import Foundation
             // Glucose, weight, temperature and waist print in
             // the account's unit.
             let units = spec.printUnits
-            // Decimals in the report language ("72,4" in DE/NL).
-            let numbers = spec.cover.locale.formattingLocale
+            // Decimals and unit words in the report language ("72,4" in DE/NL).
+            let language = spec.cover.locale
             for row in vitals.rows {
-                let primaryMean = ValueFormatter.format(row.mean, kind: row.kind, units: units, locale: numbers)
+                let primaryMean = ValueFormatter.format(row.mean, kind: row.kind, units: units, locale: language)
                 let secondaryMean = ValueFormatter.format(
                     row.secondaryMean ?? 0,
                     kind: row.kind,
                     units: UnitPreferences(glucose: .mgdL),
-                    locale: numbers
+                    locale: language
                 )
                 // "121/81 mmHg": the unit once, after the pair (it used to print
                 // "121 mmHg/81 mmHg" and run into the median column).
                 let displayMean = row.kind == .bloodPressure
-                    ? "\(Self.droppingUnit(primaryMean, of: row.kind))/\(secondaryMean)"
+                    ? "\(Self.droppingUnit(primaryMean, of: row.kind, language))/\(secondaryMean)"
                     : primaryMean
                 drawTableRow(
                     [
                         DoctorReportStrings.metricName(row.kind, spec.cover.locale),
                         String(row.count),
                         displayMean,
-                        ValueFormatter.format(row.median, kind: row.kind, units: units, locale: numbers),
-                        ValueFormatter.format(row.min, kind: row.kind, units: units, locale: numbers),
-                        ValueFormatter.format(row.max, kind: row.kind, units: units, locale: numbers)
+                        ValueFormatter.format(row.median, kind: row.kind, units: units, locale: language),
+                        ValueFormatter.format(row.min, kind: row.kind, units: units, locale: language),
+                        ValueFormatter.format(row.max, kind: row.kind, units: units, locale: language)
                     ],
                     widths: columns.map(\.width),
                     y: y,
@@ -240,7 +240,8 @@ import Foundation
                 y += 16
                 // The class by its name, never the raw enum ("GENERIC").
                 let className = MedicationTreatmentClassOption.visibleName(forWireValue: med.treatmentClass)
-                let metaLine = "\(med.dose), \(med.schedule)" + (className.map { " (\($0))" } ?? "")
+                let dose = DoctorReportStrings.dose(med.dose, spec.cover.locale)
+                let metaLine = "\(dose), \(med.schedule)" + (className.map { " (\($0))" } ?? "")
                 draw(text: metaLine, at: CGPoint(x: PDFPage.margin, y: y), font: metaFont, color: .secondaryLabel)
                 y += 22
             }
@@ -254,7 +255,12 @@ import Foundation
                 )
                 y += 18
                 for med in meds.archived {
-                    draw(text: "\(med.name), \(med.dose)", at: CGPoint(x: PDFPage.margin, y: y), font: metaFont, color: .secondaryLabel)
+                    draw(
+                        text: "\(med.name), \(DoctorReportStrings.dose(med.dose, spec.cover.locale))",
+                        at: CGPoint(x: PDFPage.margin, y: y),
+                        font: metaFont,
+                        color: .secondaryLabel
+                    )
                     y += 16
                 }
             }
@@ -375,9 +381,10 @@ import Foundation
         }
 
         /// `value` without the trailing unit of `kind` ("121 mmHg" to "121").
-        static func droppingUnit(_ value: String, of kind: MetricKind) -> String {
-            let suffix = " \(kind.unit)"
-            guard !kind.unit.isEmpty, value.hasSuffix(suffix) else { return value }
+        static func droppingUnit(_ value: String, of kind: MetricKind, _ locale: ReportLocale) -> String {
+            let unit = DoctorReportStrings.unit(kind, locale)
+            let suffix = " \(unit)"
+            guard !unit.isEmpty, value.hasSuffix(suffix) else { return value }
             return String(value.dropLast(suffix.count))
         }
     }
@@ -395,18 +402,18 @@ enum ValueFormatter {
     }
 
     /// `value` is canonical; converted families print in `units`.
-    /// `locale` is the report language's; the default keeps the
-    /// device's, as before, for callers outside the report.
-    static func format(_ value: Double, kind: MetricKind, units: UnitPreferences, locale: Locale = .current) -> String {
+    /// `locale` is the report's language; without one the decimals are the
+    /// device's and the unit is the app's.
+    static func format(_ value: Double, kind: MetricKind, units: UnitPreferences, locale: ReportLocale? = nil) -> String {
         let formatter = NumberFormatter()
-        formatter.locale = locale
+        formatter.locale = locale?.formattingLocale ?? .current
         formatter.numberStyle = .decimal
         formatter.maximumFractionDigits = DoctorReportGlucoseDisplay.fractionDigits(for: kind, units: units)
             ?? digits(for: kind)
         formatter.minimumFractionDigits = 0
         let shown = DoctorReportGlucoseDisplay.value(value, kind: kind, units: units)
         let raw = formatter.string(from: NSNumber(value: shown)) ?? String(shown)
-        let unit = DoctorReportGlucoseDisplay.unit(for: kind, units: units)
+        let unit = DoctorReportGlucoseDisplay.unit(for: kind, units: units, locale: locale)
         return unit.isEmpty ? raw : "\(raw) \(unit)"
     }
 

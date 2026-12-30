@@ -121,7 +121,7 @@ public final class ChartsStore {
         // main actor so it can't stutter a range flip. `SeriesDownsampler` is a
         // pure enum over value types and `MeasurementSeries`/`SeriesPoint` are
         // `Sendable`, so the inputs + result hop safely.
-        let points = result.points
+        let points = result.onDeviceDays().points
         let downsampled = await Task.detached(priority: .userInitiated) {
             SeriesDownsampler.downsampleIfNeeded(points, rangeDays: days)
         }.value

@@ -106,6 +106,9 @@ struct ShellLayout: Equatable, Sendable {
     /// `false` while the account has the medications module switched off,
     /// as the web drops `/medications` from its navigation.
     var medicationsTab = true
+    /// The search over the record is offered (``RecordSearchAvailability``):
+    /// the field of the sidebar, the magnifier of More and Cmd-F.
+    var search = false
 
     /// Before the shell has reported anything: no sidebar, every gate open, so
     /// the router behaves exactly as the five-tab bar always has.

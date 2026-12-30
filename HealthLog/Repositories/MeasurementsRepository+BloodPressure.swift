@@ -77,4 +77,27 @@ extension MeasurementsRepository {
         // next cache hit.
         return rows.filter { $0.kind == .bloodPressure && (sourceEq == nil || $0.source == sourceEq) }
     }
+
+    /// Every blood pressure of a time span, from any source, straight from the
+    /// server. Throws rather than falling back: whoever asks needs to know
+    /// what the record holds, not what a cache remembers (#316).
+    func bloodPressure(in span: ClosedRange<Date>) async throws -> [Measurement] {
+        func rows(_ type: String) async throws -> [MeasurementWireDTO] {
+            let limit = 4000
+            return try await Self.fetchListRows(
+                api: api,
+                query: [
+                    ("type", type),
+                    ("from", ISO8601DateFormatter.plain.string(from: span.lowerBound)),
+                    ("to", ISO8601DateFormatter.plain.string(from: span.upperBound.addingTimeInterval(1))),
+                    ("limit", String(limit))
+                ],
+                limit: limit
+            )
+        }
+        async let systolic = rows("BLOOD_PRESSURE_SYS")
+        async let diastolic = rows("BLOOD_PRESSURE_DIA")
+        return try await MeasurementAggregator.mergeBloodPressure(systolic + diastolic)
+            .filter { $0.kind == .bloodPressure }
+    }
 }

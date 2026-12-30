@@ -104,7 +104,8 @@ public extension MedicationsStore {
 /// nothing else, so an off day never offers "counts for the 08:00 dose".
 extension MedicationsStore {
     /// The open slots of `day` for `medicationId`; `nil` when the ledger
-    /// could not be read (the form then records an extra dose).
+    /// could not be read, which is not the same as a day without doses
+    /// (``IntakeSlotAttribution/DayRead``).
     func daySlots(medicationId: String, day: Date) async -> [IntakeSlotAttribution.DaySlot]? {
         let calendar = MedicationDueRule.calendar(timeZone: profileTimeZone)
         let start = calendar.startOfDay(for: day)
@@ -115,6 +116,29 @@ extension MedicationsStore {
             to: end.addingTimeInterval(-1)
         ) else { return nil }
         return IntakeSlotAttribution.openDaySlots(ledger.rows)
+    }
+
+    /// What the form knows of `day`. A medication without dose times has none
+    /// to ask for; every other read gets two seconds, so an entry offline is
+    /// not held up.
+    func dayRead(for medication: Medication, day: Date) async -> IntakeSlotAttribution.DayRead {
+        guard IntakeSlotAttribution.offersSkip(for: medication) else { return .known([]) }
+        return await daySlotsInTime(medicationId: medication.id, day: day).map { .known($0) } ?? .unknown
+    }
+
+    /// ``daySlots(medicationId:day:)``, `nil` past two seconds.
+    private func daySlotsInTime(medicationId: String, day: Date) async -> [IntakeSlotAttribution.DaySlot]? {
+        let read = _Concurrency.Task { @MainActor [weak self] in
+            await self?.daySlots(medicationId: medicationId, day: day)
+        }
+        // Past two seconds the read is cancelled; a cancelled read is `nil`.
+        let deadline = _Concurrency.Task {
+            try? await _Concurrency.Task.sleep(for: .seconds(2))
+            read.cancel()
+        }
+        let slots = await read.value
+        deadline.cancel()
+        return slots
     }
 }
 
@@ -253,17 +277,6 @@ extension MedicationsStore {
     func adHocDaySlots(for medication: Medication, now: Date = .now) async -> [IntakeSlotAttribution.DaySlot]? {
         guard !medication.asNeeded,
               medication.schedule.entries.contains(where: { $0.cadence != .asNeeded }) else { return nil }
-        let medicationId = medication.id
-        let read = _Concurrency.Task { @MainActor [weak self] in
-            await self?.daySlots(medicationId: medicationId, day: now)
-        }
-        // Past two seconds the read is cancelled; a cancelled read is `nil`.
-        let deadline = _Concurrency.Task {
-            try? await _Concurrency.Task.sleep(for: .seconds(2))
-            read.cancel()
-        }
-        let slots = await read.value
-        deadline.cancel()
-        return slots
+        return await daySlotsInTime(medicationId: medication.id, day: now)
     }
 }

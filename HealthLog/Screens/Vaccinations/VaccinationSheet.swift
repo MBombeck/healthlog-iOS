@@ -24,7 +24,7 @@ struct VaccinationSheet: View {
 
     @State private var draft: VaccinationDraft
     @State private var initial: VaccinationDraft
-    @State private var idempotencyKey = IdempotencyKey()
+    @State private var filing = RecordFiling<VaccinationCreate, Vaccination>()
     @State private var saveError: String?
     @State private var showAdvanced: Bool
     /// The booster reminder to plan with the dose, in months.
@@ -336,7 +336,7 @@ private extension VaccinationSheet {
     /// The list leaves a dose's documents out, so an edit reads them first.
     func loadDocuments() async {
         guard let dose, filed == nil else { return }
-        await store.loadDocuments(id: dose.id)
+        await store.refresh(id: dose.id)
         guard let ids = store.documents[dose.id]?.map(\.id) else { return }
         draft.adoptDocuments(ids)
         initial.adoptDocuments(ids)
@@ -384,13 +384,13 @@ private extension VaccinationSheet {
     func save() async -> Bool {
         saveError = nil
         let saved: Vaccination? = if let dose {
-            if let patch = draft.patch(for: dose, expiryKey: expiryKey, documents: filed) {
-                await store.update(dose, patch, preview: preview(id: dose.id))
-            } else {
-                nil
-            }
+            await change(dose)
         } else if let body = draft.createBody(expiryKey: expiryKey) {
-            await store.create(body, preview: preview(id: "pending-\(UUID().uuidString)"), idempotencyKey: idempotencyKey)
+            await filing.save(body) {
+                await store.create($0, preview: preview(id: "pending-\(UUID().uuidString)"), attempt: $1)
+            } amend: {
+                await change($0)
+            }
         } else {
             nil
         }
@@ -407,6 +407,12 @@ private extension VaccinationSheet {
             ))
         }
         return true
+    }
+
+    /// Sends what the form changed on a dose the server has.
+    private func change(_ dose: Vaccination) async -> Vaccination? {
+        guard let patch = draft.patch(for: dose, expiryKey: expiryKey, documents: filed) else { return nil }
+        return await store.update(dose, patch, preview: preview(id: dose.id))
     }
 
     func preview(id: String) -> Vaccination {

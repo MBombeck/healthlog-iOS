@@ -86,7 +86,11 @@ extension AppContainer {
             wireDeviceMedicationDelivery()
             wireDeviceLocalRunway()
         #endif
-        authStore.onBeforeRemoteSignOut = { [weak coordinator] in
+        authStore.onBeforeRemoteSignOut = { [weak coordinator, allergiesStore, familyHistoryStore] in
+            // The last moment the account may write: a delete still in its undo
+            // window goes out with it.
+            await allergiesStore.finishDeletes()
+            await familyHistoryStore.finishDeletes()
             await coordinator?.releaseForSignOut(ownerID: keychain.getString(forKey: KeychainKey.userID))
         }
     }

@@ -95,10 +95,10 @@ struct MedicationDetailDoseActions: View {
             HLTileAction.Item("med.dose.action.skip", icon: "forward.end", identifier: "MedicationDetail.dose.skip") {
                 run(dose, .skipped)
             }
-        ])
-        .sensoryFeedback(.success, trigger: takePulse)
-        .disabled(isWorking || unconfirmed)
-        .opacity(unconfirmed ? 0.5 : 1)
+        ], subject: nil)
+            .sensoryFeedback(.success, trigger: takePulse)
+            .disabled(isWorking || unconfirmed)
+            .opacity(unconfirmed ? 0.5 : 1)
         if Self.canSnooze(dose) {
             HLLinkButton(Text(verbatim: MedicationDoseWords.snooze(minutes: MedicationSnooze.minutes))) {
                 run(dose, .snoozed)

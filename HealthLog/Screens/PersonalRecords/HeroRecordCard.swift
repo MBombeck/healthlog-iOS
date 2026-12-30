@@ -247,7 +247,7 @@ struct HeroRecordCard: View {
         sparklineValues: [],
         peakIndex: nil,
         previousValue: 21000,
-        bucket: .month,
+        buckets: [.month, .year, .allTime],
         impressiveness: 0.95
     )
     return HeroRecordCard(record: record)

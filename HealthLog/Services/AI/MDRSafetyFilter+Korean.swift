@@ -114,7 +114,7 @@ extension MDRSafetyFilter {
             // Row 7 (extended) — future-tense risk claim ("뇌졸중 위험")
             Pattern(
                 regex: try! NSRegularExpression(
-                    pattern: #"(뇌졸중|심근경색|심장마비|심부전|심혈관\s*질환|심장\s*질환)[^.!?]{0,10}(위험|확률|가능성)"#,
+                    pattern: #"(뇌졸중|심근경색|심장마비|심부전|심혈관\s*질환|심장\s*질환)[^.!?]{0,10}(위험|확률|가능성(?!(이|은|도)?\s*(있|높)))"#,
                     options: .caseInsensitive
                 ),
                 matrixRow: 7,

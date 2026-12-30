@@ -129,7 +129,7 @@ import Foundation
             }
         }
 
-        // MARK: - Days that kept a sample
+        // MARK: - Days a deletion touched
 
         /// Rebuilds the days in ``CycleSampleDayMap/pendingCorrections``. A day
         /// whose correction could not go out stays there for the next pass.
@@ -161,7 +161,17 @@ import Foundation
                 try lease.requireCurrent()
                 guard let row = try await repo.dayLog(date: day), !row.id.isEmpty else { return true }
                 try lease.requireCurrent()
-                let patch = Self.correctionPatch(types: Set(wanted.map(\.identifier)), rebuilt: rebuilt, current: row)
+                let types = Set(wanted.map(\.identifier))
+                // Gone only when no sample is left here, and the server holds
+                // nothing of another type, another phone or typed in by hand.
+                if sampleDays.load(partitionToken: partitionToken).isEmptied(day), rebuilt.isEmpty,
+                   Self.holdsNothing(beside: types, row),
+                   AppleHealthIngestCapability.isAvailable(.appleHealthDeletes, defaults: defaults)
+                {
+                    try await deleteDay(CycleSampleDayMap.externalID(forDay: day), requiring: lease)
+                    return true
+                }
+                let patch = Self.correctionPatch(types: types, rebuilt: rebuilt, current: row)
                 try await repo.patchAppleHealthDayLog(id: row.id, patch)
                 return true
             } catch let error where !Self.isModuleOff(error) && AppleHealthDeleteRefusal.isFinal(error) {
@@ -171,6 +181,27 @@ import Foundation
                 HLLog.healthKit.info("cycle HK day correction kept for a later pass")
                 return false
             }
+        }
+
+        /// Whether `row` is a day of this import with no more in it than what
+        /// `types` write.
+        static func holdsNothing(beside types: Set<String>, _ row: CycleDayLogDTO) -> Bool {
+            let others: [(type: String, isHeld: Bool)] = [
+                (CycleHealthKitMapping.menstrualFlow, row.flow != nil),
+                (CycleHealthKitMapping.intermenstrualBleeding, row.intermenstrualBleeding),
+                (CycleHealthKitMapping.cervicalMucus, row.cervicalMucus != nil),
+                (CycleHealthKitMapping.ovulationTest, row.ovulationTest != nil),
+                (CycleHealthKitMapping.sexualActivity, row.sexualActivity || row.protectedSex != nil),
+                (CycleHealthKitMapping.pregnancyTest, row.pregnancyTest != nil),
+                (CycleHealthKitMapping.progesteroneTest, row.progesteroneTest != nil),
+                (CycleHealthKitMapping.contraceptive, row.contraceptive != nil),
+                (CycleBasalTemperature.identifier, row.basalBodyTempC != nil || row.temperatureExcluded)
+            ]
+            let symptoms = Set(types.compactMap { CycleHealthKitMapping.symptomKeyByIdentifier[$0] })
+            let typedIn = [row.cervixPosition, row.cervixFirmness, row.cervixOpening, row.note].contains { $0?.isEmpty == false }
+            return row.externalId == CycleSampleDayMap.externalID(forDay: row.date) && !typedIn
+                && others.allSatisfy { !$0.isHeld || types.contains($0.type) }
+                && row.symptoms.allSatisfy { symptoms.contains($0.key) }
         }
 
         /// The `PATCH` that makes the day what Health still holds for

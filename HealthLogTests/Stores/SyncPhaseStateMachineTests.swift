@@ -89,8 +89,7 @@ struct SyncPhaseStateMachineTests {
         // The GET against the mock returns near-instantly — without advancing
         // the stub clock the phase must STAY .syncing (minimum visibility).
         #expect(await waitUntil { clock.sleeperCount >= 1 }, "minimum beat must register on the clock")
-        try? await Task.sleep(for: .milliseconds(80))
-        #expect(store.phase == .syncing, "phase must hold .syncing until the minimum beat elapses")
+        #expect(await stays { store.phase == .syncing }, "phase must hold .syncing until the minimum beat elapses")
         #expect(store.isLoading, "isLoading must span the held beat")
 
         clock.advance(by: .milliseconds(600))
@@ -180,8 +179,7 @@ struct SyncPhaseStateMachineTests {
 
         // Firing the (cancelled + generation-stale) decay must be a no-op.
         clock.advance(by: .seconds(5))
-        try? await Task.sleep(for: .milliseconds(50))
-        #expect(store.phase == .idle)
+        #expect(await stays { store.phase == .idle })
     }
 }
 

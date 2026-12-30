@@ -206,28 +206,34 @@ struct WidgetRingsView: View {
             let wide = box.width - layout.diameter - 8 >= 110
             HStack(spacing: wide ? 10 : 8) {
                 rectangleArcs(layout, style)
-                VStack(spacing: 0) {
-                    ForEach(shown) { item in
-                        rectangleLine(item, wide: wide, style)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                            .widgetSpoken(item.spoken)
-                    }
+                // One line per ring where every name fits beside its number.
+                ViewThatFits(in: .horizontal) {
+                    if wide { rectangleLines(wide: true, style) }
+                    rectangleLines(wide: false, style)
                 }
                 .frame(height: layout.diameter)
             }
         } else if shown.count == 1, let item = shown.first {
             HStack(spacing: 10) {
-                rectangleRing(item, style)
-                WidgetRingLabels(item: item)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                rectangleRing(item, in: box, style)
+                HStack(spacing: 4) {
+                    WidgetRingLabels(item: item, minimumScale: WidgetRingFont.rectangleMinimumScale)
+                    if let symbol = item.state ?? style.bandSymbol(item) {
+                        WidgetRingSymbol(name: symbol, side: 13).widgetLayer(.statusSymbol, in: style.surface)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .widgetSpoken(item.spoken)
         } else {
             HStack(spacing: 0) {
                 ForEach(shown) { item in
                     VStack(spacing: 4) {
-                        rectangleRing(item, style)
-                        WidgetRingSymbol(name: item.symbol, side: 13)
+                        rectangleRing(item, in: box, style)
+                        HStack(spacing: 2) {
+                            WidgetRingSymbol(name: item.symbol, side: 13)
+                            rectangleMark(item, style)
+                        }
                     }
                     .frame(maxWidth: .infinity)
                     .widgetSpoken(item.spoken)
@@ -236,11 +242,37 @@ struct WidgetRingsView: View {
         }
     }
 
-    private func rectangleRing(_ item: WidgetRingItem, _ style: WidgetRingStyle) -> some View {
-        WidgetClosedRing(item: item, diameter: 48, style: style) {
+    /// What stands beside a ring's symbol: the day of a number that is not
+    /// from today, or the band's shape where its colour is gone.
+    @ViewBuilder
+    private func rectangleMark(_ item: WidgetRingItem, _ style: WidgetRingStyle) -> some View {
+        if let note = item.note {
+            Text(verbatim: note)
+                .font(WidgetRingFont.detail)
+                .foregroundStyle(LAColor.textSecondary)
+                .lineLimit(1)
+        } else if let symbol = style.bandSymbol(item) {
+            WidgetRingSymbol(name: symbol, side: 11).widgetLayer(.statusSymbol, in: style.surface)
+        }
+    }
+
+    private func rectangleLines(wide: Bool, _ style: WidgetRingStyle) -> some View {
+        VStack(spacing: 0) {
+            ForEach(shown) { item in
+                rectangleLine(item, wide: wide, style)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .widgetSpoken(item.spoken)
+            }
+        }
+    }
+
+    private func rectangleRing(_ item: WidgetRingItem, in box: CGSize, _ style: WidgetRingStyle) -> some View {
+        // On the smallest Watch three rings step down, so they do not touch.
+        let diameter = min(48, (box.width - 16) / 3)
+        return WidgetClosedRing(item: item, diameter: diameter, style: style) {
             WidgetRingNumber(value: item.value, size: (item.value?.count ?? 0) > 3 ? 11 : 15, barWidth: 12, style: style)
                 .minimumScaleFactor(WidgetMetrics.valueMinimumScale)
-                .frame(width: 34)
+                .frame(width: diameter - 14)
         }
     }
 
@@ -262,12 +294,13 @@ struct WidgetRingsView: View {
         let name = Text(verbatim: item.name)
             .font(wide ? .caption : WidgetRingFont.detail)
             .lineLimit(1)
-            .minimumScaleFactor(WidgetRingFont.nameMinimumScale)
+            .minimumScaleFactor(WidgetRingFont.rectangleMinimumScale)
         if wide {
             HStack(spacing: 3) {
                 WidgetRingSymbol(name: item.symbol, side: 11)
                 name.foregroundStyle(LAColor.text)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                rectangleMark(item, style)
                 WidgetRingNumber(value: item.value, size: 17, barWidth: 12, style: style).fixedSize()
             }
         } else {
@@ -276,8 +309,11 @@ struct WidgetRingsView: View {
                     WidgetRingSymbol(name: item.symbol, side: 10)
                     name.foregroundStyle(LAColor.textSecondary)
                 }
-                WidgetRingNumber(value: item.value, size: 15, barWidth: 12, style: style)
-                    .frame(minHeight: 16)
+                HStack(spacing: 3) {
+                    WidgetRingNumber(value: item.value, size: 15, barWidth: 12, style: style)
+                    rectangleMark(item, style)
+                }
+                .frame(minHeight: 16)
             }
         }
     }

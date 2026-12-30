@@ -358,12 +358,6 @@ public extension MedicationsRepository {
         )
     }
 
-    /// Cancels the exact durable reminder mark owned by an undo token before
-    /// reachability replay can publish a disposition the user already undid.
-    func cancelQueuedReminderIntake(operationID: UUID) async throws {
-        try await outbox.remove(id: operationID)
-    }
-
     /// Replay path for the reminder-driven intake — used by
     /// `OutboxReplayService` when the original `recordFromReminder`
     /// call hit a retriable error and the entry sat in the outbox
@@ -450,10 +444,14 @@ public extension MedicationsRepository {
             // v1.42 — `intake_not_tracked` is the per-entry form of
             // `medication.intake.notTracked`; carry the code so the surface
             // and the outbox name it.
-            let notTracked = first.reason == HLError.medicationIntakeNotTrackedReason
+            let code: String? = switch first.reason {
+            case HLError.medicationIntakeNotTrackedReason: HLError.medicationIntakeNotTrackedCode
+            case HLError.intakeKeyReusedReason: HLError.intakeKeyReusedCode
+            default: nil
+            }
             throw HLError.server(
                 status: 422,
-                code: notTracked ? HLError.medicationIntakeNotTrackedCode : nil,
+                code: code,
                 message: first.reason ?? "intake_rejected"
             )
         }
@@ -600,6 +598,11 @@ public struct MedicationAlreadyTaken: Error, Sendable, Equatable {
     /// The notice the in-app surfaces show (a 409 under ``errorCode``).
     public var notice: HLError {
         .server(status: 409, code: Self.errorCode, message: message)
+    }
+
+    /// Whether `error` is such a ``notice``.
+    static func isNotice(_ error: HLError) -> Bool {
+        if case .server(_, errorCode, _) = error { true } else { false }
     }
 
     /// "Already taken at 07:12 (Telegram)", the source left out when unknown.

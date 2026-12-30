@@ -1,0 +1,21 @@
+{
+  "meals": [
+    {
+      "externalId": "hkg:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "occurredAt": "2026-12-23T18:30:00.000Z",
+      "name": "Salad",
+      "mealType": "dinner",
+      "nutrients": {
+        "energy": {
+          "amount": 410,
+          "unit": "kcal"
+        },
+        "protein": {
+          "amount": 12.5,
+          "unit": "g"
+        }
+      },
+      "replaces": "w4KvkcqnmG7bpS7X-pWUbg"
+    }
+  ]
+}

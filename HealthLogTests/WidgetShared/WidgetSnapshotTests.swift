@@ -393,7 +393,7 @@ struct WidgetSnapshotTests {
         // No server band → no band; the widget stays neutral instead of the
         // former 67/34 numeric thresholds.
         let lowScore = HealthScore(score: 20, band: nil, delta: nil)
-        let glance = try #require(WidgetSnapshot.HealthScoreGlance.make(from: lowScore))
+        let glance = try #require(WidgetSnapshot.HealthScoreGlance.make(from: lowScore, asOf: .now))
         #expect(glance.band == nil)
     }
 
@@ -405,7 +405,7 @@ struct WidgetSnapshotTests {
 
     @Test("nil server score yields a nil glance")
     func healthScoreGlanceNilPassthrough() {
-        #expect(WidgetSnapshot.HealthScoreGlance.make(from: nil) == nil)
+        #expect(WidgetSnapshot.HealthScoreGlance.make(from: nil, asOf: .now) == nil)
     }
 
     @Test("The health-score glance round-trips through the store")

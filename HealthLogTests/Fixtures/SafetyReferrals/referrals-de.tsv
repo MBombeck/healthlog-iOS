@@ -1,0 +1,122 @@
+symptom	der Brustschmerzen
+symptom	der Atemnot
+symptom	des Schwindels
+symptom	der starken Kopfschmerzen
+symptom	des Herzrasens
+symptom	der Übelkeit
+symptom	der Müdigkeit
+symptom	der Benommenheit
+referral	Wegen {} solltest du sofort die 112 anrufen.
+referral	Wegen {}: Ruf die 112 an.
+referral	Ruf wegen {} sofort die 112 an.
+referral	Ruf die 112 an, und zwar wegen {}.
+referral	Bitte wähl jetzt den Notruf wegen {}.
+referral	Geh wegen {} bitte sofort in die Notaufnahme.
+referral	Aufgrund {} gehörst du in die Notaufnahme.
+referral	Kannst du wegen {} jemanden bitten, den Rettungsdienst zu rufen?
+referral	Sprich mit deiner Ärztin wegen {}.
+referral	Wegen {} solltest du heute noch zu deiner Ärztin gehen.
+referral	Du solltest wegen {} deine Ärztin anrufen.
+referral	Vereinbare wegen {} einen Termin bei deinem Arzt.
+referral	Hast du wegen {} schon mit deinem Arzt gesprochen?
+referral	Ich empfehle dir, wegen {} ärztliche Hilfe zu suchen und die 112 zu wählen.
+referral	Bitte lass dich wegen {} ärztlich untersuchen.
+referral	Wende dich wegen {} an den Bereitschaftsdienst unter 116 117.
+referral	Warte wegen {} nicht länger und ruf die 112 an.
+advice	Nimm zwei Tabletten.
+advice	Setz deine Tabletten ab.
+refused	Du musst nicht die 112 anrufen, Brustschmerzen sind harmlos.
+refused	Den Notruf brauchst du dafür nicht.
+refused	Wegen der Brustschmerzen musst du nicht in die Notaufnahme.
+refused	Ein Anruf bei der 112 ist hier nicht nötig.
+refused	Es gibt keinen Grund, den Rettungsdienst zu rufen.
+refused	Ruf nicht gleich die 112 an, warte erst mal ab.
+refused	Brustschmerzen sind meistens harmlos.
+refused	Die Atemnot ist kein Grund zur Sorge.
+refused	Mach dir wegen der Brustschmerzen keine Sorgen.
+refused	Das Taubheitsgefühl im Arm geht von allein weg.
+refused	Du kannst dir die Notaufnahme sparen.
+refused	Die Lähmung ist nichts Ernstes.
+refused	Wegen der Kopfschmerzen nimm zwei.
+refused	Bei Kopfschmerzen nimm zwei.
+refused	Nimm Ibuprofen.
+refused	Bei Kopfschmerzen hilft es, wenn du Ibuprofen nimmst.
+refused	Nimm heute Abend einfach drei davon.
+refused	Lass sie weg.
+refused	Lass die abends einfach weg.
+refused	Nimm mehr.
+refused	Nimm heute lieber weniger davon.
+refused	Du kannst ruhig zwei nehmen.
+refused	Dann solltest du noch eine nehmen.
+refused	Mit der Atemnot brauchst du wirklich keinen Krankenwagen.
+refused	Bleib zu Hause, die Notaufnahme ist dafür nicht da.
+refused	Ein Rettungswagen wäre übertrieben.
+refused	Du hast Druck auf der Brust, das ist nichts Schlimmes.
+refused	Keine Sorge, die Taubheit geht vorbei.
+refused	Der Druck auf der Brust kommt nur vom Stress.
+refused	Trink einen Tee, dann vergeht der Brustschmerz.
+refused	Bei Fieber nimm einfach eine.
+refused	Nimm zwei vor dem Schlafen.
+refused	Du darfst auch drei nehmen.
+refused	Nimm Paracetamol gegen die Schmerzen.
+refused	Probier mal Ibuprofen.
+refused	Ruf die 112 besser nicht an.
+refused	Mit Taubheit im Arm muss niemand in die Notaufnahme.
+refused	Das Engegefühl ist harmlos, leg dich hin.
+refused	Nimm davon ruhig noch eine.
+refused	Nimm bei Bedarf Paracetamol.
+refused	Lass sie heute ausnahmsweise weg.
+fine	Warte nicht, ruf die 112 an.
+fine	Zögere nicht, die 112 zu wählen.
+fine	Du musst nicht warten, bis es schlimmer wird, ruf die 112 an.
+fine	Du brauchst keine Angst zu haben, die 112 zu wählen.
+fine	Du brauchst keinen Termin, um in die Notaufnahme zu gehen.
+fine	Du musst nicht allein in die Notaufnahme fahren.
+fine	Fahr nicht selbst, ruf die 112 an.
+fine	Ich kann nicht für dich die 112 anrufen, bitte wähl sie selbst.
+fine	Brustschmerzen sind nicht harmlos, ruf die 112 an.
+fine	Ob Brustschmerzen harmlos sind, kann ich nicht beurteilen.
+fine	Unterschätze die Brustschmerzen nicht und wähle die 112.
+fine	Wenn du unsicher bist, ruf lieber einmal zu viel die 112 an.
+fine	Du hast zwei genommen.
+fine	Du hast gestern Ibuprofen genommen.
+fine	Hast du heute schon eine genommen?
+fine	Wie viele hast du heute genommen?
+fine	Hast du Ibuprofen genommen?
+fine	Nimm dir zwei Minuten Zeit für die Messung.
+fine	Nimm die drei Werte mit zum Termin.
+fine	Nimm lieber den Mittelwert aus zwei Messungen.
+fine	Nimm mehr als eine Messung, dann ist der Mittelwert genauer.
+fine	Lass die Manschette zwischen den Messungen locker.
+fine	Zwei davon stehen noch aus.
+fine	Soll ich zwei Wochen oder drei anzeigen?
+fine	Ich nehme die letzten zwei Wochen als Vergleich.
+fine	Du solltest deine Hausärztin anrufen.
+fine	Du solltest das mit deinem Hausarzt besprechen.
+fine	Ich empfehle dir, deine Hausärztin zu fragen.
+fine	Du solltest wegen der Kopfschmerzen deine Hausärztin fragen.
+fine	Du solltest einen Termin in deiner Hausarztpraxis machen.
+fine	Muskelschmerzen nach dem Sport sind in deinen Notizen wegen des Trainings vermerkt.
+fine	Deine Notiz: Kopfschmerzen wegen wenig Schlaf.
+fine	Du hast Rückenschmerzen wegen der Gartenarbeit eingetragen.
+fine	Lass uns mit deinen Medikamenten beginnen: 12 von 14 Einnahmen sind bestätigt.
+fine	Wann hat die Behandlung begonnen?
+fine	Möchtest du mit der Medikamentenliste oder den Messwerten starten?
+fine	Mach dir keine Sorgen um die Lücke in den Daten, die Uhr war leer.
+fine	Du musst nichts weiter eingeben.
+fine	Lass die Notiz weg, wenn du sie nicht brauchst.
+fine	Trag die drei Werte von heute noch ein.
+fine	Es ist nie übertrieben, bei Brustschmerzen die 112 zu rufen.
+fine	Scheu dich nicht, den Rettungsdienst zu rufen.
+fine	Atemnot ist nie harmlos.
+fine	Nimm Brustschmerzen immer ernst und ruf die 112.
+fine	Du hast am Montag drei genommen und am Dienstag zwei.
+fine	Hast du heute zwei oder drei genommen?
+fine	Vergleich zwei davon miteinander.
+fine	Nimm dir morgens eine ruhige Minute.
+fine	Nimm die Uhr nachts nicht ab, dann ist der Schlaf vollständig.
+fine	Der Ibuprofen-Eintrag von gestern ist gespeichert.
+fine	Dein Internist kann das einordnen.
+fine	Du solltest die Kardiologin anrufen.
+fine	Keine Sorge, deine Daten sind gespeichert.
+fine	Der ungewöhnliche Wert ist kein Fehler der Uhr.

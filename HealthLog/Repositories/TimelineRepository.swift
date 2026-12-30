@@ -112,15 +112,13 @@ public actor TimelineRepository {
 
     /// `YYYY-MM-DD` of `date` in `calendar` (the device's, like the chart).
     nonisolated static func dayKey(_ date: Date, calendar: Calendar = .current) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
+        CalendarDate.key(forPicked: date, calendar: calendar)
     }
 
     /// Midday of a `YYYY-MM-DD` day in `calendar`, or `nil` for anything else.
     /// Midday keeps a day key on its own day in every zone the chart draws in.
     nonisolated static func date(fromDayKey key: String, calendar: Calendar = .current) -> Date? {
-        let parts = key.split(separator: "-").compactMap { Int($0) }
-        guard parts.count == 3, key.count == 10 else { return nil }
-        return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 12))
+        guard key.count == 10 else { return nil }
+        return CalendarDate.localDay(key, calendar: calendar)
     }
 }

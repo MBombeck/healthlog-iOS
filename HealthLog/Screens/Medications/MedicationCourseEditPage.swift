@@ -60,12 +60,22 @@ struct MedicationCourseEditPage: View {
         .navigationBarTitleDisplayMode(.inline)
         // A pushed edit page: the check mark in the bar of the stack it is in,
         // the page goes back once the course is saved.
-        .hlConfirmBar(.save(isEnabled: canSave) { await save() }, identifier: "med.courses.edit.save")
+        .hlConfirmBar(
+            .save(isEnabled: canSave) { await save() },
+            identifier: "med.courses.edit.save",
+            isDirty: isDirty,
+            isBusy: isWorking
+        )
     }
 
     private var canSave: Bool {
-        !isWorking && Self.isRangeValid(startsOn: startsOn, endsOn: endsOn)
-            && Self.body(startsOn: startsOn, endsOn: endsOn) != Self.body(of: course)
+        !isWorking && Self.isRangeValid(startsOn: startsOn, endsOn: endsOn) && isDirty
+    }
+
+    /// Picked days that differ from the course, also a range that is not
+    /// valid yet.
+    private var isDirty: Bool {
+        Self.body(startsOn: startsOn, endsOn: endsOn) != Self.body(of: course)
     }
 
     private var deleteSection: some View {

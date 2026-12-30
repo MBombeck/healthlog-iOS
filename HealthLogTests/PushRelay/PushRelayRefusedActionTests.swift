@@ -16,8 +16,10 @@ struct PushRelayRefusedActionTests {
         #expect(ask.body?.isEmpty == false && ask.body?.hasPrefix("pushRelay.") == false)
         #expect(ask.actions.count == 1)
         // The label must resolve: an unknown key falls back to another verb.
-        #expect(try TodayAsksPresentation.label(#require(ask.primaryAction)) == TodayHeroCopy.actionLabel("daily.action.ok"))
-        #expect(TodayHeroCopy.actionLabel("daily.action.ok") != TodayHeroCopy.actionLabel(TodayHeroCopy.fallbackActionKey))
+        // A dose is opened, the rest is only acknowledged.
+        let key = action == .dose ? "daily.action.open" : "daily.action.ok"
+        #expect(try #require(ask.primaryAction).labelKey == key)
+        #expect(!TodayHeroCopy.actionLabel(key).hasPrefix("daily."))
         #expect(ask.secondaryAction == nil)
         #expect(!TodayAsksPresentation.isSafety(ask))
     }

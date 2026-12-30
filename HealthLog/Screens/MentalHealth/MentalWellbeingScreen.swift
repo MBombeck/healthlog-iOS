@@ -261,7 +261,7 @@ private struct MentalHealthInstrumentCard: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("mentalHealth.card.\(segment)")
                 }
-                HLTileActions(actions)
+                HLTileActions(actions, subject: String(localized: String.LocalizationValue(facts.titleKey)))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

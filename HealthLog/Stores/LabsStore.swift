@@ -48,6 +48,8 @@ public final class LabsStore {
     /// Ids removed optimistically and pending a possible restore (undo window).
     /// Cleared when the undo window expires or the restore lands.
     public private(set) var pendingRestoreIDs: [String] = []
+    /// The rows behind them, so an undo without a connection can show them.
+    private var removedLabs: [String: LabResultDTO] = [:]
 
     let repository: LabsRepository
     /// Merged marker id to the marker it went into (``resolvedBiomarker(_:)``).
@@ -291,8 +293,9 @@ public final class LabsStore {
     ) async -> Bool {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
         lastError = nil
+        let provisionalID = OutboxQueue.makeProvisionalEntityID()
         do {
-            let created = try await repository.createLab(body, idempotencyKey: idempotencyKey)
+            let created = try await repository.createLab(body, idempotencyKey: idempotencyKey, clientEntityId: provisionalID)
             try sessionLease.requireCurrent()
             if reloadAfterCreate { await load() }
             // Evaluate the just-logged, server-resolved row
@@ -319,7 +322,7 @@ public final class LabsStore {
             // reconciles the placeholder with the server row. The threshold nudge
             // is intentionally skipped — there is no server `rangeStatus` yet.
             guard sessionLease.isCurrent else { return false }
-            let optimistic = Self.optimisticLab(from: body)
+            let optimistic = Self.optimisticLab(from: body, id: provisionalID)
             labs.insert(optimistic, at: 0)
             total += 1
             lastError = nil
@@ -337,9 +340,14 @@ public final class LabsStore {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
         lastError = nil
         do {
-            _ = try await repository.updateLab(id: id, patch)
+            let delivery = try await WriteDelivery.of { try await repository.updateLab(id: id, patch) }
             try sessionLease.requireCurrent()
-            await load()
+            switch delivery {
+            case .sent:
+                await load()
+            case .queued:
+                if let index = labs.firstIndex(where: { $0.id == id }) { labs[index] = labs[index].applying(patch) }
+            }
             try sessionLease.requireCurrent()
             return true
         } catch {
@@ -361,6 +369,7 @@ public final class LabsStore {
         lastError = nil
         guard let index = labs.firstIndex(where: { $0.id == id }) else { return }
         let removed = labs.remove(at: index)
+        removedLabs[id] = removed
         // Keep the result count in step with the optimistic removal so the
         // header/empty-state don't read a stale total until the next reload
         // (QA C-M2). The restore/undo path calls load(), which resets total from
@@ -386,10 +395,10 @@ public final class LabsStore {
             // removal (the row is gone, the count stays decremented) and KEEP
             // the undo affordance live so the user can still recover. Rolling
             // the row back IN here would make it reappear and then vanish again
-            // on the next load() after replay — a visible flicker. We record the
-            // error for diagnostics but do not surface a failed state.
-            guard sessionLease.isCurrent else { return }
-            applyError(err)
+            // on the next load() after replay — a visible flicker. The wait goes
+            // to the log only: as `lastError` it turned the page into a failed
+            // load once the last result was deleted.
+            HLLog.ui.info("Lab delete waits in the outbox: \(LogSanitizer.redact(String(describing: err)))")
         } catch {
             guard sessionLease.isCurrent else { return }
             // Genuine non-retriable / permanent failure (NOT enqueued to the
@@ -403,6 +412,7 @@ public final class LabsStore {
                 total += 1 // undo the optimistic decrement (row is back)
             }
             pendingRestoreIDs.removeAll { $0 == id }
+            removedLabs[id] = nil
             undo?.dismiss(reason: .cancelled)
             applyError(error)
         }
@@ -421,10 +431,13 @@ public final class LabsStore {
         guard sessionLease.isCurrent else { return false }
         lastError = nil
         do {
-            _ = try await repository.restoreLabs(ids: ids)
+            let delivery = try await WriteDelivery.of { try await repository.restoreLabs(ids: ids) }
             try sessionLease.requireCurrent()
             pendingRestoreIDs.removeAll { ids.contains($0) }
-            await load()
+            switch delivery {
+            case .sent: await load()
+            case .queued: showRestored(ids)
+            }
             try sessionLease.requireCurrent()
             return true
         } catch {
@@ -434,14 +447,25 @@ public final class LabsStore {
         }
     }
 
+    /// Undo without a connection: the restore waits, the row stands again.
+    private func showRestored(_ ids: [String]) {
+        for id in ids {
+            guard let row = removedLabs.removeValue(forKey: id), !labs.contains(where: { $0.id == id }) else { continue }
+            labs.append(row)
+            total += 1
+        }
+        labs.sort { $0.takenAt > $1.takenAt }
+    }
+
     // MARK: - Biomarker writes
 
     @discardableResult
     public func createBiomarker(_ body: BiomarkerCreate) async -> Bool {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
         lastError = nil
+        let provisionalID = OutboxQueue.makeProvisionalEntityID()
         do {
-            _ = try await repository.createBiomarker(body)
+            _ = try await repository.createBiomarker(body, clientEntityId: provisionalID)
             try sessionLease.requireCurrent()
             await reloadBiomarkers()
             try sessionLease.requireCurrent()
@@ -454,7 +478,7 @@ public final class LabsStore {
             // catalog row, no error banner, return success; the outbox replays
             // once and the next `reloadBiomarkers()`/`load()` reconciles it.
             guard sessionLease.isCurrent else { return false }
-            let optimistic = Self.optimisticBiomarker(from: body)
+            let optimistic = Self.optimisticBiomarker(from: body, id: provisionalID)
             biomarkers.insert(optimistic, at: 0)
             lastError = nil
             return true
@@ -470,8 +494,14 @@ public final class LabsStore {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
         lastError = nil
         do {
-            _ = try await repository.updateBiomarker(id: id, patch)
+            let delivery = try await WriteDelivery.of { try await repository.updateBiomarker(id: id, patch) }
             try sessionLease.requireCurrent()
+            if case .queued = delivery {
+                if let index = biomarkers.firstIndex(where: { $0.id == id }) {
+                    biomarkers[index] = biomarkers[index].applying(patch)
+                }
+                return true
+            }
             // AUD-6 High — refresh BOTH the catalog AND the lab rows. Editing a
             // biomarker's name / unit / reference range used to reload only the
             // catalog (`reloadBiomarkers()`), leaving the `labs` rows array frozen:
@@ -479,27 +509,6 @@ public final class LabsStore {
             // the stale per-row unit/range while the gear catalog showed the new
             // value. `load()` re-pulls the server-resolved rows so the list +
             // detail repaint with the edited definition.
-            await load()
-            try sessionLease.requireCurrent()
-            return true
-        } catch {
-            guard sessionLease.isCurrent else { return false }
-            noteMergedMarker(error, oldId: id)
-            applyError(error)
-            return false
-        }
-    }
-
-    /// Delete a catalog biomarker. The server hard-deletes the marker together
-    /// with every reading of it in one transaction (`DELETE /api/biomarkers/{id}`),
-    /// so this reloads BOTH the catalog and the lab list, which drops those rows.
-    @discardableResult
-    public func deleteBiomarker(id: String) async -> Bool {
-        guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
-        lastError = nil
-        do {
-            try await repository.deleteBiomarker(id: id)
-            try sessionLease.requireCurrent()
             await load()
             try sessionLease.requireCurrent()
             return true
@@ -519,29 +528,6 @@ public final class LabsStore {
     /// offers the marker's editor to set the unit first.
     public private(set) var lastErrorWasMarkerUnitUnset = false
 
-    /// Dry run or real merge into `target`; redirects recorded only behind the lease.
-    func runBiomarkerMerge(into target: String, sources: [String], dryRun: Bool) async -> BiomarkerMergeResult? {
-        let picked = Array(sources.filter { $0 != target }.prefix(BiomarkerMergeRequest.maxSources))
-        guard !picked.isEmpty, let sessionLease = captureAuthenticatedSessionLease() else { return nil }
-        do {
-            let result = try await repository.mergeBiomarkers(into: target, sourceIds: picked, dryRun: dryRun)
-            try sessionLease.requireCurrent()
-            if !dryRun { recordMerge(into: target, sources: picked) }
-            return result
-        } catch {
-            guard sessionLease.isCurrent else { return nil }
-            applyError(error)
-            return nil
-        }
-    }
-
-    /// One marker's whole history, returned (never published) behind the lease.
-    public func fetchHistory(biomarkerId: String?, analyte: String) async -> [LabResultDTO]? {
-        guard let lease = captureAuthenticatedSessionLease() else { return nil }
-        let rows = try? await repository.markerHistory(biomarkerId: biomarkerId, analyte: analyte)
-        return lease.isCurrent ? rows : nil
-    }
-
     // MARK: - Logout
 
     /// Drop every in-memory snapshot on logout so the next user never inherits
@@ -554,6 +540,7 @@ public final class LabsStore {
         markerOverview = nil
         listLayout = nil
         pendingRestoreIDs = []
+        removedLabs = [:]
         total = 0
         isLoading = false
         isReloading = false
@@ -600,6 +587,62 @@ public final class LabsStore {
         lastErrorWasMarkerUnitUnset = LabsRefusal.isMarkerUnitUnset(error)
         HLLog.ui.error("Labs write failed: \(LogSanitizer.redact(String(describing: error)))")
         lastError = LabsRefusal.sentence(for: error) ?? HLError.userFacingText(for: error)
+    }
+}
+
+// MARK: - A marker with its readings
+
+public extension LabsStore {
+    /// Delete a catalog biomarker. The server hard-deletes the marker together
+    /// with every reading of it in one transaction (`DELETE /api/biomarkers/{id}`),
+    /// so this reloads BOTH the catalog and the lab list, which drops those rows.
+    @discardableResult
+    func deleteBiomarker(id: String) async -> Bool {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { return false }
+        lastError = nil
+        do {
+            let delivery = try await WriteDelivery.of { try await repository.deleteBiomarker(id: id) }
+            try sessionLease.requireCurrent()
+            if case .queued = delivery {
+                // The server deletes the marker with its readings; so does the list.
+                biomarkers.removeAll { $0.id == id }
+                let kept = labs.filter { $0.biomarkerId != id }
+                total = max(0, total - (labs.count - kept.count))
+                labs = kept
+                return true
+            }
+            await load()
+            try sessionLease.requireCurrent()
+            return true
+        } catch {
+            guard sessionLease.isCurrent else { return false }
+            noteMergedMarker(error, oldId: id)
+            applyError(error)
+            return false
+        }
+    }
+
+    /// Dry run or real merge into `target`; redirects recorded only behind the lease.
+    internal func runBiomarkerMerge(into target: String, sources: [String], dryRun: Bool) async -> BiomarkerMergeResult? {
+        let picked = Array(sources.filter { $0 != target }.prefix(BiomarkerMergeRequest.maxSources))
+        guard !picked.isEmpty, let sessionLease = captureAuthenticatedSessionLease() else { return nil }
+        do {
+            let result = try await repository.mergeBiomarkers(into: target, sourceIds: picked, dryRun: dryRun)
+            try sessionLease.requireCurrent()
+            if !dryRun { recordMerge(into: target, sources: picked) }
+            return result
+        } catch {
+            guard sessionLease.isCurrent else { return nil }
+            applyError(error)
+            return nil
+        }
+    }
+
+    /// One marker's whole history, returned (never published) behind the lease.
+    func fetchHistory(biomarkerId: String?, analyte: String) async -> [LabResultDTO]? {
+        guard let lease = captureAuthenticatedSessionLease() else { return nil }
+        let rows = try? await repository.markerHistory(biomarkerId: biomarkerId, analyte: analyte)
+        return lease.isCurrent ? rows : nil
     }
 }
 

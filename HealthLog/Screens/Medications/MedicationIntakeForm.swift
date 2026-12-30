@@ -49,9 +49,9 @@ struct MedicationIntakeForm: View {
     @State private var saveError: HLError?
     @State private var saveTick = 0
     @State private var saveErrorTick = 0
-    /// The open slots of the chosen day, as the server lists them (#191);
-    /// `nil` while loading or when the ledger could not be read.
-    @State private var daySlots: [IntakeSlotAttribution.DaySlot]?
+    /// What the server said about the open slots (#191), and for which
+    /// medication and day it said it.
+    @State private var read: (key: String, day: IntakeSlotAttribution.DayRead)?
 
     /// The server caps `doseTaken` at 50 characters.
     static let doseMaxLength = 50
@@ -77,7 +77,7 @@ struct MedicationIntakeForm: View {
     /// A day without an open slot has no dose to skip; the server says
     /// which slots exist (#191), the app never computes the cadence.
     private var canSkip: Bool {
-        !(daySlots ?? []).isEmpty
+        !(day.slots ?? []).isEmpty
     }
 
     /// What the day's ledger is read for: the medication and the day.
@@ -85,14 +85,22 @@ struct MedicationIntakeForm: View {
         "\(selectedMedicationID)|\(calendar.startOfDay(for: takenAt).timeIntervalSince1970)"
     }
 
+    /// The read of the chosen day; an answer for the day before it is none.
+    private var day: IntakeSlotAttribution.DayRead {
+        guard let read, read.key == daySlotsKey else { return .loading }
+        return read.day
+    }
+
+    /// The person's choice. It stands while a new day is read: turned into a
+    /// take in that moment, "Skipped" was saved as "Taken".
     private var isSkipped: Bool {
-        canSkip && outcome == .skipped
+        outcome == .skipped
     }
 
     private var attribution: IntakeSlotAttribution {
         IntakeSlotAttribution.resolve(
             takenAt: takenAt,
-            daySlots: daySlots ?? [],
+            day: day,
             skipped: isSkipped,
             countNear: countNear
         )
@@ -117,7 +125,7 @@ struct MedicationIntakeForm: View {
     }
 
     private var isValid: Bool {
-        medication != nil
+        medication != nil && IntakeSlotAttribution.canSave(day: day, skipped: isSkipped)
     }
 
     private var isDirty: Bool {
@@ -150,7 +158,7 @@ struct MedicationIntakeForm: View {
                 .navigationBarTitleDisplayMode(.inline)
                 // The page never goes back by itself: on success the host
                 // closes the whole flow in `onDone`.
-                .hlConfirmBar(action, identifier: "med.intake_form.save")
+                .hlConfirmBar(action, identifier: "med.intake_form.save", isDirty: isDirty, isBusy: isSaving)
         case .sheet:
             HLSheetScaffold(
                 "med.dose.form.title",
@@ -179,17 +187,20 @@ struct MedicationIntakeForm: View {
             doseOverride = nil
         }
         .task(id: daySlotsKey) {
-            guard !selectedMedicationID.isEmpty else { return }
-            daySlots = nil
-            daySlots = await store.daySlots(medicationId: selectedMedicationID, day: takenAt)
-            if !canSkip { outcome = .taken }
+            guard let medication else { return }
+            let key = daySlotsKey
+            let answer = await store.dayRead(for: medication, day: takenAt)
+            guard !Task.isCancelled else { return }
+            read = (key, answer)
+            // Only a day known to have no dose has none to skip.
+            if answer == .known([]) { outcome = .taken }
         }
     }
 
     private var form: some View {
         Form {
             medicationSection
-            if canSkip {
+            if canSkip || isSkipped {
                 outcomeSection
             }
             timeSection
@@ -266,8 +277,8 @@ struct MedicationIntakeForm: View {
             .accessibilityIdentifier("med.intake_form.time")
         } footer: {
             // A skip has no dose field, so its line stands here.
-            if isSkipped, let line = Self.line(for: attribution) {
-                attributionLine(line)
+            if isSkipped, day != .loading {
+                attributionLine(Self.line(for: attribution))
             }
         }
         .hlFormRowSurface()
@@ -288,8 +299,8 @@ struct MedicationIntakeForm: View {
                 Text("med.intake_form.dose_hint")
                     .hlText(.note)
                 // Without the switch the line follows the last field.
-                if attribution.nearSlot == nil, let line = Self.line(for: attribution) {
-                    attributionLine(line)
+                if attribution.nearSlot == nil, day != .loading {
+                    attributionLine(Self.line(for: attribution))
                 }
             }
         }
@@ -307,9 +318,7 @@ struct MedicationIntakeForm: View {
                 accessibilityID: "med.intake_form.count_near"
             )
         } footer: {
-            if let line = Self.line(for: attribution) {
-                attributionLine(line)
-            }
+            attributionLine(Self.line(for: attribution))
         }
         .hlFormRowSurface()
     }
@@ -334,9 +343,8 @@ struct MedicationIntakeForm: View {
         )
     }
 
-    /// The attribution in words, under the fields; nil when there is nothing
-    /// to say (a skip without a dose time, which the form never offers).
-    static func line(for attribution: IntakeSlotAttribution) -> String? {
+    /// The attribution in words, under the fields.
+    static func line(for attribution: IntakeSlotAttribution) -> String {
         switch attribution {
         case let .slot(slot):
             String(
@@ -368,7 +376,15 @@ struct MedicationIntakeForm: View {
                 defaultValue: "Recorded as an extra dose, outside the schedule."
             )
         case .noSlot:
-            nil
+            String(
+                localized: "med.intake_form.skip_unknown",
+                defaultValue: "The doses for this day can't be loaded right now, so none can be skipped here."
+            )
+        case .unresolved:
+            String(
+                localized: "med.intake_form.unresolved",
+                defaultValue: "Will be counted for the matching dose once it has been sent."
+            )
         }
     }
 

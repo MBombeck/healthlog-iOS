@@ -12,6 +12,8 @@ import XCTest
 ///   file means no request. `launch` is the same for all lines of one start of
 ///   the app, so a case that starts it twice stays readable: the picture
 ///   belongs to the last `launch` in its file.
+/// - `00-home-top.fold.json`: the window's size and the Duo's fold in it, with
+///   `active` in the book pose (`FoldProbe`, #351).
 ///
 /// `HL_SWEEP_RECORD=1` turns it on (`TEST_RUNNER_HL_SWEEP_RECORD=1` for
 /// `xcodebuild`); the app is then launched with `-uitest-record <folder>`.
@@ -34,9 +36,10 @@ struct ScreenRecord {
     func begin() throws {
         XCUIApplication().terminate()
         try ExchangeFile(folder: folder).discard()
+        try FoldFile(folder: folder).discard()
     }
 
-    /// Writes the two files of the picture `name`. Returns what went wrong.
+    /// Writes the files of the picture `name`. Returns what went wrong.
     func capture(_ name: String, of app: XCUIApplication) -> String? {
         var problems: [String] = []
         let treeFile = folder.appendingPathComponent("\(name).tree.json")
@@ -54,6 +57,11 @@ struct ScreenRecord {
             try ExchangeFile(folder: folder).move(beside: name)
         } catch {
             problems.append("requests not moved: \(error)")
+        }
+        do {
+            try FoldFile(folder: folder).copy(beside: name)
+        } catch {
+            problems.append("fold not copied: \(error)")
         }
         return problems.isEmpty ? nil : problems.joined(separator: "; ")
     }

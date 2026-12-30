@@ -685,7 +685,7 @@ public struct RestModeAnnotation: Codable, Sendable, Hashable {
 /// The readiness contributors that pull the score both ways (snapshot
 /// `healthScore.tension`). Keys are the readiness contributor keys
 /// (`rhr`, `hrv`, `sleep`, `respiratory`, `mood`), mapped to labels by the
-/// surface. Unknown keys pass through as sent.
+/// surface, which leaves out a key it cannot name.
 public struct HealthScoreTension: Codable, Sendable, Hashable {
     public let band: String?
     public let positive: [String]

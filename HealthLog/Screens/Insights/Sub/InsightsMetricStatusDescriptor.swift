@@ -306,7 +306,8 @@ enum InsightsMetricStatusDescriptor {
         // reading (see the type doc). Sleep's mean must fit its nights.
         let server30 = kind.availabilitySummaryKey.flatMap { digest?.summaries?[$0]?.avg30 } ?? serverAverage30
         let avg30 = kind == .sleep ? sleepAverage(server: server30, nights: nights30) : server30
-        let headline = avg30.map { headlineText(kind: kind, avg30: $0, units: units) }
+        // A length of time reads as everywhere on its page, "7 Std. 12 Min.".
+        let headline = avg30.map { MetricDurationFormat.text($0, kind: kind) ?? headlineText(kind: kind, avg30: $0, units: units) }
 
         // Chip + Zielband + in-target pct from the TARGETS payload — the only
         // honest per-metric classification source for non-BP/BMI metrics. All
@@ -329,7 +330,7 @@ enum InsightsMetricStatusDescriptor {
             chipLabel: chip?.label,
             chipTone: chip?.tone ?? .neutral,
             headlineValue: headline,
-            unitCaption: units.unitLabel(for: kind),
+            unitCaption: MetricDurationFormat.unit(units.unitLabel(for: kind), kind: kind),
             pctInTarget: pct,
             // b183 coherence — the non-BP share rides the local 30-day day-count
             // window (`daysInRange30d / daysLogged30d`). Label it "30 T" so each
@@ -386,9 +387,9 @@ enum InsightsMetricStatusDescriptor {
 
     /// The card's headline in the account's unit. The server's
     /// 30-day average is canonical SI (glucose too). A kind whose transform
-    /// leaves precision open keeps the prior 0…1-dp text.
+    /// leaves precision open prints the decimals of the kind.
     private static func headlineText(kind: MetricKind, avg30: Double, units: UnitPreferences) -> String {
-        let identity: (Double) -> String = { HLValueFormat.number($0, fractionDigits: 0 ... 1) }
+        let identity: (Double) -> String = { HLValueFormat.number($0, fractionDigits: kind.detailFractionDigits) }
         guard units.transform(for: kind).rescales else { return identity(avg30) }
         return MetricValueFormatter.account(avg30, kind: kind, units: units, identity: identity)
     }

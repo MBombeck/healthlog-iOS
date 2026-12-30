@@ -2,9 +2,9 @@
 import Testing
 
 /// Locks the per-provider connected-badge derivation for the Settings →
-/// Integrations list (`IntegrationConnectedState`). R5: Withings + WHOOP must
-/// show the "Connected" badge when actually connected — not Apple-Health-only —
-/// and must NOT flash a false "Connected" before status loads.
+/// Integrations list (`IntegrationConnectedState`). WHOOP must show the
+/// "Connected" badge when actually connected and must NOT flash a false
+/// "Connected" before status loads. The other providers: `ConnectionTests`.
 @Suite("IntegrationConnectedState")
 struct IntegrationConnectedStateTests {
     // MARK: - WHOOP (configured && connected)
@@ -57,40 +57,5 @@ struct IntegrationConnectedStateTests {
     @Test("WHOOP no status loaded → unknown (nil), no false badge")
     func whoopUnloaded() {
         #expect(IntegrationConnectedState.whoop(nil) == nil)
-    }
-
-    // MARK: - Withings (connected)
-
-    @Test("Withings connected → badge shown")
-    func withingsConnected() {
-        let status = WithingsStatus(
-            connected: true,
-            configured: true,
-            lastSyncedAt: nil,
-            connectedAt: nil,
-            tokenRefreshFailed: nil,
-            tokenExpiresAt: nil,
-            scope: nil
-        )
-        #expect(IntegrationConnectedState.withings(status) == true)
-    }
-
-    @Test("Withings not connected → badge hidden")
-    func withingsNotConnected() {
-        let status = WithingsStatus(
-            connected: false,
-            configured: false,
-            lastSyncedAt: nil,
-            connectedAt: nil,
-            tokenRefreshFailed: nil,
-            tokenExpiresAt: nil,
-            scope: nil
-        )
-        #expect(IntegrationConnectedState.withings(status) == false)
-    }
-
-    @Test("Withings no status loaded → unknown (nil), no false badge")
-    func withingsUnloaded() {
-        #expect(IntegrationConnectedState.withings(nil) == nil)
     }
 }

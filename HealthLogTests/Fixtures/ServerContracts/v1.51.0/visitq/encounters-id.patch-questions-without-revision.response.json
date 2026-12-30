@@ -1,0 +1,17 @@
+{
+  "data": null,
+  "error": "Validation failed",
+  "details": {
+    "issues": [
+      {
+        "path": "questionsRevision",
+        "code": "custom",
+        "message": "questions and questionsRevision go together"
+      }
+    ]
+  },
+  "meta": {
+    "errorCode": "encounter.invalid",
+    "requestId": "example"
+  }
+}

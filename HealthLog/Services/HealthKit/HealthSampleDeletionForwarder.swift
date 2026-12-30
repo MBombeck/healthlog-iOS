@@ -33,44 +33,23 @@
         /// server does not map, or a sample it never had, is skipped there
         /// (the route touches only the caller's `APPLE_HEALTH` rows by id).
         ///
-        /// Left out on purpose, after the server's own lists (v1.43.10):
+        /// Left out on purpose:
         /// * Summed types (steps, active energy, flights, distance, daylight) go
         ///   up as `stats:` day and hour totals; their raw UUIDs are not on the
         ///   server (`CUMULATIVE_HK_TYPES`). Their deletions mark the days
         ///   for the day-total sweep instead (``markSweepDays``, bughunt #5).
-        /// * Pulse, HRV (SDNN) and SpO2 are folded into hourly `stats:` rows
-        ///   after 90 days (`DENSE_INTRADAY_RETENTION_TYPES`); recent pulse goes
-        ///   up as 10-minute buckets.
-        /// * Respiratory rate, audio exposure, the walking and stair metrics and
-        ///   the walking heart-rate average are folded into daily means after
-        ///   36 hours (`HIGH_FREQUENCY_MEAN_TYPES`).
+        /// * Pulse goes up as 10-minute windows, and the bucket sweep takes the
+        ///   ones back that a deletion emptied.
         ///
-        /// A folded raw sample is gone from the server; its deletion could not
-        /// take the reading out of the hour or day it went into.
+        /// SpO2 and HRV are single rows for 90 days, the walking, breathing and
+        /// audio means for 36 hours, before the server folds them. Until then a
+        /// deletion takes the reading out; afterwards the server skips the id.
         static let forwardedTypes: Set<String> = HealthLogSampleTypeRegistry.knownIdentifiers
             .subtracting(HealthKitCumulativeTypeConfig.cumulativeIdentifiers)
-            .subtracting(foldedOnServer)
+            .subtracting(sentAsWindows)
 
-        /// The dense and mean types of the list above, which the server folds
-        /// into `stats:` hours or days.
-        static let foldedOnServer: Set<String> = [
-            // Dense: hourly after 90 days.
-            HKQuantityTypeIdentifier.heartRate.rawValue,
-            HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue,
-            HKQuantityTypeIdentifier.oxygenSaturation.rawValue,
-            // Means: daily after 36 hours.
-            HKQuantityTypeIdentifier.respiratoryRate.rawValue,
-            HKQuantityTypeIdentifier.environmentalAudioExposure.rawValue,
-            HKQuantityTypeIdentifier.headphoneAudioExposure.rawValue,
-            HKQuantityTypeIdentifier.walkingSpeed.rawValue,
-            HKQuantityTypeIdentifier.walkingStepLength.rawValue,
-            HKQuantityTypeIdentifier.walkingAsymmetryPercentage.rawValue,
-            HKQuantityTypeIdentifier.walkingDoubleSupportPercentage.rawValue,
-            HKQuantityTypeIdentifier.appleWalkingSteadiness.rawValue,
-            HKQuantityTypeIdentifier.walkingHeartRateAverage.rawValue,
-            HKQuantityTypeIdentifier.stairAscentSpeed.rawValue,
-            HKQuantityTypeIdentifier.stairDescentSpeed.rawValue
-        ]
+        /// Never at the server under a sample's own id.
+        static let sentAsWindows: Set<String> = [HKQuantityTypeIdentifier.heartRate.rawValue]
 
         /// The register refused rows wait in (``HealthKitSkippedRowRegister``).
         var register: HealthKitSkippedRowRegister = .current
@@ -203,11 +182,19 @@
         /// buckets. An `HKDeletedObject` carries no date, so the day the
         /// sample went into is unknown, and the day-total sweep reads only
         /// its last 7 days; a wrong 30 000 steps deleted two weeks later
-        /// stayed on the server for good. The deletion now marks the whole
-        /// catch-up span (``HealthKitStatisticsSyncCoordinator/maxCatchUpDays``)
+        /// stayed on the server for good. The deletion now marks the days of
+        /// the catch-up span (``HealthKitStatisticsSyncCoordinator/maxCatchUpDays``)
         /// for the next sweep, which sums each day again from HealthKit and
         /// sends a day that is now empty as 0. Pulse marks its settled days
-        /// of that span dirty, so the bucket sweep reads them once more.
+        /// of that span dirty, so the bucket sweep reads them once more, and
+        /// its window days, so the sweep takes back a window that is now empty.
+        ///
+        /// On a phone that is not settled yet only days `sentHere` knows are
+        /// marked. Set up from a backup it holds a part of the days another
+        /// phone sent; reading those again over a deletion that cannot concern
+        /// them would send the part. A settled phone holds them whole, and right
+        /// after an update `sentHere` does not know them yet. A pulse window is
+        /// taken back only when `sentHere` has it, on every phone.
         ///
         /// Older days than the span keep their total; only a local register
         /// of sample UUID to start date could name them.
@@ -218,19 +205,40 @@
             ownerID: String,
             now: Date,
             defaults: UserDefaults = .standard,
-            calendar: Calendar = .current
+            calendar: Calendar = .current,
+            sentHere: DayTotalLedger = .shared,
+            isSettledPhone: @autoclosure () -> Bool = HealthKitAnchorDeviceBinding.isSettled()
         ) -> SweepKick? {
             guard count > 0 else { return nil }
             let span = HealthKitStatisticsSyncCoordinator.maxCatchUpDays
             if HealthKitCumulativeTypeConfig.cumulativeIdentifiers.contains(typeIdentifier) {
-                let from = calendar.date(byAdding: .day, value: -span, to: now) ?? now
-                HealthKitStatsDirtyDays.mark(from, ownerID: ownerID, defaults: defaults)
+                HourlyDeletionMark.set(typeIdentifier, ownerID: ownerID, now: now, defaults: defaults)
+                let spanStart = calendar.date(byAdding: .day, value: -span, to: now) ?? now
+                guard !isSettledPhone() else {
+                    HealthKitStatsDirtyDays.mark(spanStart, ownerID: ownerID, defaults: defaults)
+                    return .dayTotals
+                }
+                let floor = HealthKitStatisticsService.dayKey(for: spanStart, calendar: calendar)
+                let days = sentHere.sums(.measurements, ownerID: ownerID).keys
+                    .filter { $0.hasPrefix(typeIdentifier + "|") }.map { String($0.suffix(10)) }.filter { $0 >= floor }
+                if let first = days.min(), let from = HealthKitStatisticsSyncCoordinator.dayStart(of: first, calendar: calendar) {
+                    HealthKitStatsDirtyDays.mark(from, ownerID: ownerID, defaults: defaults)
+                }
                 return .dayTotals
             }
             if typeIdentifier == HKQuantityTypeIdentifier.heartRate.rawValue {
                 let today = HRBucketSyncLedger.day(of: now)
+                let own = Set(sentHere.pulseWindows(of: today - span ... today, ownerID: ownerID).keys)
+                let isSettled = isSettledPhone()
+                guard isSettled || !own.isEmpty else { return .pulseBuckets }
                 HRBucketSyncLedgerStore.update(userId: ownerID, defaults: defaults, now: now) { ledger in
-                    ledger.dirtyDays.formUnion(ledger.settledDays.filter { $0 >= today - span })
+                    ledger.dirtyDays.formUnion(ledger.settledDays.filter { isSettled ? $0 >= today - span : own.contains($0) })
+                    // Counted only for days that can lose a window: the number
+                    // is a proof, and nothing else ever sets it back.
+                    guard !own.isEmpty else { return }
+                    ledger.deletionDays.formUnion(own)
+                    ledger.deletionsSeenAt = now
+                    ledger.deletionsReported += count
                 }
                 return .pulseBuckets
             }

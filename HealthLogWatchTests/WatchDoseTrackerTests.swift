@@ -61,16 +61,25 @@ struct WatchDoseTrackerTests {
         #expect(tracker.display(of: dose(), now: limit.addingTimeInterval(60)) == (status == .taken ? .taken : .skipped))
     }
 
-    @Test("P6: the next day still knows a tap nobody answered, for a day")
+    @Test("P6: the next day still knows a tap nobody answered, however long it waits (#386)")
     func unansweredOutlivesTheDay() {
         var tracker = WatchDoseTracker()
         tracker.record(doseID: "d8", actionID: "a1", status: .taken, at: Self.tap, snoozeMinutes: 30, dose: dose())
         let later = Self.tap.addingTimeInterval(16 * 3600)
         tracker.reconcile(with: snapshot([dose("next")], at: later))
-        #expect(tracker.unanswered(besides: [dose("next")], now: later).map(\.id) == ["d8"])
-        #expect(tracker.unanswered(besides: [dose()], now: later).isEmpty, "listed already")
-        tracker.reconcile(with: snapshot([dose("next")], at: Self.tap.addingTimeInterval(25 * 3600)))
-        #expect(tracker.marks.isEmpty)
+        #expect(tracker.unanswered(besides: [dose("next")]).map(\.id) == ["d8"])
+        #expect(tracker.unanswered(besides: [dose()]).isEmpty, "listed already")
+        tracker.reconcile(with: snapshot([dose("next")], at: Self.tap.addingTimeInterval(6 * 24 * 3600)))
+        #expect(tracker.marks.count == 1)
+        tracker.reconcile(with: snapshot([dose("next")], at: Self.tap.addingTimeInterval(60 * 24 * 3600)))
+        #expect(tracker.unanswered(besides: []).map(\.id) == ["d8"])
+        // One of an older build has no dose to show in a row. It ends.
+        var nameless = WatchDoseTracker()
+        nameless.record(doseID: "d8", actionID: "a1", status: .taken, at: Self.tap, snoozeMinutes: 30)
+        nameless.reconcile(with: snapshot([dose("next")], at: later))
+        #expect(nameless.marks.count == 1)
+        nameless.reconcile(with: snapshot([dose("next")], at: Self.tap.addingTimeInterval(8 * 24 * 3600)))
+        #expect(nameless.marks.isEmpty)
     }
 
     @Test("P12: a dose resolved on the phone while the choice was open is not sent; one with a new id is, under that id")

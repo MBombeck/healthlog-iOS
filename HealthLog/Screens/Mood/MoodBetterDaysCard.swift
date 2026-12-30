@@ -27,12 +27,17 @@ struct MoodBetterDaysCard: View {
 
     private static let collapsedCap = 5
 
+    /// The factors that have a name; the others have no row.
+    private var named: [BetterDayFactor] {
+        factors.filter { label(for: $0) != nil }
+    }
+
     private var visibleFactors: [BetterDayFactor] {
-        expanded ? factors : Array(factors.prefix(Self.collapsedCap))
+        expanded ? named : Array(named.prefix(Self.collapsedCap))
     }
 
     var body: some View {
-        if factors.isEmpty {
+        if named.isEmpty {
             EmptyView()
         } else {
             // The title is back. The region heading above ("Was deine
@@ -45,13 +50,13 @@ struct MoodBetterDaysCard: View {
                         ForEach(visibleFactors) { factor in
                             MoodBetterDayRowView(
                                 factor: factor,
-                                resolvedLabel: label(for: factor),
+                                resolvedLabel: label(for: factor) ?? "",
                                 resolvedSymbol: symbol(for: factor)
                             )
                         }
                     }
 
-                    if factors.count > Self.collapsedCap {
+                    if named.count > Self.collapsedCap {
                         MoodShowMoreLink(isExpanded: $expanded)
                             .accessibilityIdentifier("insights.mood.betterDays.toggle")
                     }
@@ -64,21 +69,22 @@ struct MoodBetterDaysCard: View {
 
     /// Localized label: a structured tag via the catalog (`labelKey`); a flat
     /// tag verbatim; a metric via the channel-key table.
-    private func label(for factor: BetterDayFactor) -> String {
+    private func label(for factor: BetterDayFactor) -> String? {
         // M13: a custom tag's own name comes first.
         if let custom = MoodCustomTagLabel.resolve(factor.label) { return custom }
         switch factor.source {
         case .tag:
             if let key = factor.labelKey {
-                return MoodTagCatalogL10n.resolve(key)
+                return MoodTagCatalogL10n.known(key) ?? catalog.label(forTagKey: factor.key) ?? ServerName.readable(key)
             }
+            // Without a label key it is a tag the person typed.
             return catalog.label(forTagKey: factor.key) ?? factor.key
         case .metric:
             return MoodBetterDayRowView.metricLabel(for: factor.key)
         // #115 · 1.7 — an unrecognised source: the server's own label key if it
-        // sent one, else the raw key. Nothing is guessed about what it is.
+        // sent one, else no row. Nothing is guessed about what it is.
         case .unknown:
-            return factor.labelKey.map(MoodTagCatalogL10n.resolve) ?? factor.key
+            return factor.labelKey.flatMap(MoodTagCatalogL10n.known)
         }
     }
 
@@ -165,19 +171,15 @@ struct MoodBetterDayRowView: View {
     // MARK: - Metric channel resolution
 
     /// Localized label per `CORRELATION_METRICS` channel key (server
-    /// `mood-aggregates.ts`). Unknown future keys fall back to a de-snaked form.
-    nonisolated static func metricLabel(for key: String) -> String {
+    /// `mood-aggregates.ts`). `nil` for a key this build cannot name.
+    nonisolated static func metricLabel(for key: String) -> String? {
         switch key {
         case "sleep": String(localized: "Sleep", comment: "Better-days metric: sleep duration")
         case "steps": String(localized: "Steps", comment: "Better-days metric: step count")
         case "pulse": String(localized: "Resting pulse", comment: "Better-days metric: pulse")
         case "weight": String(localized: "Weight", comment: "Better-days metric: body weight")
         case "bloodPressureSystolic": String(localized: "Blood pressure", comment: "Better-days metric: systolic blood pressure")
-        default:
-            // Forward-compatible de-snake: `FUTURE_CHANNEL` → `future channel`.
-            key.lowercased()
-                .split(separator: "_")
-                .joined(separator: " ")
+        default: ServerName.measurement(key)
         }
     }
 

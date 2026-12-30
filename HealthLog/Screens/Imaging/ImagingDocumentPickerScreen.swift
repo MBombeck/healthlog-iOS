@@ -64,7 +64,7 @@ struct ImagingDocumentPickerScreen: View {
                 detail: Text(verbatim: DocumentFormat.mediumDate(document.displayDate)),
                 accessory: isOn ? .symbol("checkmark") : .none
             ) {
-                HLRowGlyph(symbol: DocumentKindMeta.icon(document.kind))
+                DocumentRowSymbol(document: document)
             }
         }
         .accessibilityAddTraits(isOn ? [.isSelected] : [])

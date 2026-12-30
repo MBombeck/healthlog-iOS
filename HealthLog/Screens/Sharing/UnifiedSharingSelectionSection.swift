@@ -32,8 +32,7 @@ struct UnifiedSharingSelectionSection: View {
         HStack(spacing: HLSpace.sm) {
             ProgressView().controlSize(.small)
             Text("report.selection.loading")
-                .font(.hlFootnote)
-                .foregroundStyle(HLText.secondary)
+                .hlText(.note)
         }
     }
 
@@ -42,15 +41,13 @@ struct UnifiedSharingSelectionSection: View {
         switch reason {
         case let .loadFailed(message):
             Text(verbatim: message)
-                .font(.hlFootnote)
-                .foregroundStyle(HLColor.statusBad)
+                .hlText(.note, status: HLColor.statusBad)
                 .fixedSize(horizontal: false, vertical: true)
         case .noVocabulary:
             // Deliberately NOT a local fallback list: a scope this app invented
             // is the exact defect the v2 selection removes.
             Text("report.selection.noVocabulary")
-                .font(.hlFootnote)
-                .foregroundStyle(HLText.secondary)
+                .hlText(.note)
                 .fixedSize(horizontal: false, vertical: true)
         }
         HLButton("report.selection.retry", variant: .secondary) {
@@ -62,15 +59,14 @@ struct UnifiedSharingSelectionSection: View {
     @ViewBuilder
     private func selectionBody() -> some View {
         Text(verbatim: UnifiedSharingCopy.countSummary(store))
-            .font(.hlFootnote)
-            .foregroundStyle(HLText.secondary)
+            .hlText(.note)
             .accessibilityIdentifier("sharing.unified.summary")
 
         // "nothing chosen means no health data rides" is said once,
         // in the action card next to the button it is about.
 
         if let notice = store.profile.notice {
-            Text(UnifiedSharingCopy.noticeText(notice))
+            Text(UnifiedSharingCopy.noticeText(notice, profile: store.profile))
                 .font(.hlCaption)
                 .foregroundStyle(HLText.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -140,7 +136,7 @@ struct UnifiedSharingSelectionSection: View {
     /// setting.
     private func leafRow(_ leaf: String) -> some View {
         HLChoiceRow(
-            title: Text(verbatim: ReportLeafDisplay.label(for: leaf)),
+            title: Text(verbatim: ReportLeafDisplay.label(for: leaf, labels: store.profile.labels)),
             isSelected: store.isChosen(leaf),
             mode: .multiple
         ) {

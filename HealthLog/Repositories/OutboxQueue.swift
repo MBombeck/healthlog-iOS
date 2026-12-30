@@ -70,7 +70,7 @@ public actor OutboxQueue {
     public struct Operation: Sendable, Identifiable, Codable {
         public let id: UUID
         public let kind: Kind
-        public let payload: Data
+        public internal(set) var payload: Data
         public let idempotencyKey: String
         public let createdAt: Date
         public var attempts: Int
@@ -275,12 +275,21 @@ public actor OutboxQueue {
             public let patch: MedicationsRepository.IntakePatch
             /// See ``MedicationsRepository/IntakeUpdate/replacesTake``.
             public var replacesTake: Bool?
+            /// #388 — the dose the entry stood on before the edit. A
+            /// corrected time or a released pin can move the take away from it.
+            public var slotAt: Date?
+            /// See ``MedicationsRepository/IntakeUpdate/seen``.
+            public var seen: SeenIntake?
             public init(
                 medicationId: String,
                 eventId: String,
                 patch: MedicationsRepository.IntakePatch,
-                replacesTake: Bool? = nil
+                replacesTake: Bool? = nil,
+                slotAt: Date? = nil,
+                seen: SeenIntake? = nil
             ) {
+                self.seen = seen
+                self.slotAt = slotAt
                 self.medicationId = medicationId
                 self.eventId = eventId
                 self.patch = patch
@@ -297,16 +306,26 @@ public actor OutboxQueue {
             /// 1.7, which decode with both `nil`.
             public let expectedSyncVersion: Int?
             public let expectedIdempotencyKey: String?
+            /// The entry as the person saw it, for a delete from the history
+            /// that knew no version.
+            public let seen: SeenIntake?
+            /// The dose the entry stood on, so a take tapped after the undo
+            /// waits for it. Kept in the outbox only.
+            public let slotAt: Date?
             public init(
                 medicationId: String,
                 eventId: String,
                 expectedSyncVersion: Int? = nil,
-                expectedIdempotencyKey: String? = nil
+                expectedIdempotencyKey: String? = nil,
+                seen: SeenIntake? = nil,
+                slotAt: Date? = nil
             ) {
                 self.medicationId = medicationId
                 self.eventId = eventId
                 self.expectedSyncVersion = expectedSyncVersion
                 self.expectedIdempotencyKey = expectedIdempotencyKey
+                self.seen = seen
+                self.slotAt = slotAt
             }
 
             public var expected: IntakeUndoPrecondition? {
@@ -784,10 +803,14 @@ public actor OutboxQueue {
     /// Rows the replay is sending right now, and the server ids `local-` rows
     /// landed under in this process (`OutboxQueue+PendingEntity.swift`).
     var replaySendIDs: Set<UUID> = []
-    var landedEntityIDs: [String: String] = [:]
-    /// The diastolic row of a blood pressure that landed in this process, by
-    /// the server id of the pair.
-    var landedPeerIDs: [String: String] = [:]
+    var landedEntityIDs: [String: LandedEntity] = [:]
+
+    /// What a provisional row became on the server: its id, and for a blood
+    /// pressure the id of its second row.
+    struct LandedEntity: Sendable, Equatable {
+        let id: String
+        var peerID: String?
+    }
 
     /// Counts `broadcast()` calls, so a write that came and went without an
     /// announcement can tell whether an observer saw it in between.
@@ -1091,8 +1114,7 @@ public actor OutboxQueue {
             throw HLError.unknown("injected outbox remap fault")
         }
         // A dependent queued later in this process is retargeted from here.
-        landedEntityIDs[optimisticId] = serverId
-        if let peerID { landedPeerIDs[serverId] = peerID }
+        landedEntityIDs[optimisticId] = LandedEntity(id: serverId, peerID: peerID)
         let n = try await mutateStore(named: "outbox.applyEntityRemap") {
             try await $0.applyEntityRemap(from: optimisticId, to: serverId, peerID: peerID)
         }

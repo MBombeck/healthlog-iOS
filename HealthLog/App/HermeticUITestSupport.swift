@@ -157,6 +157,13 @@
             isAuthenticatedBoot || isAuthJourneyBoot
         }
 
+        /// `-uitest-morning`: Home as it opens between five and twelve (dev
+        /// #361). Without it a hermetic run shows the usual order, whatever
+        /// the clock of the machine says. `nil` outside a hermetic run.
+        static var isMorning: Bool? {
+            isActive ? ProcessInfo.processInfo.arguments.contains("-uitest-morning") : nil
+        }
+
         /// **1.7 measurement seam.** `-uitest-latency-ms <n>` holds every
         /// fixture answer back by `n` milliseconds, a slow wire for timing
         /// "open to confirmed dose state". Zero without the argument.

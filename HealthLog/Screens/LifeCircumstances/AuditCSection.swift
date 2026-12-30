@@ -70,8 +70,7 @@ struct AuditCResultBlock: View {
                 .foregroundStyle(HLText.primary)
                 .fixedSize(horizontal: false, vertical: true)
             Text(verbatim: HLDateFormat.date(result.takenAt, style: .long))
-                .font(.hlCaption)
-                .foregroundStyle(HLText.secondary)
+                .hlText(.rowSubtitle)
             if let verdict = Self.verdict(result) {
                 LifeDerivedLine(text: verdict)
             }

@@ -235,6 +235,8 @@ public struct DoctorReportSpec: Sendable, Equatable {
         public struct Row: Sendable, Equatable, Identifiable {
             public let id: String
             public let name: String
+            /// As stored, for the FHIR file; the printed page words it in the
+            /// report's language (``DoctorReportStrings/dose(_:_:)``).
             public let dose: String
             public let treatmentClass: String?
             public let schedule: String

@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(HealthKit)
+    import HealthKit
+#endif
 
 // MARK: - The requested marker heals itself
 
@@ -22,6 +25,11 @@ import Foundation
 /// proof, is asked once itself; the system shows no second sheet for types
 /// already answered, so that is one tap.
 ///
+/// The one exception is a phone set up from a backup in which this very account
+/// had answered (``HealthKitReadPermission/wasAnsweredElsewhere(userID:defaults:)``):
+/// there the system's word is enough, because the account was asked. Where the
+/// system still has something to ask, the dashboard card offers the sheet.
+///
 /// A fresh installation has no proof: it reads nothing until its sheet ran.
 extension HKReadinessStore {
     /// For the launch step: it asks before any scene exists and before any
@@ -39,7 +47,12 @@ extension HKReadinessStore {
     /// `noteReadingAnswered()`, so the importers that were asked for while
     /// reading was closed start now and do not wait for the next launch.
     func healRequestedMarker() async {
-        guard !hasEverRequestedAuthorization, hasAccountProofOfAnsweredSheet else { return }
+        guard !hasEverRequestedAuthorization else { return }
+        var isProven = hasAccountProofOfAnsweredSheet
+        if !isProven, HealthKitReadPermission.wasAnsweredElsewhere(userID: currentUserID, defaults: defaults) {
+            isProven = await authorizationSheetAnswered(leavingOutLate: true) == true
+        }
+        guard isProven else { return }
         #if canImport(HealthKit)
             await (healthKit as? any HealthKitServiceProtocol)?.noteReadingAnswered()
         #endif
@@ -56,5 +69,24 @@ extension HKReadinessStore {
         markAuthorizationRequested()
         HealthKitReadPermission.retireAnonymousMarker(userID: currentUserID, defaults: defaults)
         HLLog.healthKit.notice("HealthKit sheet marker restored for this account from existing proof")
+    }
+
+    /// The question behind ``authorizationSheetAnswered()``, with or without the
+    /// types that joined after the first sheet.
+    func authorizationSheetAnswered(leavingOutLate late: Bool) async -> Bool? {
+        #if canImport(HealthKit)
+            guard let service = healthKit as? any HealthKitServiceProtocol else { return nil }
+            let share = service.defaultWriteTypes()
+                .filter { !late || !Self.lateShareIdentifiers.contains($0.identifier) }
+            let read = service.defaultReadTypes()
+                .filter { !late || !Self.lateReadIdentifiers.contains($0.identifier) }
+            switch await service.authorizationRequestStatus(toShare: share, read: read) {
+            case .unnecessary: return true
+            case .shouldRequest: return false
+            default: return nil
+            }
+        #else
+            return nil
+        #endif
     }
 }

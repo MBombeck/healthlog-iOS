@@ -31,12 +31,14 @@ public final class DoctorReportStore {
     ///   answer and not a reason to reach for the last-used one.
     /// - Parameter range: VISIT — a fixed window (`startDate`/`endDate`) in
     ///   place of the look-back `days`; `nil` sends `days` as before.
+    /// - Parameter encounterID: the visit whose open questions are printed.
     public func generate(
         days: Int,
         locale: String,
         selection: ReportSelection,
         practiceName: String? = nil,
-        range: HealthRecordExportRequest.Range? = nil
+        range: HealthRecordExportRequest.Range? = nil,
+        encounterID: String? = nil
     ) async {
         isWorking = true
         error = nil
@@ -48,7 +50,8 @@ public final class DoctorReportStore {
                 locale: locale,
                 selection: selection,
                 practiceName: practiceName,
-                range: range
+                range: range,
+                encounterID: encounterID
             )
             // Vorheriges PDF aufräumen, damit der temporaryDirectory nicht wächst.
             if let prev = previousURL {

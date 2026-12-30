@@ -181,6 +181,26 @@ public struct HealthKitHRBucketRow: Sendable, Equatable {
             return Self.rows(from: collection, anchor: anchor, endExclusive: endExclusive)
         }
 
+        /// iOS 27: a recent window only, or everything.
+        public func readableWindow() async -> HealthReadWindow {
+            guard let store = store as? HKHealthStore else { return .unlimited }
+            return await HealthKitAuthorizedHistory(store: store).window(for: HKQuantityType(.heartRate))
+        }
+
+        public func showsForeignPulse() async -> Bool {
+            guard let store = store as? HKHealthStore else { return false }
+            let foreign = NSCompoundPredicate(
+                notPredicateWithSubpredicate: HKQuery.predicateForObjects(from: HKSource.default())
+            )
+            return await withCheckedContinuation { continuation in
+                store.execute(HKSampleQuery(
+                    sampleType: HKQuantityType(.heartRate), predicate: foreign, limit: 1, sortDescriptors: nil
+                ) { _, samples, _ in
+                    continuation.resume(returning: samples?.isEmpty == false)
+                })
+            }
+        }
+
         /// Pure-functional extractor — separated from the actor-isolated query so
         /// the `enumerateStatistics` closure stays Sendable-clean. A bucket is
         /// emitted only when average, minimum AND maximum are all present.

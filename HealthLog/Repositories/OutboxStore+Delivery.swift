@@ -40,6 +40,18 @@ public extension OutboxStore {
         return true
     }
 
+    /// Gives a create without a `clientEntityId` the one its record stands
+    /// under on this phone. `false` when the row is gone or already has one.
+    func stampEntity(_ entity: String, onto id: UUID) throws -> Bool {
+        let descriptor = FetchDescriptor<OutboxOperation>(
+            predicate: #Predicate { $0.id == id && $0.clientEntityId == nil }
+        )
+        guard let op = try modelContext.fetch(descriptor).first else { return false }
+        op.clientEntityId = entity
+        try modelContext.save()
+        return true
+    }
+
     /// Whether the row is still on disk, live or dead-lettered.
     func exists(id: UUID) throws -> Bool {
         let descriptor = FetchDescriptor<OutboxOperation>(
@@ -49,12 +61,12 @@ public extension OutboxStore {
     }
 
     /// Takes the note off a row, so the replay reads it as never sent.
-    func clearLastError(id: UUID) throws {
+    func setLastError(_ note: String?, id: UUID) throws {
         let descriptor = FetchDescriptor<OutboxOperation>(
             predicate: #Predicate { $0.id == id }
         )
         guard let op = try modelContext.fetch(descriptor).first else { return }
-        op.lastError = nil
+        op.lastError = note
         try modelContext.save()
     }
 }

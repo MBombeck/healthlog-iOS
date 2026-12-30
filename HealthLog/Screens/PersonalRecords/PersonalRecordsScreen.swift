@@ -166,7 +166,7 @@ struct PersonalRecordsScreen: View {
         guard !didApplyFocus, let focusedRecordID,
               let record = store.enrichedRecords.first(where: { $0.id == focusedRecordID }) else { return }
         didApplyFocus = true
-        store.selectedBucket = Self.bucket(showing: record.bucket, current: store.selectedBucket)
+        store.selectedBucket = Self.bucket(showing: record.buckets, current: store.selectedBucket)
         highlightedRecordID = record.id
         Task {
             await Task.yield()
@@ -180,8 +180,8 @@ struct PersonalRecordsScreen: View {
 
     /// The range to show for a linked record: the current one when it already
     /// contains the record, otherwise the record's own.
-    nonisolated static func bucket(showing recordBucket: TimeBucket, current: TimeBucket) -> TimeBucket {
-        current.includes(recordBucket) ? current : recordBucket
+    nonisolated static func bucket(showing periods: Set<TimeBucket>, current: TimeBucket) -> TimeBucket {
+        periods.contains(current) ? current : TimeBucket.narrowest(of: periods)
     }
 
     /// The accent ring around the linked record while it is marked, drawn
@@ -330,7 +330,7 @@ struct PersonalRecordsScreen: View {
     /// order (narrowest first). Empty when there is no grid record at all.
     nonisolated static func availableBuckets(_ records: [PersonalRecord]) -> [TimeBucket] {
         let grid = gridRecords(records)
-        return TimeBucket.allCases.filter { bucket in grid.contains { bucket.includes($0.bucket) } }
+        return TimeBucket.allCases.filter { bucket in grid.contains { $0.buckets.contains(bucket) } }
     }
 
     private func bucketPicker(_ buckets: [TimeBucket], selection: Binding<TimeBucket>) -> some View {
@@ -402,8 +402,8 @@ private struct BenchmarkSelection: Identifiable, Equatable {
 
 /// Shared mapper used by PersonalRecords + Targets screens to surface
 /// human-readable metric labels. Coverage matches the v0.5.2 measurement
-/// type set; unknown values pass through verbatim so the screen never
-/// renders an empty label.
+/// type set; an unknown value reads as the app names an unknown metric, never
+/// as the raw word, so the screen never renders an empty label.
 ///
 /// Every value resolves through the String Catalog. The table used to be
 /// plain `String`s, half English and half German ("Herzfrequenzvariabilität",
@@ -413,7 +413,9 @@ private struct BenchmarkSelection: Identifiable, Equatable {
 public enum MetricTypeLocalisation {
     public static func label(forType raw: String, locale: Locale = .current) -> String {
         let key = raw.uppercased()
-        guard var resource = MetricTypeLocalisation.dictionary[key] else { return raw.capitalized }
+        guard var resource = MetricTypeLocalisation.dictionary[key] else {
+            return ServerName.measurement(raw) ?? MetricKind.unknown.displayName
+        }
         resource.locale = locale
         return String(localized: resource)
     }

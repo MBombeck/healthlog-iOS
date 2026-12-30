@@ -18,6 +18,14 @@ import Observation
 /// never get a delayed "ghost" auto-expire kicking back in after the user
 /// already acted.
 ///
+/// **VoiceOver.** The hint shows up at the foot of the screen while the focus
+/// stays on the row, and a deletion with an undo asks nothing first. With
+/// VoiceOver running the coordinator therefore says the hint and keeps it for
+/// ``spokenWindow``: long enough to hear it, find it and act. A store that
+/// waits with its own request until the window has closed takes the window
+/// from the returned ``Action/ttl``, never from a constant of its own, or the
+/// deletion goes out while the hint still offers the way back.
+///
 /// **Sendable contract.** The undo closure is `@Sendable async () -> Void`
 /// because stores typically restore optimistic snapshots from inside an
 /// already-async call site; the closure is owned by the action and runs on
@@ -49,8 +57,9 @@ public final class UndoCoordinator {
         /// Localized message body — already resolved by the caller so the
         /// toast doesn't need to know about translation keys.
         public let message: String
-        /// Original TTL the action was scheduled with; the toast renders it
-        /// in the VoiceOver label without re-deriving from `expiresAt`.
+        /// The window the action really has, longer than asked for while
+        /// VoiceOver runs. The toast renders it in the VoiceOver label
+        /// without re-deriving from `expiresAt`.
         public let ttl: TimeInterval
         /// Absolute deadline; helpful for tests that want to verify the
         /// expiry was scheduled in the future.
@@ -90,7 +99,27 @@ public final class UndoCoordinator {
     /// boolean so the cancellation path stays the only invalidation rule.
     private var expirationTask: Task<Void, Never>?
 
-    public init() {}
+    /// How long a hint stays while VoiceOver runs.
+    public nonisolated static let spokenWindow: TimeInterval = 30
+
+    private let spokenWindow: TimeInterval
+    private let isVoiceOverRunning: @MainActor () -> Bool
+    private let announce: @MainActor (String) -> Void
+
+    public init(
+        spokenWindow: TimeInterval = UndoCoordinator.spokenWindow,
+        isVoiceOverRunning: @escaping @MainActor () -> Bool = { HLAnnouncement.isVoiceOverRunning },
+        announce: @escaping @MainActor (String) -> Void = { HLAnnouncement.post($0, urgent: true) }
+    ) {
+        self.spokenWindow = spokenWindow
+        self.isVoiceOverRunning = isVoiceOverRunning
+        self.announce = announce
+    }
+
+    /// The hint in words: what happened, that it can be undone, for how long.
+    nonisolated static func spokenText(message: String, ttl: TimeInterval) -> String {
+        String(format: String(localized: "undo.toast.a11y.label"), message, Int(ttl.rounded()))
+    }
 
     /// Enqueue an undoable action. Cancels any pre-existing action's
     /// countdown without invoking its closure (previous deletion stands).
@@ -110,6 +139,8 @@ public final class UndoCoordinator {
         expirationTask?.cancel()
         expirationTask = nil
 
+        let speaks = isVoiceOverRunning()
+        let ttl = speaks ? max(ttl, spokenWindow) : ttl
         let id = UUID()
         let now = Date.now
         let action = Action(
@@ -122,6 +153,7 @@ public final class UndoCoordinator {
         current = action
         lastDismissReason = nil
         scheduleExpiration(for: id, ttl: ttl)
+        if speaks { announce(Self.spokenText(message: message, ttl: ttl)) }
         return action
     }
 

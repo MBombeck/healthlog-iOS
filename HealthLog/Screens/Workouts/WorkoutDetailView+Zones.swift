@@ -11,9 +11,10 @@ struct WorkoutZonesLookup: Equatable {
 
 extension WorkoutDetailView {
     /// Time in each heart rate zone. The zones Apple Health keeps for the
-    /// workout come first, so it reads as in Apple's Fitness app, and the line
+    /// workout come first, from this device or, for a workout of another one,
+    /// from the server, so it reads as in Apple's Fitness app, and the line
     /// under them says who set the limits. Every other workout shows the
-    /// server's zones as before.
+    /// server's own zones as before.
     ///
     /// While Apple Health is asked, a card that will be there anyway holds its
     /// place without content, so no numbers change under the eye.
@@ -54,7 +55,7 @@ extension WorkoutDetailView {
         from workout: WorkoutListEntryDTO,
         apple: WorkoutHeartRateZones?
     ) -> LocalizedStringKey? {
-        switch apple?.source ?? workout.zones?.source {
+        switch (apple ?? workout.heartRateZones)?.source {
         case .system: "workout.zones.origin.system"
         case .user: "workout.zones.origin.user"
         case .app: "workout.zones.origin.app"
@@ -67,7 +68,7 @@ extension WorkoutDetailView {
         from workout: WorkoutListEntryDTO,
         apple: WorkoutHeartRateZones?
     ) -> [HRZone] {
-        guard let apple else { return resolvedZones(from: workout) }
+        guard let apple = apple ?? workout.heartRateZones else { return resolvedZones(from: workout) }
         return apple.zones.filter { $0.seconds > 0 }.map { zone in
             HRZone(
                 index: zone.zone,

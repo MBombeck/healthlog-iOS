@@ -43,6 +43,13 @@ public struct DashboardWidgetLayout: Codable, Sendable, Equatable {
     /// this field enables. Encoded only when non-nil, same as
     /// ``selectedScoreRings``: `nil` means "leave unchanged", never "clear".
     public let heroRingOrder: [String]?
+    /// **Whether the ring order was saved by the person** (`heroRingsVersion`,
+    /// server 1.51): `2` once a save under 1.51 carried the order. Absent does
+    /// **not** mean "never saved": an order saved under 1.50 has no mark
+    /// either. Read only: the server sets it itself, and
+    /// ``wireBody(sending:sendsRowPins:)`` never sends it. Held so the cached
+    /// layout still knows it (``TodayTimeOfDay/ringsFollow(isRowChoosable:chosen:layout:)``).
+    public let heroRingsVersion: Int?
     /// **CU-34 (Brief C6) — which item kinds may appear in the Today hero rail**
     /// (`enabledHeroItemKinds` on the server `DashboardLayout`, closed
     /// ``HeroItemKind`` set, max ``HeroItemKind/maxSelected``). Raw ids so an
@@ -111,6 +118,7 @@ public struct DashboardWidgetLayout: Codable, Sendable, Equatable {
         widgets: [DashboardWidgetConfig],
         selectedScoreRings: [String]? = nil,
         heroRingOrder: [String]? = nil,
+        heroRingsVersion: Int? = nil,
         enabledHeroItemKinds: [String]? = nil,
         todayCardVisible: Bool? = nil,
         tilesExpanded: Bool? = nil,
@@ -120,6 +128,7 @@ public struct DashboardWidgetLayout: Codable, Sendable, Equatable {
         self.widgets = widgets
         self.selectedScoreRings = selectedScoreRings
         self.heroRingOrder = heroRingOrder
+        self.heroRingsVersion = heroRingsVersion
         self.enabledHeroItemKinds = enabledHeroItemKinds
         self.todayCardVisible = todayCardVisible
         self.tilesExpanded = tilesExpanded
@@ -130,7 +139,8 @@ public struct DashboardWidgetLayout: Codable, Sendable, Equatable {
     public static let currentVersion: Int = 1
 
     private enum CodingKeys: String, CodingKey {
-        case version, widgets, selectedScoreRings, heroRingOrder, enabledHeroItemKinds, todayCardVisible, tilesExpanded, updatedAt
+        case version, widgets, selectedScoreRings, heroRingOrder, heroRingsVersion
+        case enabledHeroItemKinds, todayCardVisible, tilesExpanded, updatedAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -143,6 +153,7 @@ public struct DashboardWidgetLayout: Codable, Sendable, Equatable {
         selectedScoreRings = try c.decodeIfPresent([String].self, forKey: .selectedScoreRings)
         // Same tolerance: a server older than v1.27.27 omits the field → nil.
         heroRingOrder = try c.decodeIfPresent([String].self, forKey: .heroRingOrder)
+        heroRingsVersion = try? c.decodeIfPresent(Int.self, forKey: .heroRingsVersion)
         // Absent on a server older than v1.34.0. `nil` then means "this
         // server does not filter the rail at all", which is why
         // ``resolvedEnabledHeroItemKinds`` resolves it to the FULL catalogue and
@@ -168,6 +179,7 @@ public struct DashboardWidgetLayout: Codable, Sendable, Equatable {
         // save never resets the server's stored ring selection.
         try c.encodeIfPresent(selectedScoreRings, forKey: .selectedScoreRings)
         try c.encodeIfPresent(heroRingOrder, forKey: .heroRingOrder)
+        try c.encodeIfPresent(heroRingsVersion, forKey: .heroRingsVersion)
         // `encodeIfPresent`, deliberately: it omits the key on `nil`
         // ("keep what is stored") and emits `[]` on an empty array ("all kinds
         // off"). A plain `encode` would turn `nil` into an explicit `null`,

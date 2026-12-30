@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/api/medications/cmy1e4hs0000uonzk4bdbyx7v/schedule-revisions",
+  "body": {
+    "validFrom": "2025-11-01T00:00:00.000Z",
+    "validUntil": "2026-01-01T00:00:00.000Z",
+    "timesOfDay": [
+      "07:00",
+      "19:00"
+    ]
+  }
+}

@@ -66,6 +66,7 @@ struct InsightsVitalsDashboard: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Weight, temperature and glucose read in the account's unit.
     @Environment(\.unitPreferences) private var unitPreferences
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// Web `SECTION_VITALS` order, mapped onto the iOS `MetricKind` enum.
     /// `nonisolated` so the pure resolver can read it off the main actor in
@@ -94,7 +95,7 @@ struct InsightsVitalsDashboard: View {
                 // One canonical header (sentence-case, monochrome) — matches the
                 // web `insights.derived.vitals.sectionTitle` h2.
                 HLSectionHeader("Vitals", rank: .area)
-                VStack(spacing: HLLayout.cardGap) {
+                Self.grid(at: typeSize).callAsFunction {
                     ForEach(tiles) { tile in
                         card(for: tile)
                     }
@@ -106,6 +107,12 @@ struct InsightsVitalsDashboard: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("insights.vitals")
         }
+    }
+
+    /// One column on the phone and in the overview's side column, three
+    /// across the iPad: the role the same cards have on Today.
+    nonisolated static func grid(at size: DynamicTypeSize) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(role: .history, dynamicTypeSize: size)
     }
 
     // MARK: - Tile chrome
@@ -145,6 +152,8 @@ struct InsightsVitalsDashboard: View {
                         .frame(height: HLChartStyle.heightCompact)
                 }
             }
+            // In a row a vital without a series is as tall as the others.
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         if let onSelect {
             Button { onSelect(tile.kind) } label: { body }

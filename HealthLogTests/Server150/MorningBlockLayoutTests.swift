@@ -344,6 +344,13 @@
             #expect(!base.settingTodayCardVisible(false).resolvedTodayCardVisible)
         }
 
+        @Test("Home reads the digest itself, for the ask card and for a hero that is away")
+        func digestIsReadFromThePage() {
+            #expect(TodayHomeDReads.readsDigest(isOn: true, topCardVisible: false))
+            #expect(TodayHomeDReads.readsDigest(isOn: false, topCardVisible: true))
+            #expect(!TodayHomeDReads.readsDigest(isOn: false, topCardVisible: false))
+        }
+
         @Test("Show the top card off takes the whole block away on Home; the tiles and the compliance ring stay")
         func todayCardVisibleHidesBlock() throws {
             // The gate moved with the hero into the top of Home's own host,

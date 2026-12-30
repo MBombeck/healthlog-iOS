@@ -1,0 +1,29 @@
+{
+  "status": 201,
+  "body": {
+    "data": {
+      "id": "cmy1e4hs00013onzktiabqkj9",
+      "validFrom": "2025-11-01T00:00:00.000Z",
+      "validUntil": "2026-01-01T00:00:00.000Z",
+      "source": "MANUAL",
+      "entries": [
+        {
+          "timesOfDay": [
+            "07:00",
+            "19:00"
+          ],
+          "label": null,
+          "dose": null,
+          "scheduleType": "SCHEDULED",
+          "rrule": "FREQ=DAILY",
+          "rollingIntervalDays": null,
+          "daysOfWeek": null,
+          "cyclicOnWeeks": null,
+          "cyclicOffWeeks": null,
+          "rhythmUnreadable": false
+        }
+      ]
+    },
+    "error": null
+  }
+}

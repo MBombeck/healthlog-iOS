@@ -49,6 +49,8 @@ struct MeasureSheetView: View {
     /// for (#308), and the time it filled in for it.
     @State var secondReading: BloodPressureWeek.NextStep?
     @State var secondReadingPrefill: Date?
+    /// When the first reading of that pair was filed.
+    @State var firstReadingAt: Date?
     /// A blood pressure week has begun, read while the person types; the save
     /// asks for a second reading only then.
     @State var weekIsRunning = false
@@ -241,14 +243,7 @@ struct MeasureSheetView: View {
             // iOS 26+ soft scroll-edge so the Form blurs into
             // the sheet's Liquid Glass header instead of clipping cleanly.
             .hlScrollEdgeSoft()
-            // The rows' height and the insets around them (the bar above, the
-            // page margins): one measure, in the form's own scroll geometry,
-            // so the sheet's slide-in does not move it.
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                HLSheet.formHeight(contentHeight: geometry.contentSize.height, topInset: geometry.contentInsets.top)
-            } action: { _, height in
-                measuredHeight = height
-            }
+            .hlFormSheetHeight($measuredHeight)
             // The keyboard comes after the sheet has settled, so it does not
             // fight the detent transition; a form sheet waits for a tap.
             .hlFocusOnSettle($primaryFocused)

@@ -211,6 +211,16 @@ public struct WorkoutBatchResponseDTO: Decodable, Sendable, Equatable {
         self.entries = entries
     }
 
+    /// This answer and that to the workouts from `start` on, as one.
+    func followed(by next: WorkoutBatchResponseDTO, startingAt start: Int) -> WorkoutBatchResponseDTO {
+        WorkoutBatchResponseDTO(
+            processed: processed + next.processed,
+            inserted: inserted + next.inserted,
+            duplicates: duplicates + next.duplicates,
+            entries: entries + next.entries.map { Entry(index: $0.index + start, status: $0.status, reason: $0.reason) }
+        )
+    }
+
     private enum CodingKeys: String, CodingKey {
         case processed, inserted, duplicates, entries
     }

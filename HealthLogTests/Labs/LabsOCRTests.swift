@@ -649,6 +649,17 @@ struct LabsOCRTests {
         #expect(scan.origin == .device)
     }
 
+    @Test("A repeat is told by its marker, so one name in two samples is none (#291)")
+    func storeFlagsRepeatsByMarker() throws {
+        let scan = try LabScanStore(labsStore: makeLabsStore(api: makeAPI()))
+        scan.ingest(server: LabsOCRExtractResult(rows: [
+            LabsOCRRow(analyte: "Glucose", value: 90, unit: "mg/dL", biomarkerId: "bm-blood"),
+            LabsOCRRow(analyte: "Glucose", value: 5, unit: "mg/dL", biomarkerId: "bm-urine"),
+            LabsOCRRow(analyte: "Blood sugar", value: 91, unit: "mg/dL", biomarkerId: "bm-blood")
+        ]))
+        #expect(scan.rows.map(\.isDuplicate) == [false, false, true])
+    }
+
     #if canImport(UIKit)
         /// #322: the page has no text the recogniser could read, so the
         /// rows can only come from the table.

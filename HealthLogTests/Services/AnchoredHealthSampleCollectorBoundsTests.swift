@@ -169,13 +169,11 @@
             for _ in 0 ..< 8 {
                 await collector.handleObservedChange(typeIdentifier: CollectorFixture.stepType)
             }
-            // Let the owned drain finish.
-            try await Task.sleep(for: .milliseconds(120))
 
             // Eight signals, one bounded observer pass (the observer budget is a
             // single page per type).
-            #expect(source.queryCount <= 2)
-            #expect(source.queryCount >= 1)
+            #expect(await eventually { source.queryCount >= 1 })
+            #expect(await stays { source.queryCount <= 2 })
 
             await collector.stopObserving()
             #expect(observer.didStop)

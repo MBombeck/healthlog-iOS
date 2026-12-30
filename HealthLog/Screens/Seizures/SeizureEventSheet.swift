@@ -12,7 +12,7 @@ struct SeizureEventSheet: View {
     @State private var saveError: String?
     @State private var baseline: SeizureEventDraft?
     /// One key per new seizure, kept across retries, so a second tap lands once.
-    @State private var idempotencyKey = IdempotencyKey()
+    @State private var filing = RecordFiling<SeizureEventWrite, SeizureEventDTO>()
 
     init(store: SeizuresStore, editing: SeizureEventDTO?) {
         self.store = store
@@ -199,7 +199,11 @@ struct SeizureEventSheet: View {
         let saved: SeizureEventDTO? = if let editing {
             await store.update(id: editing.id, draft.write(mode: .update))
         } else {
-            await store.create(draft.write(mode: .create), idempotencyKey: idempotencyKey)
+            await filing.save(draft.write(mode: .create)) {
+                await store.create($0, attempt: $1)
+            } amend: {
+                await store.update(id: $0.id, draft.write(mode: .update))
+            }
         }
         if saved != nil { return true }
         saveError = store.lastError ?? String(localized: "seizures.saveError")

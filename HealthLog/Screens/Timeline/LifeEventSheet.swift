@@ -30,7 +30,7 @@ struct LifeEventSheet: View {
     @State private var draft: LifeEventDraft?
     @State private var initial: LifeEventDraft?
     @State private var event: LifeEvent?
-    @State private var idempotencyKey = IdempotencyKey()
+    @State private var filing = RecordFiling<LifeEventWrite, LifeEvent>()
     @State private var error: String?
     @State private var isMissing = false
 
@@ -202,11 +202,26 @@ struct LifeEventSheet: View {
         let outcome: TimelineLifeEvents.Outcome = if let event {
             if let patch = draft.patch(for: event) { await events.update(id: event.id, patch) } else { .held }
         } else if let body = draft.createBody() {
-            await events.create(body, idempotencyKey: idempotencyKey)
+            await file(body, of: draft)
         } else {
             .held
         }
         return await settle(outcome)
+    }
+
+    /// Files a new event; one an earlier try had filed is brought to `draft`.
+    private func file(_ body: LifeEventWrite, of draft: LifeEventDraft) async -> TimelineLifeEvents.Outcome {
+        var outcome = TimelineLifeEvents.Outcome.held
+        _ = await filing.save(body) { body, attempt in
+            var landed: LifeEvent?
+            outcome = await events.create(body, attempt: attempt) { landed = $0 }
+            return landed
+        } amend: { landed in
+            guard let patch = draft.patch(for: landed) else { return nil }
+            outcome = await events.update(id: landed.id, patch)
+            return outcome == .done ? landed : nil
+        }
+        return outcome
     }
 
     private func delete(_ event: LifeEvent) async {

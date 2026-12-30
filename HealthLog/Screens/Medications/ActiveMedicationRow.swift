@@ -521,11 +521,10 @@ struct MedicationCard: View {
         .accessibilityIdentifier("medications.card.compliance.\(medication.id)")
     }
 
-    /// Redacted placeholder painted while the
-    /// server-canonical snapshot is in flight. Reserves the same vertical
-    /// rhythm as the real `complianceBlock` (1.4 B4: one bar) so the card
-    /// doesn't reflow when the value lands; never shows a number, so nothing
-    /// can jump.
+    /// The row of ``complianceBlock(_:)`` without its rate, painted while the
+    /// server-canonical snapshot is in flight. The same bar draws both, so
+    /// the card doesn't reflow when the value lands; never shows a number, so
+    /// nothing can jump.
     private var complianceSkeleton: some View {
         VStack(alignment: .leading, spacing: HLSpace.sm) {
             HLComplianceBar(
@@ -533,12 +532,10 @@ struct MedicationCard: View {
                     format: String(localized: "med.card.compliance.window.label"),
                     30
                 ),
-                rate: 0
+                rate: nil
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .redacted(reason: .placeholder)
-        .accessibilityLabel(Text(String(localized: "med.compliance.loading")))
         .accessibilityIdentifier("medications.card.compliance.skeleton.\(medication.id)")
     }
 
@@ -589,7 +586,7 @@ struct MedicationCard: View {
     /// wherever the longer label fits its half — every large device at the
     /// default size — and stacks the pair full-width otherwise.
     private var actionButtons: some View {
-        HLTileActions(Self.offersSkip(medication) ? [takeItem, skipItem] : [takeItem], spacing: HLSpace.sm)
+        HLTileActions(Self.offersSkip(medication) ? [takeItem, skipItem] : [takeItem], subject: titleLine, spacing: HLSpace.sm)
             .sensoryFeedback(.success, trigger: takenPulse)
             .sensoryFeedback(.impact(weight: .light), trigger: skippedPulse)
             .sensoryFeedback(.selection, trigger: skippedPulse)
@@ -614,7 +611,7 @@ struct MedicationCard: View {
     }
 
     private var takeItem: HLTileAction.Item {
-        HLTileAction.Item("med.dose.action.take", icon: "checkmark") {
+        HLTileAction.Item("med.dose.action.take", icon: "checkmark", identifier: "medications.action.take") {
             takenPulse &+= 1
             // Fire the monochrome border-beam sweep instead of
             // the green-checkmark spray. The beam confirms "taken" as
@@ -626,7 +623,7 @@ struct MedicationCard: View {
     }
 
     private var skipItem: HLTileAction.Item {
-        HLTileAction.Item("med.dose.action.skip", icon: "forward.end") {
+        HLTileAction.Item("med.dose.action.skip", icon: "forward.end", identifier: "medications.action.skip") {
             skippedPulse &+= 1
             // Fire the dark-orange border-beam sweep so a
             // skip reads as a deliberate, distinct signal (same sweep as the
@@ -652,7 +649,8 @@ struct MedicationCard: View {
             titleLine,
             MedicationCategoryStatusRow.accessibilityCategoryStatusLabel(
                 category: categoryLabel,
-                windowStatus: windowStatus
+                windowStatus: windowStatus,
+                asOf: doseStateAsOfLabel
             )
         ]
         if !medication.tracksIntake { parts.append(String(localized: "medications.recordOnly.badge")) }
@@ -728,18 +726,13 @@ struct MedicationCard: View {
         if raw.hasPrefix("custom:") {
             return String(localized: "medications.categoryCustom")
         }
-        return localizedCategory(raw)
+        // String.LocalizationValue routes through the xcstrings catalog.
+        // The person picked the category, so an unnamed one stays readable.
+        return categoryStringKeys[raw].map { String(localized: $0) } ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
     nonisolated static func localizedCategory(_ raw: String) -> String {
-        if let key = categoryStringKeys[raw] {
-            // String.LocalizationValue routes through the xcstrings catalog.
-            return String(localized: key)
-        }
-        // Unknown / new server category — surface the raw token so the
-        // operator can still read it; missing-key noise will be picked up
-        // by the next localization pass.
-        return raw.replacingOccurrences(of: "_", with: " ").capitalized
+        localizedCategory(raw, label: nil)
     }
 }
 
@@ -772,7 +765,7 @@ struct ComplianceSlotNote: View {
 /// Category and overdue state stay adjacent at regular sizes. Accessibility
 /// sizes fall back to a vertical wrap without truncating either capsule; the
 /// outer card announces the same category-before-status order as one label.
-private struct MedicationCategoryStatusRow: View {
+struct MedicationCategoryStatusRow: View {
     /// `nil` when the category says nothing; the row then shows only
     /// an overdue state, or is absent.
     let categoryLabel: String?
@@ -799,11 +792,7 @@ private struct MedicationCategoryStatusRow: View {
                     asOfText
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(Self.accessibilityCategoryStatusLabel(
-                category: categoryLabel,
-                windowStatus: windowStatus
-            )))
+            // The card's own label reads all of it.
             .accessibilityHidden(true)
         }
     }
@@ -822,15 +811,18 @@ private struct MedicationCategoryStatusRow: View {
         }
     }
 
-    static func accessibilityCategoryStatusLabel(
+    /// Category, state and, while the state is not confirmed, its age: the
+    /// overdue mark is missing then, and the age says why.
+    nonisolated static func accessibilityCategoryStatusLabel(
         category: String?,
-        windowStatus: MedicationWindowStatus?
+        windowStatus: MedicationWindowStatus?,
+        asOf: String?
     ) -> String {
         let status: String? = switch windowStatus {
         case .late, .veryLate: MedicationDosePhase.overdue.title
         case .inWindow, nil: nil
         }
-        return [category, status].compactMap(\.self).joined(separator: ". ")
+        return [category, status, asOf].compactMap(\.self).joined(separator: ". ")
     }
 }
 

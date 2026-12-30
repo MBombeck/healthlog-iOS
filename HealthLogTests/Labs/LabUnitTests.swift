@@ -75,10 +75,11 @@ struct LabUnitTests {
         let converted = try #require(note.convertedLine)
         #expect(!converted.contains("4 1"))
 
-        #expect(ThresholdNudgeContent.formatValue(3.6, unit: "1") == 3.6.formatted(.number.precision(.fractionLength(0 ... 1))))
-        #expect(ThresholdNudgeContent.formatValue(140, unit: "mg/dL") == "\(140.formatted()) mg/dL")
         let nudge = ThresholdNudgeContent(lab: Self.lab(unit: "1", high: 3.5))
         #expect(!nudge.body.contains(" 1 "))
+        #expect(nudge.body.contains(RecordedNumber.text(3.6)))
+        let withUnitNudge = ThresholdNudgeContent(lab: Self.lab(value: 140, unit: "mg/dL", high: 130))
+        #expect(withUnitNudge.body.contains("\(RecordedNumber.text(140)) mg/dL"))
     }
 
     @Test("Chart axis and VoiceOver: no unit is spoken for the unity")

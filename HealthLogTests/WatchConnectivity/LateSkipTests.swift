@@ -267,7 +267,8 @@ struct LateSkipTests {
         world.server.isOffline = !isOnline
         if inHistory {
             _ = await world.store.markIntakeRetroactively(
-                medicationId: "m1", eventId: "r-11", status: .skipped, scheduledAt: slot, wasTaken: true
+                medicationId: "m1", eventId: "r-11", status: .skipped, scheduledAt: slot,
+                seen: SeenIntake(takenAt: .now, skipped: false, syncVersion: nil)
             )
         } else {
             _ = await world.store.markIntakeQuick(intakeId: "r-11", status: .skipped)
@@ -298,12 +299,42 @@ struct LateSkipTests {
     func undoneTake() async throws {
         let (world, slot) = try await noon()
         defer { world.cleanUp() }
+        await world.openCapabilities([.statusAlreadyTaken, .editPrecondition])
         world.server.today = [WatchWorld.row("r-11", at: slot, status: .skipped)]
         await world.store.load(force: true)
         let (_, undo) = await world.store.markIntakeQuickReturningUndo(intakeId: "r-11", status: .taken)
         try await world.store.undoIntakeMark(#require(undo))
         #expect(world.server.writes.map(\.status) == ["taken", "skipped"])
         #expect(world.server.holds(at: slot) == "skipped")
+    }
+
+    /// The queued write asks before it goes out. The person's own take, the one
+    /// it takes back, must not count as "already taken".
+    @Test("the same undo without a connection: the skip goes out later, unless someone took the dose since", arguments: [false, true])
+    func undoneTakeOffline(takenSince: Bool) async throws {
+        let (world, slot) = try await noon()
+        defer { world.cleanUp() }
+        await world.openCapabilities([.statusAlreadyTaken, .editPrecondition])
+        world.server.today = [WatchWorld.row("r-11", at: slot, status: .skipped)]
+        world.server.history = [(slot, "skipped")]
+        await world.store.load(force: true)
+        let (outcome, undo) = await world.store.markIntakeQuickReturningUndo(intakeId: "r-11", status: .taken)
+        #expect(outcome == .success)
+        world.server.isOffline = true
+        try await world.store.undoIntakeMark(#require(undo))
+        #expect(await world.outbox.snapshot.map(\.kind) == [.updateIntake])
+        #expect(world.store.todayIntakes.first?.status == .skipped)
+
+        if takenSince {
+            try await Task.sleep(for: .milliseconds(1100))
+            world.server.takeElsewhere(slot)
+        }
+        world.server.isOffline = false
+        await world.replay()
+        #expect(world.server.holds(at: slot) == (takenSince ? "taken" : "skipped"))
+        #expect(world.server.writes.map(\.status) == (takenSince ? ["taken"] : ["taken", "skipped"]))
+        #expect(await world.outbox.snapshot.isEmpty)
+        #expect(await world.outbox.deadLetterCount == 0)
     }
 
     @Test("undoing a skip that was written by its slot names the write it takes back")

@@ -112,7 +112,7 @@ struct CustomVaccineSheet: View {
     @State private var components: Set<String>
     @State private var seriesDoses: Int?
     @State private var boosterMonths: Int?
-    @State private var idempotencyKey = IdempotencyKey()
+    @State private var filing = RecordFiling<CustomVaccineWrite, Vaccination.CustomVaccineRef>()
     @State private var saveError: String?
     /// The diseases, those already chosen first; fixed when the sheet opens,
     /// so a row never moves under the finger.
@@ -203,7 +203,7 @@ struct CustomVaccineSheet: View {
 
     private func save() async -> Bool {
         guard let write else { return false }
-        saveError = await store.saveCustomVaccine(id: vaccine?.id, write, idempotencyKey: idempotencyKey)
+        saveError = await store.saveCustomVaccine(id: vaccine?.id, write, filing: filing)
         return saveError == nil
     }
 }

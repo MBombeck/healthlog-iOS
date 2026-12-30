@@ -189,6 +189,8 @@
         /// The app a sample comes from, as the direct connections name it
         /// (#300).
         let appKey: @Sendable (HKSample) -> String?
+        /// Not written by HealthLog itself (``HealthSampleSplitState/foreignSeen``).
+        let isForeign: @Sendable (HKSample) -> Bool
         /// Serialises the live legs of one partition across passes.
         let liveTurns = HealthPartitionTurns()
 
@@ -217,7 +219,8 @@
             partitionLocks: @escaping PartitionLockSink = AnchoredHealthSampleCollector.diagnosticsLockSink,
             appKey: @escaping @Sendable (HKSample) -> String? = {
                 HealthKitDirectSource.key($0.sourceRevision.source.bundleIdentifier)
-            }
+            },
+            isForeign: @escaping @Sendable (HKSample) -> Bool = { $0.sourceRevision.source != HKSource.default() }
         ) {
             self.cursors = cursors
             self.query = query
@@ -230,6 +233,7 @@
             self.deliveryFollowUp = deliveryFollowUp
             self.partitionLocks = partitionLocks
             self.appKey = appKey
+            self.isForeign = isForeign
         }
 
         /// `(locked, checked)`: the types still locked among those checked, with why.

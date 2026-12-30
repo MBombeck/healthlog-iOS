@@ -1,0 +1,44 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "windowDays": 14,
+      "nutrients": [
+        {
+          "nutrient": "magnesium",
+          "unit": "mg",
+          "latestDay": "2026-10-23",
+          "latestAmount": 320,
+          "daysWithData": 1,
+          "latestBySource": {
+            "HEALTH_CONNECT": 320
+          },
+          "upperLimit": {
+            "value": 250,
+            "unit": "mg",
+            "scope": "supplemental",
+            "form": "magnesium_salts",
+            "source": "EFSA UL overview 2024 (SCF 2001)"
+          },
+          "latestAboveUpperLimit": false,
+          "summary": {
+            "mean": null,
+            "loggedDays": 0,
+            "coverageDays": 0,
+            "percent": null,
+            "percentOf": null,
+            "daysAboveLimit": null,
+            "daysAboveUpperLimit": 0,
+            "daysWithIntake": 0
+          },
+          "effectiveTarget": null,
+          "label": "Magnesium"
+        }
+      ],
+      "energyShares": null,
+      "firstDay": "2026-10-23",
+      "lastAttempt": null
+    },
+    "error": null
+  }
+}

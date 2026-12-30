@@ -144,6 +144,14 @@ public struct WatchBloodPressureEntry: Sendable, Equatable {
         }
     }
 
+    /// Whether a double tap may press the prominent button of this step: only
+    /// once the number of this very step was dialled (#371). The empty
+    /// pulse step can be saved with a tap, but a second double tap meant for
+    /// the step before must not save the pair unseen.
+    public var gestureMayConfirm: Bool {
+        stage == .pulse ? isDialled : canAdvance
+    }
+
     /// The number the crown turns in this step.
     public var crownValue: Double {
         current.crownValue
@@ -218,6 +226,9 @@ public struct WatchMeasurementLog: Codable, Sendable, Equatable {
     public struct Entry: Codable, Sendable, Equatable, Identifiable {
         public let action: WatchAction
         public internal(set) var state: WatchActionState = .pending
+        /// When the phone answered. `nil` while it has not, and for an entry
+        /// an older build stored.
+        public internal(set) var answeredAt: Date?
 
         public var id: String {
             action.id
@@ -237,9 +248,14 @@ public struct WatchMeasurementLog: Codable, Sendable, Equatable {
         entries.last
     }
 
-    /// Adds a reading just sent. Settled older ones go, open and failed stay.
+    /// Adds a reading just sent. Settled older ones of its kind go, open and
+    /// failed stay. One of another kind is still the last of that kind
+    /// (``WatchSnapshot/lastReading(of:sent:units:at:)``).
     public mutating func record(_ action: WatchAction) {
-        entries.removeAll { $0.state == .saved || $0.state == .queued }
+        let kinds = action.kind.measurementCaptures.map(\.kind)
+        entries.removeAll {
+            ($0.state == .saved || $0.state == .queued) && $0.action.kind.measurementCaptures.map(\.kind).allSatisfy(kinds.contains)
+        }
         entries.append(Entry(action: action))
     }
 
@@ -247,6 +263,7 @@ public struct WatchMeasurementLog: Codable, Sendable, Equatable {
     public mutating func resolve(_ ack: WatchAck) {
         guard let index = entries.firstIndex(where: { $0.id == ack.id }) else { return }
         entries[index].state = WatchActionState(ack.outcome)
+        entries[index].answeredAt = ack.at
     }
 
     /// Replaces a failed reading with the same one to send again, at its

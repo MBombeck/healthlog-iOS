@@ -50,7 +50,7 @@ public struct LifeYearMonth: Hashable, Sendable, Codable, Comparable {
 
     /// The month a calendar date falls in, read in `calendar`'s time zone.
     public init?(date: Date, calendar: Calendar = .current) {
-        let parts = calendar.dateComponents([.year, .month], from: date)
+        let parts = CalendarDate.pickedParts(date, calendar: calendar)
         guard let year = parts.year, let month = parts.month else { return nil }
         self.init(year: year, month: month)
     }
@@ -62,7 +62,7 @@ public struct LifeYearMonth: Hashable, Sendable, Codable, Comparable {
     /// The 15th of the month at noon in `calendar`'s zone: the anchor the month
     /// picker shows, far enough from both ends that no zone moves it.
     public func date(calendar: Calendar = .current) -> Date? {
-        calendar.date(from: DateComponents(year: year, month: month, day: 15, hour: 12))
+        calendar.wireDays.date(from: DateComponents(year: year, month: month, day: 15, hour: 12))
     }
 
     public init(from decoder: Decoder) throws {

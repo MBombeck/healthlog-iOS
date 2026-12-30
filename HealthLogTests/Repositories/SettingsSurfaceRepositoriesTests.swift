@@ -6,7 +6,7 @@ import Testing
 
 /// Locks the wire contracts for the Settings-surface repos lifted out of
 /// their Views in v0.8.0 W6 (`PasskeyRepository`,
-/// `WithingsRepository`). Real `APIClient` + stubbed `URLProtocol` — never a
+/// ``ConnectionRepository`` for Withings). Real `APIClient` + stubbed `URLProtocol` — never a
 /// mock server (PROJECT_GUIDE.md outbox/replay testing rule). The whole point of the
 /// re-home is that the endpoint paths are now contract-testable rather than
 /// hand-rolled inside the View, so the historic path-drift 404s
@@ -73,11 +73,11 @@ struct PasskeyRepositoryTests {
     }
 }
 
-@Suite("WithingsRepository — wire contract", .serialized, .mockURLSession)
-struct WithingsRepositoryTests {
+@Suite("Withings — wire contract", .serialized, .mockURLSession)
+struct WithingsConnectionTests {
     @Test("status — GET /api/withings/status decodes the connection snapshot")
     func statusDecodes() async throws {
-        let repo = WithingsRepository(api: makeAPI())
+        let repo = ConnectionRepository(api: makeAPI(), provider: .withings)
         nonisolated(unsafe) var lastPath: String?
         MockURLProtocol.install { req in
             lastPath = req.url?.path
@@ -93,62 +93,47 @@ struct WithingsRepositoryTests {
         #expect(status.connected == true)
     }
 
-    @Test("sync — POST /api/withings/sync with the measure-bucket body + idempotency key")
-    func syncPostsMeasureBody() async throws {
-        let repo = WithingsRepository(api: makeAPI())
+    @Test("sync — POST /api/withings/sync, no kind, one attempt, the server's verdict read")
+    func syncPosts() async throws {
+        let repo = ConnectionRepository(api: makeAPI(), provider: .withings)
         nonisolated(unsafe) var method: String?
         nonisolated(unsafe) var path: String?
         nonisolated(unsafe) var key: String?
-        nonisolated(unsafe) var bodyContainsMeasure = false
+        nonisolated(unsafe) var body: String?
         MockURLProtocol.install { req in
             method = req.httpMethod
             path = req.url?.path
             key = req.value(forHTTPHeaderField: "Idempotency-Key")
             // URLProtocol strips httpBody into httpBodyStream; the shared
             // `bodyStreamData()` test helper drains whichever is set.
-            if let data = req.httpBody ?? drainBodyStream(req),
-               let str = String(data: data, encoding: .utf8)
-            {
-                bodyContainsMeasure = str.contains("measure")
-            }
-            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data())
+            body = (req.httpBody ?? drainBodyStream(req)).flatMap { String(data: $0, encoding: .utf8) }
+            let answer = Data(#"{"data":{"imported":4,"failed":false,"outcome":"success","fullSync":false},"error":null}"#.utf8)
+            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, answer)
         }
-        try await repo.sync()
+        let result = try await repo.sync()
         #expect(method == "POST")
         #expect(path == "/api/withings/sync")
         #expect(key?.isEmpty == false)
-        #expect(bodyContainsMeasure, "sync body must request the measure bucket")
+        #expect(body == "{}")
+        #expect(result.imported == 4)
     }
 
-    @Test("disconnect — DELETE /api/withings/disconnect, no idempotency header")
-    func disconnectDeletes() async throws {
-        let repo = WithingsRepository(api: makeAPI())
+    /// The app sent `DELETE` until #286. The route has only ever exported
+    /// `POST`, so "Disconnect" failed on every server.
+    @Test("disconnect — POST /api/withings/disconnect")
+    func disconnectPosts() async throws {
+        let repo = ConnectionRepository(api: makeAPI(), provider: .withings)
         nonisolated(unsafe) var method: String?
         nonisolated(unsafe) var path: String?
-        nonisolated(unsafe) var key: String?
         MockURLProtocol.install { req in
             method = req.httpMethod
             path = req.url?.path
-            key = req.value(forHTTPHeaderField: "Idempotency-Key")
-            return (HTTPURLResponse(url: req.url!, statusCode: 204, httpVersion: nil, headerFields: nil)!, Data())
+            let answer = Data(#"{"data":{"disconnected":true},"error":null}"#.utf8)
+            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, answer)
         }
         try await repo.disconnect()
-        #expect(method == "DELETE")
+        #expect(method == "POST")
         #expect(path == "/api/withings/disconnect")
-        // DELETE is path-idempotent; the framework omits the header.
-        #expect(key == nil)
-    }
-
-    @Test("sync(kind:idempotencyKey:) — replay overload passes the explicit key")
-    func syncReplayOverloadPropagatesKey() async throws {
-        let repo = WithingsRepository(api: makeAPI())
-        nonisolated(unsafe) var key: String?
-        MockURLProtocol.install { req in
-            key = req.value(forHTTPHeaderField: "Idempotency-Key")
-            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data())
-        }
-        try await repo.sync(kind: "measure", idempotencyKey: IdempotencyKey(raw: "fixed-ws-key-0001"))
-        #expect(key == "fixed-ws-key-0001")
     }
 }
 

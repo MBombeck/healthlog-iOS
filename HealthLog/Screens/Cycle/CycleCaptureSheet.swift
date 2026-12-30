@@ -89,13 +89,16 @@ struct CycleCaptureSheet: View {
             Form {
                 Group {
                     periodSection
-                    flowSection
-                    symptomsSection
-                    fertilitySection
-                    cervixSection
-                    intimacySection
-                    testsAndContraceptionSection
-                    noteSection
+                    Group {
+                        flowSection
+                        symptomsSection
+                        fertilitySection
+                        cervixSection
+                        intimacySection
+                        testsAndContraceptionSection
+                        noteSection
+                    }
+                    .disabled(!dayLoad.canEdit)
                     if dayLoad.state == .failed {
                         DayLogLoadFailedSection { Task { await loadDay() } }
                     }
@@ -126,6 +129,7 @@ struct CycleCaptureSheet: View {
             } message: {
                 Text("cycle.capture.reconcile.message")
             }
+            .dayLogChangeGuard(dayLoad, date: $date)
         }
         // The date picker shows days in the ACCOUNT zone, the zone
         // `dayKey` cuts the server key in, so the day picked is the day sent.
@@ -149,7 +153,13 @@ struct CycleCaptureSheet: View {
     // MARK: - Sections
 
     private var periodSection: some View {
-        CycleCapturePeriodSection(store: store, date: $date, periodAction: $periodAction, isSaving: isSaving)
+        CycleCapturePeriodSection(
+            store: store,
+            // Another day over changes asks first.
+            date: Binding(get: { date }, set: { if let day = dayLoad.pick($0, isDirty: isDirty) { date = day } }),
+            periodAction: $periodAction,
+            isLocked: isSaving || !dayLoad.canEdit
+        )
     }
 
     private var flowSection: some View {

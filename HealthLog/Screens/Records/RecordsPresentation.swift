@@ -140,7 +140,7 @@ enum RecordsDateFormat {
     /// every morning before 13:05 in Berlin winter time. The instant is
     /// therefore never later than `now`.
     static func onsetInstant(forDay day: Date, calendar: Calendar = .current, now: Date = .now) -> String {
-        let comps = calendar.dateComponents([.year, .month, .day], from: day)
+        let comps = CalendarDate.pickedParts(day, calendar: calendar)
         var utc = DateComponents()
         utc.year = comps.year
         utc.month = comps.month
@@ -170,7 +170,7 @@ enum RecordsDateFormat {
     /// A bare `YYYY-MM-DD` (what a 1.50 server may echo) reads as written.
     static func isSameOnsetDay(storedInstant raw: String, asPickedDay day: Date, calendar: Calendar = .current) -> Bool {
         guard let storedDay = CalendarDate.components(raw) else { return false }
-        let pickedDay = calendar.dateComponents([.year, .month, .day], from: day)
+        let pickedDay = CalendarDate.pickedParts(day, calendar: calendar)
         return storedDay.year == pickedDay.year
             && storedDay.month == pickedDay.month
             && storedDay.day == pickedDay.day

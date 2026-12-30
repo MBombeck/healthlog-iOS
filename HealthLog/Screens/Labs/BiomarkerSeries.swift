@@ -142,13 +142,10 @@ enum BiomarkerSeries {
     /// The reference range as a fact ("10 to 50 U/l", "≥ 4.5"), `nil` without
     /// any bound. The unity "1" is never printed after a number.
     static func referenceText(low: Double?, high: Double?, unit: String) -> String? {
-        func num(_ value: Double) -> String {
-            HLValueFormat.number(value, fractionDigits: 0 ... 2)
-        }
         let bare: String? = switch (low, high) {
-        case let (low?, high?): HLNumberFormat.range(num(low), num(high))
-        case let (low?, nil): "≥ \(num(low))"
-        case let (nil, high?): "≤ \(num(high))"
+        case let (low?, high?): HLNumberFormat.range(RecordedNumber.limitText(low), RecordedNumber.limitText(high))
+        case let (low?, nil): "≥ \(RecordedNumber.limitText(low))"
+        case let (nil, high?): "≤ \(RecordedNumber.limitText(high))"
         case (nil, nil): nil
         }
         guard let bare else { return nil }

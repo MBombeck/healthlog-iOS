@@ -1,0 +1,15 @@
+{
+  "data": {
+    "processed": 1,
+    "inserted": 0,
+    "updated": 1,
+    "skipped": [],
+    "entries": [
+      {
+        "index": 0,
+        "status": "updated"
+      }
+    ]
+  },
+  "error": null
+}

@@ -70,14 +70,14 @@ struct DayWeatherTests {
         #expect(EnvironmentMovementSection.weatherRows(inches, locale: Self.de).first?.value == "0,05\u{00A0}in")
     }
 
-    @Test("Flags are the server's, in the web's order; an unknown pollen kind reads as sent")
+    @Test("Flags are the server's, in the web's order; an unknown pollen kind is left out")
     func flagsAsSent() {
         let weather = DayWeather(flags: .init(hotNight: true, veryPoorAir: true, highPollen: ["grass", "cedar"]))
         let lines = EnvironmentMovementSection.weatherFlags(weather)
         #expect(lines.count == 3)
         #expect(lines.first == String(localized: "environment.weather.flag.hotNight"))
         #expect(lines.last == String(localized: "environment.weather.flag.veryPoorAir"))
-        #expect(lines[1].contains("cedar"))
+        #expect(!lines[1].contains("cedar"))
         #expect(lines[1].contains(String(localized: "environment.weather.pollen.grass")))
     }
 

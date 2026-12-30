@@ -26,11 +26,16 @@ public struct ManualSyncResult: Decodable, Sendable, Equatable {
     public let failed: Bool
     /// The server's own reading of the two numbers above.
     public let outcome: ManualSyncOutcome
+    /// Dawarich only: it does not fetch while the app waits but answers
+    /// whether the fetch was queued (`202 { enqueued }`). `nil` for every
+    /// provider that answers with its result.
+    public let enqueued: Bool?
 
-    public init(imported: Int, failed: Bool, outcome: ManualSyncOutcome) {
+    public init(imported: Int, failed: Bool, outcome: ManualSyncOutcome, enqueued: Bool? = nil) {
         self.imported = imported
         self.failed = failed
         self.outcome = outcome
+        self.enqueued = enqueued
     }
 
     public init(from decoder: Decoder) throws {
@@ -44,13 +49,14 @@ public struct ManualSyncResult: Decodable, Sendable, Equatable {
         // readable answer. An unknown / absent verdict falls back to the same
         // classification rule the server applies, so the row still reads
         // honestly instead of throwing.
+        enqueued = try? c.decodeIfPresent(Bool.self, forKey: .enqueued)
         let raw = try c.decodeIfPresent(String.self, forKey: .outcome)
         outcome = raw.flatMap(ManualSyncOutcome.init(rawValue:))
             ?? ManualSyncOutcome.derived(imported: imported, failed: failed)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case imported, failed, outcome
+        case imported, failed, outcome, enqueued
     }
 }
 
@@ -101,22 +107,37 @@ public enum ManualSyncOutcome: String, Sendable, Equatable, CaseIterable {
 /// - ``finished`` carries the server's `imported` + `outcome` verbatim. An
 ///   `outcome == .empty` renders as the normal non-event it is.
 ///
-/// Everything else lands on ``failed`` with the already-localized user-facing
-/// text of the underlying error.
+/// Everything else is a failure and no case here: ``classify(_:)`` answers
+/// `nil`, and the connection's error line says it. A case with a sentence of
+/// its own said every failure twice, once in the server's English (#286).
 public enum ManualSyncState: Sendable, Equatable {
     case idle
     case running
     case finished(ManualSyncResult)
+    /// The server took the request and fetches in a moment.
+    case queued
+    /// A fetch for this connection is already under way (`409
+    /// sync_in_progress`, or a queue that held one).
+    case alreadyRunning
     /// 429 — the per-user 5-per-60s budget. `retryAfter` is whatever the
     /// transport could read off `X-RateLimit-Reset` / `Retry-After`; `nil` just
     /// means the copy stays unspecific ("in a moment") rather than wrong.
     case rateLimited(retryAfter: TimeInterval?)
     /// 502 — the provider did not answer. Nothing on this side is broken.
     case upstreamUnavailable
-    /// Anything else. Carries already-localized copy.
-    case failed(String)
 
-    /// Classify a thrown error into one of the three honest registers.
+    /// What a completed request says: the result, or for a provider that only
+    /// queues that it is queued.
+    public static func completed(_ result: ManualSyncResult) -> ManualSyncState {
+        switch result.enqueued {
+        case true?: .queued
+        case false?: .alreadyRunning
+        case nil: .finished(result)
+        }
+    }
+
+    /// Classify a thrown error into one of the three honest registers; `nil`
+    /// for a failure.
     ///
     /// **Why 429 arrives as ``HLError/rateLimited(retryAfter:)`` and not as a
     /// `.server(429, "rate_limited_self", …)`:** `APIClient.execute` maps the
@@ -126,23 +147,32 @@ public enum ManualSyncState: Sendable, Equatable {
     /// four routes emit exactly ONE 429, the self rate-limit, so the status
     /// alone is an unambiguous discriminator. The `.server(429, …)` arm below
     /// is defensive — it recognises the code should the envelope ever surface.
-    public static func classify(_ error: some Error) -> ManualSyncState {
-        guard let hlError = error as? HLError else {
-            return .failed(String(localized: "integration.sync.failed"))
-        }
-        switch hlError {
+    public static func classify(_ error: some Error) -> ManualSyncState? {
+        switch error as? HLError {
         case let .rateLimited(retryAfter):
             return .rateLimited(retryAfter: retryAfter)
         case let .server(status, code, _):
             if status == 429 || code == "rate_limited_self" {
                 return .rateLimited(retryAfter: nil)
             }
+            if code == "sync_in_progress" {
+                return .alreadyRunning
+            }
             if status == 502 {
                 return .upstreamUnavailable
             }
-            return .failed(hlError.userFacingDescription)
+            return nil
         default:
-            return .failed(hlError.userFacingDescription)
+            return nil
+        }
+    }
+
+    /// Whether the request started no fetch, so nothing about the connection
+    /// can have changed.
+    public var nothingRan: Bool {
+        switch self {
+        case .rateLimited, .alreadyRunning: true
+        case .idle, .running, .finished, .queued, .upstreamUnavailable: false
         }
     }
 

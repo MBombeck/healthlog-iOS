@@ -21,14 +21,10 @@ import Foundation
 // Every row still goes through the same planner as the foreground page: the
 // server's per-row answer (the source rule only where the key is missing), the
 // kind's write type, the person's direction per kind, the limited-history
-// boundary of iOS 27, the deletion tombstones and both duplicate probes. Nothing
-// here deletes anything from Apple Health.
-//
-// No reader for `/api/sync/changes`: without a cursor that feed starts at the
-// oldest row of six domains, so for an account with years of Apple Health data
-// it would be the whole history. The source is a small seam so a later feed
-// reader swaps only the source (the server request is drafted in the MIRROR
-// report).
+// boundary of iOS 27, the deletion tombstones and both duplicate probes. A row
+// changed elsewhere replaces its old copy here too. A row DELETED elsewhere is on
+// no page; `MeasurementsStore.followServerChanges` hears about it from
+// `/api/sync/changes` when the app is in front.
 
 /// What one bounded mirror write did. Counts only.
 struct ServerMirrorWriteOutcome: Sendable, Equatable {
@@ -44,6 +40,12 @@ struct ServerMirrorWriteOutcome: Sendable, Equatable {
     var stopped = false
     /// `true` when HealthKit refused the save.
     var saveFailed = false
+    /// The failure says nothing about the rows (a locked phone, no Health
+    /// data right now): the same save may land later.
+    var failureIsTemporary = false
+    /// Readings HealthKit refuses however they are sent. Settled: the others
+    /// were saved without them.
+    var refused = 0
 }
 
 /// The bounded half of the mirror, implemented by `HealthKitService`.
@@ -55,6 +57,12 @@ protocol BoundedServerMirrorWriting: Sendable {
         rowLimit: Int,
         isExpired: @escaping @Sendable () -> Bool
     ) async -> ServerMirrorWriteOutcome
+}
+
+/// The copies of readings deleted elsewhere, implemented by `HealthKitService`.
+protocol ServerDeletionMirroring: Sendable {
+    /// Removes the copies HealthLog wrote for these server ids, and nothing else.
+    func removeOwnCopies(serverIDs: [String]) async
 }
 
 /// Where the background mirror gets its rows. Today one list request
