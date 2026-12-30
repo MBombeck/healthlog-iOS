@@ -3,17 +3,32 @@ import SwiftUI
 /// One visit: when, where and with whom, its kind and status, then the reason
 /// and the outcome in full, as written, with every line break kept. No inner
 /// scroll box and no "show more": a checklist for the waiting room is read
-/// top to bottom on the page itself.
+/// top to bottom on the page itself. At the end what is filed against it, each
+/// record opening its own page.
 ///
-/// Read-only. Pushed on its own it heads itself with the system title; beside
-/// the list (``VisitsScreen`` on a wide window) it takes a column header.
+/// Edit and delete in the page's menu while the record allows MANAGE on the
+/// profile section; without it the page is read-only. A delete can be taken
+/// back. Pushed on its own it heads itself with the system title; beside the
+/// list (``VisitsScreen`` on a wide window) it takes a column header and its
+/// actions stand in the list's bar.
 struct VisitDetailScreen: View {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(AuthStore.self) private var authStore: AuthStore?
+
     let store: VisitsStore
     let visitID: String
     var isEmbedded = false
 
+    @State private var editing: VisitSheetTarget?
+    /// What reading the visit on its own came to; `nil` until it answered.
+    @State private var answer: VisitsStore.RefreshResult?
+
     private var visit: Visit? {
         store.visit(id: visitID)
+    }
+
+    private var permissions: VisitPermissions {
+        .current(authStore)
     }
 
     var body: some View {
@@ -23,8 +38,18 @@ struct VisitDetailScreen: View {
                     HLColumnHeader(verbatim: VisitsPresentation.title(visit), titleIdentifier: "visits.detail.title")
                 }
                 VisitDetailContent(visit: visit)
-            } else if store.isLoading || !store.hasLoaded {
+                if VisitQuestionsCard.isShown(for: visit, canEdit: permissions.canManage) {
+                    VisitQuestionsCard(store: store, visit: visit, canEdit: permissions.canManage)
+                }
+                RelatedRecordsSection(links: VisitsPresentation.related(visit))
+                if let error = store.lastError {
+                    HLFormErrorText(error)
+                }
+            } else if answer == nil {
                 HLInlineProgress()
+                    .hlStateFreeArea()
+            } else if answer == .failed {
+                HLErrorState { await read() }
                     .hlStateFreeArea()
             } else {
                 HLEmptyState(icon: VisitsPresentation.symbol, title: "visits.notFound")
@@ -34,10 +59,39 @@ struct VisitDetailScreen: View {
         }
         .navigationTitle(Text(verbatim: isEmbedded ? "" : visit.map(VisitsPresentation.title) ?? String(localized: "visits.title")))
         .navigationBarTitleDisplayMode(.inline)
+        .hlPageActions(isEmbedded ? .none : Self.actions(visit: visit, permissions: permissions, store: store, edit: {
+            editing = .edit(visitID)
+        }, deleted: { dismiss() }))
+        .hlDeleteConfirmation()
         .accessibilityIdentifier("visits.detail")
-        .task(id: visitID) {
-            if !store.hasLoaded { await store.load() }
+        .task(id: visitID) { await read() }
+        .sheet(item: $editing) { target in
+            VisitSheet(store: store, target: target)
         }
+    }
+
+    private func read() async {
+        answer = await store.refresh(id: visitID)
+    }
+
+    /// Edit and delete in one menu; none without MANAGE.
+    static func actions(
+        visit: Visit?,
+        permissions: VisitPermissions,
+        store: VisitsStore,
+        edit: @escaping () -> Void,
+        deleted: @escaping @MainActor () -> Void
+    ) -> HLTabHeaderActions {
+        guard let visit, permissions.canManage else { return .none }
+        return [
+            .more(identifier: "visits.detail.menu") {
+                Button("visit.form.editTitle", systemImage: "pencil", action: edit)
+                    .accessibilityIdentifier("visits.detail.edit")
+                HLDeleteMenuItem(.undoable {
+                    if await store.delete(visit) { deleted() }
+                })
+            }
+        ]
     }
 }
 
@@ -59,8 +113,18 @@ struct VisitDetailContent: View {
                     HLFactRow("visits.field.specialty", value: specialty)
                 }
                 HLFactRow("visit.form.kind", value: VisitsPresentation.kindName(visit.kind))
+                if let site = VisitsPresentation.bodySite(visit) {
+                    HLFactRow("visits.field.bodySite", value: site)
+                }
                 if let status = VisitsPresentation.statusName(visit.status) {
                     HLFactRow("visit.form.status", value: status)
+                }
+                if let series = visit.series {
+                    HLFactRow(
+                        "series.form.series",
+                        value: TreatmentSeriesWording.title(series.title),
+                        detail: TreatmentSeriesWording.session(series)
+                    )
                 }
             }
         }

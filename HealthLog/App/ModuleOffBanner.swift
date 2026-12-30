@@ -8,6 +8,7 @@ import SwiftUI
 /// says why nothing else opened: the module is off, the server's reason when
 /// it sent one, and, for the person's own switch, the way to Settings,
 /// Modules. It goes on its own after a few seconds and asks for nothing.
+/// Drawn as the start page's one notice (``HomeNoticeCard``).
 struct ModuleOffBanner: View {
     let notice: ModuleOffNotice
     /// The server's sentence for this module (``ModuleGate/offReason(_:)``).
@@ -17,35 +18,10 @@ struct ModuleOffBanner: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: HLSpace.sm) {
-            Image(systemName: "moon.zzz")
-                .font(.hlIcon(HLIconSize.rowAction))
-                .foregroundStyle(HLText.tertiary)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                Text(LocalizedStringKey(notice.titleKey))
-                    .font(.hlHeadline)
-                    .foregroundStyle(HLText.primary)
-                Text(ModuleOffNotice.detail(reason: reason))
-                    .font(.hlSubhead)
-                    .foregroundStyle(HLText.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if offersModuleSettings {
-                    Button("module.off.notice.openModules", action: onOpenModules)
-                        .font(.hlSubhead.weight(.semibold))
-                        .buttonStyle(.borderless)
-                        .padding(.top, HLSpace.xxs)
-                }
-            }
-            Spacer(minLength: 0)
-            HLDismissButton(action: onDismiss)
-        }
-        .padding(.leading, HLSpace.md)
-        .padding(.vertical, HLSpace.sm)
-        .background(
-            RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)
-                .fill(HLColor.surfaceElevated)
-                .strokeBorder(HLColor.separator, lineWidth: 1)
+        HomeNoticeCard(
+            ask: Self.ask(notice, reason: reason, offersModuleSettings: offersModuleSettings),
+            onAction: offersModuleSettings ? onOpenModules : onDismiss,
+            onHide: onDismiss
         )
         .padding(.horizontal, HLLayout.cardInset)
         .padding(.top, HLSpace.sm)
@@ -57,6 +33,15 @@ struct ModuleOffBanner: View {
             guard !Task.isCancelled else { return }
             onDismiss()
         }
+    }
+
+    static func ask(_ notice: ModuleOffNotice, reason: String?, offersModuleSettings: Bool) -> DailyAsk {
+        .notice(
+            "module_off",
+            title: String(localized: String.LocalizationValue(notice.titleKey)),
+            line: ModuleOffNotice.detail(reason: reason),
+            actionKey: offersModuleSettings ? "daily.action.open" : "daily.action.ok"
+        )
     }
 }
 

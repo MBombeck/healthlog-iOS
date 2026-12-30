@@ -51,6 +51,12 @@ public final class IllnessStore {
     public private(set) var insightsError: HLError?
     /// Counts insights requests, so an older answer cannot overwrite a newer one.
     private var insightsRequest = 0
+    /// The same for the two reads of the selected episode. Beside the list a
+    /// tap on another row starts them again while the first ones still run,
+    /// and the end of an old one, its cancellation included, says nothing
+    /// about the episode on screen.
+    private var dayLogsRequest = 0
+    private var correlationRequest = 0
     public private(set) var dayLogTimelineState: IllnessDayLogTimelineState = .empty
 
     public private(set) var isLoading = false
@@ -87,6 +93,18 @@ public final class IllnessStore {
     /// Resolved episodes, newest-first by onset (server order).
     public var resolvedEpisodes: [IllnessEpisodeDTO] {
         episodes.filter { !$0.isActive }
+    }
+
+    /// Whether an illness that is not chronic is open, from a fresh read that
+    /// leaves the store's own state alone. `nil` when the list could not be
+    /// read; `false` while the module is off.
+    func hasOpenNonChronicEpisode() async -> Bool? {
+        do {
+            return try await repository.episodes(includeResolved: false)
+                .contains { $0.isActive && $0.lifecycle != .chronicOngoing }
+        } catch {
+            return IllnessRepository.isIllnessDisabled(error) ? false : nil
+        }
     }
 
     // MARK: - Load
@@ -166,6 +184,7 @@ public final class IllnessStore {
         // v1.18.3 list endpoint (replacing the previous partial/empty timeline).
         dayLogsByDate = [:]
         await loadDayLogs(episodeId: episode.id)
+        guard selectedEpisode?.id == episode.id else { return }
         await loadCorrelation(episodeId: episode.id)
     }
 
@@ -174,8 +193,11 @@ public final class IllnessStore {
     public func loadDayLogs(episodeId: String) async {
         dayLogsByDate = [:]
         dayLogTimelineState = .loading
+        dayLogsRequest += 1
+        let request = dayLogsRequest
         do {
             let list = try await repository.dayLogs(episodeId: episodeId)
+            guard request == dayLogsRequest else { return }
             var map: [String: IllnessDayLogDTO] = [:]
             for log in list.dayLogs {
                 map[log.date] = log
@@ -184,6 +206,7 @@ public final class IllnessStore {
             let sorted = map.values.sorted { $0.date > $1.date }
             dayLogTimelineState = sorted.isEmpty ? .empty : .loaded(sorted)
         } catch {
+            guard request == dayLogsRequest, !ChartLabOverlayModel.isCancellation(error) else { return }
             if IllnessRepository.isIllnessDisabled(error) {
                 applyError(error)
             } else {
@@ -196,10 +219,15 @@ public final class IllnessStore {
     /// not-yet-deployed (leaves `correlation == nil` → "not enough data yet").
     public func loadCorrelation(episodeId: String) async {
         isLoadingCorrelation = true
-        defer { isLoadingCorrelation = false }
+        correlationRequest += 1
+        let request = correlationRequest
+        defer { if request == correlationRequest { isLoadingCorrelation = false } }
         do {
-            correlation = try await repository.correlation(episodeId: episodeId)
+            let answer = try await repository.correlation(episodeId: episodeId)
+            guard request == correlationRequest else { return }
+            correlation = answer
         } catch {
+            guard request == correlationRequest, !ChartLabOverlayModel.isCancellation(error) else { return }
             if IllnessRepository.isIllnessDisabled(error) {
                 applyError(error)
             } else {
@@ -332,6 +360,8 @@ public final class IllnessStore {
     /// Drop every in-memory snapshot on logout so the next user never inherits
     /// the previous user's episodes.
     public func clearOnLogout() {
+        dayLogsRequest += 1
+        correlationRequest += 1
         episodes = []
         selectedEpisode = nil
         dayLogsByDate = [:]

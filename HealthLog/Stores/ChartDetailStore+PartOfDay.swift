@@ -24,6 +24,8 @@ public struct PartOfDayChart: Sendable {
     /// dimmed, while the next part or range is read.
     public internal(set) var series: MeasurementSeries?
     var seriesKey: Key?
+    /// When ``series`` was read.
+    var readAt: Date?
     /// The server answered the whole day where a part was asked for: the
     /// choice is withdrawn for the visit.
     public internal(set) var isUnsupported = false
@@ -71,6 +73,7 @@ public extension ChartDetailStore {
             let narrowed = points.map { MeasurementSeries(kind: .bloodPressure, points: $0, stats: MetricChartMath.statsFor($0)) }
             partOfDayChart.series = narrowed
             partOfDayChart.seriesKey = key
+            partOfDayChart.readAt = now
             partOfDayChart.phase = narrowed == nil ? .failed : .loaded
         } catch is PartOfDayNotNarrowed {
             partOfDayChart.isUnsupported = true

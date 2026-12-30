@@ -269,6 +269,7 @@ public enum LowStockRunwayPrefStore {
             // The receive side keys on the eventType marker to route a body-tap
             // to the mood quick-entry sheet (see `dispatchAction`).
             content.userInfo = ["eventType": Self.categoryMood]
+            NotificationGrouping.apply(to: content)
             // Hide content in notifications: only the neutral text is stored.
             NotificationContentPrivacy.apply(to: content, kind: .reminder)
 

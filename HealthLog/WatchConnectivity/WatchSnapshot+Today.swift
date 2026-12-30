@@ -2,8 +2,7 @@ import Foundation
 
 public extension WatchSnapshot {
     /// Longest a snapshot may stand in for "today" on the wrist. Same value as
-    /// the complications' `WatchComplicationStaleness.complianceMaxAge` and the
-    /// phone widget's compliance rule.
+    /// the phone widget's compliance rule.
     static let todayMaxAge: TimeInterval = 24 * 60 * 60
 
     /// `true` when this snapshot no longer describes today: minted on an
@@ -19,14 +18,24 @@ public extension WatchSnapshot {
     /// `WidgetTimelinePolicy.nextDoseStaleThreshold`.
     static let nextDoseMaxAge: TimeInterval = 16 * 60 * 60
 
-    /// **Bughunt 5, M10 — the complication's dose line follows the day.** It
-    /// only dropped the dose after 16 hours, so a snapshot from 21:30 with
-    /// everything taken read "All done" until the early afternoon, while
-    /// every one of today's doses was open (and a dose missed yesterday stood
-    /// as due in the morning). The count beside it already cut at midnight;
-    /// the dose line now does too, by the watch app's own rule.
-    func isNextDoseStale(now: Date = Date(), calendar: Calendar = .current) -> Bool {
-        isStaleForToday(now: now, calendar: calendar) || now.timeIntervalSince(generatedAt) > Self.nextDoseMaxAge
+    /// **#366 (F9) — the doses of the local day of `now`.** Today's while
+    /// the snapshot is from today; after midnight the ones the phone sent
+    /// ahead, for as long as the snapshot is trusted to name a dose. `nil`
+    /// when the watch does not know the day: an earlier day's doses never
+    /// stand in for it (bughunt 5, M10). The one exception is an evening dose
+    /// that is still open: it stays until its time is over, also when the
+    /// day has turned.
+    func doses(on now: Date, calendar: Calendar = .current) -> [Dose]? {
+        if !isStaleForToday(now: now, calendar: calendar) {
+            return doses.filter { $0.isFromDayBefore != true || now <= $0.nameableUntil }
+        }
+        guard now >= generatedAt, now.timeIntervalSince(generatedAt) <= Self.nextDoseMaxAge else { return nil }
+        let today = calendar.startOfDay(for: now)
+        let day = (doses + (extras?.upcomingDoses ?? [])).filter { dose in
+            calendar.isDate(dose.scheduledAt, inSameDayAs: now)
+                || (dose.scheduledAt < today && dose.isActionable && now <= dose.nameableUntil)
+        }
+        return day.isEmpty ? nil : day.sorted { $0.scheduledAt < $1.scheduledAt }
     }
 
     /// The moments ahead at which ``isStaleForToday(now:calendar:)`` can flip:

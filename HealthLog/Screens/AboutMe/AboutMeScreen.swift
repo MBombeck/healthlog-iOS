@@ -87,6 +87,8 @@ struct AboutMeScreen: View {
                 injectionSitesCard
             }
             historyCard
+            // #280 — the facts the emergency card is made of.
+            EmergencyProfileCard(recordID: container?.activeRecordID)
             // #193 — the emergency card in Apple Wallet, next to the
             // static self-medical info it is made of. Renders nothing
             // without the server's features key.

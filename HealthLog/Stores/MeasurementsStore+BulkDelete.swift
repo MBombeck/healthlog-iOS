@@ -2,7 +2,7 @@ import Foundation
 
 // Multi-select bulk delete, split into a focused extension so
 // `MeasurementsStore.swift` stays under the SwiftLint `file_length` /
-// `type_body_length` baselines (the same seam `+SeriesBacked.swift` uses).
+// `type_body_length` baselines.
 //
 // The single delete and its undo live here too, so every
 // lease-fenced delete effect stays in a file the Phase-06 effect inventory

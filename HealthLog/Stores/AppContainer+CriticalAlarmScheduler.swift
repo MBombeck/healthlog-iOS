@@ -96,6 +96,7 @@ extension AppContainer {
             endMedicationLiveActivities: {
                 #if canImport(ActivityKit)
                     await controller.endAll(dismissalPolicy: .immediate)
+                    await controller.forgetPlanned()
                 #endif
             },
             replan: { [medicationsStore] in medicationsStore.reconcileSpeziSchedulerIfAvailable() }

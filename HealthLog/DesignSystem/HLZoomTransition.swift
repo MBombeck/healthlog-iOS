@@ -24,9 +24,13 @@ private struct HLZoomTransitionModifier: ViewModifier {
     let id: AnyHashable
     let namespace: Namespace.ID
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// A popover grows out of its anchor by itself.
+    @Environment(\.hlOpenedAsPopover) private var openedAsPopover
+    /// A column beside the page slides in; it covers nothing to zoom over.
+    @Environment(\.hlCloseBeside) private var closeBeside
 
     func body(content: Content) -> some View {
-        if HLZoomTransitionRule.zooms(reduceMotion: reduceMotion) {
+        if HLZoomTransitionRule.zooms(reduceMotion: reduceMotion, isPopover: openedAsPopover || closeBeside?.standsInColumn == true) {
             content.navigationTransition(.zoom(sourceID: id, in: namespace))
         } else {
             content
@@ -36,8 +40,8 @@ private struct HLZoomTransitionModifier: ViewModifier {
 
 /// When a sheet zooms out of its button. Pure, so the rule is tested.
 public enum HLZoomTransitionRule {
-    public nonisolated static func zooms(reduceMotion: Bool) -> Bool {
-        !reduceMotion
+    public nonisolated static func zooms(reduceMotion: Bool, isPopover: Bool = false) -> Bool {
+        !reduceMotion && !isPopover
     }
 }
 

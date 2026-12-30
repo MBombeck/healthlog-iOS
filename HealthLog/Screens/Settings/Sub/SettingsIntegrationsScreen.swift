@@ -104,8 +104,7 @@ struct SettingsIntegrationsScreen: View {
                 fitbitRemovalCard
             }
         }
-        .navigationTitle("Integrations")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Integrations")
         .task {
             // With the key the server's rows come first, so the page is not
             // blank while HealthKit answers.

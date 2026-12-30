@@ -52,6 +52,10 @@ struct LabsScreen: View {
     /// second navigation stack: it survives a change of width and resolves to
     /// nothing once the marker is gone from the list.
     @State var selection = HLPaneSelection<String>()
+    /// The reading tapped in the chronological list. It selects its marker's
+    /// history (``selection``) and is the row marked there while it still
+    /// belongs to that marker.
+    @State var tappedReading: String?
     /// Categories the person opened or closed by hand on this screen, by
     /// the server's opaque key. The `groupsOpen` choice sets the start.
     @State var openGroups: [String: Bool] = [:]
@@ -59,10 +63,16 @@ struct LabsScreen: View {
     /// stand here, on the screen, so an open sheet survives the pane leaving
     /// the tree when the window narrows.
     @State private var markerSheet: BiomarkerSheet?
-    /// Whether the history stands beside the table: then the selected
+    /// The course of the marker beside the table on the whole screen, opened
+    /// from this screen's bar.
+    @State private var showsMarkerCourse = false
+    /// Whether the history stands beside or under the table: then the selected
     /// marker's (i) and edit stand in this screen's bar, the history has no
     /// head of its own.
     @State private var showsDetailBeside = false
+    /// Under the table the history opens with its course, the part that
+    /// fits there.
+    @State private var showsDetailBelow = false
 
     var body: some View {
         // v0151 nav-scroll RCA-2: STABLE SCROLL ROOT. The body used to swap its
@@ -71,9 +81,17 @@ struct LabsScreen: View {
         // shifted down after load. `HLAsyncListScreen` always renders the `List`
         // root from frame 1 (skeleton / empty / loaded are rows INSIDE it), so the
         // bar binds once. See `.planning/v0151-audit/RCA-nav-scroll-2.md`.
-        HLListDetail(detailAvailable: hasDetail) { layout in
+        HLListDetail(kind: .table, detailAvailable: hasDetail) { layout in
             listRoot(layout)
-                .onChange(of: layout.isSideBySide, initial: true) { _, beside in showsDetailBeside = beside }
+                .hlHoldsPane(
+                    $selection,
+                    in: store?.markerSections.flatMap(\.entries).map(\.id) ?? [],
+                    while: layout.showsDetail
+                )
+                .onChange(of: layout.placement, initial: true) { _, placement in
+                    showsDetailBeside = layout.showsDetail
+                    showsDetailBelow = placement == .below
+                }
         } detail: {
             detailPane
         }
@@ -178,10 +196,10 @@ struct LabsScreen: View {
         .hlScrollEdgeSoft()
     }
 
-    /// Whether a history stands beside the list: only in the by-type view
-    /// (its rows are markers) and while there is a marker to show.
+    /// Whether a history stands beside the list: in both views, so switching
+    /// between them keeps the layout, and while there is a marker to show.
     private var hasDetail: Bool {
-        guard phase == .loaded, sortMode == .byType, let store else { return false }
+        guard phase == .loaded, let store else { return false }
         return !store.markerIndex.isEmpty
     }
 
@@ -198,51 +216,14 @@ struct LabsScreen: View {
                 overviewLatest: entry.latest,
                 overviewCount: entry.count,
                 isEmbedded: true,
-                externalSheet: $markerSheet
+                leadsWithCourse: showsDetailBelow,
+                externalSheet: $markerSheet,
+                externalFullscreen: $showsMarkerCourse
             )
             // One page per marker: its period and history start over.
             .id(entry.id)
         } else {
             Color.clear.background(HLSurface.primary)
-        }
-    }
-
-    /// The catalog marker the open sheet is about: the one beside the table.
-    private func presentedMarker(in store: LabsStore) -> BiomarkerDTO? {
-        guard let entry = LabMarkerSections.resolvedEntry(selection: selection, in: store.markerSections),
-              let id = entry.biomarkerId,
-              let marker = store.biomarkers.first(where: { $0.id == id }) else { return nil }
-        return store.resolvedBiomarker(marker)
-    }
-
-    /// Adding a value is the plus at the outer edge; the scan and the
-    /// catalog wait in the more menu beside it.
-    private var pageActions: HLTabHeaderActions {
-        HLTabHeaderActions(selectedMarkerActions + [
-            .more(identifier: "labs.toolbar.more") {
-                Button("labs.scan.title", systemImage: "doc.viewfinder") {
-                    showScanSheet = true
-                }
-                .accessibilityIdentifier("labs.menu.scan")
-                Button("biomarker.catalog.title", systemImage: "list.bullet.rectangle") {
-                    showCatalog = true
-                }
-                .accessibilityIdentifier("labs.toolbar.catalog")
-            },
-            .add(label: "labs.add.title", identifier: "labs.toolbar.add") {
-                showAddSheet = true
-            }
-        ])
-    }
-
-    /// The (i) and the edit of the marker beside the table, ahead of the
-    /// screen's own actions; none while no history stands beside it.
-    private var selectedMarkerActions: [HLTabHeaderAction] {
-        guard showsDetailBeside, let store,
-              let entry = LabMarkerSections.resolvedEntry(selection: selection, in: store.markerSections) else { return [] }
-        let marker = entry.biomarkerId.flatMap { id in store.biomarkers.first { $0.id == id } }.map(store.resolvedBiomarker)
-        return BiomarkerDetailScreen.markerActions(marker: marker, analyte: entry.analyte, sheet: $markerSheet) { id in
-            if await store.deleteBiomarker(id: id) { selection.select(nil) }
         }
     }
 
@@ -358,12 +339,7 @@ struct LabsScreen: View {
         case .byType:
             byTypeRows(store: store, layout: layout)
         case .chronological:
-            Section {
-                ForEach(store.sortedByDate) { row in
-                    resultRow(row, store: store)
-                }
-            }
-            .hlFormRowSurface()
+            chronologicalRows(store: store, layout: layout)
         }
         Section {} footer: {
             HLSyncStatusFooter(screenLoading: store.isLoading)
@@ -386,7 +362,7 @@ struct LabsScreen: View {
         // group or is older than the overview.
         let columns = LabsTableLayout.columns(layout, typeSize: dynamicTypeSize)
         let sections = store.markerSections
-        let selectedID = layout.isSideBySide
+        let selectedID = layout.showsDetail
             ? LabMarkerSections.resolvedEntry(selection: selection, in: sections)?.id
             : nil
         ForEach(sections) { section in
@@ -443,18 +419,61 @@ struct LabsScreen: View {
     /// One lab-result navigation row with its swipe actions. Shared by both sort
     /// modes so the row presentation never diverges across the toggle.
     private func resultRow(_ row: LabResultDTO, store: LabsStore) -> some View {
-        LabResultRow(row: row)
-            .hlRowLink(inList: true) {
-                LabResultDetailScreen(store: store, resultID: row.id, summary: row)
-            }
-            // The store keeps the way back: the reading goes at once with the
-            // undo hint.
-            .hlSwipeDelete(.undoable { await deleteRow(row, store: store) }, also: {
-                Button("labs.edit.action", systemImage: "pencil") {
-                    editingResult = row
+        readingActions(
+            LabResultRow(row: row)
+                .hlRowLink(inList: true) {
+                    LabResultDetailScreen(store: store, resultID: row.id, summary: row)
+                },
+            row: row,
+            store: store
+        )
+    }
+
+    /// The swipe and context actions of a reading, the same on a row that
+    /// pushes its page and on one that selects its marker beside the table.
+    /// The store keeps the way back: the reading goes at once with the undo
+    /// hint.
+    private func readingActions(_ content: some View, row: LabResultDTO, store: LabsStore) -> some View {
+        content.hlRowActions(
+            delete: .undoable { await deleteRow(row, store: store) },
+            edit: HLRowEdit("labs.edit.action") { editingResult = row }
+        )
+    }
+
+    /// The rows of the "chronological" mode: every reading, newest first.
+    /// Beside the history a reading of a named marker selects that marker,
+    /// the same history the list by type shows, so switching between the
+    /// two keeps the page as it is; a reading without an analyte has no
+    /// history and opens its own page.
+    private func chronologicalRows(store: LabsStore, layout: HLListDetailLayout.Resolution) -> some View {
+        let rows = store.sortedByDate
+        let markers = LabReadingMarkers(entries: store.markerIndex)
+        let markerID = layout.showsDetail
+            ? LabMarkerSections.resolvedEntry(selection: selection, in: store.markerSections)?.id
+            : nil
+        let marked = markers.highlightedReading(tapped: tappedReading, markerID: markerID, rows: rows)
+        return Section {
+            ForEach(rows) { row in
+                if layout.showsDetail, let entryID = markers.entryID(for: row) {
+                    let isSelected = row.id == marked
+                    readingActions(
+                        HLRowButton {
+                            selection.select(entryID)
+                            tappedReading = row.id
+                        } label: {
+                            LabResultRow(row: row)
+                        }
+                        .hlPaneRow(isSelected: isSelected),
+                        row: row,
+                        store: store
+                    )
+                    .accessibilityIdentifier("labs.chronological.item")
+                } else {
+                    resultRow(row, store: store)
                 }
-                .tint(HLAccent.userBrandTint)
-            })
+            }
+        }
+        .hlFormRowSurface()
     }
 
     private func deleteRow(_ row: LabResultDTO, store: LabsStore) async {
@@ -571,5 +590,58 @@ enum LabsScreenFactory {
         // container-owned `labsStore` once its AppContainer wiring passes `swr`.
         let repo = LabsRepository(api: container.api, outbox: container.outbox, swr: container.swr)
         return LabsStore(repository: repo, undo: container.undoCoordinator)
+    }
+}
+
+// MARK: - Actions of the bar
+
+extension LabsScreen {
+    /// The catalog marker the open sheet is about: the one beside the table.
+    private func presentedMarker(in store: LabsStore) -> BiomarkerDTO? {
+        guard let entry = LabMarkerSections.resolvedEntry(selection: selection, in: store.markerSections),
+              let id = entry.biomarkerId,
+              let marker = store.biomarkers.first(where: { $0.id == id }) else { return nil }
+        return store.resolvedBiomarker(marker)
+    }
+
+    /// Adding a value is the plus at the outer edge; the scan and the
+    /// catalog wait in the more menu beside it.
+    private var pageActions: HLTabHeaderActions {
+        HLTabHeaderActions(selectedMarkerActions + [
+            .more(identifier: "labs.toolbar.more") { menuItems },
+            .add(label: "labs.add.title", identifier: "labs.toolbar.add") {
+                showAddSheet = true
+            }
+        ])
+    }
+
+    @ViewBuilder
+    private var menuItems: some View {
+        Button("labs.scan.title", systemImage: "doc.viewfinder") {
+            showScanSheet = true
+        }
+        .accessibilityIdentifier("labs.menu.scan")
+        Button("biomarker.catalog.title", systemImage: "list.bullet.rectangle") {
+            showCatalog = true
+        }
+        .accessibilityIdentifier("labs.toolbar.catalog")
+    }
+
+    /// The (i) and the edit of the marker beside the table, ahead of the
+    /// screen's own actions; none while no history stands beside it.
+    private var selectedMarkerActions: [HLTabHeaderAction] {
+        guard showsDetailBeside, let store,
+              let entry = LabMarkerSections.resolvedEntry(selection: selection, in: store.markerSections) else { return [] }
+        let marker = entry.biomarkerId.flatMap { id in store.biomarkers.first { $0.id == id } }.map(store.resolvedBiomarker)
+        return BiomarkerDetailScreen.markerActions(
+            marker: marker,
+            analyte: entry.analyte,
+            sheet: $markerSheet,
+            fullscreen: BiomarkerDetailScreen.hasCourse(entry, in: store.labs) ? $showsMarkerCourse : nil,
+            // One menu per bar: the marker's carries scan and catalog too.
+            listMenu: AnyView(menuItems)
+        ) { id in
+            if await store.deleteBiomarker(id: id) { selection.select(nil) }
+        }
     }
 }

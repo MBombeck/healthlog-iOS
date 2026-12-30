@@ -31,6 +31,10 @@ public struct LabResultCreate: Codable, Sendable, Equatable {
     /// ingested through the on-device lab-photo scan + review path; left `nil`
     /// for hand-entered rows, which the server reads as `MANUAL`.
     public var source: String?
+    /// The visit the result is filed against, when the person kept or chose
+    /// the suggested one (`GET /api/encounters/suggest`). The server drops a
+    /// visit it does not find and still saves the result.
+    public var encounterId: String?
 
     public init(
         biomarkerId: String? = nil,
@@ -43,7 +47,8 @@ public struct LabResultCreate: Codable, Sendable, Equatable {
         referenceHigh: Double? = nil,
         takenAt: String,
         note: String? = nil,
-        source: String? = nil
+        source: String? = nil,
+        encounterId: String? = nil
     ) {
         self.biomarkerId = biomarkerId
         self.panel = panel
@@ -56,6 +61,7 @@ public struct LabResultCreate: Codable, Sendable, Equatable {
         self.takenAt = takenAt
         self.note = note
         self.source = source
+        self.encounterId = encounterId
     }
 
     /// Only emit keys that are set so an omitted field is "untouched" (the PUT
@@ -74,6 +80,7 @@ public struct LabResultCreate: Codable, Sendable, Equatable {
         try c.encode(takenAt, forKey: .takenAt)
         try c.encodeIfPresent(note, forKey: .note)
         try c.encodeIfPresent(source, forKey: .source)
+        try c.encodeIfPresent(encounterId, forKey: .encounterId)
     }
 }
 

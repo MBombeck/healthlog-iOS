@@ -33,13 +33,48 @@ public extension View {
     }
 }
 
+/// How wide a page's content grows.
+public enum HLPageWidth: Equatable, Sendable {
+    /// Text, lists and forms: up to ``HLLayout/readableWidth``, centred
+    /// beyond it, so a line keeps the measure of the phone.
+    case readable
+    /// Tiles and pairs of cards: up to ``HLLayout/surfaceMaxWidth`` (four
+    /// modules), centred beyond it.
+    case surface
+
+    /// The widest the content grows.
+    public var maximumContentWidth: CGFloat {
+        switch self {
+        case .readable: HLLayout.readableWidth
+        case .surface: HLLayout.surfaceMaxWidth
+        }
+    }
+
+    /// The page width the older `readable:` flag stands for.
+    public init(readable: Bool) {
+        self = readable ? .readable : .surface
+    }
+}
+
 /// How a page lays out its blocks.
 public enum HLPageColumns: Equatable, Sendable {
     /// One column, as on the phone.
     case single
-    /// `primary` and `secondary` side by side once the page's measured width
-    /// reaches ``HLLayout/sideBySideMinimum``, one under the other below it.
+    /// `primary` and `secondary` in two equal columns from two modules
+    /// (``HLLayout/pairMinimum``) on, one under the other below it.
+    case pair
+    /// A main block and a narrower one beside it: equal columns from two
+    /// modules on, two thirds and one third from four modules on, the
+    /// narrow column at most ``supportingMaximumWidth``.
+    case supporting
+    /// The first two-column rule: side by side from
+    /// ``HLLayout/sideBySideMinimum`` (736) on. It keeps that border, so
+    /// the pages built on it look exactly as before; a page that moves to
+    /// the module grid takes ``pair``, as the metric page did (#347).
     case sideBySide
+
+    /// The widest the narrow column of ``supporting`` grows.
+    public static let supportingMaximumWidth: CGFloat = 400
 
     /// How the two blocks stand at a measured content width.
     public enum Arrangement: Equatable, Sendable {
@@ -47,23 +82,51 @@ public enum HLPageColumns: Equatable, Sendable {
         case sideBySide
     }
 
-    /// The arrangement at `width`, the width the page's content gets. A
-    /// single-column page always stacks.
+    /// The arrangement at `width`, the width the page's content gets, at
+    /// the standard text size. A single-column page always stacks.
     public func arrangement(width: CGFloat) -> Arrangement {
-        guard self == .sideBySide, width >= HLLayout.sideBySideMinimum else { return .stacked }
-        return .sideBySide
+        arrangement(width: width, dynamicTypeSize: .large)
+    }
+
+    /// The arrangement at `width` and a text size: ``pair`` and
+    /// ``supporting`` stack from AX3 on, where the stage is one module.
+    public func arrangement(width: CGFloat, dynamicTypeSize: DynamicTypeSize) -> Arrangement {
+        switch self {
+        case .single:
+            .stacked
+        case .sideBySide:
+            width >= HLLayout.sideBySideMinimum ? .sideBySide : .stacked
+        case .pair, .supporting:
+            HLLayout.stage(width: width, dynamicTypeSize: dynamicTypeSize) >= .pair ? .sideBySide : .stacked
+        }
     }
 
     /// The accessibility sort priority of a column: side by side the leading
     /// column goes first; a single column keeps 0, the order on screen.
     public func readingPriority(leading: Bool) -> Double {
-        self == .sideBySide && leading ? 1 : 0
+        self != .single && leading ? 1 : 0
     }
 
     /// Width of each of the two columns side by side: half of `width` less
     /// half the card gap between them.
     public static func columnWidth(width: CGFloat) -> CGFloat {
         max(0, (width - HLLayout.cardGap) / 2)
+    }
+
+    /// The widths of the leading and the trailing column side by side at
+    /// `width`: equal halves, for ``supporting`` from four modules on two
+    /// thirds and one third with the narrow column capped at
+    /// ``supportingMaximumWidth``.
+    public func columnWidths(
+        width: CGFloat,
+        dynamicTypeSize: DynamicTypeSize = .large
+    ) -> (leading: CGFloat, trailing: CGFloat) {
+        let half = Self.columnWidth(width: width)
+        guard self == .supporting, HLLayout.stage(width: width, dynamicTypeSize: dynamicTypeSize) >= .quad else {
+            return (half, half)
+        }
+        let narrow = min(Self.supportingMaximumWidth, max(0, (width - HLLayout.cardGap) / 3))
+        return (max(0, width - HLLayout.cardGap - narrow), narrow)
     }
 }
 
@@ -92,15 +155,19 @@ public enum HLPageMargins {
     /// sidebar is therefore added to the margin on the sidebar's side: the
     /// leading one beside an iPad sidebar, the trailing one beside the
     /// upright tab bar on the outer screen of the Duo. Without a bar both
-    /// widths are equal and the margins are ``side(width:)``.
+    /// widths are equal and the margins are ``side(width:)``. In a sheet over
+    /// a phone held across the scroll view reaches under both side safe
+    /// areas (`hidesBothEdges`), so each margin takes its half.
     public static func listInsets(
         width: CGFloat?,
         scrollWidth: CGFloat?,
-        hiddenEdge: HorizontalEdge = .leading
+        hiddenEdge: HorizontalEdge = .leading,
+        hidesBothEdges: Bool = false
     ) -> (leading: CGFloat, trailing: CGFloat) {
         let side = side(width: width)
         guard let width, let scrollWidth else { return (side, side) }
         let hidden = max(0, scrollWidth - width)
+        if hidesBothEdges { return (hidden / 2 + side, hidden / 2 + side) }
         switch hiddenEdge {
         case .leading: return (hidden + side, side)
         case .trailing: return (side, hidden + side)
@@ -114,6 +181,12 @@ public enum HLPageMargins {
     public static func hiddenEdge(listMinX: CGFloat, layoutDirection: LayoutDirection) -> HorizontalEdge {
         let barOnLeft = listMinX > 0.5
         return barOnLeft == (layoutDirection == .leftToRight) ? .leading : .trailing
+    }
+
+    /// Whether a list in a sheet has the same safe area on both sides: a
+    /// phone held across, not a bar on one of them.
+    public static func hidesBothEdges(leadingSafeArea: CGFloat, trailingSafeArea: CGFloat) -> Bool {
+        leadingSafeArea > 0.5 && abs(leadingSafeArea - trailingSafeArea) < 0.5
     }
 
     /// The covered edge of a list in a sheet: the side with the larger safe
@@ -138,8 +211,13 @@ public enum HLPageMargins {
 ///
 /// By default the content grows to the readable width and stands centred
 /// beyond it, so a page on an iPad or an open Duo keeps the measure of the
-/// phone. A page of tiles turns that off (`readable: false`) and can place
-/// two blocks side by side (`columns: .sideBySide`).
+/// phone. A page of tiles takes the surface width (`width: .surface`, or the
+/// older `readable: false`) and can place two blocks side by side
+/// (`columns: .pair`).
+///
+/// The page publishes the width its content gets as ``EnvironmentValues/hlPageContentWidth``,
+/// worked out from the page's own measured width, so an element inside can
+/// follow the page's columns without measuring the page again.
 ///
 /// The stack is eager on purpose. With a lazy stack the app froze when the
 /// share page was left, the main thread stuck in `LazyStack.place`.
@@ -154,52 +232,123 @@ public struct HLPage<Content: View>: View {
         HLLayout.cardGap
     }
 
-    /// The widest the content grows, `nil` for no limit.
+    /// The widest the content grows: the readable width, or the surface
+    /// width for a page of tiles.
     public static func maximumContentWidth(readable: Bool) -> CGFloat? {
-        readable ? HLLayout.readableWidth : nil
+        HLPageWidth(readable: readable).maximumContentWidth
     }
 
-    private let readable: Bool
-    private let content: Content
+    /// The width the content of a page `containerWidth` wide gets: the
+    /// width less the page margins, at most the page width's maximum.
+    public static func contentWidth(containerWidth: CGFloat, width: HLPageWidth) -> CGFloat {
+        let inner = max(0, containerWidth - HLLayout.pageInsets.leading - HLLayout.pageInsets.trailing)
+        return min(inner, width.maximumContentWidth)
+    }
 
-    public init(readable: Bool = true, @ViewBuilder content: () -> Content) {
-        self.readable = readable
+    /// The room on each side between the page's edge and its content: the
+    /// page margin, more where the content stands centred at its maximum.
+    public static func sideInset(containerWidth: CGFloat, width: HLPageWidth) -> CGFloat {
+        let content = contentWidth(containerWidth: containerWidth, width: width)
+        return max(HLLayout.pageMargin, (containerWidth - content) / 2)
+    }
+
+    private let width: HLPageWidth
+    private let content: Content
+    /// The page's own width. The content width worked out from it never
+    /// changes it, so the measure cannot feed back into itself.
+    @State private var containerWidth: CGFloat?
+
+    public init(width: HLPageWidth = .readable, @ViewBuilder content: () -> Content) {
+        self.width = width
         self.content = content()
+    }
+
+    /// The older spelling: `readable: false` is ``HLPageWidth/surface``.
+    public init(readable: Bool, @ViewBuilder content: () -> Content) {
+        self.init(width: HLPageWidth(readable: readable), content: content)
     }
 
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Self.spacing) {
+                HLPageColumnHeading()
                 content
+                    // The name heads this page, not one a sheet opens over it.
+                    .environment(\.hlColumnHeading, nil)
             }
             .hlContainerGap(Self.spacing)
-            // Grows up to the readable width and stays centred beyond it. Up
-            // to that width the frame proposes what the stack got before.
-            .frame(maxWidth: Self.maximumContentWidth(readable: readable) ?? .infinity)
+            .environment(\.hlPageContentWidth, containerWidth.map { Self.contentWidth(containerWidth: $0, width: width) })
+            // Grows up to the page width's maximum and stays centred beyond
+            // it. Up to that width the frame proposes what the stack got before.
+            .frame(maxWidth: width.maximumContentWidth)
             .frame(maxWidth: .infinity)
             .padding(Self.insets)
         }
         .hlScrollEdgeSoft()
         .scrollContentBackground(.hidden)
         .background(HLSurface.primary)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
     }
 }
 
 public extension HLPage {
-    /// A page of two blocks. With `columns: .sideBySide` they stand next to
-    /// each other from ``HLLayout/sideBySideMinimum`` on, `primary` leading;
-    /// below that, and with `.single`, `primary` stands above `secondary`.
-    /// The second column is part of this page, never a second navigation
-    /// stack.
+    /// A page of two blocks. With `columns: .pair` they stand next to each
+    /// other from two modules on (`.sideBySide` from 736 pt), `primary`
+    /// leading; below that, and with `.single`, `primary` stands above
+    /// `secondary`. The second column is part of this page, never a second
+    /// navigation stack.
     init<Primary: View, Secondary: View>(
-        readable: Bool = true,
+        width: HLPageWidth = .readable,
         columns: HLPageColumns,
         @ViewBuilder primary: () -> Primary,
         @ViewBuilder secondary: () -> Secondary
     ) where Content == HLPageColumnsContent<Primary, Secondary> {
-        self.init(readable: readable) {
+        self.init(width: width) {
             HLPageColumnsContent(columns: columns, primary: primary(), secondary: secondary())
         }
+    }
+
+    /// The older spelling of ``init(width:columns:primary:secondary:)``.
+    init<Primary: View, Secondary: View>(
+        readable: Bool,
+        columns: HLPageColumns,
+        @ViewBuilder primary: () -> Primary,
+        @ViewBuilder secondary: () -> Secondary
+    ) where Content == HLPageColumnsContent<Primary, Secondary> {
+        self.init(width: HLPageWidth(readable: readable), columns: columns, primary: primary, secondary: secondary)
+    }
+}
+
+public extension EnvironmentValues {
+    /// The width the content of the surrounding ``HLPage`` gets, `nil`
+    /// outside a page and before the page measured itself.
+    @Entry var hlPageContentWidth: CGFloat?
+
+    /// Whether a block may grow to the end of its column
+    /// (``HLPageColumnsContent``). It takes only what is left over, so give it
+    /// `layoutPriority(-1)` in the column.
+    @Entry var hlFillsColumn: Bool = false
+}
+
+public extension View {
+    /// Lines a head, a pill strip or a bottom bar up with the content edges
+    /// of a page of `width` in the same container: the element takes the
+    /// page's side inset as its horizontal padding, in place of its own page
+    /// margin. It measures its own width, which the padding never changes.
+    func hlAlignedToPage(_ width: HLPageWidth = .readable) -> some View {
+        modifier(HLAlignedToPageModifier(width: width))
+    }
+}
+
+private struct HLAlignedToPageModifier: ViewModifier {
+    let width: HLPageWidth
+    @State private var containerWidth: CGFloat?
+
+    func body(content: Content) -> some View {
+        let inset = containerWidth.map { HLPage<EmptyView>.sideInset(containerWidth: $0, width: width) }
+        content
+            .padding(.horizontal, inset ?? HLLayout.pageMargin)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { containerWidth = $0 }
     }
 }
 
@@ -208,12 +357,17 @@ public struct HLPageColumnsContent<Primary: View, Secondary: View>: View {
     let columns: HLPageColumns
     let primary: Primary
     let secondary: Secondary
+    /// Side by side the two columns end at one height: the shorter one grows
+    /// in the block that says it can (``EnvironmentValues/hlFillsColumn``).
+    var endsEven = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     public var body: some View {
-        HLPageColumnsLayout(columns: columns) {
+        HLPageColumnsLayout(columns: columns, dynamicTypeSize: dynamicTypeSize, endsEven: endsEven) {
             column(leading: true) { primary }
             column(leading: false) { secondary }
         }
+        .environment(\.hlFillsColumn, endsEven)
         // One container around the pair, so the order below acts between the
         // two columns only and the page's head stays first.
         .accessibilityElement(children: .contain)
@@ -237,13 +391,32 @@ public struct HLPageColumnsContent<Primary: View, Secondary: View>: View {
 /// so nothing is stored and nothing jumps after a first frame.
 struct HLPageColumnsLayout: Layout {
     let columns: HLPageColumns
+    var dynamicTypeSize: DynamicTypeSize = .large
+    var endsEven = false
+
+    /// How far the trailing column may grow: beyond twice its own height its
+    /// key figures would stand in empty cells.
+    static let trailingGrowthLimit: CGFloat = 2
+
+    /// The height a column of `natural` height is placed at beside one that
+    /// makes the row `row` high; `nil` for its own. The higher column never
+    /// gets a height: offered the one it has, its texts would share it out
+    /// again and could be cut.
+    static func filledHeight(natural: CGFloat, row: CGFloat, isLeading: Bool) -> CGFloat? {
+        guard natural > 0, natural < row - 0.5 else { return nil }
+        guard isLeading || row <= natural * trailingGrowthLimit else { return nil }
+        return row
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout Void) -> CGSize {
         let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
-        switch columns.arrangement(width: width) {
+        switch columns.arrangement(width: width, dynamicTypeSize: dynamicTypeSize) {
         case .sideBySide:
-            let column = ProposedViewSize(width: HLPageColumns.columnWidth(width: width), height: nil)
-            let height = subviews.map { $0.sizeThatFits(column).height }.max() ?? 0
+            let widths = columns.columnWidths(width: width, dynamicTypeSize: dynamicTypeSize)
+            let height = subviews.enumerated().map { index, subview in
+                subview.sizeThatFits(ProposedViewSize(width: index == 0 ? widths.leading : widths.trailing, height: nil))
+                    .height
+            }.max() ?? 0
             return CGSize(width: width, height: height)
         case .stacked:
             let row = ProposedViewSize(width: width, height: nil)
@@ -254,13 +427,23 @@ struct HLPageColumnsLayout: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout Void) {
-        switch columns.arrangement(width: bounds.width) {
+        switch columns.arrangement(width: bounds.width, dynamicTypeSize: dynamicTypeSize) {
         case .sideBySide:
-            let width = HLPageColumns.columnWidth(width: bounds.width)
-            let column = ProposedViewSize(width: width, height: nil)
+            let widths = columns.columnWidths(width: bounds.width, dynamicTypeSize: dynamicTypeSize)
+            var x = bounds.minX
             for (index, subview) in subviews.enumerated() {
-                let x = bounds.minX + CGFloat(index) * (width + HLLayout.cardGap)
-                subview.place(at: CGPoint(x: x, y: bounds.minY), anchor: .topLeading, proposal: column)
+                let width = index == 0 ? widths.leading : widths.trailing
+                let height = endsEven ? Self.filledHeight(
+                    natural: subview.sizeThatFits(ProposedViewSize(width: width, height: nil)).height,
+                    row: bounds.height,
+                    isLeading: index == 0
+                ) : nil
+                subview.place(
+                    at: CGPoint(x: x, y: bounds.minY),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: width, height: height)
+                )
+                x += width + HLLayout.cardGap
             }
         case .stacked:
             let row = ProposedViewSize(width: bounds.width, height: nil)
@@ -315,7 +498,12 @@ private struct HLPageMarginsModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
-        let insets = HLPageMargins.listInsets(width: width, scrollWidth: scrollWidth, hiddenEdge: hiddenEdge)
+        let insets = HLPageMargins.listInsets(
+            width: width, scrollWidth: scrollWidth, hiddenEdge: hiddenEdge,
+            hidesBothEdges: inSheet && HLPageMargins.hidesBothEdges(
+                leadingSafeArea: safeArea.leading, trailingSafeArea: safeArea.trailing
+            )
+        )
         content
             .contentMargins(.leading, insets.leading, for: .scrollContent)
             .contentMargins(.trailing, insets.trailing, for: .scrollContent)

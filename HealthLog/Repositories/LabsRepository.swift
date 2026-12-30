@@ -197,7 +197,8 @@ public actor LabsRepository {
         ) { [self] in
             let req: APIRequest<LabResultDTO> = try .post("/api/labs", body: body, idempotencyKey: key)
             let created = try await api.send(req)
-            await invalidate([.labsResults])
+            // Filed against a visit, it stands among that visit's links too.
+            await invalidate(body.encounterId == nil ? [.labsResults] : [.labsResults, .visits])
             return created
         }
     }

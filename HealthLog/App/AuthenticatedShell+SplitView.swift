@@ -69,6 +69,7 @@ extension AuthenticatedShell {
             }
         }
         .environment(\.hlSheetPresence, sheetPresence)
+        .environment(\.hlShellPageMemory, pageMemory)
         .onChange(of: layout.sizeClass, initial: true) { _, built in builtSizeClass = built }
         .hlShellLayoutReports(router: router, layout: layout)
     }
@@ -106,9 +107,17 @@ private struct ShellSplitView: View {
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             ShellSidebarList(layout: layout, selection: $selection)
+                .navigationSplitViewColumnWidth(
+                    min: ShellSplitLayout.sidebarWidth.minimum,
+                    ideal: ShellSplitLayout.sidebarWidth.ideal,
+                    max: ShellSplitLayout.sidebarWidth.maximum
+                )
         } detail: {
             ShellDetailColumn(tab: selection, layout: layout)
                 .hlDemoBanner()
+                // The coach and the questions about a document stand here,
+                // beside whatever page is open (#359).
+                .modifier(HLBesideColumn())
         }
         .navigationSplitViewStyle(.automatic)
         // Only a crossing of the line changes the column, so the person's
@@ -125,12 +134,18 @@ private struct ShellSplitView: View {
 /// When the sidebar stands beside the detail. Left to `.automatic`, a window
 /// turned across after starting upright kept the sidebar folded away (the
 /// split view remembers its state), so the shell asks for it from the
-/// window's own measured width: from 1100 pt every iPad across (mini 1133,
-/// 11-inch 1210, 13-inch 1376) and a wide Stage Manager window. The 13-inch
-/// upright (1032 pt), the mini upright, the open Duo and narrower windows
-/// keep the system's folded sidebar. Hausregel, measured, never the device.
+/// window's own measured width. The line comes from the module grid
+/// (``HLLayout/sidebarBesideMinimum``, 968): the sidebar at its ideal width
+/// and two modules with their margins, so the page beside it always keeps
+/// two columns. Every iPad across, the 13-inch upright (1032) and a wide
+/// Stage Manager window stand it beside the page; the mini and the 11-inch
+/// upright, the open Duo upright (669) and across (951, its two columns then
+/// meet at the fold) keep the system's folded sidebar. Measured, never the
+/// device.
 enum ShellSplitLayout {
-    static let besideMinimumWidth: CGFloat = 1100
+    static let besideMinimumWidth: CGFloat = HLLayout.sidebarBesideMinimum
+    /// The sidebar column's width range.
+    static let sidebarWidth = HLLayout.sidebarWidth
 
     nonisolated static func isWide(width: CGFloat) -> Bool {
         width >= besideMinimumWidth
@@ -281,6 +296,7 @@ enum ShellDetailMemory {
 /// One place of the detail.
 private struct ShellDetailPage: View {
     let tab: AuthenticatedShell.TabIdentifier
+    @Environment(\.hlShellPageMemory) private var memory
 
     var body: some View {
         switch tab {
@@ -290,7 +306,11 @@ private struct ShellDetailPage: View {
         case .meds:
             MedicationsScreen()
         case .insights:
-            InsightsContainerScreen()
+            if let memory {
+                InsightsContainerScreen(pager: memory.insightsPager)
+            } else {
+                InsightsContainerScreen()
+            }
         case .more:
             MoreScreen()
         case let .section(destination):

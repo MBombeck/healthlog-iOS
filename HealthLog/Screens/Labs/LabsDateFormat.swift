@@ -22,7 +22,7 @@ enum LabsDateFormat {
 
     /// Parse an ISO-8601 wire string (with or without fractional seconds).
     static func parse(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw)
+        WireDate.instant(raw)
     }
 
     /// True when `date` sits exactly on 00:00:00.000 or 12:00:00.000 UTC: the

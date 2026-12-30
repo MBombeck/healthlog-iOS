@@ -39,6 +39,7 @@ struct InsightsTargetBandEditorSheet: View {
     /// The account's display units. Fields, hints and bounds read in
     /// them; the save inverts to canonical (``ThresholdUnitAdapter``).
     @Environment(\.unitPreferences) private var unitPreferences
+    @Environment(\.hlPresentingSizeClass) private var presentingSizeClass
 
     @State private var drafts: [String: Draft] = [:]
     /// The seeded draft snapshot; `drafts != seededDrafts`
@@ -89,7 +90,9 @@ struct InsightsTargetBandEditorSheet: View {
                 .task {
                     if store.lastLoadedAt == nil { await store.load() }
                     seedDrafts()
-                    // Focus the first metric's Min field once seeded.
+                    // Focus the first metric's Min field once seeded, in a
+                    // bottom sheet only: the iPad's number pad covers a popover.
+                    guard HLSheet.focusesOnOpen(presentingSizeClass: presentingSizeClass) else { return }
                     try? await Task.sleep(for: HLSheet.focusDelay)
                     if let first = metrics.first {
                         focusedField = "target-editor.\(first.rawValue).min"
@@ -155,7 +158,7 @@ struct InsightsTargetBandEditorSheet: View {
                 )
                 Text(adapter.unit)
                     .hlText(.rowSubtitle)
-                    .frame(minWidth: 44, alignment: .leading)
+                    .frame(minWidth: HLHitTarget.minimum, alignment: .leading)
             }
             saveRow(metric: metric, draft: draft)
         } header: {

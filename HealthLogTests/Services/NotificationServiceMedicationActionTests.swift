@@ -187,6 +187,7 @@ import Testing
             let repo = MedicationsRepository(api: api, outbox: outbox)
             nonisolated(unsafe) var capturedBody: Data?
             MockURLProtocol.install { req in
+                if EmptyDoseHistory.isAsked(req.url?.path) { return (Self.okResponse(req), Data(EmptyDoseHistory.json.utf8)) }
                 capturedBody = req.httpBody ?? Self.drainBody(req)
                 let body = #"{"data":{"processed":1,"inserted":1,"duplicates":0,"entries":[{"index":0,"status":"inserted","id":"new"}]}}"#
                 return (Self.okResponse(req), Data(body.utf8))

@@ -126,6 +126,8 @@ struct ScoreRingRuleTests {
         #expect(Self.users(of: "spokenWord(", in: sources) == [
             "HealthLog/DesignSystem/HLScoreBand.swift",
             "HealthLog/DesignSystem/HLScoreRingLockup.swift",
+            "HealthLog/WidgetShared/WidgetRingBoard.swift",
+            "HealthLogWatchWidgets/WatchWidgetContent.swift",
             "HealthLogWidgets/HealthScoreWidget.swift"
         ])
         #expect(Self.users(of: ".word(isLoad", in: sources) == ["HealthLog/DesignSystem/HLScoreBand.swift"])
@@ -315,8 +317,6 @@ struct ScoreRingRuleTests {
         "HealthLog/Screens/Dashboard/TodayScoreRow.swift",
         // The Insights head: readiness, sleep score, health score, recovery, stress, strain; cardio fitness.
         "HealthLog/Screens/Insights/Sub/InsightsScoreRingCards.swift",
-        // Vascular age and HRV balance: no band, neutral.
-        "HealthLog/Screens/Insights/Sub/InsightsReframeRingCards.swift",
         // The score page "Verlauf" (insights.score-detail-v2): the picked day's small ring.
         "HealthLog/Screens/Insights/Sub/ScoreTimelinePage.swift",
         // Every other score page (recovery, strain, stress, and every score
@@ -381,11 +381,14 @@ struct ScoreRingRuleTests {
     @Test("nothing draws an arc of its own beside the known rings")
     func noHandDrawnRings() throws {
         let sources = try Self.sources()
-        // A trimmed circle: the dose ring, the cycle ring, the widget's ring.
+        // A trimmed circle: the dose ring, the cycle ring, the widget's ring,
+        // and the nested and small rings of the "My rings" widget (#379),
+        // which stand one inside the other as no ring of the app does.
         #expect(Self.users(of: ".trim(from", in: sources) == [
             "HealthLog/DesignSystem/HLCycleRing.swift",
             "HealthLog/DesignSystem/HLCycleRingGlow.swift",
             "HealthLog/DesignSystem/HLRing.swift",
+            "HealthLog/WidgetShared/WidgetRingBlocks.swift",
             "HealthLogWidgets/WidgetRing.swift"
         ])
         // A canvas arc: the score ring alone.
@@ -395,12 +398,8 @@ struct ScoreRingRuleTests {
             "HealthLog/DesignSystem/HLRing.swift",
             "HealthLog/Screens/Dashboard/ComplianceRingCard.swift"
         ])
-        // System gauges: the lock screen and the watch, tinted by the band scale.
-        #expect(Self.users(of: "Gauge(", in: sources) == [
-            "HealthLogWatchWidgets/HealthLogWatchComplications.swift",
-            "HealthLogWidgets/ComplianceWidget.swift",
-            "HealthLogWidgets/HealthScoreWidget.swift"
-        ])
+        // System gauges: one small ring for the lock screen and the watch.
+        #expect(Self.users(of: "Gauge(", in: sources) == ["HealthLog/WidgetShared/WidgetBlocks.swift"])
     }
 
     @Test("the widget and the watch colour the health score from the same scale")
@@ -408,8 +407,8 @@ struct ScoreRingRuleTests {
         let sources = try Self.sources()
         let widget = try #require(sources["HealthLogWidgets/HealthScoreWidget.swift"])
         #expect(Self.code(widget).contains("scoreTone: HealthScoreSignal.tone(band:"))
-        let watch = try #require(sources["HealthLogWatchWidgets/HealthLogWatchComplications.swift"])
-        #expect(Self.code(watch).contains("HLScoreBandPalette.arc(for:"))
+        let small = try #require(sources["HealthLog/WidgetShared/WidgetBlocks.swift"])
+        #expect(Self.code(small).contains("HLScoreBandPalette.arc(for:"))
         // The scale is written once; nobody keeps a copy of its values.
         for hex in ["3CC291", "0B7F5C", "ECB354", "B9770A", "DC5F58", "B23A32"] {
             let owners = sources.filter { $0.value.range(of: hex, options: .caseInsensitive) != nil }.keys.sorted()

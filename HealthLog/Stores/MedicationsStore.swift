@@ -69,7 +69,7 @@ public final class MedicationsStore {
     /// M1: every change is kept in ``beyondTodayLedger`` for the next process.
     @ObservationIgnored var beyondToday = ResolvedBeyondToday() {
         didSet {
-            if beyondToday.slots != oldValue.slots { beyondTodayLedger?.write(beyondToday.slots) }
+            if !beyondToday.saysTheSame(as: oldValue) { beyondTodayLedger?.write(beyondToday.slots) }
         }
     }
 
@@ -118,7 +118,7 @@ public final class MedicationsStore {
     ///
     /// Views can read `isMarking(intakeId:)` to disable a row's action
     /// buttons while its mark is pending.
-    private var inFlightMarkIDs: Set<String> = []
+    var runningMarks: [String: RunningMark] = [:]
 
     /// Senior M3 — handle for the detached card-compliance refresh `Task` (spawned
     /// after each `markIntakeQuick`), cancelled in `clearOnLogout()` so a stale
@@ -377,31 +377,6 @@ public final class MedicationsStore {
         authenticatedSessionRegistry.activate(ownerID: "_anonymous")
     }
 
-    // MARK: - In-flight mark guard
-
-    /// `true` while a mark for `intakeId` is awaiting its network
-    /// round-trip. Views observe this (`@Observable`) to disable a row's
-    /// Genommen / Übersprungen / Snooze controls so a rapid second tap
-    /// can't fire a duplicate `record` / `recordFromReminder`.
-    public func isMarking(intakeId: String) -> Bool {
-        inFlightMarkIDs.contains(intakeId)
-    }
-
-    /// Claim the in-flight slot for `intakeId`. Returns `false` when a
-    /// mark for the same id is already pending — the caller must then
-    /// short-circuit (coalesce the duplicate tap). The check-and-insert
-    /// runs synchronously on the MainActor, so two taps in the same run
-    /// loop can never both win the claim.
-    func beginMark(_ intakeId: String) -> Bool {
-        inFlightMarkIDs.insert(intakeId).inserted
-    }
-
-    /// Release the in-flight slot once the network attempt has settled
-    /// (success, queued, or failed — all paths must clear it).
-    func endMark(_ intakeId: String) {
-        inFlightMarkIDs.remove(intakeId)
-    }
-
     /// - Parameter force: when `true`, bypasses the `medicationsList` /
     ///   `medicationsTodayIntakes` TTLs so an explicit pull-to-refresh always
     ///   revalidates. Default `false` lets a foreground bounce inside
@@ -486,6 +461,7 @@ public final class MedicationsStore {
         // revalidation that began before a concurrent mark/CRUD is dropped rather
         // than repainting a marked dose pending / a deleted med back into the list.
         let loadGeneration = mutationGeneration
+        let ask = (day: accountDayKey, at: Date.now)
         beginDoseHoldIfUnknown()
         async let medsStream: () = consumeMeds(
             stream: swr.observe(
@@ -506,6 +482,7 @@ public final class MedicationsStore {
                 intent: intent,
                 fetch: { try await repo.todayIntakes() }
             ),
+            asked: ask, key: todayIntakesKey,
             loadGeneration: loadGeneration,
             sessionLease: sessionLease
         )
@@ -531,6 +508,7 @@ public final class MedicationsStore {
         // Throttled so this load + the SWR `.fresh` re-emit it
         // races coalesce into ONE fan-out per screen-open (was N×2-3 GETs).
         await refreshAllCardComplianceSnapshotsThrottled(sessionLease: sessionLease)
+        await settleToday()
     }
 
     /// Direct-fetch path — used when no SWR coordinator is injected
@@ -540,6 +518,7 @@ public final class MedicationsStore {
         guard authenticatedEffectIsCurrent(sessionLease) else { return }
         isLoading = true
         error = nil
+        let day = accountDayKey
         // The condition used to be `authenticatedEffectIsCurrent`, which
         // folds in cancellation, so on the one exit that needed the defer it did
         // not fire. This is the `LabsStore` twin 13-03 closed, in a store 13-03
@@ -563,7 +542,10 @@ public final class MedicationsStore {
             let freshAt = Date.now
             let listAsOf = await repo.todayListAsOf(matching: fetchedToday)
             try sessionLease.requireCurrent()
+            keepDayBefore(newList: day)
+            foldDayBefore()
             contract.todayListAsOf = listAsOf
+            contract.todayListDay = day
             todayIntakes = Self.foldingResolvedDoses(
                 resolvedDoseLedger.read(), into: fetchedToday, asOf: Self.ledgerCutoff(freshAt: freshAt),
                 listAsOf: listAsOf, reopenings: resolvedDoseLedger.reopenings()
@@ -726,6 +708,7 @@ public final class MedicationsStore {
 
     private func consumeIntakes(
         stream: AsyncStream<SWRState<[MedicationIntake]>>,
+        asked ask: (day: String, at: Date), key: CacheKey,
         loadGeneration: UInt64,
         sessionLease: AuthenticatedSessionLease
     ) async {
@@ -744,8 +727,9 @@ public final class MedicationsStore {
                 let listAsOf = await repo.todayListAsOf(matching: value)
                 guard authenticatedEffectIsCurrent(sessionLease) else { return }
                 guard acceptsCachedTodayIntakes(cachedAt: cachedAt) else { continue }
+                if mutationGeneration == loadGeneration { keepDayBefore(newList: ask.day) }
                 let current = noteCachedTodayIntakes(cachedAt: cachedAt)
-                applyTodayIntakes(value, loadGeneration: loadGeneration, asOf: cachedAt, listAsOf: listAsOf, notify: current)
+                applyTodayIntakes(value, day: ask.day, loadGeneration: loadGeneration, asOf: cachedAt, listAsOf: listAsOf, notify: current)
             case let .fresh(value):
                 // A stale fresh here would repaint a marked dose pending
                 // and climb the app badge back up; drop it when superseded.
@@ -754,16 +738,21 @@ public final class MedicationsStore {
                 // Server 1.49.0: the answer's `HealthLog-As-Of`, the instant
                 // a dose push's `asOf` is ordered against.
                 let listAsOf = await repo.todayListAsOf(matching: value)
+                // The list may come from the disk or from a request that left
+                // before this load: it then speaks for that earlier moment.
+                let asked = await (day: ask.day, at: min(ask.at, swr?.askedAt(key) ?? ask.at))
                 guard authenticatedEffectIsCurrent(sessionLease) else { return }
                 freshTodayIntakesDeliveries &+= 1
                 lastFreshTodayIntakesAt = freshAt
                 // N1: a dropped answer confirms nothing and changes nothing.
-                if applyFreshTodayIntakes(value, loadGeneration: loadGeneration, freshAt: freshAt, listAsOf: listAsOf) {
+                if applyFreshTodayIntakes(value, asked: asked, loadGeneration: loadGeneration, freshAt: freshAt, listAsOf: listAsOf) {
                     onIntakesDidChange?()
+                } else {
+                    contract.droppedTodayAnswer = true
                 }
             case let .failed(_, lastKnown):
                 if let lastKnown {
-                    applyTodayIntakes(lastKnown, loadGeneration: loadGeneration)
+                    applyTodayIntakes(lastKnown, day: ask.day, loadGeneration: loadGeneration, asOf: doseConfirmation.asOf, notify: true)
                 }
             }
         }
@@ -936,7 +925,7 @@ public final class MedicationsStore {
         error = nil
         isLoading = false
         isShowingStaleCache = false
-        inFlightMarkIDs = []
+        runningMarks.keys.forEach { endMark($0) }
         complianceRefreshTask?.cancel() // No stale value into cleared store
         complianceRefreshTask = nil
         medicationsFanoutTask?.cancel()
@@ -969,6 +958,7 @@ public final class MedicationsStore {
         // swiftlint:disable:next identifier_name
         func _testForceSet(todayIntakes: [MedicationIntake]) {
             self.todayIntakes = todayIntakes
+            contract.todayListDay = accountDayKey
         }
 
         /// v0.6.1.4 Y4.2 test-only seam — seeds a single

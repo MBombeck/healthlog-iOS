@@ -202,13 +202,18 @@ public struct SeizureEventWrite: Encodable, Sendable, Equatable {
 }
 
 /// A seizure type as the app sends it (`CreateSeizureTypeRequest` /
-/// `UpdateSeizureTypeRequest`). The plan text and the rescue medication are
-/// edited on the web and never sent from here, so they stay as they are.
+/// `UpdateSeizureTypeRequest`). The plan, the rescue medication and its dose
+/// travel only when they were changed, so an untouched one stays as it is.
 public struct SeizureTypeWrite: Encodable, Sendable, Equatable {
     public var label: String?
     public var ilaeType: SeizureIlaeType?
     public var usualDurationSec: RecordPatchField<Int>
     public var archived: Bool?
+    public var rescuePlan: RecordPatchField<String> = .unchanged
+    public var rescueMedicationId: RecordPatchField<String> = .unchanged
+    public var rescueDoseAmount: RecordPatchField<Double> = .unchanged
+    public var rescueDoseUnit: RecordPatchField<String> = .unchanged
+    public var rescueRoute: RecordPatchField<SeizureRescueRoute> = .unchanged
 
     public static let labelMax = 40
 
@@ -226,6 +231,7 @@ public struct SeizureTypeWrite: Encodable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case label, ilaeType, usualDurationSec, archived
+        case rescuePlan, rescueMedicationId, rescueDoseAmount, rescueDoseUnit, rescueRoute
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -234,6 +240,11 @@ public struct SeizureTypeWrite: Encodable, Sendable, Equatable {
         try c.encodeIfPresent(ilaeType, forKey: .ilaeType)
         try usualDurationSec.encode(into: &c, forKey: .usualDurationSec)
         try c.encodeIfPresent(archived, forKey: .archived)
+        try rescuePlan.encode(into: &c, forKey: .rescuePlan)
+        try rescueMedicationId.encode(into: &c, forKey: .rescueMedicationId)
+        try rescueDoseAmount.encode(into: &c, forKey: .rescueDoseAmount)
+        try rescueDoseUnit.encode(into: &c, forKey: .rescueDoseUnit)
+        try rescueRoute.encode(into: &c, forKey: .rescueRoute)
     }
 }
 

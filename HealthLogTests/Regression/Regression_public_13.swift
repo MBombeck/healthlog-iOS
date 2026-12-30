@@ -67,7 +67,17 @@
             // this fixture, and are collected only once the server says so.
             // The wheelchair day totals follow with 1.51.0.
             let later = Set(AppleHealthIngestQuantityTypes.allIdentifiers + HealthKitWheelchairTypes.identifiers)
-            let unknown = try Self.askedWireNames.subtracting(ownRoutes).subtracting(later).subtracting(Self.serverNames())
+            // The distances only a workout needs (#377) are read through the
+            // workout's own sum and travel with it, never as samples: the
+            // collector must not know them.
+            let throughTheWorkout = Set(HealthKitWorkoutDistanceTypes.identifiers).subtracting(later)
+            let collected = Set(AppOwnedHealthCollectionCoordinator.collectedTypeIdentifiers)
+            #expect(
+                collected.isDisjoint(with: throughTheWorkout),
+                "collected as samples: \(collected.intersection(throughTheWorkout).sorted())"
+            )
+            let unknown = try Self.askedWireNames
+                .subtracting(ownRoutes).subtracting(later).subtracting(throughTheWorkout).subtracting(Self.serverNames())
             #expect(unknown.isEmpty, "sent under a name the server does not map: \(unknown.sorted())")
         }
 

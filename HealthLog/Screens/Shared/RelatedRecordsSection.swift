@@ -8,9 +8,9 @@ import SwiftUI
 /// on and that the caller's sharing grant covers, so the module and grant path
 /// lives there: what is not allowed never arrives. The section shows nothing
 /// when the list is empty or absent (an older server), one row per record with
-/// its label and date otherwise. A kind with a page in the app (lab result,
-/// document, episode, medication) opens it in the same navigation stack; a
-/// visit or a vaccination has none and is not a link.
+/// its label and date otherwise. A lab result, a document, an episode, a
+/// medication and a visit open their page in the same navigation stack; a
+/// vaccination is not a link.
 struct RelatedRecordsSection: View {
     let links: [RelatedLink]
 
@@ -67,7 +67,7 @@ enum RelatedRecordFormat {
     /// date; an unreadable value is shown as sent rather than dropped.
     static func date(_ raw: String?, kind: RelatedLink.Kind, calendar: Calendar = .current) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
-        guard let instant = ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw) else {
+        guard let instant = WireDate.instant(raw) else {
             return HLDateFormat.calendarDate(raw, calendar: calendar)
         }
         if isCalendarDate(instant, kind: kind) {
@@ -80,7 +80,7 @@ enum RelatedRecordFormat {
     /// For values that carry no kind (a nutrient day, an energy day).
     static func date(_ raw: String?, calendar: Calendar = .current) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
-        if let instant = ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw) {
+        if let instant = WireDate.instant(raw) {
             return HLDateFormat.instantDate(instant, calendar: calendar)
         }
         return HLDateFormat.calendarDate(raw, calendar: calendar)
@@ -177,13 +177,7 @@ struct RelatedRecordsLoadedSection: View {
             RelatedRecordsSection(links: links)
         case .failed:
             HLCard("related.title") {
-                VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    HLEmptyNote("related.loadFailed")
-                    HLButton(HLControlWord.retry.key, variant: .secondary) {
-                        Task { await model.reload() }
-                    }
-                    .accessibilityIdentifier("related.retry")
-                }
+                HLBlockFailure("related.loadFailed", retryIdentifier: "related.retry") { await model.reload() }
             }
         }
     }

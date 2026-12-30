@@ -11,17 +11,32 @@ import Foundation
 /// kept in the SWR cache.
 public struct VaccinationList: Codable, Sendable, Equatable {
     public let vaccinations: [Vaccination]
+    /// The boosters already planned (server 1.39). `nil` when the server
+    /// sent `null`: the grant does not reach the reminders. A server without
+    /// the key reads as none planned.
+    public let renewals: [VaccinationRenewal]?
 
-    public init(vaccinations: [Vaccination] = []) {
+    public init(vaccinations: [Vaccination] = [], renewals: [VaccinationRenewal]? = []) {
         self.vaccinations = vaccinations
+        self.renewals = renewals
     }
 
-    private enum CodingKeys: String, CodingKey { case vaccinations }
+    private enum CodingKeys: String, CodingKey { case vaccinations, renewals }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(vaccinations, forKey: .vaccinations)
+        // `null` stays apart from "none planned" in the cache.
+        try c.encode(renewals, forKey: .renewals)
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         vaccinations = ((try? c.decodeIfPresent([Lenient<Vaccination>].self, forKey: .vaccinations)) ?? [])
             .compactMap(\.value)
+        renewals = c.contains(.renewals)
+            ? (try? c.decodeIfPresent([Lenient<VaccinationRenewal>].self, forKey: .renewals))?.compactMap(\.value)
+            : []
     }
 }
 
@@ -146,18 +161,34 @@ public struct Vaccination: Codable, Sendable, Equatable, Hashable, Identifiable 
     public struct CustomVaccineRef: Codable, Sendable, Equatable, Hashable, Identifiable {
         public let id: String
         public let name: String
+        /// The antigens it protects against, in the catalogue's order.
+        public let components: [String]
+        public let typicalSeriesDoses: Int?
+        public let boosterIntervalMonths: Int?
 
-        public init(id: String, name: String) {
+        public init(
+            id: String,
+            name: String,
+            components: [String] = [],
+            typicalSeriesDoses: Int? = nil,
+            boosterIntervalMonths: Int? = nil
+        ) {
             self.id = id
             self.name = name
+            self.components = components
+            self.typicalSeriesDoses = typicalSeriesDoses
+            self.boosterIntervalMonths = boosterIntervalMonths
         }
 
-        private enum CodingKeys: String, CodingKey { case id, name }
+        private enum CodingKeys: String, CodingKey { case id, name, components, typicalSeriesDoses, boosterIntervalMonths }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(String.self, forKey: .id)
             name = try c.decode(String.self, forKey: .name)
+            components = (try? c.decodeIfPresent([String].self, forKey: .components)) ?? []
+            typicalSeriesDoses = try? c.decodeIfPresent(Int.self, forKey: .typicalSeriesDoses)
+            boosterIntervalMonths = try? c.decodeIfPresent(Int.self, forKey: .boosterIntervalMonths)
         }
     }
 
@@ -348,6 +379,8 @@ public struct VaccinationCreate: Sendable, Equatable, Encodable {
     public var site: VaccinationSite?
     public var practitionerId: String?
     public var note: String?
+    /// Vault documents to file against the dose.
+    public var documentIds: [String]?
     /// The expiry under the key the server showed (``VaccinationLotExpiry``).
     public var lotExpiry: (key: String, day: String)?
 
@@ -359,7 +392,8 @@ public struct VaccinationCreate: Sendable, Equatable, Encodable {
         lhs.occurredAt == rhs.occurredAt && lhs.antigenSlug == rhs.antigenSlug && lhs.customVaccineId == rhs.customVaccineId
             && lhs.vaccineName == rhs.vaccineName && lhs.doseNumber == rhs.doseNumber && lhs.seriesDoses == rhs.seriesDoses
             && lhs.lotNumber == rhs.lotNumber && lhs.site == rhs.site && lhs.practitionerId == rhs.practitionerId
-            && lhs.note == rhs.note && lhs.lotExpiry?.key == rhs.lotExpiry?.key && lhs.lotExpiry?.day == rhs.lotExpiry?.day
+            && lhs.note == rhs.note && lhs.documentIds == rhs.documentIds && lhs.lotExpiry?.key == rhs.lotExpiry?.key && lhs.lotExpiry?
+            .day == rhs.lotExpiry?.day
     }
 
     private struct Key: CodingKey {
@@ -393,6 +427,7 @@ public struct VaccinationCreate: Sendable, Equatable, Encodable {
         try c.encodeIfPresent(site, forKey: Key("site"))
         try c.encodeIfPresent(practitionerId, forKey: Key("practitionerId"))
         try c.encodeIfPresent(note, forKey: Key("note"))
+        try c.encodeIfPresent(documentIds, forKey: Key("documentIds"))
         if let lotExpiry { try c.encode(lotExpiry.day, forKey: Key(lotExpiry.key)) }
     }
 }
@@ -409,6 +444,8 @@ public struct VaccinationPatch: Sendable, Equatable, Encodable {
     public var site: RecordPatchField<String> = .unchanged
     public var practitionerId: RecordPatchField<String> = .unchanged
     public var note: RecordPatchField<String> = .unchanged
+    /// The whole new list of filed documents; `nil` leaves the links alone.
+    public var documentIds: [String]?
     /// The key the server showed for the expiry, and the change under it.
     public var lotExpiryKey: String?
     public var lotExpiry: RecordPatchField<String> = .unchanged
@@ -458,6 +495,7 @@ public struct VaccinationPatch: Sendable, Equatable, Encodable {
         try site.encode(into: &c, forKey: Key("site"))
         try practitionerId.encode(into: &c, forKey: Key("practitionerId"))
         try note.encode(into: &c, forKey: Key("note"))
+        try c.encodeIfPresent(documentIds, forKey: Key("documentIds"))
         if let lotExpiryKey { try lotExpiry.encode(into: &c, forKey: Key(lotExpiryKey)) }
     }
 }
@@ -467,12 +505,28 @@ public struct VaccinationPatch: Sendable, Equatable, Encodable {
 public struct VaccinationPermissions: Equatable, Sendable {
     public let canAdd: Bool
     public let canManage: Bool
+    /// The vault can be listed to pick a file (READ on `documents`).
+    public let canPickDocuments: Bool
+    /// A file can be uploaded into the vault (``DocumentRouteAccess``).
+    public let canUploadDocuments: Bool
+    /// A booster is a reminder of the measurements section; the server
+    /// refuses it for a grant that does not reach that section.
+    public let canPlanBooster: Bool
 
     public static let owner = VaccinationPermissions(canAdd: true, canManage: true)
 
-    public init(canAdd: Bool, canManage: Bool) {
+    public init(
+        canAdd: Bool,
+        canManage: Bool,
+        canPickDocuments: Bool = true,
+        canUploadDocuments: Bool = true,
+        canPlanBooster: Bool = true
+    ) {
         self.canAdd = canAdd
         self.canManage = canManage
+        self.canPickDocuments = canPickDocuments
+        self.canUploadDocuments = canUploadDocuments
+        self.canPlanBooster = canPlanBooster
     }
 
     public init(active: AccountAccessEntry?) {
@@ -482,5 +536,8 @@ public struct VaccinationPermissions: Equatable, Sendable {
         }
         canAdd = active.allows(section: .profile, write: true)
         canManage = active.level == .manage && active.allows(section: .profile, write: true)
+        canPickDocuments = active.allows(section: .documents, write: false)
+        canUploadDocuments = active.allowsGuardian(section: .documents)
+        canPlanBooster = canAdd && active.allows(section: .measurements, write: false)
     }
 }

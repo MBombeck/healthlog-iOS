@@ -41,7 +41,7 @@ extension AppContainer {
         // Server 1.50 — the client whose second-factor hold pauses the pass.
         heldBy apiClient: APIClient? = nil
     ) -> OutboxReplayService {
-        OutboxReplayService(
+        let service = OutboxReplayService(
             outbox: outbox,
             measurementsRepo: measurementsRepo,
             moodRepo: moodRepo,
@@ -108,5 +108,10 @@ extension AppContainer {
                 refresh: { _ = await refreshCoordinator.attemptRefresh() }
             )
         )
+        // A change that lines up behind an older one of its record starts a pass.
+        outbox.setReplayTrigger { [weak service] in
+            _Concurrency.Task { await service?.runOnce() }
+        }
+        return service
     }
 }

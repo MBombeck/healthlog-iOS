@@ -30,7 +30,7 @@ struct ChartContextChartContent: ChartContent {
     /// The share of the value range the cycle ribbon takes at the floor.
     nonisolated static let ribbonShare = 0.035
     /// The medication line: thin, short dashes, in the quiet ink.
-    static let lineStyle = StrokeStyle(lineWidth: 1, dash: [2, 3])
+    static let lineStyle = StrokeStyle(lineWidth: HLChartStyle.secondaryLineWidth, dash: HLChartGrid.contextDash)
     static let illnessOpacity = 0.09
     static let phaseOpacity = 0.55
 
@@ -135,6 +135,7 @@ struct ChartContextParts: View {
 
     @State private var selectedID: ChartContextMarks.Group.ID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     /// A fingertip: two marks closer than this share one place.
     static let markHitSize: CGFloat = HLHitTarget.minimum
@@ -181,7 +182,11 @@ struct ChartContextParts: View {
         }
         .frame(maxWidth: .infinity, minHeight: Self.markHitSize, alignment: .topLeading)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Text("chartContext.listLabel"))
+        .accessibilityLabel(Text(
+            groups.contains { $0.entries.contains(where: \.isHypertensionNotice) }
+                ? "chartContext.listLabelWithNotices"
+                : "chartContext.listLabel"
+        ))
         .accessibilityIdentifier("chart.context.rail")
     }
 
@@ -193,11 +198,12 @@ struct ChartContextParts: View {
             .accessibilityAddTraits(showCycle ? .isSelected : [])
             .accessibilityIdentifier("chart.context.cycle")
             if showCycle {
-                HLFlowLayout(spacing: HLSpace.sm) {
-                    ForEach(ChartContextCyclePhase.Phase.allCases, id: \.self) { phase in
-                        ChartContextPhaseLegendItem(phase: phase)
-                    }
-                }
+                HLChartLegend(ChartContextCyclePhase.Phase.allCases.map { phase in
+                    .init(
+                        .point(CyclePhasePalette.tint(for: ChartContextCyclePalette.phase(phase), scheme: colorScheme)),
+                        ChartContextCyclePalette.name(phase)
+                    )
+                })
                 .transition(reduceMotion ? .identity : .opacity)
                 .accessibilityIdentifier("chart.context.cycleLegend")
             }
@@ -205,7 +211,8 @@ struct ChartContextParts: View {
     }
 }
 
-/// One place on the rail: a pill or a thermometer, or how many marks share
+/// One place on the rail: a pill, a thermometer or the sign of a watch
+/// notification, or how many marks share
 /// it. Tapping it shows them under the rail.
 private struct ChartContextMarkButton: View {
     let group: ChartContextMarks.Group
@@ -214,6 +221,11 @@ private struct ChartContextMarkButton: View {
 
     private var onlyIllness: Bool {
         group.entries.allSatisfy(\.isIllness)
+    }
+
+    private var symbol: String {
+        if onlyIllness { return "thermometer.medium" }
+        return group.entries.first?.isHypertensionNotice == true ? "heart.text.square" : "pills"
     }
 
     var body: some View {
@@ -228,7 +240,7 @@ private struct ChartContextMarkButton: View {
                         .font(.hlIcon(HLIconSize.xs))
                         .monospacedDigit()
                 } else {
-                    Image(systemName: onlyIllness ? "thermometer.medium" : "pills")
+                    Image(systemName: symbol)
                         .font(.hlIcon(HLIconSize.xs))
                 }
             }
@@ -261,6 +273,9 @@ struct ChartContextDetail: View {
                     if let link = ChartContextWording.link(for: entry) {
                         openLink(link)
                     }
+                    if entry.isHypertensionNotice {
+                        HypertensionNoticeNote()
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -281,22 +296,5 @@ struct ChartContextDetail: View {
     static func dayText(_ key: String) -> String {
         guard let date = TimelineRepository.date(fromDayKey: key) else { return key }
         return HLDateFormat.date(date, style: .long)
-    }
-}
-
-/// A colour dot and the phase's name, the legend of the ribbon.
-private struct ChartContextPhaseLegendItem: View {
-    let phase: ChartContextCyclePhase.Phase
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        HStack(spacing: HLSpace.xs) {
-            Circle()
-                .fill(CyclePhasePalette.tint(for: ChartContextCyclePalette.phase(phase), scheme: colorScheme))
-                .frame(width: 8, height: 8)
-                .accessibilityHidden(true)
-            Text(ChartContextCyclePalette.name(phase))
-                .hlText(.rowSubtitle)
-        }
     }
 }

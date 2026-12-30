@@ -20,14 +20,9 @@ import Testing
 struct W5bScreenshotGenerator {
     /// Sim-writable output dir. `#filePath` points at the host repo path but the
     /// sim sandbox cannot write there; an env override (`W5B_OUT`, set by the
-    /// generator invocation) or the sim temp dir is used instead, and the test
+    /// generator invocation) or ``TestOutput`` is used instead, and the test
     /// prints the absolute path so the host can copy the PNGs out.
-    private var outDir: URL {
-        if let override = ProcessInfo.processInfo.environment["W5B_OUT"] {
-            return URL(fileURLWithPath: override, isDirectory: true)
-        }
-        return FileManager.default.temporaryDirectory.appendingPathComponent("W5b-screens", isDirectory: true)
-    }
+    private let outDir = TestOutput.directory("W5b-screens", override: "W5B_OUT")
 
     private func write(_ view: some View, name: String, scheme: ColorScheme) {
         let host = view

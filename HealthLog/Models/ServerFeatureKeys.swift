@@ -175,6 +175,19 @@ public enum ServerFeatureKey: String, CaseIterable, Sendable {
     /// row", the row ignores pins and a save sends none; without it (1.50)
     /// the pin works as before.
     case dashboardSavedTileOrder = "dashboard.saved-tile-order"
+    /// `GET /api/practitioners/suggestions` (server 1.51): the practices and
+    /// specialties the address book already holds, offered while an entry is
+    /// added. Without the key the form offers none.
+    case practitionerSuggestions = "practitioners.suggestions"
+    /// Questions on a visit (#311). The name is the app's proposal: no
+    /// server lists it yet, so the card stays away
+    /// (``VisitQuestionsContract``).
+    case encounterQuestions = "encounters.questions"
+    /// The guided home blood pressure week (#308, contract in draft):
+    /// `/api/measurements/blood-pressure/home-week`, its reminders and its
+    /// part of the doctor report. Without the key the blood pressure page, the
+    /// capture sheet and Home stay as they were and nothing is asked.
+    case bloodPressureWeek = "measurements.bp-home-week"
 }
 
 /// Where the app keeps the non-medication keys of the last `/api/version`

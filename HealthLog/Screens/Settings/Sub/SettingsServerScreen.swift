@@ -52,8 +52,7 @@ struct SettingsServerScreen: View {
         }
         // QoL-A2 (Glass H1) — scroll-edge glass now owned centrally by the
         // `HLPage` inner ScrollView; no outer-layer patch here.
-        .navigationTitle("Server")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Server")
         // The task identity is the configured-server value snapshot, so
         // an environment revision (a server switch) re-runs the version probe
         // while an ordinary body evaluation costs no Keychain query at all.
@@ -371,10 +370,7 @@ private struct ChangeServerSheet: View {
                 .autocorrectionDisabled()
                 .keyboardType(.URL)
                 .textContentType(.URL)
-                .hlText(.objectName)
-                .padding(HLSpace.md)
-                .background(HLSurface.tertiary)
-                .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
+                .hlFieldPlate()
                 .onChange(of: urlString) { _, _ in
                     validationError = nil
                     probeState = .idle

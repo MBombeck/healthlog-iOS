@@ -136,6 +136,8 @@ final class InsightsPagerModel {
     /// so a visited page's vertical scroll position + warm `ChartDetailStore`
     /// survive the operator swiping several pages away and back (page-aliveness).
     var realizedMetrics: Set<MetricKind> = []
+    /// The composite pages built so far, monotonic like ``realizedMetrics``.
+    private(set) var realizedSpecials: Set<InsightsSpecialPage> = []
 
     /// #34 (W31 root cause) — latched availability. `measurementsStore.recent` is
     /// SWR-loaded and revalidates over the first seconds; a single transient
@@ -325,21 +327,43 @@ final class InsightsPagerModel {
     /// metric page in the window we realize its kind; overview / special pages
     /// carry no `ChartDetailStore`, so they're skipped. `pages` is the
     /// View-computed flat list.
-    func realizeWindow(around center: InsightsTabSelection, pages: [InsightsPagerPage]) {
+    ///
+    /// The composite pages (mood, medications, workouts, ECG) go through the
+    /// same window (``realizedSpecials``): built with the pager they sent
+    /// their reads ahead of the overview's own (#204).
+    ///
+    /// `neighbours: false` builds the landed page alone. The container does
+    /// that at once and the neighbours ``neighbourDelay`` later, so their
+    /// charts and requests do not compete with the page on screen.
+    func realizeWindow(
+        around center: InsightsTabSelection,
+        pages: [InsightsPagerPage],
+        neighbours: Bool = true
+    ) {
         guard let centerPage = InsightsPagerPage.page(for: center, in: pages),
               let index = pages.firstIndex(of: centerPage) else { return }
-        let lower = max(pages.startIndex, index - 1)
-        let upper = min(pages.index(before: pages.endIndex), index + 1)
-        var realized = realizedMetrics
+        let reach = neighbours ? 1 : 0
+        let lower = max(pages.startIndex, index - reach)
+        let upper = min(pages.index(before: pages.endIndex), index + reach)
+        var metrics = realizedMetrics
+        var specials = realizedSpecials
         for page in pages[lower ... upper] {
-            if case let .flat(kind) = page {
-                realized.insert(kind)
+            switch page {
+            case let .flat(kind): metrics.insert(kind)
+            case let .special(special): specials.insert(special)
+            case .overview: break
             }
         }
-        if realized != realizedMetrics {
-            realizedMetrics = realized
+        if metrics != realizedMetrics {
+            realizedMetrics = metrics
+        }
+        if specials != realizedSpecials {
+            realizedSpecials = specials
         }
     }
+
+    /// How long after a landing the neighbours are built.
+    nonisolated static let neighbourDelay: Duration = .milliseconds(600)
 
     /// #39/W-NAVANIM — drive the horizontal pager's `scrollPosition` to the new
     /// `selection`. A settled swipe is guarded out upstream (the pager already sits

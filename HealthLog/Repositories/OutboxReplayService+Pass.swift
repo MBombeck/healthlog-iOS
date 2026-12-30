@@ -65,11 +65,14 @@ extension OutboxReplayService {
         let degraded = await serverHealthDegraded?() ?? false
         let now = clock()
         idRemap.removeAll()
+        peerRemap.removeAll()
         // Entity ids whose earlier op failed retriably THIS
         // pass. A later update/delete on the same entity is SKIPPED (not
         // attempted → never 404-dropped) so a dependent write can never fire
         // before its create lands. Keyed on `clientEntityId`, which a create and
-        // its dependents all share while the create is still offline.
+        // its dependents all share while the create is still offline. The
+        // records an older row still has to change stand here too
+        // (`OutboxQueue+WriteOrder.swift`).
         var blockedEntities: Set<String> = []
 
         // A pass the watchdog superseded sends nothing more.
@@ -124,11 +127,22 @@ extension OutboxReplayService {
             // back-off holds of `isOnHoldThisPass`.
             //
             // One gate call, so the loop stays inside its complexity budget.
-            if await holdsThisPass(op, now: now) { continue }
+            //
+            // A create that waits, for whatever reason, holds back what was queued
+            // on its `local-` id: sent first, an edit meets a 404 and is lost.
+            let order = op.orderKeys
+            if await holdsThisPass(op, now: now) {
+                blockedEntities.formUnion([Self.remapKey(of: op)].compactMap(\.self))
+                if await stillHasItsTurn(op, now: now) { blockedEntities.formUnion(order) }
+                continue
+            }
 
             // Dependent-op guard: an earlier op for this entity
             // failed retriably this pass, so skip its dependents entirely.
-            if let key = op.clientEntityId, blockedEntities.contains(key) { continue }
+            if !order.isDisjoint(with: blockedEntities) {
+                blockedEntities.formUnion(order)
+                continue
+            }
 
             do {
                 runPhase = "dispatch \(op.kind.rawValue)"
@@ -142,7 +156,7 @@ extension OutboxReplayService {
                 return onSuperseded(op) // The pass that replaced this one owns the row.
             } catch let err as HLError where err.shouldPersistToOutbox {
                 // Block dependents of this entity for the pass.
-                if let key = op.clientEntityId { blockedEntities.insert(key) }
+                blockedEntities.formUnion(order)
                 await onRetriableFailure(op, err: err, degraded: degraded, now: now)
             } catch let err as DecodingError {
                 // Our own stored payload no longer decodes: retained.

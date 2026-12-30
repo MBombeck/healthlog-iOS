@@ -101,10 +101,7 @@ public extension MedicationWireDTO {
     /// ISO8601. Returns `nil` for absent / malformed values (engine fallback).
     static func parseNextDueAt(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
-        if let date = ISO8601DateFormatter.fractional.date(from: raw) {
-            return date
-        }
-        return ISO8601DateFormatter.plain.date(from: raw)
+        return WireDate.instant(raw)
     }
 
     /// Parse a wire `YYYY-MM-DD` course-window date into a UTC-midnight

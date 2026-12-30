@@ -5,8 +5,9 @@ import SwiftUI
 /// The shell's hardware-keyboard commands: Cmd-N opens the capture picker
 /// under the Log tab's own title and symbol, Cmd-1 to Cmd-5 pick the bar
 /// slots by position (Cmd-3, the Log slot, is Cmd-N, so it is not listed
-/// twice), Cmd-R refreshes the page on screen. Esc and Cmd-. in sheets come
-/// from the system through each sheet's `.cancellationAction`.
+/// twice), Cmd-R refreshes the page on screen, Cmd-, opens Settings. Esc and
+/// Cmd-. in sheets come from the system through each sheet's
+/// `.cancellationAction`. There is no Cmd-F: no page of the app has a search.
 struct ShellKeyCommands: View {
     let router: AppRouter
 
@@ -30,6 +31,11 @@ struct ShellKeyCommands: View {
                 router.requestRefresh()
             }
             .keyboardShortcut("r", modifiers: .command)
+
+            Button(ShellKeyCommands.settingsTitle, systemImage: ShellKeyCommands.settingsSymbol) {
+                router.requestSettings()
+            }
+            .keyboardShortcut(",", modifiers: .command)
         }
         // The commands live in the key-command responder chain and the
         // keyboard shortcut overlay, not on screen.
@@ -39,6 +45,10 @@ struct ShellKeyCommands: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+
+    /// The Settings command: the page's name and the gear of the More page.
+    static let settingsTitle: LocalizedStringKey = "Settings"
+    static let settingsSymbol = "gearshape"
 
     /// The destination tabs with the digit of their bar slot ("1" for the
     /// first, "5" for the last). The Log action slot is left out.
@@ -72,7 +82,9 @@ extension FocusedValues {
 }
 
 /// The shell's commands in the iPadOS menu bar: "New" holds Log (Cmd-N),
-/// a "Go" menu the bar tabs (Cmd-1 to Cmd-5), "View" the refresh (Cmd-R).
+/// a "Go" menu the bar tabs (Cmd-1 to Cmd-5), "View" the refresh (Cmd-R),
+/// the app menu Settings (Cmd-,) in place of the system's entry, which would
+/// leave the app for the system's Settings.
 /// The same entries as ``ShellKeyCommands``, which keeps them working where
 /// there is no menu bar; the menu bar shows what the keyboard can do.
 struct ShellCommands: Commands {
@@ -102,6 +114,13 @@ struct ShellCommands: Commands {
                 router?.requestRefresh()
             }
             .keyboardShortcut("r", modifiers: .command)
+            .disabled(router == nil)
+        }
+        CommandGroup(replacing: .appSettings) {
+            Button(ShellKeyCommands.settingsTitle, systemImage: ShellKeyCommands.settingsSymbol) {
+                router?.requestSettings()
+            }
+            .keyboardShortcut(",", modifiers: .command)
             .disabled(router == nil)
         }
     }

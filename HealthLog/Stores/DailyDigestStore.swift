@@ -30,7 +30,12 @@ public final class DailyDigestStore {
     /// Shown only together with a digest (its score ring stands beside the
     /// sentence, its facts and rail fill the third card, "To do today");
     /// without one Home stays on the digest's own read.
-    public private(set) var morning: DailyMorning?
+    public private(set) var morning: DailyMorning? {
+        didSet { onMorningDidChange?(morning) }
+    }
+
+    /// Runs with every morning read (#379: the ring widgets).
+    @ObservationIgnored var onMorningDidChange: (@MainActor (DailyMorning?) -> Void)?
     public private(set) var isLoading: Bool = false
     public private(set) var hasLoadedOnce: Bool = false
     public private(set) var error: HLError?
@@ -46,7 +51,9 @@ public final class DailyDigestStore {
     /// The clock for ``refreshIfStale(minimumInterval:)``.
     public var now: @Sendable () -> Date = { Date() }
     /// The profile day the visible digest was read on.
-    private var loadedDayKey: String?
+    public private(set) var loadedDayKey: String?
+    /// Runs after every read, answered or not (#366: the watch's rings).
+    @ObservationIgnored public var onDidLoad: (@MainActor () -> Void)?
     /// When the last successful read landed.
     private var lastLoadedAt: Date?
     /// A capability change arrived while a read was in flight.
@@ -66,6 +73,10 @@ public final class DailyDigestStore {
     /// remembered `/api/version` keys). Against 1.49 the morning is never
     /// asked for and Home is exactly as before.
     public var morningOffered: @Sendable () -> Bool = { ServerFeatureKeys.isOpen(.dailyMorning) }
+
+    /// Whether the server lists ``ServerFeatureKey/bloodPressureWeek``. An
+    /// offer without the key would open a sheet whose save must fail.
+    public var bloodPressureWeekOffered: @Sendable () -> Bool = { ServerFeatureKeys.isOpen(.bloodPressureWeek) }
 
     /// Rows of "To do today" put off on this device ("Später"), by row
     /// identity, with the moment each comes back. Held over a restart in the
@@ -166,6 +177,7 @@ public final class DailyDigestStore {
         defer {
             isLoading = false
             hasLoadedOnce = true
+            onDidLoad?()
         }
         // The two reads run side by side, as on the web's server render.
         async let morningRead = readMorning()
@@ -267,10 +279,14 @@ public final class DailyDigestStore {
     // MARK: - Asks (server 1.50, #203)
 
     /// The asks as the server delivered them, in its order, without the rows
-    /// an action just took off the card. Never sorted, folded or added to.
+    /// an action just took off the card and without the offer of a week the
+    /// server cannot start. Never sorted, folded or added to.
     public var shownAsks: [DailyAsk] {
         guard let asks = digest?.asks, !asks.isEmpty else { return [] }
-        return heldAskKeys.isEmpty ? asks : asks.filter { !heldAskKeys.contains($0.itemKey) }
+        return asks.filter { ask in
+            !heldAskKeys.contains(ask.itemKey)
+                && (ask.kindToken != .bloodPressureWeekOffer || bloodPressureWeekOffered())
+        }
     }
 
     /// Runs the write of an ask's action. The row leaves at once; when

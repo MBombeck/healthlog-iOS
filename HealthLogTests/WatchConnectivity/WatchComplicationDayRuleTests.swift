@@ -34,14 +34,14 @@ struct WatchComplicationDayRuleTests {
     @Test("yesterday 21:30 with nothing open is stale for the dose line at 07:00 today")
     func yesterdayEveningIsStaleThisMorning() {
         let snap = snapshot(generatedAt: date(24, 21, 30))
-        #expect(snap.isNextDoseStale(now: date(25, 7), calendar: calendar))
+        #expect(snap.doseGlance(now: date(25, 7), calendar: calendar) == .unknown)
     }
 
     @Test("the same evening it still stands, and the 16 hour cut-off still applies")
     func sameDayStandsAndAgeStillCuts() {
         let snap = snapshot(generatedAt: date(25, 0, 30))
-        #expect(!snap.isNextDoseStale(now: date(25, 16), calendar: calendar))
-        #expect(snap.isNextDoseStale(now: date(25, 16, 31), calendar: calendar))
+        #expect(snap.doseGlance(now: date(25, 16), calendar: calendar) == .allDone)
+        #expect(snap.doseGlance(now: date(25, 16, 31), calendar: calendar) == .unknown)
     }
 
     @Test("midnight is one of the timeline edges")

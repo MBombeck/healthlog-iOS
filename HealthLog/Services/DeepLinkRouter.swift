@@ -51,8 +51,9 @@ enum DeepLinkRoute: Equatable {
     case invite(token: String)
     /// Screens only a push `url` opens
     /// (``fromPushPath(_:)``): `/checkups` (Vorsorge), `/cycle`,
-    /// `/settings/security` and `/settings/integrations`. No custom-scheme
-    /// spelling; the router lands each on its More-stack screen.
+    /// `/settings/security` and `/settings/integrations`. Only the cycle has a
+    /// custom-scheme spelling too (`healthlog://cycle`, a widget ring); the
+    /// router lands each on its More-stack screen.
     case checkups
     /// VISIT — `/checkups?visit=<id>`: Vorsorge with that booked visit.
     case checkupsVisit(id: String)
@@ -73,6 +74,11 @@ enum DeepLinkRoute: Equatable {
     /// N2 — `healthlog://labs`: the lab values, from the threshold nudge
     /// ("your value is above the range you set").
     case labs
+    /// `healthlog://score/<ring id>` (#379): the page of that score, from
+    /// a ring of the "My rings" and "My overview" widgets.
+    case score(HeroRingID)
+    /// `healthlog://capture`: the capture flow, from "My overview".
+    case capture
     case settingsSecurity
     case settingsIntegrations
     /// #193: "About me" under More, where the emergency card's Wallet
@@ -145,8 +151,16 @@ enum DeepLinkRoute: Equatable {
         "mental-wellbeing": .mentalWellbeing,
         "timeline": .timeline,
         "seizures": .seizures,
-        "labs": .labs
+        "labs": .labs,
+        "cycle": .cycle,
+        "capture": .capture
     ]
+
+    /// `score/<ring id>` for a ring this build knows, else `nil`.
+    private static func scoreRoute(host: String, parts: [String]) -> DeepLinkRoute? {
+        guard host == "score", let raw = parts.first else { return nil }
+        return HeroRingID(rawValue: raw).map(DeepLinkRoute.score)
+    }
 
     /// Returns the candidate string only when it matches the allowlist regex.
     /// Non-matches are dropped (caller falls back to `.unknown`).
@@ -178,7 +192,7 @@ enum DeepLinkRoute: Equatable {
 
         // Payload-free hosts resolve directly (keeps the path-bearing switch
         // below lean — each is a single, parameterless route).
-        if let simple = Self.simpleRoutes[host] {
+        if let simple = Self.simpleRoutes[host] ?? Self.scoreRoute(host: host, parts: parts) {
             self = simple
             return
         }

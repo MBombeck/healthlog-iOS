@@ -163,6 +163,8 @@ public final class SeizuresStore {
     private let eventReadOpen: @MainActor () -> Bool
     private let now: @MainActor () -> Date
     private var generation = 0
+    /// Fired when a seizure is timed or entered, whatever becomes of the save.
+    @ObservationIgnored var onSeizureLogged: (@MainActor () -> Void)?
 
     /// The diary's own window, in days.
     public nonisolated static let windowDays = 90
@@ -249,6 +251,7 @@ public final class SeizuresStore {
 
     public func startTimer(at now: Date = .now) {
         guard timer == nil else { return }
+        onSeizureLogged?()
         lastRecorded = nil
         keep(SeizureTimerState(startedAt: now, typeProfileId: pickedTypeId))
     }
@@ -284,6 +287,7 @@ public final class SeizuresStore {
         if running.isRunning {
             running.stoppedAt = now
             keep(running)
+            onSeizureLogged?()
         }
         let started = generation
         do {
@@ -309,7 +313,8 @@ public final class SeizuresStore {
 
     @discardableResult
     public func create(_ write: SeizureEventWrite, idempotencyKey: IdempotencyKey) async -> SeizureEventDTO? {
-        await mutate { try await self.repository.createEvent(write, idempotencyKey: idempotencyKey) }
+        onSeizureLogged?()
+        return await mutate { try await self.repository.createEvent(write, idempotencyKey: idempotencyKey) }
     }
 
     @discardableResult

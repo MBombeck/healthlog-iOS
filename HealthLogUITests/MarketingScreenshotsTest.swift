@@ -21,7 +21,14 @@ final class MarketingScreenshotsTest: XCTestCase {
     /// capture language; the output directory carries the language so an
     /// English and a German run never overwrite each other.
     private static let language = UITestLanguage(environmentValue: ProcessInfo.processInfo.environment["HL_MARKETING_LANG"])
-    private let outputDir = "/tmp/marketing-shots-\(MarketingScreenshotsTest.language.tag)-\(ProcessInfo.processInfo.environment["HL_MARKETING_TAG"] ?? "sim")"
+    /// The tag keeps runs apart; without one it is the run's own name.
+    private static let tag = ProcessInfo.processInfo.environment["HL_MARKETING_TAG"]
+        ?? TestOutput.run(in: ProcessInfo.processInfo.environment)
+    /// The path `scripts/appstore-screenshots` reads.
+    private static let outputRoot = "/tmp/marketing-shots" // swiftlint:disable:this shared_test_folder
+    private let outputDir = [
+        MarketingScreenshotsTest.outputRoot, MarketingScreenshotsTest.language.tag, MarketingScreenshotsTest.tag
+    ].joined(separator: "-")
 
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -252,11 +259,7 @@ final class MarketingScreenshotsTest: XCTestCase {
     /// English locale for the marketing captures. Fixture data (greeting +
     /// tiles) renders the hero surfaces without the live demo tenant.
     ///
-    /// The "Connect Apple Health" banner cannot be dismissed by
-    /// identifier: `.accessibilityElement(children: .combine)` merges the
-    /// banner's two buttons into one node, so the old
-    /// `healthkitConnectBanner.dismissButton` tap silently no-oped and the
-    /// hero shot carried the banner. Instead of tapping, keep the banner from
+    /// The "Connect Apple Health" notice is kept from
     /// mounting at all: `hl.healthkit.requestedAt.hermetic-user` in the
     /// ARGUMENT domain (which the hermetic seed's `clearPersisted` cannot
     /// remove — same seam as `-hl.settings.cycleTracking.optIn`, see CU-05)
@@ -329,12 +332,10 @@ final class MarketingScreenshotsTest: XCTestCase {
         dismissDisclaimerAck(app: app)
         dismissAIConsentSheet(app: app)
         // Verify the launch-argument suppression actually held.
-        // The banner is ONE merged accessibility node whose identifier is
-        // `…connectButton-…dismissButton`-shaped, so match on the shared prefix
-        // (the same robust query 12-12's audit precondition uses). Soft by
+        // Soft by
         // design: a loud attachment, never an abort of the capture run.
         let bannerNode = app.descendants(matching: .any)
-            .matching(NSPredicate(format: "identifier CONTAINS 'healthkitConnectBanner'"))
+            .matching(NSPredicate(format: "identifier == 'dashboard.asks.row.apple_health'"))
             .firstMatch
         if bannerNode.waitForExistence(timeout: 4) {
             logSkip("HealthKit connect banner is STILL PRESENT — argument-domain suppression failed; hero shots carry the banner")

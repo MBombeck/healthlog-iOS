@@ -30,4 +30,16 @@ struct SheetPageMarginTests {
         #expect(insets.leading == HLLayout.pageMargin)
         #expect(insets.trailing == 72 + HLLayout.pageMargin)
     }
+
+    @Test("a sheet over a phone held across keeps the same margin on both sides")
+    func insetsOnBothSides() {
+        #expect(HLPageMargins.hidesBothEdges(leadingSafeArea: 62, trailingSafeArea: 62))
+        #expect(!HLPageMargins.hidesBothEdges(leadingSafeArea: 0, trailingSafeArea: 0))
+        #expect(!HLPageMargins.hidesBothEdges(leadingSafeArea: 0, trailingSafeArea: 72))
+        // The scroll view reaches under both safe areas; counting them on one
+        // side pushed the rows across and cut them at the other.
+        let insets = HLPageMargins.listInsets(width: 750, scrollWidth: 874, hidesBothEdges: true)
+        #expect(insets.leading == insets.trailing)
+        #expect(insets.leading == 62 + HLPageMargins.side(width: 750))
+    }
 }

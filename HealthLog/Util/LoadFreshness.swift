@@ -190,6 +190,31 @@ public final class LoadFreshness {
         } while networkEpoch != network.count
     }
 
+    /// The load that goes on without its view (``runOutlivingView(_:within:_:)``).
+    private var outliving: (key: String, task: Task<Void, Never>)?
+
+    /// ``run(_:within:_:)`` in a task the caller's cancellation does not
+    /// reach. A caller that comes back while the load of `key` still runs
+    /// waits for that one; one with another key cancels it, as a changed
+    /// `.task(id:)` does.
+    public func runOutlivingView(
+        _ key: String,
+        within interval: TimeInterval = LoadFreshness.returnInterval,
+        _ load: @escaping @MainActor () async -> Bool
+    ) async {
+        if let outliving {
+            if outliving.key == key, !outliving.task.isCancelled {
+                await outliving.task.value
+                return
+            }
+            outliving.task.cancel()
+        }
+        let task = OutlivingLoads.shared.start { [self] in await run(key, within: interval, load) }
+        outliving = (key, task)
+        await task.value
+        if outliving?.task == task { outliving = nil }
+    }
+
     /// Whether a load that ended with these errors arrived. No error is an
     /// arrival, and so is a definite answer of the server (a refusal, a
     /// module that is off, a body that does not decode): asking again on the
@@ -224,6 +249,7 @@ public extension HLError {
 private struct HLFreshTask<ID: Equatable>: ViewModifier {
     let id: ID
     let interval: TimeInterval
+    let outlivesView: Bool
     /// Returns whether the load arrived; one that did not stays unstamped.
     let action: @MainActor () async -> Bool
 
@@ -247,7 +273,11 @@ private struct HLFreshTask<ID: Equatable>: ViewModifier {
                 // Only the load of the current key stands: a key that changed
                 // away and back loads again.
                 freshness.keepOnly(key)
-                await freshness.run(key, within: interval, action)
+                if outlivesView {
+                    await freshness.runOutlivingView(key, within: interval, action)
+                } else {
+                    await freshness.run(key, within: interval, action)
+                }
             }
             // The view stays on screen, so no new appearance would ask again.
             .onChange(of: NetworkReturn.shared.count) { _, _ in
@@ -265,19 +295,25 @@ public extension View {
     /// `action` returns whether the load arrived (``LoadFreshness/arrived(_:)``
     /// reads it off a store's error). One that did not is asked again on the
     /// next appearance, and at once when the network returns.
+    ///
+    /// `outlivesView`: the load runs to its end when the view leaves the
+    /// screen (``OutlivingLoads``). Only for a load that fills stores the view
+    /// does not own.
     func hlFreshTask(
         id: some Equatable,
         within interval: TimeInterval = LoadFreshness.returnInterval,
+        outlivesView: Bool = false,
         _ action: @escaping @MainActor () async -> Bool
     ) -> some View {
-        modifier(HLFreshTask(id: id, interval: interval, action: action))
+        modifier(HLFreshTask(id: id, interval: interval, outlivesView: outlivesView, action: action))
     }
 
-    /// ``hlFreshTask(id:within:_:)`` for a load without a key.
+    /// ``hlFreshTask(id:within:outlivesView:_:)`` for a load without a key.
     func hlFreshTask(
         within interval: TimeInterval = LoadFreshness.returnInterval,
+        outlivesView: Bool = false,
         _ action: @escaping @MainActor () async -> Bool
     ) -> some View {
-        modifier(HLFreshTask(id: 0, interval: interval, action: action))
+        modifier(HLFreshTask(id: 0, interval: interval, outlivesView: outlivesView, action: action))
     }
 }

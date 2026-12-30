@@ -29,6 +29,31 @@
             #expect(Self.hasInk(image))
         }
 
+        @Test("Continue comes first, Not now is the row's later")
+        func actions() throws {
+            let ask = HealthKitNewReadTypesCard.ask(for: HealthKitServer144Types.lateReadIdentifiers)
+            #expect(ask.primaryAction?.labelKey == "healthkit.newTypes.continue")
+            let later = try #require(TodayAskRoute.laterAction(of: ask))
+            #expect(later.labelKey == "healthkit.newTypes.notNow")
+            // The swipe is the same button: no clock, it does not come back.
+            #expect(TodayAsksPresentation.label(later) == String(localized: "healthkit.newTypes.notNow"))
+            #expect(TodayAsksPresentation.swipeSymbol(later) != "clock")
+            let put = DailyPriorityItem.Action(labelKey: "daily.action.later", intent: "later", href: nil)
+            #expect(TodayAsksPresentation.swipeSymbol(put) == "clock")
+        }
+
+        @Test("waist is asked for writing, and the text says that HealthLog enters it")
+        func waistSaysWhatHappens() {
+            let waist = HKReadinessStore.waistIdentifier
+            let name = HealthAccessTypeNaming.displayName(for: waist)
+            #expect(HealthKitNewReadTypesCard.body(for: [waist]) == String(localized: "healthkit.newTypes.body.waist"))
+            let both = HealthKitNewReadTypesCard.body(for: [waist] + HealthKitWorkoutDistanceTypes.identifiers)
+            #expect(both.contains(String(localized: "health.permissions.group.workoutDistance")))
+            #expect(both != HealthKitNewReadTypesCard.body(for: HealthKitWorkoutDistanceTypes.identifiers))
+            // Named once, in the sentence about writing.
+            #expect(both.components(separatedBy: name).count <= 2)
+        }
+
         @Test("the settings link label reads as a quiet caption link")
         func settingsLink() throws {
             let link = HLCard("Apple Health data types") {
@@ -46,12 +71,8 @@
         }
 
         private func card() -> some View {
-            HealthKitNewReadTypesCardContent(
-                pending: HealthKitServer144Types.lateReadIdentifiers,
-                onContinue: {},
-                onNotNow: {}
-            )
-            .padding(HLSpace.md)
+            TodayAsksCard(asks: [HealthKitNewReadTypesCard.ask(for: HealthKitServer144Types.lateReadIdentifiers)]) { _, _ in }
+                .padding(HLSpace.md)
         }
 
         /// The frame-based `UIWindow` init is deprecated from iOS 26; the test keeps the shipped behaviour.

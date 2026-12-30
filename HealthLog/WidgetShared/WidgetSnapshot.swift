@@ -59,9 +59,25 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// configurable, which is what keeps a placed widget on its old reading.
     public let metricGlances: [MetricGlance]
 
-    /// When the snapshot was written. Lets a widget show staleness if the
-    /// app hasn't refreshed it in a long time (and aids debugging).
+    /// The rings of the Home score row and the ones that can be added to it
+    /// (#379), the person's own first, in their order. Empty on a server
+    /// without `dashboard.hero-rings` and on an older snapshot; the health
+    /// score then stands alone, out of ``healthScore``.
+    public let rings: [WidgetRingGlance]
+
+    /// The steps of the day with their goal. `nil` for an account without
+    /// steps and on an older snapshot.
+    public let steps: WidgetStepsGlance?
+
+    /// When the app last looked at the doses. Only the medication refresh
+    /// moves it: the dose widgets read it as the age of the dose, and a tap
+    /// counts until a newer one (``WidgetDoseOutcomeStore``). Every other part
+    /// carries its own time.
     public let generatedAt: Date
+
+    /// When the app last wrote ``recentMood``, the same for a tap on a mood
+    /// face (``WidgetMoodOutcomeStore``). ``generatedAt`` on an older snapshot.
+    public let moodAsOf: Date
 
     /// **W-B183 coherence — the app's resolved `HLTimeFormat` raw value**
     /// (`AUTO` / `H12` / `H24`) captured at snapshot-write time. The widget
@@ -86,9 +102,12 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         healthScore: HealthScoreGlance? = nil,
         latestMeasurement: LatestMeasurement? = nil,
         metricGlances: [MetricGlance] = [],
+        rings: [WidgetRingGlance] = [],
+        steps: WidgetStepsGlance? = nil,
         timeFormatRaw: String = "AUTO",
         upcomingDoses: [NextDose] = [],
-        generatedAt: Date
+        generatedAt: Date,
+        moodAsOf: Date? = nil
     ) {
         self.nextDose = nextDose
         self.upcomingDoses = upcomingDoses
@@ -97,8 +116,11 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         self.healthScore = healthScore
         self.latestMeasurement = latestMeasurement
         self.metricGlances = metricGlances
+        self.rings = rings
+        self.steps = steps
         self.timeFormatRaw = timeFormatRaw
         self.generatedAt = generatedAt
+        self.moodAsOf = moodAsOf ?? generatedAt
     }
 
     /// Decode with a `nil` mood fallback so a snapshot written by a pre-mood
@@ -114,8 +136,11 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         healthScore = try c.decodeIfPresent(HealthScoreGlance.self, forKey: .healthScore)
         latestMeasurement = try c.decodeIfPresent(LatestMeasurement.self, forKey: .latestMeasurement)
         metricGlances = (try? c.decodeIfPresent([MetricGlance].self, forKey: .metricGlances)) ?? []
+        rings = (try? c.decodeIfPresent([WidgetRingGlance].self, forKey: .rings)) ?? []
+        steps = try? c.decodeIfPresent(WidgetStepsGlance.self, forKey: .steps)
         timeFormatRaw = try c.decodeIfPresent(String.self, forKey: .timeFormatRaw) ?? "AUTO"
         generatedAt = try c.decode(Date.self, forKey: .generatedAt)
+        moodAsOf = try c.decodeIfPresent(Date.self, forKey: .moodAsOf) ?? generatedAt
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -126,8 +151,11 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         case healthScore
         case latestMeasurement
         case metricGlances
+        case rings
+        case steps
         case timeFormatRaw
         case generatedAt
+        case moodAsOf
     }
 
     /// A single upcoming / overdue dose surfaced by the next-dose widget.

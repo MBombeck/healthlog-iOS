@@ -27,6 +27,7 @@ extension AppContainer {
             writer.refresh(
                 medications: medicationsStore.medications,
                 derivedIntakes: medicationsStore.derivedTodayIntakes,
+                resolvedElsewhere: medicationsStore.resolvedDosesOfOtherDays(),
                 serverCompliancePercent: aggregateServerCompliancePercent(medicationsStore),
                 timeZone: medicationsStore.profileTimeZone
             )
@@ -130,15 +131,19 @@ extension AppContainer {
     /// the dashboard score store. Chains onto `HealthScoreStore.onScoreDidChange`
     /// (composing with any pre-existing closure) and refreshes ONLY the score
     /// field of the App Group snapshot (`refreshHealthScore`). Mirrors the
-    /// server score + band verbatim — never recomputes (server-first).
+    /// server score + band verbatim — never recomputes (server-first). A score
+    /// off the disk keeps the time the server gave it, so yesterday's is never
+    /// named today's (#379).
     static func wireHealthScoreWidgetSnapshot(
         writer: WidgetSnapshotWriter,
         healthScoreStore: HealthScoreStore
     ) {
         let previous = healthScoreStore.onScoreDidChange
-        healthScoreStore.onScoreDidChange = { score in
+        healthScoreStore.onScoreDidChange = { [weak healthScoreStore] score in
             previous?(score)
-            writer.refreshHealthScore(WidgetSnapshot.HealthScoreGlance.make(from: score))
+            // No known time is an old one, never today.
+            let asOf = healthScoreStore?.scoreAsOf ?? .distantPast
+            writer.refreshHealthScore(WidgetSnapshot.HealthScoreGlance.make(from: score, asOf: asOf))
         }
     }
 
@@ -232,6 +237,8 @@ extension AppContainer {
 /// The newest page as the widget wiring saw it last, to tell a deleted reading
 /// from one that only rolled off the end of the page.
 @MainActor
-private final class RecentPageMemory {
+final class RecentPageMemory {
     var rows: [Measurement] = []
+    /// Kinds that lost a reading since they were last asked for (the watch).
+    var deletedKinds: Set<String> = []
 }

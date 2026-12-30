@@ -69,21 +69,4 @@ struct RecoveryPageLayoutTests {
         let scoreOnly = RecoveryInsightsDTO(items: [Self.item("RECOVERY_SCORE", 70, 68)], emptyReason: "general")
         #expect(RecoveryPageLayout(family: scoreOnly).empty == nil)
     }
-
-    @Test("the trend line is the last 30 days of the card's own readings, oldest first, values unchanged")
-    func trendPointsWindow() throws {
-        let now = try #require(ISO8601DateFormatter().date(from: "2026-10-21T08:00:00Z"))
-        func reading(_ id: String, _ kind: MetricKind, daysAgo: Int, _ value: Double) -> HealthLog.Measurement {
-            HealthLog.Measurement(id: id, kind: kind, recordedAt: now.addingTimeInterval(-Double(daysAgo) * 86400), value: .scalar(value))
-        }
-        let readings = [
-            reading("today", .dayStrain, daysAgo: 0, 12.4),
-            reading("old", .dayStrain, daysAgo: 45, 20.1),
-            reading("week", .dayStrain, daysAgo: 7, 8.3),
-            reading("other", .recoveryScore, daysAgo: 1, 80)
-        ]
-        let points = RecoveryPageLayout.trendPoints(from: readings, kind: .dayStrain, now: now)
-        #expect(points.map(\.id) == ["week", "today"])
-        #expect(points.map(\.value) == [8.3, 12.4])
-    }
 }

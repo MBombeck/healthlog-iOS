@@ -15,6 +15,7 @@ struct NutrientTargetEditorSheet: View {
     let store: NutrientStore
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.hlPresentingSizeClass) private var presentingSizeClass
     @State private var direction: NutrientTargetDirection = .target
     @State private var valueText = ""
     @State private var seeded: Draft?
@@ -99,6 +100,7 @@ struct NutrientTargetEditorSheet: View {
             .hlPageMargins()
             .task {
                 seed()
+                guard HLSheet.focusesOnOpen(presentingSizeClass: presentingSizeClass) else { return }
                 try? await Task.sleep(for: HLSheet.focusDelay)
                 valueFocused = true
             }

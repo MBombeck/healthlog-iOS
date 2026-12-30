@@ -83,6 +83,11 @@ extension MedicationsStore {
         forgetOwnWrite(takenBack.writeKey)
         guard let slotAt else { return }
         resolvedDoseLedger.forgetSlot(medicationId: takenBack.medicationId, slotAt: slotAt)
+        reopenDayBefore(medicationId: takenBack.medicationId, slotAt: slotAt)
+        beyondToday.slots.removeAll {
+            $0.medicationId == takenBack.medicationId && abs($0.scheduledAt.timeIntervalSince(slotAt)) <= ResolvedReminderPlan
+                .driftTolerance
+        }
     }
 }
 

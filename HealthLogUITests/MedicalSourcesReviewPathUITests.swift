@@ -30,7 +30,7 @@ final class MedicalSourcesReviewPathUITests: XCTestCase {
 
     /// Where the PNGs land on the host. Renamed into
     /// the chosen local evidence directory.
-    private static let evidenceRoot = "/tmp/hl-cite-evidence"
+    private static let evidenceRoot = TestOutput.directory("hl-cite-evidence", override: "HL_CITE_OUT")
 
     private var language: Language = .en
     private var captured: [String] = []
@@ -47,7 +47,7 @@ final class MedicalSourcesReviewPathUITests: XCTestCase {
         captured = []
         skipped = []
         try? FileManager.default.createDirectory(
-            at: URL(fileURLWithPath: Self.evidenceRoot),
+            at: Self.evidenceRoot,
             withIntermediateDirectories: true
         )
     }
@@ -564,7 +564,7 @@ extension MedicalSourcesReviewPathUITests {
         add(attachment)
         captured.append(filename)
 
-        let url = URL(fileURLWithPath: Self.evidenceRoot).appendingPathComponent("\(filename).png")
+        let url = Self.evidenceRoot.appendingPathComponent("\(filename).png")
         do {
             try shot.pngRepresentation.write(to: url)
         } catch {

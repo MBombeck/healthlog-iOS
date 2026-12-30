@@ -28,6 +28,11 @@ struct EcgDetailScreen: View {
 
     var body: some View {
         HLPage {
+            HLTabHeader(
+                "insights.ecg.title",
+                titleIdentifier: "insights.page.header.title.ecgDetail",
+                actions: [.info(InsightsSpecialPageInfo.ecg(), identifier: "insights.ecg.detail.info")]
+            )
             resultLine
             waveformSlot
             metadataGrid
@@ -35,8 +40,7 @@ struct EcgDetailScreen: View {
                 clinicianNote
             }
         }
-        .navigationTitle(Text("insights.ecg.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .hlPushedPageHead("insights.ecg.title")
         .accessibilityIdentifier("insights.ecg.detail")
         .task { await loadDetail() }
     }
@@ -74,15 +78,12 @@ struct EcgDetailScreen: View {
             }
             .accessibilityIdentifier("insights.ecg.detail.waveform")
         } else if isLoading {
-            HLCard {
-                ProgressView()
-                    .frame(maxWidth: .infinity, minHeight: 140)
-            }
+            HLCard { HLBlockLoading(height: 140) }
         } else if loadFailed {
-            Text("insights.ecg.waveform.loadFailed")
-                .hlText(.rowSubtitle)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityIdentifier("insights.ecg.detail.waveformFailed")
+            HLCard {
+                HLBlockFailure("insights.ecg.waveform.loadFailed") { await loadDetail() }
+            }
+            .accessibilityIdentifier("insights.ecg.detail.waveformFailed")
         }
     }
 

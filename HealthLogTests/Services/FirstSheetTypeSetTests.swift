@@ -263,30 +263,26 @@
                 #expect(sync.triggerCount == 0, "and no sweep starts behind their back")
             }
 
-            /// The visible consequence of the enlarged WRITE set for an
-            /// installation already in the field, pinned in both directions.
+            /// The enlarged WRITE set on an installation already in the field.
             ///
             /// `HKReadinessStore.state` is computed from WRITE-type statuses
-            /// alone, so a device that granted the old set moves to
-            /// `.partiallyGranted` once State of Mind joins it. That is honest,
-            /// and it is the route decided in 16-CONTEXT: the enlarged set
-            /// reaches an existing user through their next explicit
-            /// authorization action, which is the Settings reconnect row this
-            /// state makes visible again.
+            /// alone. A type iOS never asked this person about is an offer on
+            /// the "new types" card, not a gap: the connection stays as it was
+            /// (`HealthKitUpdateConnectionTests`).
             ///
             /// What must NOT come back is the dashboard banner. K10 is the
             /// phase telling a user Apple Health is not connected; shipping a
             /// change that re-raises that banner on every existing device would
             /// undo this phase with its own other half.
-            @Test("the enlarged write set surfaces as a reconnect offer, never as the K10 banner")
+            @Test("the enlarged write set changes no connection and never raises the K10 banner")
             func enlargedWriteSetDoesNotResurrectTheDashboardBanner() throws {
                 // An installation that granted everything the OLD sheet asked
                 // for, now measured against the new set: one type undecided.
                 //
                 // The State-of-Mind row is written in explicitly rather than
                 // read out of `defaultWriteTypes`, so this pins the MECHANISM —
-                // "a write type this device never answered shows as missing and
-                // must not raise the banner" — before, during and after the type
+                // "a write type this device never answered is no gap and must
+                // not raise the banner" — before, during and after the type
                 // actually joins. A control that only becomes meaningful once
                 // the change lands cannot say whether the change broke it.
                 var statuses: [String: HKReadinessStore.AuthStatus] = [:]
@@ -295,14 +291,7 @@
                 }
                 statuses[Self.stateOfMindIdentifier] = .notDetermined
                 let state = HKReadinessStore.computeState(statuses: statuses, hasRequestedAuthorization: true)
-                guard case let .partiallyGranted(missing) = state else {
-                    Issue.record("expected .partiallyGranted for an existing installation, got \(state)")
-                    return
-                }
-                #expect(
-                    missing == [Self.stateOfMindIdentifier],
-                    "exactly the newly-asked type is missing — nothing else moved"
-                )
+                #expect(state == .fullyGranted, "nothing this device was asked for is missing")
 
                 // And the banner stays down: `isConnected` beats the write-auth
                 // proxy for anyone who has been through the sheet and did not

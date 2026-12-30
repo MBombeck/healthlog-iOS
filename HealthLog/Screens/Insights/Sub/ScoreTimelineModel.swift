@@ -16,13 +16,25 @@ import Foundation
 /// band of its own.
 struct ScoreTimelineModel: Equatable {
     /// The bars shown: the last week or the whole month.
-    enum Window: Int, CaseIterable, Hashable {
+    enum Window: Int, HLRangeOption {
         case week = 7
         case month = 30
 
-        /// "7 T" / "7d".
+        var id: Int {
+            rawValue
+        }
+
+        /// The same period of every other chart page ("W", "M").
+        private var period: HLTimeRange {
+            self == .week ? .week : .month
+        }
+
         var label: String {
-            String(localized: "insights.scoreDetail.window \(rawValue)")
+            period.label
+        }
+
+        var rangeAccessibilityLabel: String {
+            period.rangeAccessibilityLabel
         }
     }
 
@@ -33,6 +45,11 @@ struct ScoreTimelineModel: Equatable {
         let value: Double
         var id: String {
             day
+        }
+
+        /// The middle of the day, where the bar stands on the time axis.
+        var midday: Date {
+            date.addingTimeInterval(12 * 3600)
         }
     }
 

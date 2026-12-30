@@ -124,7 +124,7 @@ struct HermeticCitationFixtureShapeTests {
     func aiProviderConfig() throws {
         let config = try Self.decode(AIProviderConfig.self, CitationFixtures.aiProviderJSON)
         // Not cosmetic: `InsightsStore.load()` is gated on
-        // `AppContainer.makeAIConsentGate()`, which refuses outright when the
+        // `AppContainer.makeInsightsConsentGates()`, which refuses outright when the
         // provider config is nil or reports no server AI — and then the digest
         // above is never fetched at all.
         #expect(config.aiAvailable == true)

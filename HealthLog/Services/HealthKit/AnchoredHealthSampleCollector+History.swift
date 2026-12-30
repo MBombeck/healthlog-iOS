@@ -246,7 +246,7 @@
                 }
 
                 tally.samplesRead += step.samples.count
-                let outcome = await consumer.consumeHistory(step.samples, ofType: key.typeIdentifier, requiring: lease)
+                let outcome = await consumeHistoryPage(step.samples, ofType: key.typeIdentifier, requiring: lease)
                 tally.retryPersisted = tally.retryPersisted || outcome.durableRetryPersisted
                 let decision = await cursors.commitHistory(
                     page: outcome,
@@ -374,7 +374,7 @@
                     return tally.result(.failed, .nonterminalEntry)
                 }
                 tally.samplesRead += page.samples.count
-                let outcome = await consumer.consumeHistory(page.samples, ofType: key.typeIdentifier, requiring: lease)
+                let outcome = await consumeHistoryPage(page.samples, ofType: key.typeIdentifier, requiring: lease)
                 tally.retryPersisted = tally.retryPersisted || outcome.durableRetryPersisted
                 guard let newAnchor = page.newAnchor,
                       let blob = HealthKitAnchorArchive.encodeAnchor(newAnchor, label: key.source.rawValue) else
@@ -410,7 +410,7 @@
         /// inclusive, because more samples may share that instant; when a full
         /// page is entirely that one instant, the whole instant is read at once
         /// so the walk can step past it without losing any of it.
-        private func readHistoryStep(
+        func readHistoryStep(
             _ history: any HealthSampleHistoryQuerying,
             _ typeIdentifier: String,
             window: HealthSampleDateWindow,
@@ -428,7 +428,7 @@
             return HistoryStep(samples: samples, nextEnd: oldest, nextInclusive: true)
         }
 
-        private func interruption(
+        func interruption(
             lease: HealthSyncAuthenticatedLease,
             deadline: TimeInterval
         ) -> (disposition: HealthSyncDisposition, reason: HealthSyncHoldReason?)? {

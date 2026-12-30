@@ -262,6 +262,11 @@ public struct ScheduleEntry: Sendable, Hashable, Codable {
     /// `nil` only at a legacy-cache or pre-v1.37.19 self-hosted boundary; the
     /// published schema marks the field required.
     public let resolvedUnitsPerDose: Double?
+    /// The row's rule where ``cadence`` keeps only part of it ("the 1st and
+    /// the 15th" reads as `.monthly(day: 1)`), else `nil`. Such a rhythm is
+    /// shown from this rule and never written anew from ``cadence``: the part
+    /// the app cannot read would be gone. See `ScheduleEntry+UnreadRule.swift`.
+    public let unreadRule: String?
 
     public init(
         cadence: Cadence,
@@ -273,7 +278,8 @@ public struct ScheduleEntry: Sendable, Hashable, Codable {
         windowEnd: TimeOfDay? = nil,
         doseWindows: [MedicationDoseWindowDTO]? = nil,
         unitsPerDose: Double? = nil,
-        resolvedUnitsPerDose: Double? = nil
+        resolvedUnitsPerDose: Double? = nil,
+        unreadRule: String? = nil
     ) {
         self.cadence = cadence
         self.timesOfDay = timesOfDay
@@ -285,6 +291,7 @@ public struct ScheduleEntry: Sendable, Hashable, Codable {
         self.doseWindows = doseWindows
         self.unitsPerDose = unitsPerDose
         self.resolvedUnitsPerDose = resolvedUnitsPerDose
+        self.unreadRule = unreadRule
     }
 
     /// Effective times-of-day applied per matched day — falls back to
@@ -350,7 +357,8 @@ public struct ScheduleEntry: Sendable, Hashable, Codable {
             // Raw intent and resolved read truth stay two separate values all
             // the way into the domain — neither is derived from the other here.
             unitsPerDose: dto.unitsPerDose,
-            resolvedUnitsPerDose: dto.resolvedUnitsPerDose
+            resolvedUnitsPerDose: dto.resolvedUnitsPerDose,
+            unreadRule: unreadRule(of: dto, readAs: cadence)
         )
     }
 

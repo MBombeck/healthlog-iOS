@@ -154,15 +154,6 @@
             #expect(WorkoutDetailView.zoneIndex(for: "garbage") == nil)
         }
 
-        @Test("hasDisplayableMetadata true only when a field is present + positive")
-        func displayableMetadata() {
-            // #210 — the strain moved into the figures grid.
-            #expect(!WorkoutDetailView.hasDisplayableMetadata(.init(whoopWorkoutStrain: 12.3)))
-            #expect(WorkoutDetailView.hasDisplayableMetadata(.init(altitudeGainMeter: 50)))
-            #expect(!WorkoutDetailView.hasDisplayableMetadata(.init()))
-            #expect(!WorkoutDetailView.hasDisplayableMetadata(.init(whoopWorkoutStrain: 0)))
-        }
-
         // MARK: - Collector-set ↔ auth-set lockstep
 
         @Test("Every diagnostics-mapped HK identifier is in defaultReadTypes")

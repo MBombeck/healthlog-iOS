@@ -109,7 +109,7 @@
             // The next appearance re-drives it too: the container's load is
             // stamped only when the read published (#204, `hlFreshTask`).
             let container = try Self.source("HealthLog/Screens/Insights/InsightsContainerScreen.swift")
-            let appearance = try #require(container.range(of: ".hlFreshTask {"))
+            let appearance = try #require(container.range(of: ".hlFreshTask"))
             let leg = container[appearance.upperBound...].prefix(2000)
             #expect(leg.contains("measurementsStore.loadAvailability()") && leg.contains("return published"))
         }
@@ -165,7 +165,7 @@
             // The block ends where the screen's first load starts (`.hlFreshTask`
             // since #204, a plain `.task` before).
             let rest = start.upperBound ..< source.endIndex
-            guard let end = source.range(of: "\n        .hlFreshTask {", range: rest)
+            guard let end = source.range(of: "\n        .hlFreshTask", range: rest)
                 ?? source.range(of: "\n        .task {", range: rest) else { return nil }
             return String(source[start.upperBound ..< end.lowerBound])
         }

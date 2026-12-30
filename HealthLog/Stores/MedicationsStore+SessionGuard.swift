@@ -99,6 +99,7 @@ extension MedicationsStore {
         todayIntakes = Self.foldingResolvedDoses(
             resolvedDoseLedger.read(), into: cached.value, asOf: cachedAt, reopenings: resolvedDoseLedger.reopenings()
         )
+        contract.todayListDay = accountDayKey
         doseConfirmation.asOf = cachedAt
     }
 
@@ -148,7 +149,8 @@ extension MedicationsStore {
     /// What the planners (critical alarms, Spezi reminders) treat as
     /// resolved: the store's slots plus the ledger's own.
     var plannerResolvedSlots: [MedicationReminderCompletion.ResolvedSlot] {
-        allResolvedSlots + ledgerOnlyResolvedDoses.map { .init(medicationId: $0.medicationId, scheduledAt: $0.slotAt) }
+        allResolvedSlots + ledgerOnlyResolvedDoses
+            .map { .init(medicationId: $0.medicationId, scheduledAt: $0.slotAt, wasTaken: $0.wasTaken) }
     }
 }
 
@@ -226,7 +228,7 @@ extension MedicationsStore {
         if let swr {
             // Written through, not invalidated: an invalidated today key
             // flashes empty on the next observe.
-            if !gone.isEmpty { await swr.writeThrough(todayIntakesKey, value: todayIntakes) }
+            if !gone.isEmpty { await writeTodayThrough(swr) }
             guard authenticatedEffectIsCurrent(sessionLease) else { return }
             await swr.invalidate(intakeSiblingKeys)
             guard authenticatedEffectIsCurrent(sessionLease) else { return }
@@ -235,8 +237,8 @@ extension MedicationsStore {
     }
 
     /// Beta 328 (dose truth): after a landed delete the server's today counts
-    /// at once, not only after the next foreground or pull. `load` captures
-    /// its own lease.
+    /// at once, not only after the next foreground or pull. A changed plan
+    /// deletes open doses as well. `load` captures its own lease.
     func readTodayAfterDelete() {
         _Concurrency.Task { @MainActor [weak self] in await self?.load(force: true) }
     }

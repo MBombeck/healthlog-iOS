@@ -219,10 +219,11 @@ struct WidgetMetricSelectionTests {
         )
         let resolved = WidgetMetricSelection.resolve(snapshot: snapshot, choice: nil)
         #expect(resolved.reading == latest)
-        for family in [WidgetMetricSelection.TrendFamily.small, .large, .accessoryRectangular] {
+        for family in [WidgetMetricSelection.TrendFamily.small, .accessoryRectangular] {
             #expect(!WidgetMetricSelection.drawsTrend(in: family, resolved: resolved), "\(family)")
         }
-        // The families added with the choice may draw it.
+        // The sizes with room draw it, large since #378.
+        #expect(WidgetMetricSelection.drawsTrend(in: .large, resolved: resolved))
         #expect(WidgetMetricSelection.drawsTrend(in: .medium, resolved: resolved))
         #expect(WidgetMetricSelection.drawsTrend(in: .extraLarge, resolved: resolved))
     }

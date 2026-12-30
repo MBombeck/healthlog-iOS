@@ -61,15 +61,6 @@ struct MeasurementRemindersScreen: View {
                 onUpdate: { await MeasurementReminderCreateSheet.outcome(store.update(id: $0, patch: $1), store: store) }
             )
         }
-        .sheet(item: $detailRow) { row in
-            VorsorgeReminderDetailSheet(
-                row: row,
-                store: store,
-                onMeasure: { kind in router.requestMeasure(prefill: kind) },
-                onCheckIn: { router.requestMentalWellbeingCheckIn() },
-                onMarkDone: { Task { await store.complete(id: row.id) } }
-            )
-        }
         .navigationDestination(for: TreatmentSeriesRoute.self) { TreatmentSeriesDetailScreen(id: $0.id) }
         // A reminder card's delete asks here, on the page.
         .hlDeleteConfirmation()
@@ -127,6 +118,17 @@ struct MeasurementRemindersScreen: View {
                         // The header/body tap opens the detail sheet.
                         onOpenDetail: { detailRow = row }
                     )
+                    // A card as wide as the page: the popover hangs on its
+                    // middle, where it always has room on one side.
+                    .hlAnchored(item: $detailRow, for: row, attachmentAnchor: .point(.center)) { row in
+                        VorsorgeReminderDetailSheet(
+                            row: row,
+                            store: store,
+                            onMeasure: { kind in router.requestMeasure(prefill: kind) },
+                            onCheckIn: { router.requestMentalWellbeingCheckIn() },
+                            onMarkDone: { Task { await store.complete(id: row.id) } }
+                        )
+                    }
                 }
             }
         }
@@ -138,9 +140,7 @@ struct MeasurementRemindersScreen: View {
     @ViewBuilder
     private func emptyCard(loading: Bool) -> some View {
         if loading {
-            ProgressView()
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, HLLayout.cardInset)
+            HLCard { HLBlockLoading(rows: 2) }
         } else {
             // The one action creates the first reminder where the eye
             // already is; the plus in the bar stays.

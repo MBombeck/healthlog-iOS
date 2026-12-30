@@ -120,6 +120,7 @@ import Foundation
                 // key.
                 "localBackup": true
             ]
+            NotificationGrouping.apply(to: content)
             // Hide content in notifications: only the neutral text is stored.
             NotificationContentPrivacy.apply(to: content, kind: .reminder)
 

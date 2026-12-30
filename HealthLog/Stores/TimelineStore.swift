@@ -62,6 +62,9 @@ final class TimelineStore {
     /// The day the person picked; `nil` shows the newest day with data.
     var selectedDay: Int?
 
+    /// The person's life events and the hints on empty lanes; `nil` in a
+    /// preview or a test that reads only the timeline.
+    @ObservationIgnored let lifeEvents: TimelineLifeEvents?
     @ObservationIgnored private let preferences: TimelinePreferences
     @ObservationIgnored private let fetch: Fetch
     @ObservationIgnored private let todayProvider: @Sendable () -> Int
@@ -71,8 +74,10 @@ final class TimelineStore {
     init(
         preferences: TimelinePreferences = TimelinePreferences(),
         today: @escaping @Sendable () -> Int = { TimelineStore.today(at: .now) },
+        lifeEvents: TimelineLifeEvents? = nil,
         fetch: @escaping Fetch
     ) {
+        self.lifeEvents = lifeEvents
         self.preferences = preferences
         self.fetch = fetch
         todayProvider = today
@@ -81,8 +86,8 @@ final class TimelineStore {
         hiddenLanes = preferences.hiddenLanes
     }
 
-    convenience init(repository: TimelineRepository) {
-        self.init { zoom, from, to, values in
+    convenience init(repository: TimelineRepository, lifeEvents: TimelineLifeEvents? = nil) {
+        self.init(lifeEvents: lifeEvents) { zoom, from, to, values in
             try await repository.fetchTimeline(zoom: zoom, from: from, to: to, values: values)
         }
     }

@@ -133,6 +133,11 @@ public actor SWRCoordinator {
     /// (``fresherRow(_:cache:than:)``). Only the instant, never the value.
     var fetchedAt: [String: Date] = [:]
 
+    /// When the request behind the last value of a key left, by key hash
+    /// (``askedAt(_:)``). Only the instant; the next account's first answer
+    /// replaces it.
+    var requestedAt: [String: Date] = [:]
+
     /// Re-entrancy guard for single-flight. Holds the set of key-hashes whose
     /// `revalidateSingleFlight` is currently executing **on the present task's
     /// own call-stack**. Carried as a `@TaskLocal` so it follows structured
@@ -281,6 +286,7 @@ public actor SWRCoordinator {
                 // Resolve cache lazily — first observe pays the SwiftData
                 // open if AppContainer's detached open hasn't finished yet.
                 // Subsequent calls hit the memoised reference.
+                let epoch = await self.sessionEpoch
                 let cache = await self.resolveCache()
 
                 // 1. Synchronous emit from cache.
@@ -302,6 +308,11 @@ public actor SWRCoordinator {
                 } else {
                     let raw: Cached<Data>? = await cache.readPayload(key)
                     cached = await Self.decodeOffActor(raw, key: key, as: T.self)
+                }
+                // The row belongs to a session that ended while it was read.
+                guard await self.sessionEpoch == epoch else {
+                    continuation.finish()
+                    return
                 }
                 if let cached {
                     let age = Date().timeIntervalSince(cached.updatedAt)
@@ -333,12 +344,17 @@ public actor SWRCoordinator {
                         key,
                         cache: cache,
                         intent: intent,
+                        epoch: epoch,
                         servesRowFresherThan: forceRevalidate ? nil : .some(cached?.updatedAt),
                         fetch: fetch
                     )
                     continuation.yield(.fresh(fresh))
                 } catch let err as HLError {
-                    continuation.yield(.failed(err, lastKnown: cached?.value))
+                    // After a sign-out neither the failure nor the last known
+                    // value of the account before goes into a cleared store.
+                    if await self.sessionEpoch == epoch {
+                        continuation.yield(.failed(err, lastKnown: cached?.value))
+                    }
                 } catch {
                     continuation.yield(.failed(.unknown(String(describing: error)), lastKnown: cached?.value))
                 }
@@ -374,7 +390,7 @@ public actor SWRCoordinator {
     /// same cache-miss the in-actor decode produced, mapped to the same
     /// `.empty` emission, so the ladder's contract is unchanged.
     @concurrent
-    private nonisolated static func decodeOffActor<T: Decodable & Sendable>(
+    nonisolated static func decodeOffActor<T: Decodable & Sendable>(
         _ raw: Cached<Data>?,
         key: CacheKey,
         as _: T.Type
@@ -416,6 +432,7 @@ public actor SWRCoordinator {
         _ key: CacheKey,
         cache: SWRCache,
         intent: RefreshIntent = .system,
+        epoch: Int,
         servesRowFresherThan seen: Date?? = nil,
         fetch: @escaping @Sendable () async throws -> T
     ) async throws -> T {
@@ -424,10 +441,9 @@ public actor SWRCoordinator {
             return row
         }
         let hash = key.persistentHash
-        // Capture the session epoch BEFORE the fetch so the
-        // write-through can detect an intervening `invalidateAll()` (logout /
-        // switch-server) and drop a now-stale write.
-        let epoch = sessionEpoch
+        // The caller's session, taken when it started: one that ended while
+        // the caller looked at its row asks the server for nothing.
+        try requireSession(epoch, key: key)
         // Re-entrancy short-circuit: if this key is already being
         // fetched on the present task's own call-stack, awaiting the
         // registered in-flight task would mean awaiting our own ancestor —
@@ -517,9 +533,8 @@ public actor SWRCoordinator {
     }
 
     private func broadcastInflightCount() {
-        let count = inflight.count
         for c in inflightObservers.values {
-            c.yield(count)
+            c.yield(inflight.count)
         }
     }
 
@@ -571,7 +586,7 @@ public actor SWRCoordinator {
 
     /// Actor-isolated accessor — opens up `cache()` to the AsyncStream
     /// builder closure (which can't directly call private actor methods).
-    private func resolveCache() async -> SWRCache {
+    func resolveCache() async -> SWRCache {
         await cache()
     }
 
@@ -608,7 +623,10 @@ public actor SWRCoordinator {
         _ key: CacheKey,
         as _: T.Type
     ) async -> Cached<T>? {
-        await cache().read(key, as: T.self)
+        let epoch = sessionEpoch
+        let row = await Self.decodeOffActor(cache().readPayload(key), key: key, as: T.self)
+        // A sign-out while the row was read: it belongs to the account before.
+        return epoch == sessionEpoch ? row : nil
     }
 
     /// Actor-friendly single-value SWR. Returns one `T` value to the caller
@@ -639,9 +657,13 @@ public actor SWRCoordinator {
         forceRevalidate: Bool = false,
         fetch: @escaping @Sendable () async throws -> T
     ) async throws -> T {
+        let epoch = sessionEpoch
         let resolved = await cache()
         var cached: Cached<T>? = landedRow(key, as: T.self)
-        if cached == nil { cached = await resolved.read(key, as: T.self) }
+        if cached == nil {
+            cached = await Self.decodeOffActor(resolved.readPayload(key), key: key, as: T.self)
+        }
+        try requireSession(epoch, key: key)
         // Serve fresh-enough cache without touching the network — unless the
         // caller forced a revalidation.
         if !forceRevalidate, let cached, !cached.isStale(per: key) {
@@ -649,6 +671,7 @@ public actor SWRCoordinator {
         }
         // Stale-but-existing cache + offline → best-effort serve.
         let isOnline = await reachability.isCurrentlyOnline()
+        try requireSession(epoch, key: key)
         if let cached, !isOnline {
             return cached.value
         }
@@ -659,6 +682,7 @@ public actor SWRCoordinator {
         return try await revalidateSingleFlight(
             key,
             cache: resolved,
+            epoch: epoch,
             servesRowFresherThan: forceRevalidate ? nil : .some(cached?.updatedAt),
             fetch: fetch
         )

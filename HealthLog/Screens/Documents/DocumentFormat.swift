@@ -85,8 +85,7 @@ enum DocumentFormat {
         if raw.count == 10, let date = dayOnlyFormatter.date(from: raw + "T12:00:00Z") {
             return date
         }
-        return ISO8601DateFormatter.fractional.date(from: raw)
-            ?? ISO8601DateFormatter.plain.date(from: raw)
+        return WireDate.instant(raw)
             ?? dayOnlyFormatter.date(from: raw + "T12:00:00Z")
     }
 

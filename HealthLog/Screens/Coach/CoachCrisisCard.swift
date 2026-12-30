@@ -7,7 +7,8 @@ import SwiftUI
 /// an outlined card, never a red alarm. The emergency number is
 /// the first button; for suicidality the crisis lines of the region follow,
 /// each phone number as its own call button and each website as a link.
-/// Showing the card triggers no alert, no notification and no analytics.
+/// Showing the card triggers no alert, no notification and no analytics; it
+/// only keeps the App Store review prompt away for a week.
 struct CoachCrisisCard: View {
     let notice: CrisisGateNotice
 
@@ -35,6 +36,7 @@ struct CoachCrisisCard: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("coach.crisis.card")
+        .onAppear { ReviewPromptCoordinator.live.noteHardMoment() }
     }
 
     private var titleKey: LocalizedStringKey {

@@ -26,6 +26,12 @@ struct WorkoutDetailView: View {
     @Environment(WorkoutsStore.self) private var store
     @Environment(AuthStore.self) private var authStore: AuthStore?
     @Environment(\.dismiss) private var dismiss
+    /// Beside the list the next workout takes this page's place after a
+    /// delete; going back would leave the list.
+    @Environment(\.hlIsDetailColumn) private var isDetailColumn
+    /// What Apple Health knows of this workout's zones
+    /// (`WorkoutDetailView+Zones.swift`).
+    @State var appleZones = WorkoutZonesLookup()
 
     /// Aufgelöste Detail-Quelle: bevorzugt das frisch geladene
     /// `store.detail`, fällt auf die übergebene Liste-Row zurück solange
@@ -45,8 +51,7 @@ struct WorkoutDetailView: View {
     var body: some View {
         HLPage {
             heroCard
-            statsGrid
-            metadataSection
+            figures
             performanceSection
             hrZoneSection
             hrChartSection
@@ -58,13 +63,13 @@ struct WorkoutDetailView: View {
                 HLFormErrorText(deleteError)
             }
         }
-        .navigationTitle(WorkoutFormatter.sportTitle(resolved.sportType))
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle(verbatim: WorkoutFormatter.sportTitle(resolved.sportType))
         .hlPageActions(deleteActions)
         .hlDeleteConfirmation()
         .task(id: workout.id) {
             await store.loadDetail(id: workout.id)
         }
+        .task(id: appleWorkoutID) { await loadAppleZones() }
     }
 
     /// The page's one key figure: the duration, the date under it. The sport
@@ -88,73 +93,51 @@ struct WorkoutDetailView: View {
         }
     }
 
-    private var statsGrid: some View {
-        LazyVGrid(columns: [
-            GridItem(.flexible(), spacing: HLSpace.md),
-            GridItem(.flexible(), spacing: HLSpace.md)
-        ], spacing: HLSpace.md) {
-            if let distance = resolved.distanceM, distance > 0 {
-                let reading = WorkoutFormatter.distanceReading(metres: distance)
-                StatTile(
-                    label: "Distance",
-                    value: reading.value,
-                    unit: reading.unit,
-                    fractionDigits: reading.fractionDigits,
-                    icon: "ruler"
-                )
-            }
-            if let kcal = resolved.activeEnergyKcal, kcal > 0 {
-                StatTile(label: "workout.stat.calories", value: kcal, unit: .kilocalories, icon: "flame.fill")
-            }
-            if let avg = resolved.avgHr, avg > 0 {
-                StatTile(label: "workout.stat.avgHeartRate", value: avg, unit: .beatsPerMinute, icon: "heart.fill")
-            }
-            if let max = resolved.maxHr, max > 0 {
-                StatTile(label: "workout.stat.maxHeartRate", value: max, unit: .beatsPerMinute, icon: "bolt.heart.fill")
-            }
-            if let steps = resolved.stepCount, steps > 0 {
-                // The label already says "steps"; the figure stands alone.
-                StatTile(label: "Steps", value: Double(steps), unit: .plain, icon: "shoeprints.fill")
-            }
-            if let elev = resolved.elevationM, elev > 0 {
-                StatTile(label: "Höhenmeter", value: elev, unit: .meters, icon: "mountain.2.fill")
-            }
-            if let strain = Self.strain(performance: resolved.performance, metadata: resolved.metadata) {
-                StatTile(label: "Strain", value: strain, unit: .plain, fractionDigits: 1 ... 1, icon: "bolt.fill")
-            }
-        }
-    }
-
-    // MARK: - Metadata section (W-B182 — WHOOP altitude / quality)
-
-    /// WHOOP (and any future provider) metadata the server stores in
-    /// `Workout.metadata`: altitude gain, recording quality. The strain
-    /// stands in the figures grid above (``strain(performance:metadata:)``). Renders
-    /// only the fields that are present; the whole section disappears when there
-    /// is no metadata (Apple Watch workouts typically carry none).
+    /// The workout's figures in the statistic raster of every detail page.
     @ViewBuilder
-    private var metadataSection: some View {
-        if let meta = resolved.metadata, Self.hasDisplayableMetadata(meta) {
-            LazyVGrid(columns: [
-                GridItem(.flexible(), spacing: HLSpace.md),
-                GridItem(.flexible(), spacing: HLSpace.md)
-            ], spacing: HLSpace.md) {
-                if let altitude = meta.altitudeGainMeter, altitude > 0 {
-                    StatTile(label: "Höhenmeter", value: altitude, unit: .meters, icon: "mountain.2.fill")
-                }
-                if let percent = Self.normalizedPercent(meta.percentRecorded) {
-                    StatTile(label: "Aufgezeichnet", value: percent, unit: .percent, icon: "waveform.path.ecg")
-                }
-            }
+    private var figures: some View {
+        let cells = Self.figureCells(resolved)
+        if !cells.isEmpty {
+            HLStatGrid(cells: cells, minimumCellWidth: HLLayout.statCellWideMinWidth)
         }
     }
 
-    /// True iff at least one metadata field is worth rendering.
-    /// `nonisolated` — pure decode helper, callable off the main actor (tests).
-    nonisolated static func hasDisplayableMetadata(_ meta: WorkoutMetadataDTO) -> Bool {
-        if let a = meta.altitudeGainMeter, a > 0 { return true }
-        if normalizedPercent(meta.percentRecorded) != nil { return true }
-        return false
+    /// The figures a workout carries, in reading order; a missing or zero
+    /// value has no cell. The altitude gain of the provider's metadata stands
+    /// in for a missing elevation, never beside it: both are the same figure.
+    static func figureCells(_ workout: WorkoutListEntryDTO) -> [HLStatCell] {
+        func cell(
+            _ label: String,
+            _ value: Double?,
+            _ unit: HLUnit,
+            fractionDigits: ClosedRange<Int> = 0 ... 0
+        ) -> HLStatCell? {
+            guard let value, value > 0 else { return nil }
+            return HLStatCell(label: label, value: value, unit: unit, fractionDigits: fractionDigits)
+        }
+        let distance = workout.distanceM.map { WorkoutFormatter.distanceReading(metres: $0) }
+        let elevation = workout.elevationM.flatMap { $0 > 0 ? $0 : nil } ?? workout.metadata?.altitudeGainMeter
+        return [
+            cell(
+                String(localized: "Distance"),
+                distance?.value,
+                distance?.unit ?? .plain,
+                fractionDigits: distance?.fractionDigits ?? 0 ... 0
+            ),
+            cell(String(localized: "workout.stat.calories"), workout.activeEnergyKcal, .kilocalories),
+            cell(String(localized: "workout.stat.avgHeartRate"), workout.avgHr, .beatsPerMinute),
+            cell(String(localized: "workout.stat.maxHeartRate"), workout.maxHr, .beatsPerMinute),
+            // The label already says "steps"; the figure stands alone.
+            cell(String(localized: "Steps"), workout.stepCount.map(Double.init), .plain),
+            cell(String(localized: "Höhenmeter"), elevation, .meters), // i18n-guard: allow, the catalog key of the old tile
+            cell(
+                String(localized: "Strain"),
+                strain(performance: workout.performance, metadata: workout.metadata),
+                .plain,
+                fractionDigits: 1 ... 1
+            ),
+            cell(String(localized: "Aufgezeichnet"), normalizedPercent(workout.metadata?.percentRecorded), .percent)
+        ].compactMap(\.self)
     }
 
     /// WHOOP reports `percent_recorded` as a 0–1 fraction; some providers ship
@@ -162,24 +145,6 @@ struct WorkoutDetailView: View {
     nonisolated static func normalizedPercent(_ raw: Double?) -> Double? {
         guard let raw, raw > 0 else { return nil }
         return raw <= 1 ? raw * 100 : raw
-    }
-
-    // MARK: - HR-zone section
-
-    /// Time-in-HR-zone bar. Prefers the server-resolved `zones` object (7.8 —
-    /// covers both the WHOOP device path and the computed %HRmax `tanaka` fold);
-    /// falls back to the raw `metadata.zoneDurations` WHOOP map for servers that
-    /// predate the resolved field. Renders a horizontal stacked bar of zone
-    /// proportions with a per-zone legend. Hidden when no zone data is present.
-    @ViewBuilder
-    private var hrZoneSection: some View {
-        let zones = Self.resolvedZones(from: resolved)
-        if !zones.isEmpty {
-            HLCard("Heart-rate zones") {
-                HRZoneBar(zones: zones)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
     }
 
     // MARK: - HR chart section
@@ -191,7 +156,7 @@ struct WorkoutDetailView: View {
         if let curve = store.hrCurve(for: workout.id), !curve.samples.isEmpty {
             HLCard("Heart rate") {
                 HRChart(curve: curve, avg: resolved.avgHr, max: resolved.maxHr)
-                    .frame(height: HLChartStyle.heightRegular)
+                    .frame(height: HLChartStyle.height(.side))
                     .accessibilityLabel(Self.hrAccessibilityLabel(curve: curve))
             }
         }
@@ -220,7 +185,7 @@ struct WorkoutDetailView: View {
         if let coords = Self.routeCoordinates(from: resolved.route), coords.count >= 2 {
             HLCard("Distance") {
                 RouteMap(coordinates: coords)
-                    .frame(height: HLChartStyle.heightRegular)
+                    .frame(height: HLChartStyle.height(.side))
                     .clipShape(RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous))
                     .accessibilityLabel(Self.routeAccessibilityLabel(count: coords.count))
             }
@@ -270,7 +235,7 @@ struct WorkoutDetailView: View {
                     title: "workouts.delete.title",
                     message: WorkoutDeletePolicy.messageKey(source: resolved.source)
                 ) {
-                    if await store.delete(id: id) { dismiss() }
+                    if await store.delete(id: id), !isDetailColumn { dismiss() }
                 })
             }
         ]
@@ -297,33 +262,6 @@ struct WorkoutDetailView: View {
     /// the reader's language, because this surface renders a plain `String`.
     static func sourceLabel(_ raw: String) -> String {
         SourcePriorityRow.localizedLabel(forSource: raw)
-    }
-}
-
-// MARK: - Stat tile
-
-private struct StatTile: View {
-    let label: LocalizedStringKey
-    let value: Double
-    let unit: HLUnit
-    var fractionDigits: ClosedRange<Int> = 0 ... 0
-    let icon: String
-
-    var body: some View {
-        HLCard {
-            VStack(alignment: .leading, spacing: HLSpace.xs) {
-                HStack(spacing: HLSpace.xs) {
-                    Image(systemName: icon)
-                        .font(.hlIcon(HLIconSize.rowAction))
-                        .foregroundStyle(HLText.secondary)
-                    Text(label)
-                        .hlText(.tileLabel)
-                }
-                HLValueText(value, unit: unit, size: .compact, fractionDigits: fractionDigits)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -359,14 +297,14 @@ struct HRChart: View {
                     x: .value("Time", sample.timestamp),
                     y: .value("HR", sample.bpm)
                 )
-                .interpolationMethod(.monotone)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .foregroundStyle(HLChartTints.series)
                 .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineCap: .round, lineJoin: .round))
             }
             if let avg, avg > 0 {
                 RuleMark(y: .value("Average", avg))
                     .foregroundStyle(HLChartTints.seriesLow)
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    .lineStyle(StrokeStyle(lineWidth: HLChartGrid.thresholdWidth, dash: HLChartGrid.thresholdDash))
                     .annotation(position: .trailing, alignment: .leading) {
                         Text("Ø \(Int(avg.rounded()))")
                             .font(.hlCaption.monospacedDigit())
@@ -376,7 +314,7 @@ struct HRChart: View {
             if let max, max > 0 {
                 RuleMark(y: .value("Max", max))
                     .foregroundStyle(HLColor.statusWarn.opacity(0.6))
-                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .lineStyle(StrokeStyle(lineWidth: HLChartGrid.thresholdWidth, dash: HLChartGrid.thresholdDash))
             }
             // Canonical scrub overlay.
             HLChartScrubber.marks(

@@ -161,21 +161,21 @@ struct TreatmentSeriesContractTests {
 
     @Test("a visit edit: choosing no series sends seriesId null, nothing else")
     func visitPatch() throws {
-        let visit = EncounterDTO(
+        let visit = Visit(
             id: "enc_a",
             occurredAt: Date(timeIntervalSince1970: 1_800_000_000),
             status: "PLANNED",
             series: EncounterSeriesRef(id: "ser_1", title: "Physio", sessionNumber: 3, plannedSessions: 6)
         )
-        var draft = SeriesVisitDraft(editing: visit)
-        #expect(draft.patch(against: visit).isEmpty)
+        var draft = VisitDraft(visit: visit)
+        #expect(draft.patch(for: visit).isEmpty)
         draft.seriesId = nil
-        let body = try json(draft.patch(against: visit))
+        let body = try json(draft.patch(for: visit))
         #expect(Set(body.keys) == ["seriesId"])
         #expect(body["seriesId"] is NSNull)
         draft.seriesId = "ser_2"
         draft.status = "DONE"
-        let moved = try json(draft.patch(against: visit))
+        let moved = try json(draft.patch(for: visit))
         #expect(moved["seriesId"] as? String == "ser_2")
         #expect(moved["status"] as? String == "DONE")
     }
@@ -183,18 +183,18 @@ struct TreatmentSeriesContractTests {
     @Test("a new session is booked ahead or filed as done, in the series' kind")
     func visitCreate() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let ahead = SeriesVisitDraft(newIn: "ser_1", at: now.addingTimeInterval(3600), now: now)
-        #expect(ahead.status == "PLANNED")
-        let past = SeriesVisitDraft(newIn: "ser_1", at: now.addingTimeInterval(-3600), now: now)
-        #expect(past.status == "DONE")
-        let body = try json(ahead.createBody(kind: "THERAPY"))
+        let ahead = VisitDraft(newIn: "ser_1", kind: "THERAPY", at: now.addingTimeInterval(3600))
+        let body = try json(ahead.createBody(now: now))
+        #expect(body["status"] as? String == "PLANNED")
         #expect(body["seriesId"] as? String == "ser_1")
         #expect(body["kind"] as? String == "THERAPY")
         #expect(body["occurredAt"] is String)
+        let past = VisitDraft(newIn: "ser_1", at: now.addingTimeInterval(-3600))
+        #expect(past.createBody(now: now).status == "DONE")
         // Without a series the key is left out: 1.49 refuses unknown keys.
-        let plain = try json(SeriesVisitDraft(newIn: nil, at: now, now: now).createBody(kind: nil))
+        let plain = try json(VisitDraft(at: now).createBody(now: now))
         #expect(plain["seriesId"] == nil)
-        #expect(plain["kind"] == nil)
+        #expect(plain["kind"] as? String == "OTHER")
     }
 
     @Test("encounter.series-not-found is recognised; other 404s are not")

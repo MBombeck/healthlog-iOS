@@ -57,6 +57,8 @@ import UserNotifications
             #if DEBUG
                 // Screenshots of the sign-in sheet without walking the onboarding.
                 if ProcessInfo.processInfo.arguments.contains("-uitest-relay-in-flow") { store.asksInSignInFlow = true }
+                // The note after a tap that was not carried out, without a push.
+                if ProcessInfo.processInfo.arguments.contains("-uitest-relay-refused") { store.refusedAction = .dose }
             #endif
             notifications.relaySilentGate = { [weak store] userInfo in
                 guard let store else { return .notInEnvelopeMode }
@@ -67,8 +69,14 @@ import UserNotifications
                 Task { await store.healCheck() }
                 return decision
             }
-            notifications.relayTapGate = { [weak store] identifier, isRemote, userInfo in
-                store?.allowsTap(requestIdentifier: identifier, isRemote: isRemote, userInfo: userInfo) ?? true
+            notifications.relayTapGate = { [weak store] request, action, isDismissal in
+                store?.allowsTap(
+                    requestIdentifier: request.identifier,
+                    isRemote: request.trigger is UNPushNotificationTrigger,
+                    action: action,
+                    isDismissal: isDismissal,
+                    userInfo: request.content.userInfo
+                ) ?? true
             }
             return store
         }
@@ -100,6 +108,7 @@ import UserNotifications
             wireRelayReceipts()
             wireRelayFollowUps()
             wireRelayDoseActivities()
+            wireWatchOwnDoses()
             let relay = pushRelay
             let purge = notificationClearOnLogoutHook
             notificationClearOnLogoutHook = { [weak relay] in
@@ -201,6 +210,7 @@ import UserNotifications
                 // starts none beside it. One the server has not named yields
                 // to the app's.
                 let controller = medicationLiveActivityController
+                controller.serverStartsActivities = { [weak pushRelay] in pushRelay?.allowsRelayActivities == true }
                 controller.onStarted = { [weak observer] in
                     Task { await observer?.endWhereDone() }
                 }

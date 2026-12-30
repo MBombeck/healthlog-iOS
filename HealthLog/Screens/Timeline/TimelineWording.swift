@@ -84,6 +84,9 @@ struct TimelineWording: Sendable {
     /// How an item reads on its bar or in the summary: codes worded, never raw.
     func words(_ item: TimelineItem) -> String {
         switch item.kind {
+        // A title the server could not read leaves the kind of the event.
+        case .lifeEvent where item.label.isEmpty:
+            item.sub.flatMap(LifeEventCategory.init(rawValue:))?.label ?? String(localized: "timeline.lanes.life")
         case .travel: String(localized: "timeline.item.travel")
         case .cycle: String(localized: "timeline.item.cycle")
         case .pregnancy: String(localized: "timeline.item.pregnancy")
@@ -208,6 +211,20 @@ enum TimelinePalette {
             HLColor.wellnessTagesformHue
         default:
             HLChartTints.series
+        }
+    }
+}
+
+extension LifeEventPrecision {
+    /// The date in words, no more exact than the person said: "14. September
+    /// 2023", "September 2023", "2023".
+    func text(_ key: String) -> String {
+        guard let day = TimelineDay.number(key) else { return key }
+        let date = TimelineDay.date(day)
+        return switch self {
+        case .day: TimelineAccessibility.day(day)
+        case .month: HLDateFormat.monthYear(date)
+        case .year: HLDateFormat.year(date)
         }
     }
 }

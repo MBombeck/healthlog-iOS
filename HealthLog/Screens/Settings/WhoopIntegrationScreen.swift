@@ -218,6 +218,7 @@ struct WhoopIntegrationScreen: View {
                 "Connect WHOOP",
                 systemImage: "link",
                 variant: .primary,
+                width: .fitted,
                 isLoading: store.isWorking
             ) {
                 Task { await store.connect() }
@@ -242,6 +243,7 @@ struct WhoopIntegrationScreen: View {
                     "Reconnect WHOOP",
                     systemImage: "link",
                     variant: .primary,
+                    width: .fitted,
                     isLoading: store.isWorking
                 ) {
                     Task { await store.connect() }
@@ -257,6 +259,7 @@ struct WhoopIntegrationScreen: View {
                     "Resume sync",
                     systemImage: "play.circle",
                     variant: .secondary,
+                    width: .fitted,
                     isLoading: store.isWorking
                 ) {
                     Task { await store.resume() }
@@ -271,6 +274,7 @@ struct WhoopIntegrationScreen: View {
                 "Sync now",
                 systemImage: "arrow.triangle.2.circlepath",
                 variant: .secondary,
+                width: .fitted,
                 isLoading: store.isWorking
             ) {
                 Task { await store.syncNow() }
@@ -281,6 +285,7 @@ struct WhoopIntegrationScreen: View {
                 "Test connection",
                 systemImage: "checkmark.shield",
                 variant: .secondary,
+                width: .fitted,
                 isLoading: store.isWorking
             ) {
                 Task { await store.testConnection() }

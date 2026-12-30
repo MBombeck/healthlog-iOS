@@ -44,6 +44,10 @@ struct RelatedRecordDestination: View {
                     profileTimeZoneProvider: container.medicationsStore.profileTimeZoneProvider
                 )
             }
+        case let .visit(id):
+            if let store = container?.visitsStore {
+                VisitDetailScreen(store: store, visitID: id)
+            }
         case let .disabled(reason):
             placeholder { FeatureDisabledCard(variant: .hero, reason: reason) }
         case .notFound:
@@ -92,6 +96,8 @@ enum RelatedRecordPhase {
     case document(InboundDocument)
     case episode(IllnessEpisodeDTO)
     case medication(Medication)
+    /// The visit's page reads the visit itself.
+    case visit(String)
     case disabled(String?)
     case notFound
     case failed
@@ -148,7 +154,9 @@ enum RelatedRecordResolver {
         case .medication:
             if let row = container.medicationsStore.medications.first(where: { $0.id == id }) { return .medication(row) }
             return try await .medication(container.medicationsRepo.medication(id: id))
-        case .encounter, .vaccination:
+        case .encounter:
+            return .visit(id)
+        case .vaccination:
             return .notFound
         }
     }

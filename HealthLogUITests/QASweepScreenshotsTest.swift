@@ -26,6 +26,9 @@ import XCTest
 /// - `HL_SWEEP_APPEARANCE` — `light` launches with the app's light
 ///   appearance (Settings → Aussehen); the default is the app's dark one.
 ///
+/// - `HL_SWEEP_RECORD` — `1` writes the accessibility tree and the requests
+///   beside each picture (``ScreenRecord``).
+///
 /// World: the hermetic marketing boot (`-uitest-marketing`, three medications,
 /// four wellness scores) plus the sweep overlay (`-uitest-sweep`, readings for
 /// the six metric pages), all network-free and `#if DEBUG`.
@@ -48,6 +51,17 @@ final class QASweepScreenshotsTest: XCTestCase {
 
     var language: UITestLanguage {
         UITestLanguage(environmentValue: env["HL_SWEEP_LANG"])
+    }
+
+    /// What every launch of the sweep carries: the language and, in a
+    /// recorded run, where the app writes its requests.
+    var baseArguments: [String] {
+        language.launchArguments + (record?.launchArguments ?? [])
+    }
+
+    /// The accessibility tree and the requests beside each picture, on request.
+    var record: ScreenRecord? {
+        ScreenRecord(environment: env, folder: outputDir)
     }
 
     var isXXL: Bool {
@@ -84,6 +98,8 @@ final class QASweepScreenshotsTest: XCTestCase {
             at: URL(fileURLWithPath: outputDir),
             withIntermediateDirectories: true
         )
+        let (environment, folder) = (env, outputDir)
+        try MainActor.assumeIsolated { try ScreenRecord(environment: environment, folder: folder)?.begin() }
         // Remember the orientation, so a landscape run does not leave the
         // simulator turned for the next test; a display without a statement is
         // photographed upright.
@@ -293,7 +309,7 @@ final class QASweepScreenshotsTest: XCTestCase {
             if row == "account" { profileWalk() }
             if row == "integrations" { appleHealthWalk() }
             if row == "about" { licensesWalk() }
-            goBack()
+            leaveDetail(of: "settings.hub.\(row)")
             settle(1)
         }
     }
@@ -434,7 +450,7 @@ final class QASweepScreenshotsTest: XCTestCase {
         if let zone = env["HL_SWEEP_TZ"], !zone.isEmpty {
             app.launchEnvironment["TZ"] = zone
         }
-        var arguments = language.launchArguments + ["-uitest-phase8", "insightsAccessibility"]
+        var arguments = baseArguments + ["-uitest-phase8", "insightsAccessibility"]
             + (marketing ? ["-uitest-marketing"] : []) + [
                 "-uitest-sweep",
                 "-hl.healthkit.requestedAt.hermetic-user", "true",
@@ -482,10 +498,11 @@ extension QASweepScreenshotsTest {
             note("05: no workout row")
             return
         }
+        let row = first.identifier
         first.tap()
         settle(3)
         shotPair("05-more-workouts-detail")
-        goBack()
+        leaveDetail(of: row)
         settle(1)
     }
 }

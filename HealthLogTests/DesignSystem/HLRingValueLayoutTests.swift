@@ -254,14 +254,10 @@
 
         /// Best-effort PNG export for human review — never fails the test.
         private static func writePNG(_ image: UIImage, named name: String) {
-            let directory = ProcessInfo.processInfo.environment["HLRING_RENDER_DIR"]
-                ?? FileManager.default.temporaryDirectory.appendingPathComponent("hlring-issue6").path
+            let directory = TestOutput.directory("hlring-issue6", override: "HLRING_RENDER_DIR")
             guard let data = image.pngData() else { return }
-            try? FileManager.default.createDirectory(
-                atPath: directory,
-                withIntermediateDirectories: true
-            )
-            let url = URL(fileURLWithPath: directory).appendingPathComponent("\(name).png")
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            let url = directory.appendingPathComponent("\(name).png")
             guard (try? data.write(to: url)) != nil else { return }
             print("HLRingValueLayoutTests: wrote \(url.path)")
         }

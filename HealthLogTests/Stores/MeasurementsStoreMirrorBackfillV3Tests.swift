@@ -200,6 +200,44 @@
             #expect(hk.mirroredMeasurements.count == 1001)
         }
 
+        // MARK: - A kind that became writable later (waist, #374)
+
+        @Test("waist from before the permission: one walk of its own, once per account, beside a finished v3")
+        func waistHistoryFollowsThePermission() async throws {
+            let log = QueryLog { query in
+                guard query["type"] == "WAIST_CIRCUMFERENCE" else { return MeasurementListWireResponse(measurements: []) }
+                return MeasurementListWireResponse(measurements: [Self.row("waist-1", .waistCircumference, source: .manual, flag: true)])
+            }
+            let hk = MockHealthKitWriter()
+            hk.mirrorDecides = false
+            let backfill = try freshDefaults()
+            backfill.set(3, forKey: Self.markerKey)
+            let store = try await makeStore(
+                log: log,
+                hk: hk,
+                backfill: backfill,
+                serverVersion: serverDefaults(version: "1.50.2")
+            )
+
+            // The person's direction not known: nothing written, still due.
+            store.runLateMirrorHistoryIfNeeded(kind: .waistCircumference, healthKit: hk)
+            await store.historicalBackfillTask?.value
+            #expect(store.lateMirrorHistoryIsDue(kind: .waistCircumference))
+
+            hk.mirrorDecides = true
+            store.runLateMirrorHistoryIfNeeded(kind: .waistCircumference, healthKit: hk)
+            await store.historicalBackfillTask?.value
+            #expect(hk.mirroredMeasurements.last?.id == "waist-1")
+            #expect(Set(log.queries.compactMap { $0["type"] }) == ["WAIST_CIRCUMFERENCE"], "no other kind is walked again")
+            #expect(backfill.integer(forKey: Self.markerKey) == 3)
+
+            let sent = log.queries.count
+            #expect(!store.lateMirrorHistoryIsDue(kind: .waistCircumference))
+            store.runLateMirrorHistoryIfNeeded(kind: .waistCircumference, healthKit: hk)
+            await store.historicalBackfillTask?.value
+            #expect(log.queries.count == sent)
+        }
+
         @Test("an unknown direction leaves v3 due")
         func undecidedPassStaysDue() async throws {
             let log = QueryLog { _ in MeasurementListWireResponse(measurements: []) }

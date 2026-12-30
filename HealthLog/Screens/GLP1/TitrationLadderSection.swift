@@ -116,8 +116,7 @@ private struct TitrationRow: View {
             detail: entry.note.flatMap { note in
                 HLRowDetail.text([note.replacingOccurrences(of: "\n", with: " ")])
             },
-            value: Text(verbatim: TitrationLadderSection.formatDose(entry.doseMg)),
-            status: isEditable ? nil : HLRowStatus(String(localized: "Server"))
+            value: Text(verbatim: TitrationLadderSection.formatDose(entry.doseMg))
         )
         .glp1RowActions(edit: isEditable ? onEdit : nil, delete: isEditable ? delete() : nil)
     }

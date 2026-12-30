@@ -13,6 +13,18 @@ extension MedicationsStore {
         var writeKey: String?
         /// The server's answer to a landed mark.
         var saved: MedicationIntake?
+        /// The row carries `writeKey` (a write by the slot, not by the row).
+        var keyIsOnRow = false
+    }
+
+    /// #366 — whether a skip or "later" may change a take.
+    enum OverTake {
+        /// When the row shows one: the person sees what they change.
+        case asShown
+        /// Always: the undo puts back what was there before the take.
+        case always
+        /// Never: the tap is older than the row (the wrist).
+        case never
     }
 
     /// The real-row part of ``markIntakeQuick(intakeId:status:now:injectionSite:)``.
@@ -20,19 +32,38 @@ extension MedicationsStore {
         intakeId: String,
         status: IntakeStatus,
         now: Date = .now,
-        injectionSite: InjectionSite? = nil
+        injectionSite: InjectionSite? = nil,
+        overTake: OverTake = .asShown
     ) async -> RealIntakeMarkReceipt {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return RealIntakeMarkReceipt(outcome: .failed(.canceled)) }
-        // Coalesce a rapid second tap on the same real
-        // intake while the first PATCH is still in flight.
-        guard beginMark(intakeId) else { return RealIntakeMarkReceipt(outcome: .success) }
-        defer { endMark(intakeId) }
+        // A rapid second tap on the same real intake is the first one's
+        // outcome; another choice waits for it (``claimMark(_:status:)``).
+        if case let .settled(outcome) = await claimMark(intakeId, status: status) { return RealIntakeMarkReceipt(outcome: outcome) }
+        let receipt = await writeRealIntake(
+            intakeId: intakeId, status: status, now: now, injectionSite: injectionSite,
+            overTake: overTake, sessionLease: sessionLease
+        )
+        endMark(intakeId, outcome: receipt.outcome)
+        return receipt
+    }
+
+    private func writeRealIntake(
+        intakeId: String,
+        status: IntakeStatus,
+        now: Date,
+        injectionSite: InjectionSite?,
+        overTake: OverTake,
+        sessionLease: AuthenticatedSessionLease
+    ) async -> RealIntakeMarkReceipt {
+        guard authenticatedEffectIsCurrent(sessionLease) else { return RealIntakeMarkReceipt(outcome: .failed(.canceled)) }
         guard let originalIndex = todayIntakes.firstIndex(where: { $0.id == intakeId }) else {
             // Concurrent refresh dropped the row — soft no-op rather than
             // spurious `.failed`.
             return RealIntakeMarkReceipt(outcome: .success)
         }
         let original = todayIntakes[originalIndex]
+        let replacesTake = overTake == .always || (overTake == .asShown && original.status == .taken)
+        if status != .taken, !replacesTake, let refused = refusedLateMark(original, status: status) { return refused }
         // MEDS-RETROLOG-QUICK (b197) and bughunt #14: a past open slot
         // tapped as taken records the tap's moment where the server keeps a
         // late take on its slot (1.49.0), its slot on an older server, which
@@ -51,21 +82,23 @@ extension MedicationsStore {
         // canonical value (server is the only painted source).
 
         let writeKey = IdempotencyKey()
+        let skippedSlot = status == .skipped && !replacesTake ? slotOfGuardedSkip(original) : nil
         do {
-            let saved = try await repo.record(
-                intake: intakeId,
-                status: status,
-                takenAt: resolvedTakenAt,
-                injectionSite: injectionSite,
-                idempotencyKey: writeKey
-            )
+            let saved = if let skippedSlot {
+                try await recordSkip(of: original, slotAt: skippedSlot, writeKey: writeKey)
+            } else {
+                try await repo.record(
+                    intake: intakeId, status: status, takenAt: resolvedTakenAt, injectionSite: injectionSite,
+                    replacesTake: replacesTake, idempotencyKey: writeKey
+                )
+            }
             try sessionLease.requireCurrent()
             noteOwnMark(original, status: status, takenAt: resolvedTakenAt, writeKey: writeKey.raw, awaitsUpload: false)
             if let idx = todayIntakes.firstIndex(where: { $0.id == intakeId }) {
                 todayIntakes[idx] = saved
             }
             if let swr {
-                await swr.writeThrough(todayIntakesKey, value: todayIntakes)
+                await writeTodayThrough(swr)
                 try sessionLease.requireCurrent()
                 await swr.invalidate(intakeSiblingKeys)
                 try sessionLease.requireCurrent()
@@ -77,7 +110,7 @@ extension MedicationsStore {
             // Detached so the success return isn't blocked on the
             // compliance round-trip.
             scheduleComplianceRefresh(for: original.medicationId, sessionLease: sessionLease)
-            return RealIntakeMarkReceipt(outcome: .success, writeKey: writeKey.raw, saved: saved)
+            return RealIntakeMarkReceipt(outcome: .success, writeKey: writeKey.raw, saved: saved, keyIsOnRow: skippedSlot != nil)
         } catch let err as HLError {
             guard authenticatedEffectIsCurrent(sessionLease) else { return RealIntakeMarkReceipt(outcome: .failed(.canceled)) }
             error = err
@@ -90,6 +123,9 @@ extension MedicationsStore {
             if err.shouldPersistToOutbox {
                 // F2: the queued take survives a reload and a relaunch.
                 noteOwnMark(original, status: status, takenAt: resolvedTakenAt, writeKey: writeKey.raw, awaitsUpload: true)
+                // Once more, now that the dose is known to wait: the watch
+                // must be able to open it again (``WatchSnapshot/resolving(_:)``).
+                onIntakesDidChange?()
                 return RealIntakeMarkReceipt(outcome: .queued, writeKey: writeKey.raw) // keep patch — outbox replays
             }
             if let idx = todayIntakes.firstIndex(where: { $0.id == intakeId }) {
@@ -114,6 +150,15 @@ extension MedicationsStore {
 }
 
 extension MedicationsStore {
+    /// #366 — a skip or "later" on a row that is only behind the take
+    /// this phone knows of never goes out: the row shows the take instead.
+    private func refusedLateMark(_ original: MedicationIntake, status: IntakeStatus) -> RealIntakeMarkReceipt? {
+        guard let take = knownTake(of: original, isSkip: status == .skipped) else { return nil }
+        settleRefusedMark(intakeId: original.id, original: original, already: take)
+        error = take.notice
+        return RealIntakeMarkReceipt(outcome: .failed(take.notice))
+    }
+
     /// `takenAt` of a quick mark on a real row: the moment of the tap, or
     /// for a past open slot on an older server its slot
     /// (``MedicationTakeInstant``, bughunt #14).
@@ -168,7 +213,7 @@ extension MedicationsStore {
     /// row it wrote is deleted, which opens the slot again (the route the
     /// undo of an external take uses). The precondition is the row's
     /// `syncVersion` from the write's answer: the server keeps no key on a
-    /// row it updated in place. A refusal puts the mark back on screen.
+    /// row it updated in place, except for a skip written by its slot. A refusal puts the mark back on screen.
     func undoMarkOnOpenRow(
         _ snapshot: MedicationIntake,
         token: IntakeMarkUndo,
@@ -201,7 +246,7 @@ extension MedicationsStore {
             try await repo.deleteIntake(
                 medicationId: snapshot.medicationId,
                 eventId: rowID,
-                expected: undoPrecondition(syncVersion: token.syncVersion, idempotencyKey: nil)
+                expected: undoPrecondition(syncVersion: token.syncVersion, idempotencyKey: token.idempotencyKey)
             )
             try sessionLease.requireCurrent()
             await finishReopenedRow(snapshot, outcome: .success, writeKey: token.ownWriteKey, sessionLease: sessionLease)

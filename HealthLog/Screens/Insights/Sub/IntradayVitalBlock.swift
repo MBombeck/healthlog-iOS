@@ -126,13 +126,11 @@ struct IntradayVitalBlock: View {
         if let day = store.day, day.hasCurve {
             IntradayPulseChartView(day: day.chartDay, metric: kind.metric, seriesName: seriesName(day))
         } else if store.isLoading {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: HLChartStyle.heightRegular)
+            HLBlockLoading(height: HLChartStyle.height(.side))
         } else if store.loadFailed {
-            HLLinkButton("insights.intraday.loadFailed", systemImage: "arrow.clockwise", alignment: .leading) {
-                Task { await store.refresh(in: zone) }
+            HLBlockFailure("insights.intraday.loadFailed", retryIdentifier: identifier + ".retry") {
+                await store.refresh(in: zone)
             }
-            .accessibilityIdentifier(identifier + ".retry")
         } else {
             HLEmptyNote(Self.emptyKey(kind))
                 .accessibilityIdentifier(identifier + ".empty")

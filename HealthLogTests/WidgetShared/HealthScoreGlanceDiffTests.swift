@@ -29,36 +29,35 @@ struct HealthScoreGlanceDiffTests {
     @Test("Re-resolving the same score skips the write")
     func unchangedScoreSkipsWrite() async {
         let (writer, store) = makeWriter()
-        writer.refreshHealthScore(.init(score: 72, band: "green", resolvedAt: base), now: base)
+        writer.refreshHealthScore(.init(score: 72, band: "green", resolvedAt: base))
         await writer.drainPendingWrites()
-        let firstStamp = store.read()?.generatedAt
-        #expect(firstStamp != nil)
+        #expect(store.read()?.healthScore?.resolvedAt == base)
 
         let later = base.addingTimeInterval(600)
-        writer.refreshHealthScore(.init(score: 72, band: "green", resolvedAt: later), now: later)
+        writer.refreshHealthScore(.init(score: 72, band: "green", resolvedAt: later))
         await writer.drainPendingWrites()
-        #expect(store.read()?.generatedAt == firstStamp)
+        #expect(store.read()?.healthScore?.resolvedAt == base)
     }
 
     @Test("A new score still writes through")
     func changedScoreWrites() async {
         let (writer, store) = makeWriter()
-        writer.refreshHealthScore(.init(score: 72, band: "green", resolvedAt: base), now: base)
+        writer.refreshHealthScore(.init(score: 72, band: "green", resolvedAt: base))
         await writer.drainPendingWrites()
 
         let later = base.addingTimeInterval(600)
-        writer.refreshHealthScore(.init(score: 60, band: "yellow", resolvedAt: later), now: later)
+        writer.refreshHealthScore(.init(score: 60, band: "yellow", resolvedAt: later))
         await writer.drainPendingWrites()
         #expect(store.read()?.healthScore?.score == 60)
-        #expect(store.read()?.generatedAt == later)
+        #expect(store.read()?.healthScore?.resolvedAt == later)
     }
 
     @Test("Clearing the score writes through")
     func clearedScoreWrites() async {
         let (writer, store) = makeWriter()
-        writer.refreshHealthScore(.init(score: 72, band: "green", resolvedAt: base), now: base)
+        writer.refreshHealthScore(.init(score: 72, band: "green", resolvedAt: base))
         await writer.drainPendingWrites()
-        writer.refreshHealthScore(nil, now: base.addingTimeInterval(60))
+        writer.refreshHealthScore(nil)
         await writer.drainPendingWrites()
         #expect(store.read()?.healthScore == nil)
     }

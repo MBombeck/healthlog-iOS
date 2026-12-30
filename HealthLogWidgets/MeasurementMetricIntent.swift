@@ -24,6 +24,15 @@ struct MeasurementMetricEntity: AppEntity {
         )
     }
 
+    /// The total of the day, not one of its samples (#378).
+    static var stepsToday: MeasurementMetricEntity {
+        MeasurementMetricEntity(
+            id: WidgetMetricSelection.stepsTodayToken,
+            title: String(localized: "widget.metric.steps_today"),
+            symbol: WidgetRingKind.steps.symbol
+        )
+    }
+
     init(id: String, title: String, symbol: String) {
         self.id = id
         self.title = title
@@ -37,7 +46,8 @@ struct MeasurementMetricEntity: AppEntity {
 
 struct MeasurementMetricQuery: EntityQuery {
     func entities(for identifiers: [String]) async throws -> [MeasurementMetricEntity] {
-        let all = Self.available()
+        // "Steps today" stays chosen while its total is away.
+        let all = Self.available() + [.stepsToday]
         return identifiers.compactMap { id in all.first { $0.id == id } }
     }
 
@@ -50,8 +60,10 @@ struct MeasurementMetricQuery: EntityQuery {
     }
 
     private static func available() -> [MeasurementMetricEntity] {
-        let glances = WidgetSnapshotStore().read()?.metricGlances ?? []
-        return [.latest] + glances.map(MeasurementMetricEntity.init)
+        let snapshot = WidgetSnapshotStore().read()
+        return [.latest]
+            + WidgetValueCatalog.ordered(snapshot?.metricGlances ?? [], kindRaw: \.kindRaw).map(MeasurementMetricEntity.init)
+            + (snapshot?.steps == nil ? [] : [.stepsToday])
     }
 }
 

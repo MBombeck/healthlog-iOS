@@ -325,6 +325,22 @@ struct ScoreTimelineTests {
         #expect(ScoreTimelineBars.ticks == [50, 70, 100])
     }
 
+    @Test("the period bar speaks the letters of every chart page, three months only on Alle Werte (#254)")
+    func periodWords() {
+        #expect(ScoreTimelineModel.Window.allCases.map(\.label) == [HLTimeRange.week.label, HLTimeRange.month.label])
+        #expect(ScoreTimelineModel.Window.allCases.map(\.rangeAccessibilityLabel)
+            == [HLTimeRange.week.rangeAccessibilityLabel, HLTimeRange.month.rangeAccessibilityLabel])
+        #expect(ScoreTimelineValuesPage.Range.allCases.map(\.label) == [HLTimeRange.month.label, "3M", HLTimeRange.all.label])
+    }
+
+    @Test("the bars scrub at the middle of their day, where they stand")
+    func scrubsAtMidday() throws {
+        let model = try Self.model(.loading)
+        let bar = try #require(model.bars.last)
+        #expect(bar.midday.timeIntervalSince(bar.date) == 12 * 3600)
+        #expect(HLChartScrubber.nearest(to: bar.midday, in: model.bars, date: \.midday) == bar)
+    }
+
     @Test("Alle Werte: a day of the window is picked on the page, an older one is not; the ranges ask 30, 90, 3650 days")
     func allValues() throws {
         let model = try Self.model(.loading)

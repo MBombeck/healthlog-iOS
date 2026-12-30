@@ -11,6 +11,9 @@ import SwiftUI
 /// navigation: the section lives in the screen's own list.
 struct EnvironmentMovementSection: View {
     let store: MovementStore
+    /// Runs after a retry, so the screen can settle whether the weather
+    /// stands on its own.
+    let afterRetry: () async -> Void
 
     var body: some View {
         switch store.phase {
@@ -56,21 +59,12 @@ struct EnvironmentMovementSection: View {
     }
 
     /// The selected day's stored weather below "Unterwegs" (server 1.51,
-    /// #246), as the web's day view shows it: values as sent, a `null`
-    /// left out, the server's flags as plain text. No block, no section.
+    /// #246), as the web's day view shows it. No block, no section.
     @ViewBuilder
     private var weatherSection: some View {
         if let weather = store.weather, weather.hasContent {
             Section {
-                ForEach(Self.weatherRows(weather)) { row in
-                    HLSettingsStatRow(label: Text(row.label), value: row.value)
-                        .accessibilityIdentifier("environment.weather.row.\(row.id)")
-                }
-                let flags = Self.weatherFlags(weather)
-                if !flags.isEmpty {
-                    HLEmptyNote(Text(verbatim: flags.joined(separator: "\n")))
-                        .accessibilityIdentifier("environment.weather.flags")
-                }
+                EnvironmentWeatherRows(weather: weather)
             } header: {
                 HLSectionHeader("environment.weather.section")
             }
@@ -133,7 +127,10 @@ struct EnvironmentMovementSection: View {
                 .foregroundStyle(HLText.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HLButton(HLControlWord.retry.key, variant: .secondary) {
-                Task { await store.retry() }
+                Task {
+                    await store.retry()
+                    await afterRetry()
+                }
             }
             .accessibilityIdentifier("environment.movement.retry")
         }

@@ -4,10 +4,10 @@ import SwiftUI
 /// fields of the schema in the web form's order: name, sessions, kind,
 /// start, valid until, ordered by, given by, condition, note.
 ///
-/// "Ordered by" and "given by" list the address book (`GET
-/// /api/practitioners`), the condition lists the illness journal; a picker
-/// whose list cannot be read stays away, and an edit then leaves its value as
-/// it is (the patch sends only what changed). Ending and reopening sit on the
+/// "Ordered by" and "given by" choose from the address book, where an entry
+/// can be added on the way (``PractitionerPickerRow``); the condition lists
+/// the illness journal. A condition list that cannot be read stays away, and
+/// an edit then leaves its value as it is (the patch sends only what changed). Ending and reopening sit on the
 /// series page, as `endedOn` is its own action there.
 ///
 /// On a server with `care.treatment-series-conditions` (1.51, #239) the
@@ -25,7 +25,6 @@ struct TreatmentSeriesSheet: View {
     @State private var draft: TreatmentSeriesDraft
     @State private var baseline: TreatmentSeriesDraft
     @State private var saveError: String?
-    @State private var practitioners: [SeriesPractitioner] = []
     @State private var conditions: [IllnessEpisodeDTO] = []
     @FocusState private var titleFocused: Bool
 
@@ -147,21 +146,20 @@ struct TreatmentSeriesSheet: View {
         }
     }
 
-    @ViewBuilder
     private var peopleSection: some View {
-        if !practitioners.isEmpty || (!multipleConditions && !conditions.isEmpty) {
-            Section {
-                if !practitioners.isEmpty {
-                    practitionerPicker("series.prescriber", selection: $draft.prescriberId)
-                    practitionerPicker("series.performer", selection: $draft.performerId)
-                }
-                if !multipleConditions, !conditions.isEmpty {
-                    Picker(selection: $draft.episodeId) {
-                        Text("series.form.seriesNone").tag(nil as String?)
-                        ForEach(conditions) { Text(verbatim: $0.label).tag(Optional($0.id)) }
-                    } label: {
-                        HLRowTitle("series.condition")
-                    }
+        Section {
+            PractitionerPickerRow(title: "series.prescriber", selection: $draft.prescriberId, current: editing?.prescriber) {
+                draft.forgetPractitioner($0, editing: editing)
+            }
+            PractitionerPickerRow(title: "series.performer", selection: $draft.performerId, current: editing?.performer) {
+                draft.forgetPractitioner($0, editing: editing)
+            }
+            if !multipleConditions, !conditions.isEmpty {
+                Picker(selection: $draft.episodeId) {
+                    Text("series.form.seriesNone").tag(nil as String?)
+                    ForEach(conditions) { Text(verbatim: $0.label).tag(Optional($0.id)) }
+                } label: {
+                    HLRowTitle("series.condition")
                 }
             }
         }
@@ -183,17 +181,6 @@ struct TreatmentSeriesSheet: View {
         }
     }
 
-    private func practitionerPicker(_ title: LocalizedStringKey, selection: Binding<String?>) -> some View {
-        Picker(selection: selection) {
-            Text("series.form.seriesNone").tag(nil as String?)
-            ForEach(practitioners) { person in
-                Text(verbatim: person.displayName ?? "").tag(Optional(person.id))
-            }
-        } label: {
-            HLRowTitle(title)
-        }
-    }
-
     /// The web leaves "valid until" empty; switched on, it starts a quarter
     /// after the start, the usual life of a prescription, for the person to
     /// set.
@@ -202,22 +189,9 @@ struct TreatmentSeriesSheet: View {
     }
 
     private func loadChoices() async {
-        if let list = try? await repository.practitioners() {
-            practitioners = Self.withKept(list, editing?.prescriber, editing?.performer)
-        }
         if let illness = appContainer?.illnessRepo, let episodes = try? await illness.episodes() {
             conditions = episodes
         }
-    }
-
-    /// The people the series names stay choosable even past the first page
-    /// of the address book.
-    nonisolated static func withKept(_ list: [SeriesPractitioner], _ kept: SeriesPractitioner?...) -> [SeriesPractitioner] {
-        var out = list
-        for person in kept.compactMap(\.self) where !out.contains(where: { $0.id == person.id }) {
-            out.append(person)
-        }
-        return out
     }
 
     private func save() async -> Bool {

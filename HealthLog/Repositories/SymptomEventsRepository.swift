@@ -10,7 +10,8 @@ import Foundation
 ///   contract says, and drops the one row both pages share.
 /// - `GET /api/symptoms/definitions?includeHidden=true`: the labels, hidden
 ///   ones too, because an occurrence of a hidden symptom stays listed.
-/// - `POST`, `PATCH` and `DELETE` on `/api/symptoms/events[/{id}]`.
+/// - `POST`, `PATCH` and `DELETE` on `/api/symptoms/events[/{id}]` and on
+///   `/api/symptoms/definitions[/{id}]`.
 ///
 /// **A new occurrence goes through the outbox** (`createSymptomEvent`), as on
 /// the web several symptoms that came together are logged in one go, and a
@@ -84,6 +85,32 @@ public actor SymptomEventsRepository {
     public func definitions() async throws -> [SymptomDefinition] {
         let request: APIRequest<SymptomDefinitionList> = .get(Self.definitionsPath, query: [("includeHidden", "true")])
         return try await api.send(request).definitions
+    }
+
+    // MARK: - Definitions (#285)
+
+    /// `POST /api/symptoms/definitions`. No outbox, like every edit here: the
+    /// new symptom is picked right away and needs the server's id.
+    public func createDefinition(_ body: SymptomDefinitionCreate) async throws -> SymptomDefinition {
+        let request: APIRequest<SymptomDefinition> = try .post(Self.definitionsPath, body: body)
+        return try await api.send(request)
+    }
+
+    public func updateDefinition(id: String, _ patch: SymptomDefinitionPatch) async throws {
+        let request: APIRequest<SymptomDefinition> = try .patch("\(Self.definitionsPath)/\(id)", body: patch)
+        _ = try await api.send(request)
+    }
+
+    /// Deletes the symptom and every occurrence of it (`purge`); hiding is an
+    /// update.
+    public func deleteDefinition(id: String) async throws {
+        let request = APIRequest<EmptyResponse>(
+            method: .delete,
+            path: "\(Self.definitionsPath)/\(id)",
+            query: [("purge", "true")],
+            idempotencyKey: IdempotencyKey()
+        )
+        _ = try await api.send(request)
     }
 
     // MARK: - Writes
@@ -172,6 +199,15 @@ public actor SymptomEventsRepository {
     public nonisolated static func isEpisodeNotOpen(_ error: Error) -> Bool {
         if case let HLError.server(status, code, _) = error {
             return status == 422 && code == "symptoms.episode.notOpen"
+        }
+        return false
+    }
+
+    /// `422 symptoms.definition.limitReached`: no further own symptom can be
+    /// shown.
+    public nonisolated static func isDefinitionLimit(_ error: Error) -> Bool {
+        if case let HLError.server(_, code, _) = error {
+            return code == "symptoms.definition.limitReached"
         }
         return false
     }

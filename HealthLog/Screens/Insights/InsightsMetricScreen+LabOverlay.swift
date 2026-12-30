@@ -9,12 +9,15 @@ import SwiftUI
 ///   with the right to read the timeline: a refusal hides the row.
 /// - **Tageszeit** (BP-TOD, server #1331, v1.47.0): the blood pressure chart
 ///   narrowed to the morning, midday or evening (``PartOfDayChart``).
+/// - **Blutdruck-Woche** (#308): starts or ends the guided week.
 ///
-/// A page where neither applies shows nothing here, not even the link. A
+/// A page where none applies shows nothing here, not even the link. A
 /// chosen marker shows under the chart whether "Erweitert" is open or not.
 struct InsightsChartExtras: View {
     let kind: MetricKind
     let store: ChartDetailStore
+    /// The guided week where this page offers one, else `nil`.
+    var week: BloodPressureWeekModel?
 
     @Environment(\.appContainer) private var appContainer
     /// The version the last `/api/version` probe recorded, observed so the
@@ -61,7 +64,7 @@ struct InsightsChartExtras: View {
     // MARK: - Body
 
     var body: some View {
-        if labAvailable || partAvailable {
+        if labAvailable || partAvailable || week != nil {
             VStack(spacing: HLSpace.sm) {
                 if labAvailable, let labModel {
                     labOverlay(labModel)
@@ -140,6 +143,12 @@ struct InsightsChartExtras: View {
                 if partAvailable {
                     optionRow("chart.partOfDay.title") { partPicker }
                 }
+                if let week {
+                    optionRow("bpWeek.title") { BloodPressureWeekOption(model: week) }
+                    if week.endFailed {
+                        HLFormErrorText(String(localized: "Save failed. Please try again."))
+                    }
+                }
                 if labAvailable {
                     optionRow("insights.labOverlay.choose") { labChoice }
                         .task {
@@ -166,7 +175,7 @@ struct InsightsChartExtras: View {
                 trailing()
             }
         }
-        .frame(minHeight: 44)
+        .frame(minHeight: HLHitTarget.minimum)
     }
 
     private var partPicker: some View {

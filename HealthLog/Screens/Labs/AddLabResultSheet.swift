@@ -31,6 +31,9 @@ struct AddLabResultSheet: View {
     @State private var panel = ""
     @State private var note = ""
     @State private var takenAt = Date.now
+    /// The visit the result belongs to, offered for the day of the draw.
+    @State private var visitID: String?
+    @State private var visitSuggestions = VisitSuggestions.none
     /// Upper bound for the `takenAt` picker — a blood draw cannot happen in the
     /// future (web: `lab-form.tsx` `max={defaultTakenAtValue()}`). Held in state
     /// rather than recomputed per render so the picker's range doesn't churn on
@@ -132,6 +135,7 @@ struct AddLabResultSheet: View {
                 .hlFormRowSurface()
             }
             .hlPageMargins()
+            .visitSuggestions(day: takenAt, into: $visitSuggestions, selection: $visitID)
             // Set the unit, then the person saves the value again: the
             // refusal goes once the marker holds a unit.
             .sheet(item: $editingMarker, onDismiss: clearResolvedUnitRefusal) { marker in
@@ -267,6 +271,9 @@ struct AddLabResultSheet: View {
             ) {
                 HLRowTitle("labs.add.takenAt")
             }
+            if !visitSuggestions.candidates.isEmpty {
+                VisitSuggestionPicker(candidates: visitSuggestions.candidates, selection: $visitID)
+            }
         }
     }
 
@@ -353,7 +360,7 @@ struct AddLabResultSheet: View {
         let iso = ISO8601DateFormatter()
         let trimmedPanel = panel.trimmingCharacters(in: .whitespaces)
         let trimmedNote = note.trimmingCharacters(in: .whitespaces)
-        let body = if isLinked {
+        var body = if isLinked {
             LabResultCreate(
                 biomarkerId: selectedBiomarkerID,
                 value: numericValue,
@@ -377,6 +384,7 @@ struct AddLabResultSheet: View {
             )
         }
 
+        body.encounterId = visitID
         guard await store.createLab(body) else {
             saveError = store.lastError ?? String(localized: "labs.save.failed")
             markerNeedingUnit = store.lastErrorWasMarkerUnitUnset

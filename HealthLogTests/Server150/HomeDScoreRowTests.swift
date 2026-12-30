@@ -33,8 +33,15 @@
             #expect(sleep.value == "64")
             #expect(sleep.fraction == 0.64)
             #expect(sleep.tone == .band(.fair))
-            // The server's line is not the row's to show; it stays on the wire.
+            // The server's line rides with the tile; the row draws it only
+            // from the second stage of the module grid (#333).
             #expect(try Fx.morning().scores?.sleep?.line == "6 h 05 min asleep")
+            #expect(sleep.line == "6 h 05 min asleep")
+            #expect(sleep.spokenLabel(showingLine: true).contains("6 h 05 min asleep"))
+            #expect(!sleep.spokenLabel.contains("6 h 05 min asleep"))
+            #expect(health.line == nil)
+            // A score not from today keeps its last value as the spoken detail.
+            #expect(tiles[2].line == nil)
             #expect(sleep.href == "/insights/scores/sleep")
         }
 

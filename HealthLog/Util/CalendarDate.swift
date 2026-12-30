@@ -23,8 +23,7 @@ public enum CalendarDate {
             guard let anchor = ProfileDay.anchor(forKey: raw) else { return nil }
             return components(ofStored: anchor)
         }
-        guard let instant = ISO8601DateFormatter.fractional.date(from: raw)
-            ?? ISO8601DateFormatter.plain.date(from: raw) else { return nil }
+        guard let instant = WireDate.instant(raw) else { return nil }
         return components(ofStored: instant)
     }
 

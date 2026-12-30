@@ -57,9 +57,7 @@ struct DayLogLoadFailedSection: View {
 
     var body: some View {
         Section {
-            HLFormErrorText(String(localized: "daylog.loadFailed"))
-            Button(HLControlWord.retry.key, systemImage: "arrow.clockwise", action: retry)
-                .accessibilityIdentifier("daylog.loadFailed.retry")
+            HLBlockFailure("daylog.loadFailed", retryIdentifier: "daylog.loadFailed.retry") { retry() }
         }
     }
 }

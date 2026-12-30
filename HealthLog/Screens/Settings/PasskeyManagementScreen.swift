@@ -19,54 +19,46 @@ struct PasskeyManagementScreen: View {
     @Environment(\.openURL) private var openURL
     @State private var renameTarget: PasskeyEntry?
     @State private var renameText: String = ""
-    @State private var refreshTick: Int = 0
 
     var body: some View {
-        List {
-            Section {
-                if store.isLoading, store.passkeys.isEmpty {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else if store.passkeys.isEmpty {
-                    // What a passkey is good for moved into the one
-                    // footer sentence under "Add a passkey".
-                    HLEmptyNote("settings.passkeys.empty.title")
-                } else {
-                    ForEach(store.passkeys) { passkey in
-                        // One line of facts under the name: when it was
-                        // created, where it lives, when it was last used.
-                        HLRow(
-                            title: Text(verbatim: passkey.displayName),
-                            detail: HLRowDetail.text([
-                                String(localized: "passkey.created \(HLDateFormat.date(passkey.createdAt))"),
-                                passkey.deviceLabel,
-                                passkey.lastUsedLabel
-                            ])
-                        )
-                        .hlSwipeDelete(.confirmed(
-                            title: "settings.passkeys.delete.title",
-                            message: "settings.passkeys.delete.message"
-                        ) {
-                            await store.delete(id: passkey.id)
-                        }) {
-                            // Rename closed the gap that left every credential
-                            // the old native enrolment created permanently
-                            // named "HealthLog" (it hardcoded the name). It
-                            // stays useful for web-created credentials too.
-                            Button("settings.passkeys.rename", systemImage: "pencil") {
-                                renameText = passkey.displayName
-                                renameTarget = passkey
-                            }
-                        }
-                    }
+        HLPage {
+            HLCard("settings.passkeys.registered", layout: .rows) {
+                // What a passkey is good for is the one footer sentence of
+                // the card under it.
+                HLAccessList(
+                    items: store.passkeys,
+                    isLoading: store.isLoading,
+                    empty: "settings.passkeys.empty.title",
+                    emptyIdentifier: "settings.passkeys.empty"
+                ) { passkey in
+                    // One line of facts under the name: when it was
+                    // created, where it lives, when it was last used.
+                    HLAccessRow(
+                        title: Text(verbatim: passkey.displayName),
+                        detail: HLRowDetail.text([
+                            String(localized: "passkey.created \(HLDateFormat.date(passkey.createdAt))"),
+                            passkey.deviceLabel,
+                            passkey.lastUsedLabel
+                        ]),
+                        identifier: "settings.passkeys.delete",
+                        // Rename closed the gap that left every credential
+                        // the old native enrolment created permanently
+                        // named "HealthLog" (it hardcoded the name). It
+                        // stays useful for web-created credentials too.
+                        edit: HLRowEdit("settings.passkeys.rename") {
+                            renameText = passkey.displayName
+                            renameTarget = passkey
+                        },
+                        revoke: SettingsRevokeAction.passkey { await store.delete(id: passkey.id) }
+                    )
                 }
-            } header: {
-                HLSectionHeader("settings.passkeys.registered")
             }
-            .hlFormRowSurface()
 
             // Replaces the former "Add new passkey" button, which could
             // only produce a 401 against server ≥ v1.34.1 (see type doc).
-            Section {
+            // One sentence under it: where passkeys are added and what they
+            // give you.
+            HLCard("settings.passkeys.web.title", footer: "settings.passkeys.web.footer", layout: .rows) {
                 // R8 (Muster 1.11) — der rohe `Link` mit handgesetztem
                 // Trailing-Glyph ist jetzt die kanonische Absprung-Zeile; das
                 // `arrow.up.right` kommt vom `presents: .external`-
@@ -82,28 +74,13 @@ struct PasskeyManagementScreen: View {
                     }
                 }
                 .accessibilityIdentifier("settings.passkeys.webLink")
-                // One sentence: where passkeys are added and what they give
-                // you. Inside the card, as the cards of the account pages
-                // carry their notes, not loose under it.
-                Text("settings.passkeys.web.footer")
-                    .hlText(.note)
-                    .fixedSize(horizontal: false, vertical: true)
-            } header: {
-                HLSectionHeader("settings.passkeys.web.title")
             }
-            .hlFormRowSurface()
         }
-        .hlPageMargins()
         .navigationTitle("settings.passkeys.title")
         // Sub-screen canon is `.inline` (vgl. SettingsExportScreen).
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load() }
-        .hlRefresh(in: .list) {
-            await store.load()
-            refreshTick &+= 1
-        }
-        // Success-tick confirms pull-to-refresh round-trip.
-        .sensoryFeedback(.success, trigger: refreshTick)
+        .hlRefresh(in: .scrollView) { await store.load() }
         .alert(
             "settings.passkeys.rename.title",
             isPresented: Binding(get: { renameTarget != nil }, set: { if !$0 { renameTarget = nil } })

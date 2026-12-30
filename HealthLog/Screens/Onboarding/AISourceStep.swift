@@ -41,7 +41,7 @@ struct AISourceStep: View {
     @State private var appeared = false
 
     var body: some View {
-        ScrollView {
+        HLOnboardingPage {
             VStack(alignment: .leading, spacing: HLSpace.xl) {
                 header
                     .opacity(appeared ? 1 : 0)
@@ -82,7 +82,7 @@ struct AISourceStep: View {
         .background(HLColor.background)
         // The pinned call to action rides the system's bottom bar, as on the
         // welcome and Apple Health steps.
-        .hlBottomBar {
+        .hlBottomBar(columnWidth: HLLayout.onboardingColumnWidth) {
             VStack(spacing: HLSpace.sm) {
                 HLButton(String(localized: "Continue"), variant: .primary, size: .large) {
                     commit(selection)
@@ -134,8 +134,7 @@ struct AISourceStep: View {
                 .font(.hlIcon(HLIconSize.display))
                 .foregroundStyle(HLText.primary)
             Text(String(localized: "Choose your assistant"))
-                .font(.hlTitle1)
-                .foregroundStyle(HLText.primary)
+                .hlOnboardingTitle()
             Text(
                 String(
                     localized: "HealthLog can add findings and a coach. Pick how — privately on your device, online from your provider, or not at all. You can change this anytime in Settings."

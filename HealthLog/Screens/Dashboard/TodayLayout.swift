@@ -6,32 +6,35 @@ import SwiftUI
 ///
 /// Today is one column at every width, as on the phone. On the phone the
 /// day's read (the hero, its hints, the compliance ring) stands above the
-/// metric tiles. From ``HLLayout/sideBySideMinimum`` on the hero heads the
-/// column across its whole width, the tiles follow in an even grid of three
-/// or four, and the other cards close the column. No column beside another:
-/// on the iPad the two of them read as restless (device test of build 312).
+/// metric tiles. From ``HLLayout/todayTilesFirstMinimum`` on the hero heads the
+/// column across its whole width, the tiles follow in the module grid, and
+/// the other cards close the column. No column beside another: on the iPad
+/// the two of them read as restless (device test of build 312).
 enum TodayLayout {
-    /// The narrowest a metric tile gets: its value, chart and averages stay
-    /// legible at 236 pt.
-    static let tileMinimumWidth: CGFloat = 236
-    /// At most four tiles in a row: a 13-inch iPad across.
-    static let tileMaximumColumns = 4
+    /// The role of a tile in Today's open grid: the tile in its chart form
+    /// (value, course, context line, averages, target band) is a card with
+    /// its course, one module wide at least (``HLTileRole/history``). The row
+    /// tile's 176 would put two of these on every phone, where the open
+    /// grid has always been one full-width column (#332). The grid
+    /// follows the module grid: one column under two modules, two from
+    /// ``HLLayout/pairMinimum``, three from ``HLLayout/tripleMinimum``.
+    static let tileRole: HLTileRole = .history
+
+    /// The narrowest a metric tile of the open grid gets.
+    static let tileMinimumWidth: CGFloat = tileRole.minimumWidth
+    /// The most tiles in a row of the open grid: the role's three.
+    static let tileMaximumColumns = tileRole.maximumColumns
 
     /// The grid of Today's metric tiles. Its row fills its width (no 320 pt
-    /// cap), so the tiles line up with the cards above and below them, and
-    /// the count of columns leaves no tile alone in the last row where a
-    /// smaller count avoids it.
+    /// cap), so the tiles line up with the cards above and below them; fewer
+    /// tiles than columns share the row, and the count of columns closes the
+    /// last row where one column fewer does (``HLAdaptiveGrid``).
     static let tileGrid = textSizedGrid(.large)
 
     /// The grid at a text size: at the accessibility sizes fewer columns
     /// (``HLAdaptiveGrid/maximumColumns(_:at:)``).
-    static func textSizedGrid(_ size: DynamicTypeSize) -> HLTileGrid {
-        HLTileGrid(
-            minimumTileWidth: tileMinimumWidth,
-            maximumColumns: HLAdaptiveGrid.maximumColumns(tileMaximumColumns, at: size),
-            maximumTileWidth: nil,
-            avoidsLoneTile: true
-        )
+    static func textSizedGrid(_ size: DynamicTypeSize) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(role: tileRole, dynamicTypeSize: size)
     }
 
     /// The order of Today's three blocks in its one column.
@@ -42,10 +45,12 @@ enum TodayLayout {
         case tilesFirst
     }
 
-    /// The order at the page's content width: the phone's below the
-    /// side-by-side width, the hero above the tiles above the cards from it on.
+    /// The order at the page's content width: the phone's below
+    /// ``HLLayout/todayTilesFirstMinimum``, the hero above the tiles above the
+    /// cards from it on. The one threshold of Today that is not a module
+    /// step: the order the iPads were checked in.
     static func order(contentWidth: CGFloat) -> Order {
-        contentWidth >= HLLayout.sideBySideMinimum ? .tilesFirst : .dayFirst
+        contentWidth >= HLLayout.todayTilesFirstMinimum ? .tilesFirst : .dayFirst
     }
 
     /// The widest the hero's read (lead, facts and ring) grows: the reading
@@ -88,7 +93,7 @@ enum TodayLayout {
     }
 
     /// The number of tile columns at the page's content width, the grid's
-    /// width in the one column. One column fills its width (``HLTileGrid``),
+    /// width in the one column. One column fills its width (``HLAdaptiveGrid``),
     /// as on the phone.
     static func tileColumns(contentWidth: CGFloat) -> Int {
         tileGrid.columns(width: contentWidth)

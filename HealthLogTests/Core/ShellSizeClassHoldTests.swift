@@ -31,4 +31,11 @@ struct ShellSizeClassHoldTests {
         presence.closed(second)
         #expect(!presence.isAnyOpen)
     }
+
+    @Test("a page keeps its columns while a form or a chart of it is open, and takes its first size always")
+    func pageHoldsItsSize() {
+        #expect(HLPageSizeHold.takes(known: false, pageSheetOpen: true))
+        #expect(HLPageSizeHold.takes(known: true, pageSheetOpen: false))
+        #expect(!HLPageSizeHold.takes(known: true, pageSheetOpen: true))
+    }
 }

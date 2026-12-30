@@ -313,6 +313,12 @@ public final class HKReadinessStore {
         guard hasRequestedAuthorization else { return .notRequested }
         guard !statuses.isEmpty else { return .unknown }
 
+        // A type that joined after this person's sheet and that iOS never
+        // asked about is an open offer (the "new types" card), not a gap in
+        // the connection. Answered, it counts like every other.
+        let settled = statuses.filter { $0.value != .notDetermined || !lateShareIdentifiers.contains($0.key) }
+        let statuses = settled.isEmpty ? statuses : settled
+
         let denied = statuses.filter { $0.value == .sharingDenied }
         let authorized = statuses.filter { $0.value == .sharingAuthorized }
 
@@ -428,27 +434,27 @@ public final class HKReadinessStore {
     }
 
     /// **Die Sheet-Status-Frage.** Ob Apples
-    /// Authorization-Sheet für die gegebenen Identifier-Teilmengen der
-    /// Default-Sets BEANTWORTET ist —
+    /// Authorization-Sheet für die Default-Sets BEANTWORTET ist —
     /// `HKHealthStore.getRequestStatusForAuthorization(toShare:read:)` hinter
     /// dem Service-Seam. Das ist die eine Frage, die iOS auch für READ-Typen
     /// beantwortet: beantwortet-oder-offen, nie den Grant (den verrät iOS nur
     /// für Write-Typen; erteilt wie verweigert zählt hier als beantwortet).
-    /// `nil`-Identifier heißen „die volle Default-Menge"; abgefragt werden
-    /// damit immer TEILmengen der ausgelieferten Default-Sets, kein
+    /// Abgefragt werden immer TEILmengen der ausgelieferten Default-Sets, kein
     /// Typmengen-Pin kann sich hier bewegen. `nil` als Antwort heißt „die
     /// Plattform kann es nicht sagen" (Nicht-HK-Build, Seam ohne die API) —
     /// Aufrufer fallen dann auf ihre State-Regel zurück.
-    public func authorizationSheetAnswered(
-        shareIdentifiers: Set<String>? = nil,
-        readIdentifiers: Set<String>? = nil
-    ) async -> Bool? {
+    ///
+    /// Someone who went through the first sheet is asked about the types it
+    /// held. The ones that joined later have their own card and link; an
+    /// update that adds one must not turn "Connected" into "Not connected".
+    public func authorizationSheetAnswered() async -> Bool? {
         #if canImport(HealthKit)
             guard let service = healthKit as? any HealthKitServiceProtocol else { return nil }
+            let late = hasAnsweredFirstSheet
             let share = service.defaultWriteTypes()
-                .filter { shareIdentifiers?.contains($0.identifier) ?? true }
+                .filter { !late || !Self.lateShareIdentifiers.contains($0.identifier) }
             let read = service.defaultReadTypes()
-                .filter { readIdentifiers?.contains($0.identifier) ?? true }
+                .filter { !late || !Self.lateReadIdentifiers.contains($0.identifier) }
             switch await service.authorizationRequestStatus(toShare: share, read: read) {
             case .unnecessary: return true
             case .shouldRequest: return false

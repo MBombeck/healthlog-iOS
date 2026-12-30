@@ -57,6 +57,7 @@ struct HLTextRoleContractTests {
         .factLabel: Row(.subheadline, .regular, .secondary, .standard, false, 0, 0),
         .factValue: Row(.subheadline, .regular, .primary, .standard, false, 0, 0),
         .prose: Row(.subheadline, .regular, .primary, .standard, false, 0, 0),
+        .fieldText: Row(.body, .regular, .primary, .standard, false, 0, 0),
         .note: Row(.footnote, .regular, .secondary, .standard, false, 4, 0),
         .footnote: Row(.caption, .regular, .tertiary, .standard, false, 4, 0),
         .chartAxis: Row(.caption, .regular, .secondary, .standard, false, 0, 0),
@@ -69,7 +70,7 @@ struct HLTextRoleContractTests {
     @Test("every role is in the frozen table, and the table names no other")
     func rolesMatchTable() {
         #expect(Set(HLTextRole.allCases) == Set(Self.table.keys))
-        #expect(HLTextRole.allCases.count == 29)
+        #expect(HLTextRole.allCases.count == 30)
     }
 
     @Test("each role keeps its style, weight, colour, face and room", arguments: HLTextRole.allCases)

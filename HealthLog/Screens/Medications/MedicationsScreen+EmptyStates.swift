@@ -75,66 +75,52 @@ struct MedicationDeepLinkPlaceholder: View {
 
 // MARK: - First-paint skeleton
 
-/// First-paint silhouette painted while the Medications tab cold-starts.
-/// Rebuilt on top of `HLSkeleton` so the
-/// shimmer + reduce-motion contract lives at the token layer — the prior
-/// `RoundedRectangle.fill(HLColor.surface)` + `.opacity(0.55)` block had
-/// to manually paint each rectangle and skipped the reduce-motion gate
-/// entirely. Section headers, Today-timeline rows, the 4-week compliance
-/// grid and the active-medication rows all keep their original silhouette,
-/// only the underlying primitive moved.
+/// First-paint silhouette painted while the Medications tab cold-starts: the
+/// section header and the medication cards in the grid they arrive in
+/// (``ActiveMedicationsSection/grid(_:)``), so nothing moves when they land.
 ///
-/// Gate preserved (`isShowingInitialSkeleton` = `isLoading && medications.isEmpty
-/// && todayIntakes.isEmpty`) — synthesised today rows only fire when
-/// `medications` is non-empty so the skeleton-vs-content branch is
-/// unaffected by W-MED2.
+/// Gate: `isShowingInitialSkeleton` = `isLoading && medications.isEmpty &&
+/// todayIntakes.isEmpty`.
 struct MedicationsSkeletonContent: View {
+    /// Four cards close their rows in one, two and three columns.
+    nonisolated static let cardCount = 4
+
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
         VStack(alignment: .leading, spacing: HLLayout.cardGap) {
-            // Compliance placeholder — section header + the 7×4 grid the
-            // live `ComplianceHeatmapSection` paints. Aspect-ratio'd
-            // square `.rect` skeletons reproduce the heatmap rhythm.
-            //
-            // The legacy "Today" placeholder row above
-            // dropped together with `TodayTimelineSection` — the Medikamente
-            // tab no longer carries a per-day dose-list; take-action lives
-            // on the detail screen now.
-            VStack(alignment: .leading, spacing: HLSpace.md) {
-                HLSkeleton(.capsule, width: 180, height: 18)
-                HLCard {
-                    LazyVGrid(
-                        columns: Array(repeating: GridItem(.flexible(), spacing: HLSpace.xs), count: 7),
-                        spacing: HLSpace.xs
-                    ) {
-                        ForEach(0 ..< 28, id: \.self) { _ in
-                            HLSkeleton(.rect, height: 28, cornerRadius: 4)
-                        }
-                    }
-                }
-            }
-
-            // Active meds placeholder — section header + three card-row
-            // silhouettes (circle icon + name/dose capsule pair).
-            VStack(alignment: .leading, spacing: HLSpace.md) {
-                HLSkeleton(.capsule, width: 160, height: 18)
-                HLCard {
-                    VStack(spacing: 0) {
-                        ForEach(0 ..< 3, id: \.self) { _ in
-                            HStack(spacing: HLSpace.md) {
-                                HLSkeleton(.circle, width: 28, height: 28)
-                                VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                                    HLSkeleton(.capsule, width: 140, height: 14)
-                                    HLSkeleton(.capsule, width: 80, height: 12)
-                                }
-                                Spacer(minLength: 0)
-                            }
-                            .padding(.vertical, HLSpace.sm)
-                        }
-                    }
+            HLSkeleton(.capsule, width: 160, height: 18)
+            ActiveMedicationsSection.grid(dynamicTypeSize).callAsFunction {
+                ForEach(0 ..< Self.cardCount, id: \.self) { _ in
+                    MedicationCardSkeleton()
                 }
             }
         }
         .accessibilityElement()
         .accessibilityLabel(Text("Loading medications"))
+    }
+}
+
+/// The silhouette of a ``MedicationCard``: name, last and next intake, the
+/// adherence bar, the two buttons.
+private struct MedicationCardSkeleton: View {
+    var body: some View {
+        HLCard {
+            VStack(alignment: .leading, spacing: HLSpace.md) {
+                HLSkeleton(.capsule, width: 140, height: 16)
+                ForEach(0 ..< 2, id: \.self) { _ in
+                    HStack(spacing: HLSpace.md) {
+                        HLSkeleton(.capsule, width: 110, height: 14)
+                        Spacer(minLength: 0)
+                        HLSkeleton(.capsule, width: 80, height: 14)
+                    }
+                }
+                HLSkeleton(.capsule, height: 8)
+                HStack(spacing: HLSpace.sm) {
+                    HLSkeleton(height: HLTileAction.tokens.minHeight, cornerRadius: HLRadius.md)
+                    HLSkeleton(height: HLTileAction.tokens.minHeight, cornerRadius: HLRadius.md)
+                }
+            }
+        }
     }
 }

@@ -56,8 +56,8 @@ struct VorsorgeMedicationTileParityTests {
         if tokens.font != .hlSubhead {
             violations.append("tile-action font token is \(tokens.font.rawValue), not .hlSubhead")
         }
-        if tokens.ink != .textSecondary {
-            violations.append("tile-action ink token is \(tokens.ink.rawValue), not monochrome HLText.secondary")
+        if tokens.ink != .textPrimary {
+            violations.append("tile-action ink token is \(tokens.ink.rawValue), not monochrome HLText.primary")
         }
         if tokens.hasFill {
             violations.append("the tile action paints a fill — the .tint slab the operator rejected at b198")

@@ -40,6 +40,9 @@ enum RelayNotificationHandling {
         // #189 over the relay: the one call into the intake handler.
         if let payload = RelayIntakeBridge.payload(from: plaintext) {
             let content = placeholder()
+            // The tap gate knows an opened notification by its envelope id;
+            // without it every tap on the confirmation was refused.
+            content.userInfo = payload
             IntakeRecordedHandling.handle(payload: payload, content: content, deliver: startDelivery(content))
             return
         }

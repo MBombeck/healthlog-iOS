@@ -39,7 +39,7 @@ struct LifeCircumstancesScreen: View {
         if let store {
             switch store.phase {
             case .loading:
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                HLPage { HLCard { HLBlockLoading(rows: 4) } }
             case let .failed(message):
                 failedState(message, store: store)
             case let .disabled(reason):
@@ -55,7 +55,7 @@ struct LifeCircumstancesScreen: View {
                 }
             }
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            HLPage { HLCard { HLBlockLoading(rows: 4) } }
         }
     }
 

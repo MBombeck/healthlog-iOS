@@ -83,7 +83,9 @@ actor NutritionMealImporter {
     /// The first pass reads loose samples this far back, like the day totals.
     static let looseBackfill: TimeInterval = 30 * 24 * 3600
     /// Loose meals this recent are read again on every pass, so a meal that
-    /// lost samples is corrected even when HealthKit reports no deletion.
+    /// lost samples is corrected even when HealthKit reports no deletion. A
+    /// meal that lost all of them is not: without a reported deletion that is
+    /// also what a withdrawn permission looks like (``rebuild``).
     static let looseRecheckWindow: TimeInterval = 48 * 3600
 
     init(
@@ -173,12 +175,16 @@ actor NutritionMealImporter {
         let looseKeys = Set(owedMeals.filter { $0.hasPrefix("hkg:") }.compactMap { state.index.entries[$0]?.key })
         guard let looseItems = await rebuild(looseKeys, index: &index) else { return .held }
         items += looseItems
+        // A meal owed a resend that reads empty just now stays owed: the
+        // samples may only be out of reach, and nothing else sends it again.
+        let answeredKeys = Set(looseItems.map(\.externalId))
+        let unread = looseKeys.map(\.externalId).filter { !answeredKeys.contains($0) }
         items += owedDeletes.map(MealBatchItem.delete)
         let result = await send(items, account: state.account)
         guard case let .answered(outcome) = result else { return result == .stopped ? .stopped : .held }
         state.total.add(outcome)
         state.sent += items.count
-        state.cursor.resend = outcome.resend
+        state.cursor.resend = Self.merged(outcome.resend, unread)
         state.cursor.pendingDeletes = outcome.pendingDeletes
         state.index = index
         looseIndexes.save(index, owner: state.account)
@@ -194,7 +200,9 @@ actor NutritionMealImporter {
                 + page.deleted.map { MealBatchItem.delete($0.uuidString) }
             let committed = await commit(items, state: &state)
             guard committed == .done else { return committed }
-            state.cursor.correlationAnchor = page.anchor ?? state.cursor.correlationAnchor
+            if HealthReadProof.keepsAnchor(read: page.read, deleted: page.deleted.count, isFirst: state.cursor.correlationAnchor == nil) {
+                state.cursor.correlationAnchor = page.anchor ?? state.cursor.correlationAnchor
+            }
             if page.read < Self.pageSize { break }
         }
         return .done
@@ -208,10 +216,13 @@ actor NutritionMealImporter {
             }
             let keys = Set(page.samples.map(LooseMealKey.init)).union(state.index.keys(holding: page.deleted))
             var index = state.index
-            guard let items = await rebuild(keys, index: &index) else { return .held }
+            let deletable = state.index.keys(holding: page.deleted)
+            guard let items = await rebuild(keys, deletable: deletable, index: &index) else { return .held }
             let committed = await commit(items, state: &state)
             guard committed == .done else { return committed }
-            state.cursor.looseAnchor = page.anchor ?? state.cursor.looseAnchor
+            if HealthReadProof.keepsAnchor(read: page.read, deleted: page.deleted.count, isFirst: state.cursor.looseAnchor == nil) {
+                state.cursor.looseAnchor = page.anchor ?? state.cursor.looseAnchor
+            }
             index.prune(now: now())
             state.index = index
             looseIndexes.save(index, owner: state.account)
@@ -220,8 +231,8 @@ actor NutritionMealImporter {
         return .done
     }
 
-    /// The loose meals of the last two days, read again: a sample deleted
-    /// there corrects its meal even if HealthKit never reported the deletion.
+    /// The loose meals of the last two days, read again: a meal that shrank is
+    /// corrected even if HealthKit never reported the deletion.
     private func recheckRecentLoose(_ state: inout PassState) async -> StepResult {
         let keys = state.index.keys(since: now().addingTimeInterval(-Self.looseRecheckWindow))
         guard !keys.isEmpty else { return .done }
@@ -244,7 +255,16 @@ actor NutritionMealImporter {
     /// Reads the loose samples of `keys` again and answers what to send: the
     /// meal of each group that is still one, a delete for each meal sent
     /// before that is none any more. `nil` when HealthKit could not be read.
-    private func rebuild(_ keys: Set<LooseMealKey>, index: inout LooseMealIndex) async -> [MealBatchItem]? {
+    ///
+    /// `deletable`: the meals HealthKit reported a deleted sample of. Only they
+    /// can be deleted. An empty read alone proves nothing, because HealthKit
+    /// answers a withdrawn permission the same way, and the server never takes
+    /// a deleted meal's id again.
+    private func rebuild(
+        _ keys: Set<LooseMealKey>,
+        deletable: Set<LooseMealKey> = [],
+        index: inout LooseMealIndex
+    ) async -> [MealBatchItem]? {
         guard let from = keys.map(\.start).min(), let to = keys.map(\.end).max() else { return [] }
         guard let samples = try? await reader.looseSamples(from: from, to: to) else { return nil }
         let groups = NutritionMealGrouping.groups(samples)
@@ -259,7 +279,7 @@ actor NutritionMealImporter {
             if let meal = NutritionMealGrouping.meal(key: key, samples: members, alreadySent: known) {
                 items.append(.meal(meal))
                 index.remember(key, members: members.map(\.id))
-            } else if known, members.isEmpty {
+            } else if known, members.isEmpty, deletable.contains(key) {
                 items.append(.delete(key.externalId))
                 index.forget(key)
             }

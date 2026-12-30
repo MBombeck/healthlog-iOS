@@ -33,6 +33,9 @@ printf '\n' >>"$FAKE_TRACE"
 if [[ " $* " == *" -showBuildSettings "* ]]; then
     exit 0
 fi
+if [[ -n "${FAKE_RUN_TRACE:-}" ]]; then
+    printf '%s\n' "${TEST_RUNNER_HL_TEST_RUN:-none}" >>"$FAKE_RUN_TRACE"
+fi
 if [[ -n "${FAKE_ACTIVE_FILE:-}" ]]; then
     if ! (set -o noclobber; printf '%s\n' "$$" >"$FAKE_ACTIVE_FILE") 2>/dev/null; then
         printf 'overlap\n' >>"$FAKE_TRACE"
@@ -164,6 +167,28 @@ if run_gate override -- test -destination evil >/dev/null 2>&1; then
     echo 'expected injected destination rejection' >&2
     exit 1
 fi
+
+# Every test call names an output folder of its own, also under one suffix; a
+# caller's own name is kept and a build names none.
+run_trace="$test_root/run-trace"
+for arguments in "test" "test" "build"; do
+    env "${common_env[@]}" GATE_DESTINATION='platform=iOS Simulator,id=SIM-123' FAKE_RUN_TRACE="$run_trace" \
+        "$repo_root/scripts/run-serialized-xcode-gate.sh" same-suffix -- "$arguments" >/dev/null 2>&1
+done
+env "${common_env[@]}" GATE_DESTINATION='platform=iOS Simulator,id=SIM-123' FAKE_RUN_TRACE="$run_trace" \
+    TEST_RUNNER_HL_TEST_RUN=mine "$repo_root/scripts/run-serialized-xcode-gate.sh" same-suffix -- test >/dev/null 2>&1
+[[ "$(sed -n 1p "$run_trace")" == same-suffix-* && "$(sed -n 2p "$run_trace")" == same-suffix-* ]] || {
+    echo 'expected a test call to name its output folder' >&2
+    exit 1
+}
+[[ "$(sed -n 1p "$run_trace")" != "$(sed -n 2p "$run_trace")" ]] || {
+    echo 'expected two calls under one suffix to get two output folders' >&2
+    exit 1
+}
+[[ "$(sed -n 3p "$run_trace")" == none && "$(sed -n 4p "$run_trace")" == mine ]] || {
+    echo 'expected a build to name no output folder and a caller name to win' >&2
+    exit 1
+}
 
 active_file="$test_root/active"
 env "${common_env[@]}" GATE_DESTINATION='platform=iOS Simulator,id=SIM-123' \

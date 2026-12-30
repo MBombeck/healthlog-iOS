@@ -46,8 +46,8 @@ struct SourcePriorityEditorScreen: View {
     var body: some View {
         Group {
             if store.isLoading, store.ladder == nil {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                List { HLAsyncListSkeletonRows() }
+                    .hlPageMargins()
                     .hlScreenBackground()
             } else {
                 editorList

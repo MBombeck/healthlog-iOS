@@ -221,7 +221,8 @@ public final class AppContainer {
     public let illnessStore: IllnessStore // PHI
     public let seizuresStore: SeizuresStore // PHI — seizure diary (server v1.48.0), holds the quick-log timer
     public let imagingStore: ImagingStore // PHI — imaging exams (server 1.50.0, records.imaging)
-    public let visitsStore: VisitsStore // PHI — the visit list, read-only (HealthLog#2043)
+    public let visitsStore: VisitsStore // PHI — the visits (HealthLog#2043, #279)
+    public let practitionersStore: PractitionersStore // PHI — the record's address book (#279)
     public let vaccinationsStore: VaccinationsStore // PHI — doses, lot and note (HealthLog#2057)
     public let documentsStore: DocumentsStore // PHI — document vault
     public let allergiesStore: AllergiesStore // v1.25 PHI
@@ -483,7 +484,7 @@ public final class AppContainer {
             // Die Adressfrage wird ab hier beobachtbar beantwortet, damit
             // eine Installation ohne hinterlegte Adresse zum Adress-Schritt
             // geführt wird statt in ein Anmeldeformular, das scheitern muss.
-            hasServerAddress: environment.isServerConfigured
+            hasServerAddress: !environment.lacksServerAddress
         )
         availability.start(reachability: reachability)
         backendAvailability = availability
@@ -659,9 +660,10 @@ public final class AppContainer {
         seizuresStore = SeizuresStore(repository: SeizuresRepository(api: apiClient))
         imagingStore = ImagingStore(repository: ImagingRepository(api: apiClient))
         // Read when the visit page opens, never at launch (`AppLaunchRequestBudgetTests`).
-        visitsStore = VisitsStore(repository: VisitsRepository(api: apiClient, swr: coordinator))
+        visitsStore = VisitsStore(repository: VisitsRepository(api: apiClient, swr: coordinator), undo: undo)
+        practitionersStore = PractitionersStore(repository: PractitionersRepository(api: apiClient, swr: coordinator))
         // Read when the vaccination page opens, never at launch.
-        vaccinationsStore = VaccinationsStore(repository: VaccinationsRepository(api: apiClient, swr: coordinator))
+        vaccinationsStore = VaccinationsStore(repository: VaccinationsRepository(api: apiClient, swr: coordinator), undo: undo)
         documentsStore = DocumentsStore(repository: documentsRepo, undo: undo) // shared undo pill
         documentsStore.bindAuthenticatedSessionRegistry(
             authenticatedSessionRegistry,
@@ -865,7 +867,7 @@ public final class AppContainer {
         replayLoopTask?.cancel()
     }
 
-    // `handleLocalLogout()`, `makeAIConsentGate()`, `buildLocalDoctorReport(_:_:_:_:)`,
+    // `handleLocalLogout()`, `buildLocalDoctorReport(_:_:_:_:)`,
     // `makeMoodStore(...)`, HK-STATS-Wiring live in `AppContainer+*.swift` extensions
     // so the main file stays under the swiftlint 600-line + 350-body ceilings.
 }

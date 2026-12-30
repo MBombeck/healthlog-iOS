@@ -77,19 +77,23 @@ extension AppContainer {
             // boundary, and queueing would deadlock the very call that
             // surfaced the 401.
             guard await storeForBridge?.shouldBeginUnauthorizedTeardown() ?? false else { return }
-            // Shared cascade FIRST (invalidate lease → cancel/drain owned
-            // tasks → reason-specific clears). Captures `self` weakly — if the
-            // container is torn down between the 401 and the cleanup hop, the
-            // wipe simply no-ops.
-            await self?.performFullLocalLogout(reason: .tokenExpired)
-            // Phase + atomic auth-bundle keychain wipe + AWAITED HK-anchor
-            // cleanup, then the terminal publication — deliberately LAST, so
-            // no login surface exists (and no replacement admission can
-            // begin) until every cleanup stage above has completed. This
-            // stays outside `performFullLocalLogout` because phase
-            // transitions are AuthStore's concern.
-            let shouldRunGenericCleanup = await storeForBridge?.handleUnauthorized() ?? true
-            guard shouldRunGenericCleanup else { return }
+            // In a task of its own: the 401 may have come up inside a load the
+            // cascade cancels (``OutlivingLoads``, a shared read), and the
+            // wipes below must not run in a cancelled task.
+            await Task {
+                // Shared cascade FIRST (invalidate lease → cancel/drain owned
+                // tasks → reason-specific clears). Captures `self` weakly — if the
+                // container is torn down between the 401 and the cleanup hop, the
+                // wipe simply no-ops.
+                await self?.performFullLocalLogout(reason: .tokenExpired)
+                // Phase + atomic auth-bundle keychain wipe + AWAITED HK-anchor
+                // cleanup, then the terminal publication — deliberately LAST, so
+                // no login surface exists (and no replacement admission can
+                // begin) until every cleanup stage above has completed. This
+                // stays outside `performFullLocalLogout` because phase
+                // transitions are AuthStore's concern.
+                _ = await storeForBridge?.handleUnauthorized()
+            }.value
         }
 
         // Account-Deletion-Cleanup-Hook: wird vom `AuthStore.deleteAccount`
@@ -128,8 +132,7 @@ extension AppContainer {
     /// policy. Session credentials, sync mode, device preferences, integrations,
     /// HealthKit cursors, local repositories, and outbox rows remain untouched.
     private func performSharingScopeCleanup() async {
-        await swr.invalidateAll()
-        await serverStatsRepos.invalidateAll()
+        await endReadsAndPurgeCaches()
 
         let selectedRecordStores: [any LogoutClearable] = [
             dashboardStore,
@@ -152,6 +155,7 @@ extension AppContainer {
             seizuresStore,
             imagingStore,
             visitsStore,
+            practitionersStore,
             vaccinationsStore,
             documentsStore,
             allergiesStore,

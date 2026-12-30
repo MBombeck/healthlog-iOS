@@ -51,8 +51,7 @@ struct CoachConversationsScreen: View {
         if let store {
             content(store: store)
         } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            loading
         }
     }
 
@@ -66,13 +65,18 @@ struct CoachConversationsScreen: View {
             }
             .hlPageMargins()
         } else if store.isLoading, !store.didLoad {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            loading
         } else if store.isEmpty {
             emptyState
         } else {
             conversationsList(store: store)
         }
+    }
+
+    /// The list's shape while it loads.
+    private var loading: some View {
+        List { HLAsyncListSkeletonRows() }
+            .hlPageMargins()
     }
 
     /// Calm empty state — no conversations on the server yet. It scrolls,
@@ -164,7 +168,8 @@ private struct CoachConversationDetailView: View {
     }
 
     private func transcript(_ detail: CoachConversationDetailDTO) -> some View {
-        ScrollView {
+        // The page's frame and reading width, as on every pushed page.
+        HLPage {
             LazyVStack(alignment: .leading, spacing: HLSpace.md) {
                 if let summary = detail.summary, !summary.isEmpty {
                     summaryCard(summary)
@@ -173,10 +178,7 @@ private struct CoachConversationDetailView: View {
                     messageBubble(message)
                 }
             }
-            .padding(.horizontal, HLLayout.cardInset)
-            .padding(.vertical, HLLayout.cardInset)
         }
-        .hlScreenBackground()
     }
 
     private func summaryCard(_ summary: String) -> some View {
@@ -188,34 +190,17 @@ private struct CoachConversationDetailView: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder
     private func messageBubble(_ message: CoachConversationMessageDTO) -> some View {
-        // Mirror the canonical AskCoach transcript recipe: user bubble = adaptive
-        // `HLSurface.tertiary` + `HLText.primary`; assistant bubble = the always-
-        // dark `surfaceCanonicalDracula` + the tokenized AI-hero white ink.
         let isUser = message.role == .user
-        HStack {
-            if isUser { Spacer(minLength: HLSpace.xl) }
-            // N14: the Coach answers in Markdown; read it as the live
-            // transcript does instead of showing the asterisks.
-            Text(HLInsightProse.attributed(message.content))
-                .font(.hlBody)
-                .foregroundStyle(isUser ? HLText.primary : HLColor.aiHeroInk)
-                .padding(.horizontal, HLSpace.md)
-                .padding(.vertical, HLSpace.sm)
-                .background(
-                    RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)
-                        .fill(isUser ? HLSurface.tertiary : HLColor.surfaceCanonicalDracula)
-                )
-                .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
-            if !isUser { Spacer(minLength: HLSpace.xl) }
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(
-            isUser
-                ? Text("You: \(message.content)")
-                : Text("Coach: \(message.content)")
-        )
+        // N14: the Coach answers in Markdown; read it as the live transcript
+        // does instead of showing the asterisks.
+        return CoachBubble(text: HLInsightProse.attributed(message.content), isUser: isUser)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(
+                isUser
+                    ? Text("You: \(message.content)")
+                    : Text("Coach: \(message.content)")
+            )
     }
 }
 

@@ -27,6 +27,10 @@ extension HealthAccessTypeNaming {
         "HKQuantityTypeIdentifierRunningVerticalOscillation": "health.permissions.type.runningVerticalOscillation",
         "HKQuantityTypeIdentifierRunningStrideLength": "health.permissions.type.runningStrideLength",
         "HKQuantityTypeIdentifierDistanceRowing": "health.permissions.type.distanceRowing",
+        "HKQuantityTypeIdentifierDistancePaddleSports": "health.permissions.type.distancePaddleSports",
+        "HKQuantityTypeIdentifierDistanceCrossCountrySkiing": "health.permissions.type.distanceCrossCountrySkiing",
+        "HKQuantityTypeIdentifierDistanceSkatingSports": "health.permissions.type.distanceSkatingSports",
+        "HKQuantityTypeIdentifierDistanceDownhillSnowSports": "health.permissions.type.distanceDownhillSnowSports",
         "HKQuantityTypeIdentifierRowingSpeed": "health.permissions.type.rowingSpeed",
         // Server 1.51.0 (#219).
         "HKQuantityTypeIdentifierPushCount": "health.permissions.type.pushCount",

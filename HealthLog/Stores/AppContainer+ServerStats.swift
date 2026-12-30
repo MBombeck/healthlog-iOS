@@ -362,11 +362,7 @@ public extension AppContainer {
             ),
             narrative: NarrativeStore(repo: repos.narrative),
             moodRelations: MoodRelationsStore(repo: repos.moodRelations),
-            // The trend lines read exactly what the metric screen
-            // behind each card reads, so both show the same readings.
-            recovery: RecoveryInsightsStore(repo: repos.recovery) { [measurementsRepo] kind in
-                try await measurementsRepo.recent(kind: kind, limit: 400)
-            },
+            recovery: RecoveryInsightsStore(repo: repos.recovery),
             clinicalSignals: ClinicalSignalsStore(repo: repos.clinicalSignals),
             dailyDigest: DailyDigestStore(repo: repos.dailyDigest)
         )

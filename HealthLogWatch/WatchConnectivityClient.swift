@@ -23,10 +23,12 @@ final class WatchConnectivityClient: NSObject {
     /// vs. a real empty list.
     private(set) var hasReceived = false
 
-    /// Intake ids the user just acted on locally — dimmed/checked optimistically
-    /// until the phone's next snapshot reflects the change OR a failed ack
-    /// reverts them.
-    private(set) var pendingIntakeIDs: Set<String> = []
+    /// #364 — what the wearer chose per dose (taken, later, skipped),
+    /// until the phone's snapshot says the same or the write fails.
+    private(set) var doseTracker = WatchDoseTracker()
+
+    /// Readings and moods sent from here and what became of them.
+    private var entries = WatchEntryState()
 
     /// A mood the user *just* tapped (1…5). This is a **transient** highlight —
     /// the wrist flashes a checkmark on the tapped level, then returns to the
@@ -34,15 +36,6 @@ final class WatchConnectivityClient: NSObject {
     /// always primary; this never locks the day. Cleared by a short timer or by
     /// the next tap.
     private(set) var moodJustLogged: Int?
-
-    /// Optimistic wrist-tap timestamps the latest snapshot does NOT yet
-    /// reflect, keyed by the originating action id. Each tap records the moment
-    /// the user tapped; the displayed "N today" is the snapshot count PLUS the
-    /// taps newer than the snapshot (a DELTA on top of the authoritative count,
-    /// never a `max`). Keyed by id so a `failed` ack can drop its own tap. A
-    /// fresh snapshot prunes the taps it now reflects (see `apply(_:)`) — which
-    /// also resets the count honestly at local midnight.
-    private var pendingMoodTaps: [String: Date] = [:]
 
     /// Today's mood count to show on the wrist ("N today"): the phone's
     /// authoritative `snapshot.moodCountToday` plus the wrist taps it doesn't
@@ -52,7 +45,7 @@ final class WatchConnectivityClient: NSObject {
     var moodCountToday: Int {
         WatchMoodCount.displayedCount(
             snapshotCount: snapshot.moodCountToday,
-            pendingTaps: Array(pendingMoodTaps.values),
+            pendingTaps: Array(entries.pendingMoodTaps.values),
             snapshotGeneratedAt: snapshot.generatedAt
         )
     }
@@ -62,78 +55,36 @@ final class WatchConnectivityClient: NSObject {
 
     // MARK: - WW/F2,F6 — honest per-action acknowledgement state
 
-    /// The lifecycle of a single watch-originated write, as the watch sees it.
-    enum ActionState: Equatable {
-        /// Sent, no ack yet — show a calm "Sending…" / spinner.
-        case pending
-        /// The phone confirmed the write landed on the server (or local mirror).
-        case saved
-        /// The phone durably queued the write (offline / token-expiry) — show
-        /// "Saved — will sync to iPhone."
-        case queued
-        /// The phone couldn't accept the write at all — show "Couldn't reach
-        /// iPhone — tap to retry."
-        case failed
-    }
+    typealias ActionState = WatchActionState
 
-    /// Per-action-id state for in-flight / recently-resolved mood actions,
-    /// keyed by the action's id so rapid successive logs each get their OWN
-    /// pending→ack lifecycle (a 2nd tap before the 1st acks no longer overwrites
-    /// the 1st's honest state). Multi-log relies on this.
-    private(set) var moodActions: [String: TrackedAction] = [:]
-
-    /// The most-recent mood action's id, so the view can surface a single quiet
-    /// "last:" footer (will-sync / not-saved) without scanning the whole map.
-    private(set) var lastMoodActionID: String?
-
-    /// Per-intake-id action state, keyed by the dose's `intakeId` so the
-    /// medications list can show a spinner / retry per row.
-    private(set) var intakeActions: [String: ActionState] = [:]
-
-    /// Per-action-id state for in-flight / recently-resolved measurement
-    /// quick-captures, so the wrist shows an honest sending → saved /
-    /// will-sync / not-saved state instead of a blind check.
-    private(set) var measurementActions: [String: ActionState] = [:]
-
-    /// The most-recent measurement action's id, so the capture view can surface
-    /// a single quiet status footer without scanning the whole map.
-    private(set) var lastMeasurementActionID: String?
-
-    /// The honest state of the MOST-RECENT measurement action, or `nil` if none.
-    var lastMeasurementActionState: ActionState? {
-        guard let id = lastMeasurementActionID else { return nil }
-        return measurementActions[id]
-    }
-
-    /// The payload of the last measurement action (for a one-tap retry).
-    struct PendingMeasurement: Equatable {
-        let kind: WatchMeasurementKind
-        let value: Double
-        let secondary: Double?
-        var pulse: Double?
-    }
-
-    private var lastMeasurement: PendingMeasurement?
-
-    /// A watch-originated action plus the score/dose it carried, so a `failed`
-    /// ack can offer a one-tap retry without re-deriving context.
-    struct TrackedAction: Equatable {
-        let id: String
-        var state: ActionState
-        let moodScore: Int?
+    /// The measurement quick-captures and what the phone said to each
+    /// (#365): sending, saved, saved later or not saved.
+    var measurementLog: WatchMeasurementLog {
+        entries.measurements
     }
 
     private let session: WCSession?
+    private let snapshotStore = WatchSnapshotStore()
+    private let doseStore = WatchLocalStore.doses
+    private let entryStore = WatchLocalStore.entries
 
-    /// WW/F5 — actions enqueued before the session reached `.activated`.
-    /// Flushed in `activationDidCompleteWith` so a very-fast first tap isn't
-    /// sent against a not-yet-activated session (Apple's pre-activation
-    /// `transferUserInfo` contract is unreliable).
-    private var pendingSendBuffer: [WatchAction] = []
+    /// The watch app is in front and still wants the phone to load.
+    private var wantsFreshData = false
+    private var askedForDataAt: Date?
+    /// How long an answer to "load now" is current.
+    private static let askInterval: TimeInterval = 60
 
     override init() {
         session = WCSession.isSupported() ? .default : nil
         super.init()
+        // #366: start with what was known, not empty. It also tells an
+        // account change from a first snapshot after a restart.
+        guard let stored = snapshotStore.read() else { return }
+        snapshot = stored
+        hasReceived = true
+        doseTracker = doseStore.read() ?? WatchDoseTracker()
+        entries = entryStore.read() ?? WatchEntryState()
+        entries.prune(at: Date())
     }
 
     /// Activates the session once. Called from the app's `init`, so a
@@ -177,15 +128,24 @@ final class WatchConnectivityClient: NSObject {
     /// The honest state of the MOST-RECENT mood action, or `nil` if none. Drives
     /// the quiet non-blocking footer ("Last: will sync" / "Last: not saved").
     var lastMoodActionState: ActionState? {
-        guard let id = lastMoodActionID else { return nil }
-        return moodActions[id]?.state
+        entries.lastMoodActionID.flatMap { entries.moodActions[$0]?.state }
     }
 
-    func markIntake(_ dose: WatchSnapshot.Dose, status: WatchIntakeStatus) {
-        pendingIntakeIDs.insert(dose.id)
-        let action = WatchAction(kind: .markIntake(intakeId: dose.id, status: status, at: Date()), ownerHash: snapshot.ownerHash)
-        intakeActions[dose.id] = .pending
-        pendingIntakeForAck[action.id] = dose.id
+    func markIntake(_ tapped: WatchSnapshot.Dose, status: WatchIntakeStatus) {
+        let tappedAt = Date()
+        // A dose already taken or skipped on the wrist is never sent twice,
+        // and one the phone resolved while the choice was open not at all.
+        guard let dose = doseTracker.doseToSend(for: tapped, in: snapshot, now: tappedAt) else { return }
+        let action = WatchAction(
+            kind: .markIntake(intakeId: dose.id, status: status, at: tappedAt), ownerHash: snapshot.ownerHash,
+            dose: dose.medicationID.map { WatchDoseRef(medicationID: $0, slot: dose.scheduledAt) }
+        )
+        updateDoses {
+            $0.record(
+                doseID: dose.id, actionID: action.id, status: status, at: tappedAt, snoozeMinutes: snapshot.snoozeMinutes,
+                medicationID: dose.medicationID, slot: dose.scheduledAt, dose: dose
+            )
+        }
         send(action)
     }
 
@@ -195,12 +155,21 @@ final class WatchConnectivityClient: NSObject {
     /// picker. No day-level lock.
     func logMood(score: Int) {
         let tappedAt = Date()
-        let action = WatchAction(kind: .logMood(score: score, at: tappedAt), ownerHash: snapshot.ownerHash)
-        moodActions[action.id] = TrackedAction(id: action.id, state: .pending, moodScore: score)
-        lastMoodActionID = action.id
+        sendMood(
+            WatchAction(kind: .logMood(score: score, at: tappedAt), ownerHash: snapshot.ownerHash), countedAt: tappedAt
+        )
+    }
+
+    private func sendMood(_ action: WatchAction, countedAt: Date) {
+        guard case let .logMood(score, _) = action.kind else { return }
+        // The settled moods before it have nothing left to say.
+        entries.moodActions = entries.moodActions.filter { $0.value.state == .pending }
+        entries.moodActions[action.id] = WatchEntryState.TrackedAction(action: action, state: .pending)
+        entries.lastMoodActionID = action.id
         // Record the tap as a pending DELTA on top of the snapshot count; the
         // displayed "N today" adds the taps the latest snapshot doesn't reflect.
-        pendingMoodTaps[action.id] = tappedAt
+        entries.pendingMoodTaps[action.id] = countedAt
+        entryStore.write(entries)
         flashJustLogged(score)
         send(action)
     }
@@ -217,44 +186,33 @@ final class WatchConnectivityClient: NSObject {
         }
     }
 
-    /// Retry the last failed mood log (WW/F6 retry affordance) — re-mints a
-    /// fresh action (new id) for the same score.
+    /// Retry the last failed mood log (WW/F6 retry affordance) — the same
+    /// mood at the time it was tapped, under a new id (F14).
     func retryMood() {
-        guard let id = lastMoodActionID,
-              let last = moodActions[id], last.state == .failed,
-              let score = last.moodScore else { return }
-        // The failed attempt didn't land, so don't double-count: the new
-        // `logMood` mints a fresh pending tap, so drop the failed one's tap +
-        // action first.
-        pendingMoodTaps.removeValue(forKey: id)
-        moodActions[id] = nil
-        logMood(score: score)
+        guard let id = entries.lastMoodActionID, let last = entries.moodActions[id], last.state == .failed else { return }
+        // The failed attempt didn't land, so don't double-count: drop its tap
+        // + action first.
+        entries.pendingMoodTaps.removeValue(forKey: id)
+        entries.moodActions[id] = nil
+        let action = last.action.resent()
+        // "N today" counts it now; a mood of an earlier day keeps its own time.
+        sendMood(action, countedAt: Calendar.current.isDateInToday(action.tappedAt) ? Date() : action.tappedAt)
     }
 
-    /// Quick-capture a manual measurement from the wrist. Mints a durable
-    /// action with its own id, tracked pending→ack so the capture view shows an
-    /// honest state. `secondary` is the BP diastolic (nil for scalar kinds);
-    /// `pulse` the optional pulse after a BP reading (#51).
-    func logMeasurement(kind: WatchMeasurementKind, value: Double, secondary: Double? = nil, pulse: Double? = nil) {
-        let action = WatchAction(
-            kind: .logMeasurement(kind: kind, value: value, secondary: secondary, at: Date(), pulse: pulse),
-            ownerHash: snapshot.ownerHash
-        )
-        measurementActions[action.id] = .pending
-        lastMeasurementActionID = action.id
-        lastMeasurement = PendingMeasurement(kind: kind, value: value, secondary: secondary, pulse: pulse)
-        pendingMeasurementForAck.insert(action.id)
+    /// Quick-capture a manual measurement from the wrist (canonical units,
+    /// ``WatchEntryUnits`` / ``WatchBloodPressureEntry``).
+    func logMeasurement(_ kind: WatchActionKind) {
+        let action = WatchAction(kind: kind, ownerHash: snapshot.ownerHash)
+        entries.measurements.record(action)
+        entryStore.write(entries)
         send(action)
     }
 
-    /// Retry the last failed measurement quick-capture — re-mints a fresh
-    /// action (new id) for the same kind + value.
-    func retryMeasurement() {
-        guard let id = lastMeasurementActionID,
-              measurementActions[id] == .failed,
-              let last = lastMeasurement else { return }
-        measurementActions[id] = nil
-        logMeasurement(kind: last.kind, value: last.value, secondary: last.secondary, pulse: last.pulse)
+    /// Send a failed measurement again, at its original time (F14).
+    func retryMeasurement(_ id: String) {
+        guard let action = entries.measurements.retry(id) else { return }
+        entryStore.write(entries)
+        send(action)
     }
 
     // MARK: - Send
@@ -263,7 +221,8 @@ final class WatchConnectivityClient: NSObject {
         guard let session else { return }
         // WW/F5 — buffer until the session is activated, then flush in order.
         guard session.activationState == .activated else {
-            pendingSendBuffer.append(action)
+            entries.unsent.append(action)
+            entryStore.write(entries)
             return
         }
         transmit(action)
@@ -287,17 +246,70 @@ final class WatchConnectivityClient: NSObject {
 
     /// Flush any actions buffered before activation (WW/F5).
     private func flushPendingSends() {
-        guard !pendingSendBuffer.isEmpty else { return }
-        let buffered = pendingSendBuffer
-        pendingSendBuffer.removeAll()
-        for action in buffered {
+        guard !entries.unsent.isEmpty else { return }
+        for action in entries.unsent {
             transmit(action)
         }
+        entries.unsent = []
+        entryStore.write(entries)
+    }
+
+    // MARK: - Fresh data (#366)
+
+    /// The watch app came to the front: the phone is woken and asked to read
+    /// from the server. Only a request; no entry ever travels this way.
+    func requestFreshData() {
+        wantsFreshData = true
+        askForDataIfPossible()
+    }
+
+    /// The watch app left the front.
+    func stopRequestingData() {
+        wantsFreshData = false
+    }
+
+    private func askForDataIfPossible(now: Date = Date()) {
+        guard wantsFreshData, let session, session.activationState == .activated, session.isReachable else { return }
+        wantsFreshData = false
+        if let askedForDataAt, now.timeIntervalSince(askedForDataAt) < Self.askInterval { return }
+        askedForDataAt = now
+        // No handlers: the answer is the next snapshot, and a request that
+        // gets lost is asked again when the app is opened again.
+        session.sendMessage(WatchTransport.refreshRequest(), replyHandler: nil, errorHandler: nil)
+    }
+
+    // MARK: - The dose widget follows a tap at once (#366, F8)
+
+    private static let drawnStampKey = "hl.watch.doseWidgetStamp"
+
+    private func updateDoses(_ change: (inout WatchDoseTracker) -> Void) {
+        let before = doseTracker
+        change(&doseTracker)
+        guard doseTracker != before else { return }
+        doseStore.write(doseTracker)
+        reloadDoseWidget(from: (snapshot, before))
+    }
+
+    private func reloadDoseWidget(from old: (snapshot: WatchSnapshot, tracker: WatchDoseTracker)?) {
+        let drawn = UserDefaults.standard.object(forKey: Self.drawnStampKey) as? Date
+        guard WatchWidgetReload.dosesChanged(from: old, to: (snapshot, doseTracker), drawnStamp: drawn, now: Date()) else { return }
+        UserDefaults.standard.set(snapshot.generatedAt, forKey: Self.drawnStampKey)
+        WidgetCenter.shared.reloadTimelines(ofKind: WatchWidgetKind.nextDose)
     }
 
     // MARK: - Apply
 
-    private func apply(_ snapshot: WatchSnapshot) {
+    private func apply(_ snapshot: WatchSnapshot, via channel: WatchSnapshotChannel) {
+        guard snapshot.replaces(self.snapshot, via: channel) else { return }
+        let before = hasReceived ? (snapshot: self.snapshot, tracker: doseTracker) : nil
+        // Privacy: what was tapped for one account is not shown in the next.
+        let endsAccount = snapshot.endsAccount(of: self.snapshot)
+        if endsAccount {
+            doseTracker = WatchDoseTracker()
+            entries = WatchEntryState()
+            doseStore.clear()
+            entryStore.clear()
+        }
         self.snapshot = snapshot
         hasReceived = true
         // WW/F3 + multi-log reconcile — the phone's `moodCountToday` is the
@@ -308,19 +320,10 @@ final class WatchConnectivityClient: NSObject {
         // drops it from the delta (no double-count of an offline burst), and a
         // post-midnight snapshot (newer `generatedAt`, count 0) drops the
         // previous evening's taps so "N today" honestly follows the reset.
-        pendingMoodTaps = pendingMoodTaps.filter { $0.value > snapshot.generatedAt }
-        // Clear optimistic intake ids the snapshot now shows as taken (the
-        // phone's truth caught up). Pending-but-not-yet-reflected ids survive.
-        let takenIDs = Set(snapshot.doses.filter(\.isTaken).map(\.id))
-        for id in pendingIntakeIDs.intersection(takenIDs) {
-            pendingIntakeIDs.remove(id)
-            // Snapshot reflects the dose as taken — clear the optimistic action
-            // unless it explicitly failed. Keeping `.queued` here stranded the
-            // wrist on "will sync" even after the value synced (WC2 Medium).
-            if intakeActions[id] != .failed {
-                intakeActions[id] = nil
-            }
-        }
+        entries.pendingMoodTaps = entries.pendingMoodTaps.filter { $0.value > snapshot.generatedAt }
+        // Drop the choices the phone's truth caught up with; one it does not
+        // reflect yet survives.
+        doseTracker.reconcile(with: snapshot)
         // Persist for the complication + refresh its timeline so the watch
         // face reflects the new next-dose / compliance immediately.
         //
@@ -328,63 +331,44 @@ final class WatchConnectivityClient: NSObject {
         // treat it as "wipe the local file" so the previous user's medication
         // names / doses / mood / measurement do not persist at rest on the wrist.
         // Either way the complication timelines reload to reflect the empty state.
-        let store = WatchSnapshotStore()
         if snapshot.isCleared {
-            store.clear()
+            snapshotStore.clear()
         } else {
-            store.write(snapshot)
+            snapshotStore.write(snapshot)
+            doseStore.write(doseTracker)
+            entryStore.write(entries)
         }
-        WidgetCenter.shared.reloadAllTimelines()
+        // #366: only the widgets this snapshot changes.
+        for kind in WatchWidgetReload.kinds(from: before?.snapshot, to: snapshot) where kind != WatchWidgetKind.nextDose {
+            WidgetCenter.shared.reloadTimelines(ofKind: kind)
+        }
+        reloadDoseWidget(from: endsAccount ? nil : before)
     }
 
     /// WW/F2 — apply a phone ack to the matching action's state.
     private func apply(_ ack: WatchAck) {
-        let state: ActionState = switch ack.outcome {
-        case .saved: .saved
-        case .queued: .queued
-        case .failed: .failed
-        }
+        let state = ActionState(ack.outcome)
 
-        if moodActions[ack.id] != nil {
-            moodActions[ack.id]?.state = state
+        if entries.moodActions[ack.id] != nil {
+            entries.moodActions[ack.id]?.state = state
             if state == .failed {
                 // The write didn't land — drop this tap from the pending delta
                 // so the "N today" subhead doesn't over-report; the failed
                 // footer offers retry. The transient flash clears on its timer.
-                pendingMoodTaps.removeValue(forKey: ack.id)
+                entries.pendingMoodTaps.removeValue(forKey: ack.id)
             }
         }
 
-        // An intake ack is keyed by action id, not intake id; we tracked the
-        // intake by its dose id, so resolve via the doses we hold pending.
-        // The phone echoes the action id, but the watch keyed `intakeActions`
-        // by dose id — so resolve a failed intake by reverting its optimistic
-        // pending mark. (Saved/queued keep the optimistic check; the snapshot
-        // confirms saved, the queued state persists until sync.)
-        if let intakeID = pendingIntakeForAck[ack.id] {
-            intakeActions[intakeID] = state
-            if state == .failed {
-                pendingIntakeIDs.remove(intakeID)
-            }
-            // The ack resolved this action — drop its id→dose mapping so the
-            // map doesn't grow unbounded across a long watch session.
-            pendingIntakeForAck.removeValue(forKey: ack.id)
+        // A failed intake opens its dose again. The snapshot can have arrived
+        // before this answer, so what it already shows is dropped here too.
+        updateDoses {
+            $0.resolve(ack)
+            $0.reconcile(with: snapshot)
         }
 
-        // A measurement ack is keyed directly by action id (no secondary id
-        // mapping needed — the capture view tracks the last action).
-        if pendingMeasurementForAck.contains(ack.id) {
-            measurementActions[ack.id] = state
-            pendingMeasurementForAck.remove(ack.id)
-        }
+        entries.measurements.resolve(ack)
+        entryStore.write(entries)
     }
-
-    /// Map action id → dose id for intake acks (mirrors the send site).
-    private var pendingIntakeForAck: [String: String] = [:]
-
-    /// Action ids for in-flight measurement quick-captures (mirrors the send
-    /// site) — used to route an ack onto `measurementActions`.
-    private var pendingMeasurementForAck: Set<String> = []
 }
 
 extension WatchConnectivityClient: WCSessionDelegate {
@@ -400,9 +384,12 @@ extension WatchConnectivityClient: WCSessionDelegate {
         let decoded = WatchTransport.decodeSnapshot(session.receivedApplicationContext)
         let activated = activationState == .activated
         Task { @MainActor in
-            if let decoded { self.apply(decoded) }
+            if let decoded { self.apply(decoded, via: .storedContext) }
             // WW/F5 — drain any taps the user made before activation completed.
-            if activated { self.flushPendingSends() }
+            if activated {
+                self.flushPendingSends()
+                self.askForDataIfPossible()
+            }
         }
     }
 
@@ -411,10 +398,19 @@ extension WatchConnectivityClient: WCSessionDelegate {
         didReceiveApplicationContext applicationContext: [String: Any]
     ) {
         guard let snapshot = WatchTransport.decodeSnapshot(applicationContext) else { return }
-        Task { @MainActor in self.apply(snapshot) }
+        Task { @MainActor in self.apply(snapshot, via: .context) }
+    }
+
+    nonisolated func sessionReachabilityDidChange(_: WCSession) {
+        Task { @MainActor in self.askForDataIfPossible() }
     }
 
     nonisolated func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        // #366 — a changed dose on the fast lane.
+        if let snapshot = WatchTransport.decodeSnapshot(userInfo) {
+            Task { @MainActor in self.apply(snapshot, via: .faceUpdate) }
+            return
+        }
         // WW/F2 — the phone's per-action acknowledgement arrives here (durable).
         guard let ack = WatchTransport.decodeAck(userInfo) else { return }
         Task { @MainActor in self.apply(ack) }

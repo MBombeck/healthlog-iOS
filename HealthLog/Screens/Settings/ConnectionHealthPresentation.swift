@@ -135,6 +135,7 @@ struct ConnectionHealthSection: View {
                         LocalizedStringKey(ConnectionHealthPresentation.actionTitleKey(action)),
                         systemImage: action == .reconnect ? "link" : "play.circle",
                         variant: .primary,
+                        width: .fitted,
                         isLoading: isWorking
                     ) {
                         onAction(action)

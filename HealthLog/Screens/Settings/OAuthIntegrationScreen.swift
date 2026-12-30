@@ -184,6 +184,7 @@ struct OAuthIntegrationScreen<Store: OAuthIntegrationStoreProtocol & Observable 
                 HLDeleteButton(
                     "integration.byo.remove",
                     form: .page,
+                    width: .fitted,
                     action: .confirmed(title: "settings.integration.removeCredentials.confirm.title") {
                         await store.deleteCredentials()
                     }
@@ -202,7 +203,7 @@ struct OAuthIntegrationScreen<Store: OAuthIntegrationStoreProtocol & Observable 
                     .accessibilityIdentifier("integration.byo.clientSecret")
                 // Nachgeordnete Vollbreiten-Aktion: das `.primary` dieses
                 // Screens ist „Verbinden" in der Karte darüber.
-                HLButton("integration.byo.save", variant: .secondary, isLoading: store.isWorking) {
+                HLButton("integration.byo.save", variant: .secondary, width: .fitted, isLoading: store.isWorking) {
                     Task { await saveCredentials() }
                 }
                 .disabled(!canSaveCredentials || store.isWorking)
@@ -269,6 +270,7 @@ struct OAuthIntegrationScreen<Store: OAuthIntegrationStoreProtocol & Observable 
                     "integration.sync.button",
                     systemImage: "arrow.triangle.2.circlepath",
                     variant: .secondary,
+                    width: .fitted,
                     isLoading: store.isWorking
                 ) {
                     Task { await store.syncNow() }
@@ -281,6 +283,7 @@ struct OAuthIntegrationScreen<Store: OAuthIntegrationStoreProtocol & Observable 
                     "integration.test.button",
                     systemImage: "checkmark.shield",
                     variant: .secondary,
+                    width: .fitted,
                     isLoading: store.isWorking
                 ) {
                     Task { await store.testConnection() }
@@ -305,6 +308,7 @@ struct OAuthIntegrationScreen<Store: OAuthIntegrationStoreProtocol & Observable 
                 )),
                 systemImage: "link",
                 variant: .primary,
+                width: .fitted,
                 isLoading: store.isWorking
             ) {
                 Task { await beginConnect() }

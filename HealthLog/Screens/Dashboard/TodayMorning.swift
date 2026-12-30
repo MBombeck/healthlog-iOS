@@ -262,13 +262,14 @@ enum TodayMorningPresentation {
 
     /// The narrowest a card gets beside another: the ring's column, the gap
     /// and a line of text. Two cards stand side by side from the page's
-    /// side-by-side width on (``HLLayout/sideBySideMinimum``); every phone
-    /// and the open Duo keep one under the other.
-    static let cardMinimumWidth: CGFloat = (HLLayout.sideBySideMinimum - HLLayout.cardGap) / 2
+    /// tiles-first width on (``HLLayout/todayTilesFirstMinimum``); every
+    /// phone and the open Duo keep one under the other.
+    static let cardMinimumWidth: CGFloat = (HLLayout.todayTilesFirstMinimum - HLLayout.cardGap) / 2
 
     /// The grid of the cards at a text size: two at most, one from AX3 on.
-    static func grid(_ size: DynamicTypeSize) -> HLTileGrid {
-        HLTileGrid(
+    /// A single card takes the row (``HLAdaptiveGrid``: few tiles share it).
+    static func grid(_ size: DynamicTypeSize) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(
             minimumTileWidth: cardMinimumWidth,
             maximumColumns: HLAdaptiveGrid.maximumColumns(2, at: size),
             maximumTileWidth: nil,

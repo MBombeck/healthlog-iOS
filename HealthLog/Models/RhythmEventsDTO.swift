@@ -39,10 +39,11 @@ public struct RhythmEventsDTO: Codable, Sendable, Equatable {
         public let id: String
         /// The EVENT MeasurementType (`IRREGULAR_RHYTHM_NOTIFICATION`,
         /// `HIGH_HEART_RATE_EVENT`, `LOW_HEART_RATE_EVENT`,
-        /// `WALKING_STEADINESS_EVENT`, `BREATHING_DISTURBANCE_EVENT`).
+        /// `WALKING_STEADINESS_EVENT`, `BREATHING_DISTURBANCE_EVENT`, from
+        /// server 1.48.0 `HYPERTENSION_EVENT`, `LOW_CARDIO_FITNESS_EVENT`).
         public let type: String
         /// The device's verdict (`IRREGULAR | NOT_DETECTED | INCONCLUSIVE |
-        /// LOW | VERY_LOW | FIRED`), or `nil` when the device emitted no
+        /// LOW | VERY_LOW | FIRED | LOW_FITNESS`), or `nil` when the device emitted no
         /// classification. Surfaced VERBATIM as the device's decision.
         public let classification: String?
         /// When the device produced the notification (ISO 8601).

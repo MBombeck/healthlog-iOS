@@ -50,6 +50,8 @@ import SwiftUI
         @State private var testError: String?
         @State private var medsLastRefreshOutcome: MedsRefreshOutcome = .notYetAttempted
         @State private var refreshTick: Int = 0
+        /// What the server says about this device (``PushServerDiagnosticsRead``).
+        @State private var serverDiagnostics: PushServerDiagnostics?
 
         var body: some View {
             HLPage {
@@ -57,7 +59,7 @@ import SwiftUI
                 medsDataCard
                 pendingRequestsCard
                 PushRelayDiagnosticsCard()
-                PushServerDiagnosticsCard()
+                PushServerDiagnosticsCard(diagnostics: serverDiagnostics)
                 testNotificationCard
                 supportDiagnosticsCard
             }
@@ -67,6 +69,7 @@ import SwiftUI
             // The one (i) carries what two card footers explained.
             .hlPageActions([.info(NotificationDiagnosticsInfo.content, identifier: "notifications.diagnostics.info")])
             .task { await refresh() }
+            .modifier(PushServerDiagnosticsRead(diagnostics: $serverDiagnostics))
             .hlRefresh(in: .scrollView) {
                 await refresh()
                 refreshTick &+= 1

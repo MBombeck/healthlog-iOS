@@ -115,6 +115,14 @@ struct DashboardScreen: View {
     @State private var showVorsorge = false
     /// Whether the window is short (``TodayLayout/isShortWindow(height:width:)``).
     @State private var isShortWindow = false
+    /// Apple Health types that joined since this person answered its sheet.
+    @State private var newHealthTypes: [String] = []
+    /// When the sign-in ends for good, within its last fourteen days
+    /// (``SessionEndingNoticeCard``). Read on every appearance and return to
+    /// the app: a refresh in between may have moved it.
+    @State private var sessionEndsAt: Date?
+    @Environment(AuthStore.self) private var authStore: AuthStore?
+    @Environment(\.hlShellPageMemory) private var pageMemory
     /// Device logic, not layout: whether this device offers Apple Health.
     @Environment(\.deviceProfile) private var deviceProfile
 
@@ -145,11 +153,12 @@ struct DashboardScreen: View {
     var body: some View {
         @Bindable var router = router
         return NavigationStack(path: $router.homePath) {
-            // A page of tiles: no readable width. One column at every width:
-            // on the phone the day's read above the tiles, as Today always
-            // had; on a wide page the hero across, the tiles under it, the
-            // day's cards last. The greeting heads the column.
-            HLPage(readable: false) {
+            // A page of tiles: the surface width, four modules at most and
+            // centred past them. One column at every width: on the phone the
+            // day's read above the tiles, as Today always had; on a wide page
+            // the hero across, the tiles under it, the day's cards last. The
+            // greeting heads the column.
+            HLPage(width: .surface) {
                 // The model publishes the scroll offset; the header reads it
                 // itself, so only its greeting fades per frame.
                 DashboardHeader(
@@ -185,6 +194,7 @@ struct DashboardScreen: View {
             } action: { _, newValue in
                 parallaxModel.scrollOffset = newValue
             }
+            .hlKeepsScrollPlace(pageMemory?.dashboard)
             // v0.11 perf: mark Dashboard first content paint so the
             // cold-launch first-paint budget (≤300 ms p95) is measurable in
             // Instruments → Points of Interest. No behavioural effect.
@@ -267,9 +277,13 @@ struct DashboardScreen: View {
             .onAppear { medicationsStore.refreshDoseStateIfStale() }
             // Server 1.50: the digest behind the ask card (self-gated).
             .modifier(TodayHomeDReads())
+            .modifier(NewHealthTypesRead(pending: $newHealthTypes, isEnabled: TodayLayout.showsAppleHealthCards(deviceProfile)))
+            // The page of a score a widget ring was tapped for.
+            .modifier(TodayScoreLink())
             // #204: the briefing's warm-up is followed only while a
             // surface that shows it is on screen.
             .onAppear { briefingStore.surfaceAppeared() }
+            .onAppear { sessionEndsAt = authStore?.sessionEndingSoon() }
             .onDisappear { briefingStore.surfaceDisappeared() }
             // #204: not again because Home came back on screen. Every
             // return used to re-derive the tile states (one series request
@@ -350,6 +364,7 @@ struct DashboardScreen: View {
                 // refreshed summary + per-kind series land. No HK sync, no
                 // `store.refresh()` duplicate.
                 guard newPhase == .active else { return }
+                sessionEndsAt = authStore?.sessionEndingSoon()
                 // #204: at most once a minute unless data changed (a
                 // sync that brought rows invalidates and opens it again).
                 Task {
@@ -441,17 +456,16 @@ struct DashboardScreen: View {
     /// the device reads Apple Health and the day's read with its hints.
     @ViewBuilder
     private var dayColumn: some View {
-        // The connect banner and the one-time update notice (each with its
-        // own rule) only where this device asks for Apple Health at all; on
+        // The connect banner and the card about new types only where this device asks for Apple Health at all; on
         // the iPad they would be a call that leads nowhere.
         if TodayLayout.showsAppleHealthCards(deviceProfile) {
             HealthKitConnectBanner()
-            HealthKitUpdateNoticeCard()
+            HealthKitNewReadTypesCard(pending: $newHealthTypes)
         }
         // BUGHUNT-2-AUTH 6 and 7: the second-factor grace period and the
         // session's fixed end. Both self-hide.
         MfaEnrollmentGraceCard()
-        SessionEndingNoticeCard()
+        SessionEndingNoticeCard(endsAt: sessionEndsAt)
         // #190: the relay's one-time card and its quiet lines.
         PushRelayDashboardSection()
         // The top of Today (`GET /api/daily/digest`): the ask card and the
@@ -462,6 +476,8 @@ struct DashboardScreen: View {
             onShowIntakes: { showIntakesSheet = true },
             isShortWindow: isShortWindow
         )
+        // #326: one hint at a time, only when nothing is asked.
+        FeatureTipCard()
     }
 
     /// The day's cards after the hero: on the phone above the tiles, on a

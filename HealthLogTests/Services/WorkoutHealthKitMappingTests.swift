@@ -170,6 +170,22 @@ import Testing
             #expect(WorkoutHealthKitMapping.clampHr(nil) == nil)
         }
 
+        @Test("a workout's own distance type is tried first, the others after it as before (#377)")
+        func ownDistanceFirst() {
+            let own: [(HKWorkoutActivityType, HKQuantityTypeIdentifier)] = [
+                (.rowing, .distanceRowing), (.paddleSports, .distancePaddleSports),
+                (.crossCountrySkiing, .distanceCrossCountrySkiing), (.skatingSports, .distanceSkatingSports),
+                (.cycling, .distanceCycling), (.swimming, .distanceSwimming), (.running, .distanceWalkingRunning)
+            ]
+            let all = WorkoutHealthKitMapping.distanceIdentifiers
+            for (activity, type) in own {
+                let tried = WorkoutHealthKitMapping.distanceIdentifiers(for: activity)
+                #expect(tried.first == type)
+                #expect(tried.dropFirst() == all.filter { $0 != type }[...])
+            }
+            #expect(WorkoutHealthKitMapping.distanceIdentifiers(for: .other) == all)
+        }
+
         @Test("negative energy / distance / steps are dropped (server min(0) bound)")
         func negativeValuesDropped() throws {
             let dto = try #require(WorkoutHealthKitMapping.makeDTO(

@@ -35,28 +35,20 @@ struct InsightsMedicationsPage: View {
     @Environment(AppRouter.self) private var router
 
     /// Drives the AskCoachSheet opened from the BP × medication-
-    /// compliance correlation card's "Ask the coach about this" link. The
-    /// pair-specific seed/scope is set before presenting; reset on dismiss.
-    @State private var presentCoach = false
+    /// compliance correlation card's "Ask the coach about this" link, with
+    /// the pair's own opener and scope, and from the header with the page's.
+    @State private var coachLaunch: CoachLaunch?
     /// The coach sheet grows out of the coach button in the bar.
     @Namespace private var coachZoom
-    @State private var coachSeedOverride: String?
-    @State private var coachScopeOverride: CoachLaunchScope?
 
     var body: some View {
         content
             // The header's coach and the bp×med correlation card's link. The
             // sheet self-gates the arm / placeholder per user (same canonical sheet
             // the metric pages open); the page itself opens on adherence.
-            .sheet(isPresented: $presentCoach, onDismiss: {
-                coachSeedOverride = nil
-                coachScopeOverride = nil
-            }, content: {
-                AskCoachSheet(
-                    seed: coachSeedOverride,
-                    launchScope: coachScopeOverride ?? CoachLaunchScope(metric: .compliance)
-                )
-                .hlZoomTransition(from: HLTabHeaderAction.Role.coach, in: coachZoom)
+            .hlBeside(item: $coachLaunch, scope: .shared(AskCoachSheet.besideName), content: { launch in
+                AskCoachSheet(launch: launch)
+                    .hlZoomTransition(from: HLTabHeaderAction.Role.coach, in: coachZoom)
             })
             .environment(\.hlActionZoomNamespace, coachZoom)
             // Make the Insights med cards tap through (they were a
@@ -85,7 +77,9 @@ struct InsightsMedicationsPage: View {
             )
         ]
         if coachVisible {
-            items.append(.coach(identifier: "insights.medications.coach") { presentCoach = true })
+            items.append(.coach(identifier: "insights.medications.coach") {
+                coachLaunch = CoachLaunch(scope: CoachLaunchScope(metric: .compliance))
+            })
         }
         return HLTabHeaderActions(items)
     }
@@ -189,7 +183,7 @@ struct InsightsMedicationsPage: View {
             HLCard {
                 VStack(alignment: .leading, spacing: HLSpace.md) {
                     VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                        Text("\(medication.name) \(medication.dose)")
+                        Text("\(medication.name) \(medication.shownDose)")
                             .hlText(.objectName)
                         // An as-needed medication says so in this line
                         // instead of a sentence where the bars would be.
@@ -267,11 +261,7 @@ struct InsightsMedicationsPage: View {
         let panel = CorrelationsPanel(
             digest: digest,
             pairs: [.bpMedication],
-            onAskCoach: { pair in
-                coachSeedOverride = pair.coachSeed
-                coachScopeOverride = pair.coachLaunchScope
-                presentCoach = true
-            }
+            onAskCoach: { coachLaunch = CoachLaunch($0) }
         )
         return panel.hasAnyCard ? panel : nil
     }

@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "package": "C5",
+  "rules": [
+    "hl_button_large_only_onboarding",
+    "hl_card_surface_in_screens",
+    "hl_date_via_helper",
+    "hl_free_font",
+    "hl_free_page_spacing",
+    "hl_free_text_color",
+    "hl_no_button_tint",
+    "hl_no_choice_glyph",
+    "hl_no_clear_glyph",
+    "hl_no_custom_back",
+    "hl_no_fixed_color_scheme",
+    "hl_no_form_label_button",
+    "hl_no_glass_in_content",
+    "hl_no_handmade_card",
+    "hl_no_literal_more_toggle",
+    "hl_no_literal_sheet_verbs",
+    "hl_no_local_section_header",
+    "hl_no_local_state_view",
+    "hl_no_plain_buttonstyle",
+    "hl_no_raw_hit_frame",
+    "hl_no_raw_icon_frame",
+    "hl_no_raw_ok_alert",
+    "hl_no_raw_presentation",
+    "hl_no_raw_progress",
+    "hl_no_raw_segmented",
+    "hl_no_raw_sheet_roles",
+    "hl_no_rejected_button_variant",
+    "hl_no_remove_glyph",
+    "hl_no_settingscard",
+    "hl_no_underline",
+    "hl_no_uppercase_header",
+    "hl_number_via_helper",
+    "hl_page_margin",
+    "hl_raw_spacing",
+    "hl_single_retry_key",
+    "hl_system_large_title",
+    "hl_tile_action_button_direct",
+    "hl_toolbar_via_page_actions"
+  ],
+  "counts": {
+    "hl_button_large_only_onboarding": {},
+    "hl_card_surface_in_screens": {},
+    "hl_date_via_helper": {
+      "HealthLog/Components/AccountNoticeCards.swift": 2
+    },
+    "hl_free_font": {
+      "HealthLog/App/DemoBanner.swift": 2
+    },
+    "hl_free_page_spacing": {
+      "HealthLog/App/AuthenticatedShell.swift": 1,
+      "HealthLog/App/RootPrivacyShield.swift": 2
+    },
+    "hl_free_text_color": {
+      "HealthLog/App/DemoBanner.swift": 2,
+      "HealthLog/App/RootPrivacyShield.swift": 1,
+      "HealthLog/App/RootView.swift": 1
+    },
+    "hl_no_button_tint": {
+      "HealthLog/App/HealthLogApp.swift": 1
+    },
+    "hl_no_choice_glyph": {},
+    "hl_no_clear_glyph": {},
+    "hl_no_custom_back": {},
+    "hl_no_fixed_color_scheme": {},
+    "hl_no_form_label_button": {},
+    "hl_no_glass_in_content": {
+      "HealthLog/App/DemoBanner.swift": 1
+    },
+    "hl_no_handmade_card": {},
+    "hl_no_literal_more_toggle": {},
+    "hl_no_literal_sheet_verbs": {},
+    "hl_no_local_section_header": {},
+    "hl_no_local_state_view": {},
+    "hl_no_plain_buttonstyle": {
+      "HealthLog/App/RootPrivacyShield.swift": 1
+    },
+    "hl_no_raw_hit_frame": {},
+    "hl_no_raw_icon_frame": {},
+    "hl_no_raw_ok_alert": {},
+    "hl_no_raw_presentation": {},
+    "hl_no_raw_progress": {
+      "HealthLog/App/RootView.swift": 1
+    },
+    "hl_no_raw_segmented": {},
+    "hl_no_raw_sheet_roles": {},
+    "hl_no_rejected_button_variant": {},
+    "hl_no_remove_glyph": {},
+    "hl_no_settingscard": {},
+    "hl_no_underline": {},
+    "hl_no_uppercase_header": {},
+    "hl_number_via_helper": {
+      "HealthLog/App/HitchProbe.swift": 1
+    },
+    "hl_page_margin": {},
+    "hl_raw_spacing": {},
+    "hl_single_retry_key": {},
+    "hl_system_large_title": {
+      "HealthLog/App/AuthenticatedShell+Sidebar.swift": 1
+    },
+    "hl_tile_action_button_direct": {},
+    "hl_toolbar_via_page_actions": {
+      "HealthLog/App/AuthenticatedShell+CaptureButton.swift": 1
+    }
+  }
+}

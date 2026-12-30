@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "swiftlint_version": "0.65.1",
-  "config_sha256": "d96540f5a7ac4c35bc3d2b2e33b870e4d4f421300becb704dadda17008293e4a",
+  "config_sha256": "961f4d13e1fc8e4e32b0acb28e7c7b247c85e5105bd7ccfa013b00f3f7ceca57",
   "warnings": [
     {
       "file": "HealthLog/DesignSystem/AXChartHelpers.swift",
@@ -125,7 +125,7 @@
     },
     {
       "file": "HealthLog/Repositories/OutboxReplayService+Pass.swift",
-      "line": 112,
+      "line": 115,
       "character": 17,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -133,7 +133,7 @@
     },
     {
       "file": "HealthLog/Repositories/OutboxReplayService.swift",
-      "line": 279,
+      "line": 282,
       "character": 5,
       "rule_id": "cyclomatic_complexity",
       "reason": "Function should have complexity 12 or less; currently complexity is 16",
@@ -141,34 +141,10 @@
     },
     {
       "file": "HealthLog/Repositories/OutboxReplayService.swift",
-      "line": 279,
+      "line": 282,
       "character": 5,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 75 lines",
-      "severity": "warning"
-    },
-    {
-      "file": "HealthLog/Screens/Achievements/AchievementMedallion.swift",
-      "line": 387,
-      "character": 37,
-      "rule_id": "hl_free_page_spacing",
-      "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
-      "severity": "warning"
-    },
-    {
-      "file": "HealthLog/Screens/Achievements/AchievementsScreen.swift",
-      "line": 93,
-      "character": 41,
-      "rule_id": "hl_free_page_spacing",
-      "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
-      "severity": "warning"
-    },
-    {
-      "file": "HealthLog/Screens/Achievements/AchievementsScreen.swift",
-      "line": 126,
-      "character": 37,
-      "rule_id": "hl_free_page_spacing",
-      "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
       "severity": "warning"
     },
     {
@@ -237,7 +213,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet+Transcript.swift",
-      "line": 152,
+      "line": 151,
       "character": 25,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -261,7 +237,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 254,
+      "line": 283,
       "character": 37,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -269,7 +245,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 335,
+      "line": 364,
       "character": 25,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -277,7 +253,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 372,
+      "line": 401,
       "character": 13,
       "rule_id": "hl_no_material_bar",
       "reason": "Leisten unten sind `hlBottomBar { }` (System-safeAreaBar mit Kante); Flächen im Inhalt sind HLCard.",
@@ -285,7 +261,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 389,
+      "line": 418,
       "character": 41,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -293,7 +269,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 402,
+      "line": 431,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -301,7 +277,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 403,
+      "line": 432,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -309,7 +285,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 420,
+      "line": 449,
       "character": 41,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -317,7 +293,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 424,
+      "line": 453,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -325,7 +301,7 @@
     },
     {
       "file": "HealthLog/Screens/Coach/AskCoachSheet.swift",
-      "line": 425,
+      "line": 454,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -381,7 +357,7 @@
     },
     {
       "file": "HealthLog/Screens/Cycle/CycleAdvancedSettingsSheet.swift",
-      "line": 29,
+      "line": 33,
       "character": 25,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -389,7 +365,7 @@
     },
     {
       "file": "HealthLog/Screens/Cycle/CycleAdvancedSettingsSheet.swift",
-      "line": 32,
+      "line": 36,
       "character": 25,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -397,7 +373,7 @@
     },
     {
       "file": "HealthLog/Screens/Cycle/CycleAdvancedSettingsSheet.swift",
-      "line": 75,
+      "line": 79,
       "character": 25,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -405,7 +381,7 @@
     },
     {
       "file": "HealthLog/Screens/Cycle/CycleAdvancedSettingsSheet.swift",
-      "line": 78,
+      "line": 82,
       "character": 25,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -509,7 +485,7 @@
     },
     {
       "file": "HealthLog/Screens/Illness/IllnessJournalScreen.swift",
-      "line": 152,
+      "line": 215,
       "character": 13,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -557,7 +533,7 @@
     },
     {
       "file": "HealthLog/Screens/Labs/LabScanReviewList.swift",
-      "line": 94,
+      "line": 95,
       "character": 13,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -581,7 +557,7 @@
     },
     {
       "file": "HealthLog/Screens/Measurements/MeasurementListScreen.swift",
-      "line": 507,
+      "line": 402,
       "character": 13,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -589,7 +565,7 @@
     },
     {
       "file": "HealthLog/Screens/Medications/AddMedicationSheet.swift",
-      "line": 288,
+      "line": 260,
       "character": 9,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -597,7 +573,7 @@
     },
     {
       "file": "HealthLog/Screens/Medications/AddMedicationSheet.swift",
-      "line": 292,
+      "line": 264,
       "character": 13,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -613,7 +589,7 @@
     },
     {
       "file": "HealthLog/Screens/Medications/EditMedicationSheet.swift",
-      "line": 207,
+      "line": 209,
       "character": 21,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -621,7 +597,7 @@
     },
     {
       "file": "HealthLog/Screens/Medications/EditMedicationSheet.swift",
-      "line": 211,
+      "line": 213,
       "character": 25,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -701,7 +677,7 @@
     },
     {
       "file": "HealthLog/Screens/Onboarding/BaselineProfileStep.swift",
-      "line": 161,
+      "line": 160,
       "character": 21,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -797,7 +773,7 @@
     },
     {
       "file": "HealthLog/Screens/Settings/Sub/AppleHealthIntegrationDetailScreen.swift",
-      "line": 282,
+      "line": 286,
       "character": 13,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -805,7 +781,7 @@
     },
     {
       "file": "HealthLog/Screens/Settings/Sub/InsightsOverviewSectionsList.swift",
-      "line": 78,
+      "line": 107,
       "character": 9,
       "rule_id": "hl_no_raw_toggle",
       "reason": "R11: Schalter-Zeilen sind `HLSettingsToggleRow` (Titel + optionale Beschreibung nach R2 + Toggle, eine Geometrie app-weit). Ein roher `Toggle` driftet in Schrift, Tinte und Gap.",
@@ -845,7 +821,7 @@
     },
     {
       "file": "HealthLog/Screens/Shared/RelatedRecordDestination.swift",
-      "line": 69,
+      "line": 73,
       "character": 13,
       "rule_id": "hl_free_page_spacing",
       "reason": "Ab 16 pt ist ein Abstand eine Rolle: HLLayout.cardGap, sectionGapBefore, cardInset, pageMargin. HLSpace bis md bleibt innerhalb einer Karte frei.",
@@ -909,10 +885,10 @@
     },
     {
       "file": "HealthLog/Services/APIClient.swift",
-      "line": 841,
+      "line": 908,
       "character": 5,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 86 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 98 lines",
       "severity": "warning"
     },
     {
@@ -933,7 +909,7 @@
     },
     {
       "file": "HealthLog/Services/HealthKit/AnchoredHealthSampleCollector.swift",
-      "line": 347,
+      "line": 356,
       "character": 17,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 68 lines",
@@ -1021,7 +997,7 @@
     },
     {
       "file": "HealthLog/Services/NotificationService+Handler.swift",
-      "line": 229,
+      "line": 244,
       "character": 17,
       "rule_id": "cyclomatic_complexity",
       "reason": "Function should have complexity 12 or less; currently complexity is 15",
@@ -1093,24 +1069,16 @@
     },
     {
       "file": "HealthLog/Stores/AppContainer+Logout.swift",
-      "line": 241,
+      "line": 242,
       "character": 5,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 88 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 87 lines",
       "severity": "warning"
     },
     {
       "file": "HealthLog/Stores/ChartDetailStore+Loading.swift",
-      "line": 116,
+      "line": 110,
       "character": 13,
-      "rule_id": "hllog_public_privacy_interpolation",
-      "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
-      "severity": "warning"
-    },
-    {
-      "file": "HealthLog/Stores/ChartDetailStore+Loading.swift",
-      "line": 228,
-      "character": 21,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
       "severity": "warning"
@@ -1149,7 +1117,7 @@
     },
     {
       "file": "HealthLog/Stores/MeasurementsStore+SeriesBacked.swift",
-      "line": 30,
+      "line": 31,
       "character": 17,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -1157,15 +1125,15 @@
     },
     {
       "file": "HealthLog/Stores/MeasurementsStore.swift",
-      "line": 260,
+      "line": 253,
       "character": 12,
       "rule_id": "cyclomatic_complexity",
-      "reason": "Function should have complexity 12 or less; currently complexity is 16",
+      "reason": "Function should have complexity 12 or less; currently complexity is 13",
       "severity": "warning"
     },
     {
       "file": "HealthLog/Stores/MeasurementsStore.swift",
-      "line": 409,
+      "line": 386,
       "character": 12,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 77 lines",
@@ -1173,7 +1141,7 @@
     },
     {
       "file": "HealthLog/Stores/MedicationsStore+CRUD.swift",
-      "line": 131,
+      "line": 135,
       "character": 5,
       "rule_id": "cyclomatic_complexity",
       "reason": "Function should have complexity 12 or less; currently complexity is 15",
@@ -1181,10 +1149,10 @@
     },
     {
       "file": "HealthLog/Stores/MedicationsStore+CRUD.swift",
-      "line": 429,
-      "character": 14,
+      "line": 479,
+      "character": 13,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 89 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 82 lines",
       "severity": "warning"
     },
     {
@@ -1192,7 +1160,7 @@
       "line": 17,
       "character": 14,
       "rule_id": "type_body_length",
-      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 445 lines",
+      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 449 lines",
       "severity": "warning"
     },
     {
@@ -1600,7 +1568,7 @@
       "line": 35,
       "character": 5,
       "rule_id": "type_body_length",
-      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 468 lines",
+      "reason": "Struct body should span 350 lines or less excluding comments and whitespace: currently spans 470 lines",
       "severity": "warning"
     },
     {
@@ -1637,7 +1605,7 @@
     },
     {
       "file": "HealthLogTests/Stores/StoreErrorSurfacingTests.swift",
-      "line": 201,
+      "line": 205,
       "character": 55,
       "rule_id": "empty_string",
       "reason": "Prefer checking `isEmpty` over comparing `string` to an empty string literal",

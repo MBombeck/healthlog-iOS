@@ -31,6 +31,8 @@ struct SetupFlowView: View {
             }
             .frame(minHeight: HLLayout.rowMinHeight)
             .padding(.horizontal, HLLayout.pageMargin)
+            // Head, segments and the step below share the onboarding column.
+            .hlOnboardingColumn()
 
             if let screen = model.screen, let person = model.state?.person {
                 SetupSegmentBar(
@@ -38,6 +40,7 @@ struct SetupFlowView: View {
                     position: SetupFlowPlan.position(person: person, current: screen).position
                 )
                 .padding(.horizontal, HLLayout.pageMargin)
+                .hlOnboardingColumn()
             }
 
             if model.error != nil {
@@ -48,6 +51,7 @@ struct SetupFlowView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, HLLayout.pageMargin)
                     .padding(.top, HLLayout.rowGap)
+                    .hlOnboardingColumn()
                     .accessibilityIdentifier("setup.flow.failed")
             }
 

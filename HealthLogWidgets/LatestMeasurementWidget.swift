@@ -68,10 +68,14 @@ struct LatestMeasurementProvider: AppIntentTimelineProvider {
 
     func timeline(for configuration: MeasurementWidgetIntent, in _: Context) async -> Timeline<LatestMeasurementEntry> {
         let now = Date.now
+        // An entry at midnight, so a clock time turns into "yesterday" with it.
+        let midnight = Calendar.current.nextDate(
+            after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime
+        )
         // Reload hourly so the relative-time line stays roughly current even if
         // the app never opens (the next-dose backstop cadence, reused).
         return Timeline(
-            entries: [entry(for: configuration, now: now)],
+            entries: [now, midnight].compactMap(\.self).map { entry(for: configuration, now: $0) },
             policy: .after(now.addingTimeInterval(60 * 60))
         )
     }
@@ -80,8 +84,11 @@ struct LatestMeasurementProvider: AppIntentTimelineProvider {
         let snapshot = store.read() ?? .placeholder
         return LatestMeasurementEntry(
             date: now,
-            resolved: WidgetMetricSelection.resolve(snapshot: snapshot, choice: configuration.choice),
-            pickedTitle: configuration.choice == nil ? nil : configuration.metric?.title
+            resolved: WidgetMetricSelection.resolve(
+                snapshot: snapshot, choice: configuration.choice, pickedTitle: configuration.metric?.title, now: now
+            ),
+            pickedTitle: configuration.choice == nil ? nil : configuration.metric?.title,
+            timeFormatRaw: snapshot.timeFormatRaw
         )
     }
 }

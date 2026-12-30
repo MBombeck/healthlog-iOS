@@ -414,12 +414,12 @@ extension PushRelayStoreTests {
         let store = makeStore()
         await store.apply(offered(envelope: 1))
         store.answerNotNow()
-        store.unverifiedTapNotice = true
+        store.refusedAction = .dose
         store.lastDataChange = RelayDataChange(domains: ["medications"])
         await store.handleSignOut()
         #expect(!store.isOn)
         #expect(!store.cardAnswered)
-        #expect(!store.unverifiedTapNotice)
+        #expect(store.refusedAction == nil)
         #expect(!store.operatorTurnedOff)
         #expect(!store.needsReconnect)
         #expect(store.lastDataChange == nil)
@@ -481,7 +481,7 @@ extension PushRelayStoreTests {
         await store.apply(sealing(envelope: 1))
         #expect(store.allowsTap(requestIdentifier: "local", isRemote: false))
         #expect(!store.allowsTap(requestIdentifier: "remote-1", isRemote: true))
-        #expect(store.unverifiedTapNotice)
+        #expect(store.refusedAction == .other)
         #expect(openedHome.value == 1)
         ledger.record(.init(
             requestId: "remote-2",

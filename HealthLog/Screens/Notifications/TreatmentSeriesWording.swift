@@ -103,12 +103,4 @@ enum TreatmentSeriesWording {
         default: String(localized: "series.kind.other")
         }
     }
-
-    /// The message a visit write shows for `error`: the calm sentence for a
-    /// series that is gone, the save failure otherwise.
-    static func visitSaveError(_ error: Error) -> String {
-        TreatmentSeriesRefusal.isSeriesNotFound(error)
-            ? String(localized: "series.notFound")
-            : String(localized: "visit.form.saveFailed")
-    }
 }

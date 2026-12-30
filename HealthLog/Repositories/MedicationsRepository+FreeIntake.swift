@@ -115,12 +115,19 @@ public extension MedicationsRepository {
             payload: payload,
             idempotencyKey: idempotencyKey.raw
         )
-        let written = try await outbox.writeAhead(op) { [self] in
-            try await postIdIntake(
-                medicationId: medicationId,
-                body: body,
-                idempotencyKey: idempotencyKey
-            )
+        let written: LoggedIntake
+        do {
+            written = try await outbox.writeAhead(op) { [self] in
+                try await askAboutTakeIfNeeded(medicationId: medicationId, body: body)
+                return try await postIdIntake(
+                    medicationId: medicationId,
+                    body: body,
+                    idempotencyKey: idempotencyKey
+                )
+            }
+        } catch let err as HLError where err.shouldPersistToOutbox {
+            await noteQueuedSingleRouteDose(medicationId: medicationId, body: body, writeKey: idempotencyKey.raw)
+            throw err
         }
         noteOwnSingleRouteDose(written, writeKey: idempotencyKey.raw)
         // The same ending as a bulk write's: only a slot the server names.
@@ -131,6 +138,24 @@ public extension MedicationsRepository {
             ))
         }
         return written
+    }
+
+    /// #366 — a queued write that names its slot resolves it while it
+    /// waits, like a queued bulk write: a late dose logged offline after
+    /// midnight is not named as open.
+    private func noteQueuedSingleRouteDose(medicationId: String, body: MedicationIdIntakeBody, writeKey: String) async {
+        guard let slotAt = body.forceSlotInstant ?? body.scheduledFor else { return }
+        ownDoseLedger.record(ResolvedDose(
+            medicationId: medicationId, slotAt: slotAt, takenAt: body.takenAt, source: "IOS",
+            outcome: body.skipped ? .skipped : .taken, origin: ResolvedDose.ownWriteOrigin, writeKey: writeKey, awaitsUpload: true
+        ))
+        await OwnDoseWrite.announce(OwnDoseWrite.Dose(medicationId: medicationId, slots: [slotAt], taken: !body.skipped))
+    }
+
+    /// A skip against a server that would write it over a take.
+    private func askAboutTakeIfNeeded(medicationId: String, body: MedicationIdIntakeBody) async throws {
+        guard body.skipped, !serverKeepsTakesOverSkips, let slotAt = body.scheduledFor else { return }
+        try await requireNoTake(medicationId: medicationId, slotAt: slotAt)
     }
 
     /// The slot a landed single-route write resolved, noted in the shared
@@ -161,11 +186,20 @@ public extension MedicationsRepository {
         body: MedicationIdIntakeBody,
         idempotencyKey: String
     ) async throws -> MedicationIntake {
-        let written = try await postIdIntake(
-            medicationId: medicationId,
-            body: body,
-            idempotencyKey: IdempotencyKey(raw: idempotencyKey)
-        )
+        let written: LoggedIntake
+        do {
+            try await askAboutTakeIfNeeded(medicationId: medicationId, body: body)
+            written = try await postIdIntake(
+                medicationId: medicationId,
+                body: body,
+                idempotencyKey: IdempotencyKey(raw: idempotencyKey)
+            )
+        } catch let already as MedicationAlreadyTaken where body.skipped {
+            await noteTakeHeld(already, writeKey: idempotencyKey)
+            throw already
+        }
+        // The answer decides where the dose sits, not the note of the queue.
+        if written.slot != .unstated { ownDoseLedger.settleOwnWrite(writeKey: idempotencyKey, landed: false) }
         noteOwnSingleRouteDose(written, writeKey: idempotencyKey)
         let intake = written.intake
         // Mirror `invalidateAfterIntakeReplay()` (private in the actor body):

@@ -8,6 +8,7 @@ struct MeasureSheetView: View {
     /// range-validating, mirroring the display path's forward conversion.
     /// `.standard` (canonical identity) when there's no store handle.
     @Environment(\.unitPreferences) var units
+    @Environment(\.appContainer) var appContainer
     /// Optional type-prefill. When set (e.g. the Home
     /// Vorsorge tile's "jetzt messen" for a due BP reminder), the picker seeds
     /// to this kind ONCE on appear, overriding the last-used-kind restore so the
@@ -43,7 +44,16 @@ struct MeasureSheetView: View {
     /// Future bound for the timestamp picker (web: `max={getDefaultMeasuredAt…}`,
     /// mirroring the server's `validateEntryInstant`). Held in state so the range
     /// doesn't churn per render; refreshed when the sheet settles.
-    @State private var recordedAtBound: Date = .now
+    @State var recordedAtBound: Date = .now
+    /// The second reading of the blood pressure week the sheet stayed open
+    /// for (#308), and the time it filled in for it.
+    @State var secondReading: BloodPressureWeek.NextStep?
+    @State var secondReadingPrefill: Date?
+    /// A blood pressure week has begun, read while the person types; the save
+    /// asks for a second reading only then.
+    @State var weekIsRunning = false
+    /// The sheet asks whether a second reading is due and takes no input.
+    @State var isAskingForStep = false
     /// Glucose-context picker selection, `nil` until the person picks one.
     /// The server requires a context on a hand-entered glucose reading, so
     /// there is no "no context" here. Until a pick the form shows the web's
@@ -85,7 +95,8 @@ struct MeasureSheetView: View {
             "Measurement",
             size: .formMeasured(height: measuredHeight),
             action: .save(isEnabled: canSave) { await save() },
-            isDirty: isDirty
+            isDirty: isDirty,
+            isBusy: isAskingForStep
         ) {
             Form {
                 Section {
@@ -107,6 +118,7 @@ struct MeasureSheetView: View {
 
                 Section {
                     if kind == .bloodPressure {
+                        secondReadingLine
                         // At the accessibility sizes the two fields stand
                         // one above the other: side by side the unit was cut
                         // to „80 m" and the titles broke into syllables.
@@ -223,6 +235,8 @@ struct MeasureSheetView: View {
 
                 saveAndNextSection
             }
+            // The keyboard stays up, so the way on is as smooth as without.
+            .allowsHitTesting(!isAskingForStep)
             .hlPageMargins()
             // iOS 26+ soft scroll-edge so the Form blurs into
             // the sheet's Liquid Glass header instead of clipping cleanly.
@@ -255,6 +269,10 @@ struct MeasureSheetView: View {
             // Item 1.4b — refresh the "not in the future" bound to the moment the
             // sheet actually opened.
             recordedAtBound = .now
+        }
+        .task(id: didSeedKind && kind == .bloodPressure) {
+            guard didSeedKind else { return }
+            await lookForRunningWeek()
         }
         // v0.5.5.1 haptic migration: declarative success/error feedback on
         // save outcome.
@@ -524,9 +542,7 @@ struct HLNumericField: View {
                         .accessibilityHidden(true)
                 }
             }
-            .padding(HLSpace.md)
-            .background(HLSurface.tertiary)
-            .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
+            .hlFieldPlate()
         }
     }
 }

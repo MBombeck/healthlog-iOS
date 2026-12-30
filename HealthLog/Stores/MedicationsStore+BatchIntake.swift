@@ -46,6 +46,7 @@ public extension MedicationsStore {
             switch outcome {
             case .success, .queued:
                 confirmed += 1
+                FeatureTips.noteDose(.taken, outcome: outcome)
                 if let undo { undos.append(undo) }
             case .failed:
                 failed += 1

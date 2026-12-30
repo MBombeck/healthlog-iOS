@@ -27,8 +27,7 @@ struct SettingsSiriShortcutsScreen: View {
             phrasesCard
             quickActionsCard
         }
-        .navigationTitle("Siri & Shortcuts")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Siri & Shortcuts")
         // What happens to a spoken entry, and that Siri needs you
         // signed in, is the screen's (i); the how-it-works card is gone.
         .hlPageActions([.info(Self.info, identifier: "settings.siri.info")])
@@ -144,6 +143,11 @@ struct SettingsSiriShortcutsScreen: View {
         PhraseEntry(
             symbol: "heart.fill",
             phrase: "“Log blood pressure in HealthLog”",
+            detail: nil
+        ),
+        PhraseEntry(
+            symbol: "text.magnifyingglass",
+            phrase: "“What was my last blood pressure in HealthLog”",
             detail: nil
         ),
         PhraseEntry(

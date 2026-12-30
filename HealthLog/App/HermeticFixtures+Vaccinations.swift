@@ -26,20 +26,35 @@ enum VaccinationsFixtures {
         if method == "GET", path == "/api/vaccinations/custom" { return envelope([Any]()) }
         guard path == "/api/vaccinations" || path.hasPrefix("/api/vaccinations/") else { return nil }
         let parts = path.split(separator: "/").map(String.init)
-        let id = parts.count == 3 ? parts[2] : nil
+        let id = parts.count >= 3 ? parts[2] : nil
+        if parts.count == 4, method == "POST", let id { return action(parts[3], id: id) }
         let doses = doses.filter { !deleted.contains($0["id"] as? String ?? "") }
         switch (method, id) {
         case ("GET", nil):
-            return envelope(["vaccinations": doses, "renewals": NSNull()], meta: ["truncated": false, "limit": 300])
+            return envelope(["vaccinations": doses, "renewals": [Any]()], meta: ["truncated": false, "limit": 300])
         case let ("GET", id?), let ("PATCH", id?):
             guard let dose = doses.first(where: { $0["id"] as? String == id }) else { return notFound }
-            return envelope(dose)
+            return envelope(dose.merging(["documents": [Any]()]) { $1 })
         case let ("DELETE", id?):
             deleted.insert(id)
             return envelope(["deleted": true])
         case ("POST", nil):
             guard let first = doses.first else { return notFound }
             return (201, serialize(["data": first, "error": NSNull()]))
+        default:
+            return notFound
+        }
+    }
+
+    /// The undo of a delete, and the booster of a dose.
+    private static func action(_ name: String, id: String) -> (status: Int, body: Data) {
+        guard let dose = doses.first(where: { $0["id"] as? String == id }) else { return notFound }
+        switch name {
+        case "restore":
+            deleted.remove(id)
+            return envelope(dose.merging(["documents": [Any]()]) { $1 })
+        case "booster":
+            return envelope(["reminder": ["id": "rem-\(id)"], "minted": true])
         default:
             return notFound
         }

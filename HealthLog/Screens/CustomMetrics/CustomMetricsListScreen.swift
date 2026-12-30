@@ -111,6 +111,7 @@ struct CustomMetricRow: View {
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(accessibilityText)
+        .accessibilityIdentifier("customMetrics.row.\(metric.id)")
     }
 
     /// Sub-line: the last measurement date, else the target band, else nothing.

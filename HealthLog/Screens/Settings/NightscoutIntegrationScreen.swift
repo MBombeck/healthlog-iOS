@@ -97,6 +97,7 @@ struct NightscoutIntegrationScreen: View {
                 "integration.sync.button",
                 systemImage: "arrow.triangle.2.circlepath",
                 variant: .secondary,
+                width: .fitted,
                 isLoading: store.isWorking
             ) {
                 Task { await store.syncNow() }
@@ -107,6 +108,7 @@ struct NightscoutIntegrationScreen: View {
                 "integration.test.button",
                 systemImage: "checkmark.shield",
                 variant: .secondary,
+                width: .fitted,
                 isLoading: store.isWorking
             ) {
                 Task { await store.testConnection() }
@@ -151,7 +153,7 @@ struct NightscoutIntegrationScreen: View {
                 accessibilityID: "settings.nightscout.allowPrivateHostToggle"
             )
 
-            HLButton("Connect", variant: .primary, isLoading: store.isWorking) {
+            HLButton("Connect", variant: .primary, width: .fitted, isLoading: store.isWorking) {
                 Task { await connect() }
             }
             .disabled(!canConnect || store.isWorking)

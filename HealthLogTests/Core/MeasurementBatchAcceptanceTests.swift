@@ -94,6 +94,7 @@ struct MeasurementBatchAcceptanceTests {
             // M1 (1.7): the per-row refusals of `prepare.ts`.
             "implausible_timestamp",
             "malformed_hr_bucket_id",
+            "malformed_day_total_id",
             // Server 1.51.0 (#218): kept out of the sync by the person.
             MeasurementBatchAcceptance.Reason.excluded
         ])
@@ -114,19 +115,21 @@ struct MeasurementBatchAcceptanceTests {
     }
 
     /// Every `skipped` reason `POST /api/measurements/batch` can answer with,
-    /// read from the server source on `release/v1.50.0` (fbaac8d08):
+    /// read from the server source on `release/v1.51.0` (13b8e48ac4):
     /// `batch-ingest/prepare.ts` (unstable_external_id, unmappable_identifier,
-    /// implausible_timestamp, malformed_hr_bucket_id, the hour-bucket verdicts),
+    /// implausible_timestamp, malformed_hr_bucket_id, malformed_day_total_id, the
+    /// hour-bucket verdicts),
     /// `entries.ts` (value_out_of_range), `write-measurements.ts` (stale) and the
     /// 1.49.0 tombstone refusal (deleted_in_healthlog).
     /// `scripts/check-server-skip-reasons.sh` compares this list with a server
     /// checkout, so a new reason there fails here before it holds a page.
-    static let serverSkipReasonsV150: Set<String> = [
+    static let serverSkipReasonsV151: Set<String> = [
         "unstable_external_id",
         "unmappable_identifier",
         "value_out_of_range",
         "implausible_timestamp",
         "malformed_hr_bucket_id",
+        "malformed_day_total_id",
         "hour_bucket_misaligned",
         "hour_bucket_unsupported_type",
         "hour_bucket_too_old",
@@ -134,10 +137,10 @@ struct MeasurementBatchAcceptanceTests {
         "deleted_in_healthlog"
     ]
 
-    @Test("M1: every skip reason of the server schema (1.50.0) is classified terminal")
+    @Test("M1: every skip reason of the server schema (1.51.0) is classified terminal")
     func everyServerSkipReasonIsTerminal() {
         let allowlist = MeasurementBatchAcceptance.Policy.deployedMeasurementRoute.terminalSkipReasons
-        for reason in Self.serverSkipReasonsV150 {
+        for reason in Self.serverSkipReasonsV151 {
             #expect(allowlist.contains(reason), "server skip reason \(reason) would hold its page")
         }
     }

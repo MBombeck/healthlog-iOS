@@ -51,6 +51,7 @@
           - doseWindows: nil
           - unitsPerDose: nil
           - resolvedUnitsPerDose: nil
+          - unreadRule: nil
     - lastTakenAt: nil
     - todayEventCount: nil
     - notificationsEnabled: true

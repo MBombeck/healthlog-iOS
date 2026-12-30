@@ -548,6 +548,10 @@ public struct HealthKitCumulativeTypeConfig: Sendable, Equatable {
     /// ``NutrientDailyRowsProviding`` seam; the concrete service already exposes
     /// the matching `dailyRows(forNutrientIdentifier:wireUnit:from:to:)`.
     extension HealthKitStatisticsService: NutrientDailyRowsProviding {
+        public func dayCalendar() async -> Calendar {
+            dayAnchorCalendar
+        }
+
         /// The nutrient read moves its start under a limited window the same
         /// way (``readableStartAndFloor(_:of:)``).
         public func unreadableBefore(forNutrientIdentifier identifier: String, from: Date) async -> Date? {

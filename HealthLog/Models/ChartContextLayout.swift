@@ -49,6 +49,12 @@ public enum ChartContextLayout {
             areas.append(.init(id: span.id, range: range))
             anchors.append(.init(at: range.lowerBound, entry: .illness(span)))
         }
+        for notice in context.hypertensionNotices {
+            guard let day = days.span(from: notice.date, through: notice.date) else { continue }
+            let at = day.lowerBound.addingTimeInterval(day.upperBound.timeIntervalSince(day.lowerBound) / 2)
+            lines.append(.init(id: notice.id, at: at))
+            anchors.append(.init(at: at, entry: .hypertensionNotice(notice)))
+        }
         var phases: [ChartContextMarks.PhaseSpan] = []
         var hasCycle = false
         if rangeDays <= cycleMaximumDays {
@@ -125,7 +131,8 @@ public enum ChartContextLayout {
 
 /// The resolved marks of one chart (``ChartContextLayout/resolve(_:window:rangeDays:showCycle:timeZone:)``).
 public struct ChartContextMarks: Equatable, Sendable {
-    /// One dashed line per medication mark, in the middle of its day.
+    /// One dashed line per medication mark or watch notification, in the
+    /// middle of its day.
     public struct Line: Equatable, Sendable, Identifiable {
         public let id: String
         public let at: Date
@@ -148,12 +155,19 @@ public struct ChartContextMarks: Equatable, Sendable {
     public enum Entry: Equatable, Sendable, Identifiable {
         case medication(ChartContextMedicationMark)
         case illness(ChartContextIllnessSpan)
+        case hypertensionNotice(ChartContextHypertensionNotice)
 
         public var id: String {
             switch self {
             case let .medication(mark): "medication:\(mark.id)"
             case let .illness(span): "illness:\(span.id)"
+            case let .hypertensionNotice(notice): "hypertension:\(notice.id)"
             }
+        }
+
+        public var isHypertensionNotice: Bool {
+            if case .hypertensionNotice = self { return true }
+            return false
         }
 
         public var isIllness: Bool {
@@ -229,6 +243,8 @@ public enum ChartContextWording {
             return String(localized: "chartContext.illness \(span.label) \(dayText(end))")
         case let .medication(mark):
             return medicationText(mark)
+        case .hypertensionNotice:
+            return String(localized: "Hypertension notification")
         }
     }
 
@@ -252,11 +268,12 @@ public enum ChartContextWording {
         }
     }
 
-    /// The day a mark names: a medication's day, an illness's first day.
+    /// The day a mark names: its own, for an illness its first.
     public static func day(_ entry: ChartContextMarks.Entry) -> String {
         switch entry {
         case let .medication(mark): mark.date
         case let .illness(span): span.start
+        case let .hypertensionNotice(notice): notice.date
         }
     }
 
@@ -288,6 +305,9 @@ public enum ChartContextWording {
         case let .illness(span):
             href = span.href
             label = span.label
+        case .hypertensionNotice:
+            // The sentence beside it says all there is; no record behind it.
+            return nil
         }
         guard let target = target(href: href) else { return nil }
         return RelatedLink(kind: target.kind, recordID: target.id, label: label, date: day(entry))

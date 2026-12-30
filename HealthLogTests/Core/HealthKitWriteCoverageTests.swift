@@ -44,7 +44,8 @@ import Testing
                 HKQuantityTypeIdentifier.restingHeartRate.rawValue,
                 HKQuantityTypeIdentifier.heartRateVariabilitySDNN.rawValue,
                 HKQuantityTypeIdentifier.vo2Max.rawValue,
-                HKQuantityTypeIdentifier.bodyMassIndex.rawValue
+                HKQuantityTypeIdentifier.bodyMassIndex.rawValue,
+                HKQuantityTypeIdentifier.waistCircumference.rawValue
             ]
             let missing = expected.subtracting(identifiers)
             #expect(
@@ -66,12 +67,13 @@ import Testing
         /// The ECG type did NOT join: the app never writes a waveform back, and
         /// keeping it out of this set is what leaves `HKReadinessStore`'s
         /// write-derived connection state untouched by the read-side half of E2.
-        @Test("defaultWriteTypes count matches the BF-5 surface plus E2's State-of-Mind write")
+        @Test("defaultWriteTypes count matches the BF-5 surface plus State of Mind and waist")
         func defaultWriteTypesExpansion() {
             // 4 originals + 7 v0.5.4 BF-5 additions + 1 heartRate that was
             // already used for `.pulse` writes but only got formal write-auth
-            // with that change = 12, + 1 State of Mind = 13.
-            #expect(HealthKitService.defaultWriteTypes.count == 13)
+            // with that change = 12, + 1 State of Mind = 13, + 1 waist
+            // (#374) = 14.
+            #expect(HealthKitService.defaultWriteTypes.count == 14)
             #expect(
                 HealthKitService.defaultWriteTypes.map(\.identifier).contains(HKObjectType.stateOfMindType().identifier),
                 "the thirteenth member is E2's State-of-Mind write, not an unexplained addition"

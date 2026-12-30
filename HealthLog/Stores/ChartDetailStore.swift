@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// Owns the state of a single chart-detail screen — range selection, source
-/// filter, the loaded series for that combination, and server-fetched findings.
+/// filter and the loaded series for that combination.
 ///
 /// **Lifecycle:** one instance per opened detail screen. `ChartDetailScreen.task(id:)`
 /// re-runs `load()` when `queryKey` changes, which moves whenever the user changes
@@ -88,17 +88,6 @@ public final class ChartDetailStore {
     // MARK: - Outputs
 
     public internal(set) var series: MeasurementSeries?
-    /// AI-Befund envelope for this metric (server `/api/insights/{metric}-status`).
-    /// `nil` = no endpoint for this metric kind, the endpoint 404'd, OR
-    /// the user has not granted AI-consent (in which case
-    /// ``findingsConsentClosed`` is true and the UI surfaces a CTA).
-    public internal(set) var findings: MetricStatusDTO?
-    /// True when the most recent `load()` skipped the Befunde fetch because
-    /// the AI-consent gate is closed. Drives a dedicated UI state
-    /// in `FindingsList` — distinguishes "user hasn't consented" from
-    /// "server returned empty findings". Mirrors the consent-gate surfacing
-    /// on the Insights tab.
-    public internal(set) var findingsConsentClosed: Bool = false
     /// Per-metric ``MetricSummary`` from the
     /// comprehensive digest (`/api/insights/comprehensive`). Carries the
     /// 7/30/90-day regression slopes + the `avg30LastYear` baseline that the
@@ -112,6 +101,12 @@ public final class ChartDetailStore {
     /// card's arrow. Keyed by the window it was read for, so a range switch
     /// never shows the previous range's change (``rangeChange``).
     public internal(set) var rangeTrend: (windowDays: Int, value: AnalyticsRangeTrend)?
+    /// When the state on the page was stored, while it is the one of an
+    /// earlier read (``showStoredStateIfEmpty(range:limit:now:)``).
+    public internal(set) var storedStateFrom: Date?
+    /// When the server's answer took the place of a stored state. `nil` on a
+    /// page that never showed one (``pageAgeLine(now:)``).
+    var storedStateGaveWayAt: Date?
     public internal(set) var isLoading: Bool = false
     public internal(set) var error: HLError?
     /// Unified `MetricDataState` derived from the same `recent(kind:)` page
@@ -189,16 +184,6 @@ public final class ChartDetailStore {
 
     let measurementsRepo: MeasurementsRepository
     let insightsRepo: MetricInsightsRepository
-    /// Resolver for the BCP-47 language tag. Sync + Sendable so it can be
-    /// captured into a `Task` without strict-concurrency complaints.
-    let resolveLocale: @Sendable () -> String
-    /// Optional consent gate. When non-nil and closed, the
-    /// Befunde fetch is skipped at the store layer AND the
-    /// ``findingsConsentClosed`` flag flips so `FindingsList` can render
-    /// the consent-required CTA instead of the generic "empty" state.
-    /// Default `nil` keeps unit tests building (gate-not-wired ⇒ legacy
-    /// behaviour: hit the repo, which has its own gate when production-wired).
-    let consentGate: (@MainActor () -> Bool)?
     /// Optional pre-load hook fired BEFORE the server
     /// `series` + `recent` fan-out. The dashboard wires it to the HK
     /// daily-stats refresh for cumulative kinds (Steps + future sum-per-
@@ -258,10 +243,6 @@ public final class ChartDetailStore {
         kind: MetricKind,
         measurementsRepo: MeasurementsRepository,
         insightsRepo: MetricInsightsRepository,
-        resolveLocale: @escaping @Sendable () -> String = {
-            AppLanguage.current.serverCode
-        },
-        consentGate: (@MainActor () -> Bool)? = nil,
         preLoadHook: (@Sendable () async -> Void)? = nil,
         liveTodayStepsProvider: (@MainActor () -> Double?)? = nil,
         heightCmProvider: (@MainActor () -> Double?)? = nil,
@@ -270,8 +251,6 @@ public final class ChartDetailStore {
         self.kind = kind
         self.measurementsRepo = measurementsRepo
         self.insightsRepo = insightsRepo
-        self.resolveLocale = resolveLocale
-        self.consentGate = consentGate
         self.preLoadHook = preLoadHook
         self.liveTodayStepsProvider = liveTodayStepsProvider
         self.heightCmProvider = heightCmProvider

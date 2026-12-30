@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import WidgetKit
 
 /// "Log my mood" Siri / Shortcuts intent.
 ///
@@ -41,6 +42,9 @@ struct LogMoodIntent: AppIntent {
     /// Test seam for the M12 outcome marker. Production never sets it.
     @MainActor static var outcomeStoreOverride: WidgetMoodOutcomeStore?
 
+    /// Test seam for the timeline reloads, by widget kind.
+    @MainActor static var reloadOverride: ((String) -> Void)?
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         try await SystemBudget.run { try await performInBudget() }
@@ -50,6 +54,9 @@ struct LogMoodIntent: AppIntent {
     /// so a write the system cancels stays queued.
     @MainActor
     private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
+        // The system redraws only the widget whose face was tapped. "My
+        // overview" shows the mood too and would go on asking (#379).
+        defer { Self.reloadWidgets() }
         let deps = IntentDependencies.resolve()
         // M12 — the mood widget reads this marker, so a tap on a face shows
         // its result before the app writes a new snapshot.
@@ -89,6 +96,12 @@ struct LogMoodIntent: AppIntent {
             outcomes.record(score: level.score, kind: .notSaved)
             return .result(dialog: IntentCopy.writeFailed)
         }
+    }
+
+    @MainActor
+    private static func reloadWidgets() {
+        let reload = reloadOverride ?? { WidgetCenter.shared.reloadTimelines(ofKind: $0) }
+        [WidgetKind.mood, WidgetKind.overview].forEach(reload)
     }
 }
 

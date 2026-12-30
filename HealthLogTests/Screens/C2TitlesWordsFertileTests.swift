@@ -14,7 +14,7 @@ struct C2TitlesWordsFertileTests {
     /// The titles that read in Title Case before C2, with their English now.
     static let sentenceCaseTitles: [(key: String, en: String)] = [
         ("settings.hkdiag.title", "Sync diagnostics"),
-        ("settings.hkdiag.nav_row", "Open sync diagnostics"),
+        ("settings.hkdiag.nav_row", "Open diagnostics"),
         ("settings.applehealth_import.title", "Apple Health import"),
         ("health.permissions.title", "Apple Health access"),
         ("health.permissions.read_title", "Read access"),

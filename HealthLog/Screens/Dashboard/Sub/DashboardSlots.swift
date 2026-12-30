@@ -126,6 +126,9 @@ struct DashboardMetricsHost: View {
     /// row (server 1.50, ``DashboardTileRow``). Only the count is kept, so a
     /// resize re-renders the host only when the row's capacity changes.
     @State private var rowCapacity = DashboardTileRow.ruleMinimumColumns
+    /// Whether the grid is wide enough to sum its empty metrics up in one
+    /// line instead of showing them with a dash (``HLEmptyValuesRow``).
+    @State private var sumsUpEmpty = false
     /// "All values" as tapped here, only while its save is under way: it
     /// carries the animated answer of the tap. Once the save is through, the
     /// layout speaks again, with the saved choice or, after a failed save,
@@ -210,7 +213,6 @@ struct DashboardMetricsHost: View {
                     savedTileOrder: savedTileOrder
                 )
             )
-            let visibleMetrics = slots.map(\.metric)
             // Server 1.50: one row, the rest under "All values". Without
             // `tiles.order` every tile stands, as before. Home D is the web's
             // start page: every tile the person chose, in the row's columns,
@@ -221,6 +223,12 @@ struct DashboardMetricsHost: View {
                 hasServerOrder: tileOrder != nil,
                 homeD: ServerFeatureKeys.isOpen(.dailyAsks)
             )
+            let chosenCharts = shape == .rowAndCharts ? orderedChartSlots(summary.metrics) : []
+            // On a wide page the metrics without a value leave the grids for
+            // one line under the tiles; on the phone nothing changes.
+            let visibleMetrics = standing(slots).map(\.metric)
+            let chartSlots = standing(chosenCharts)
+            let missing = sumsUpEmpty ? missingKinds(summary.metrics, charts: chosenCharts) : []
             let expanded = DashboardTileRow.offersAllValues(shape: shape)
                 ? tilesExpandedChoice ?? layoutStore.tilesExpanded
                 : false
@@ -230,8 +238,7 @@ struct DashboardMetricsHost: View {
                 capacity: rowCapacity,
                 expanded: expanded
             )
-            let chartSlots = shape == .rowAndCharts ? orderedChartSlots(summary.metrics) : []
-            if visibleMetrics.isEmpty, chartSlots.isEmpty {
+            if slots.isEmpty, chosenCharts.isEmpty {
                 emptyMetricsState
             } else {
                 if !visibleMetrics.isEmpty {
@@ -250,11 +257,16 @@ struct DashboardMetricsHost: View {
                     .onGeometryChange(for: Int.self) { proxy in
                         DashboardTileRow.capacity(width: proxy.size.width, dynamicTypeSize: dynamicTypeSize)
                     } action: { rowCapacity = $0 }
+                    .modifier(SummingWidthMeasure(sumsUpEmpty: $sumsUpEmpty))
                     if DashboardTileRow.offersAllValues(shape: shape),
                        DashboardTileRow.offersAllValues(count: visibleMetrics.count, capacity: rowCapacity)
                     {
                         allValuesLink(expanded: expanded)
                     }
+                }
+                if !missing.isEmpty {
+                    HLEmptyValuesRow(names: missing.map(\.shortDisplayName), onLog: onRequestCapture)
+                        .modifier(SummingWidthMeasure(sumsUpEmpty: $sumsUpEmpty))
                 }
                 if !chartSlots.isEmpty {
                     metricsGrid(
@@ -265,13 +277,14 @@ struct DashboardMetricsHost: View {
                         sharesKindsWithCharts: false
                     )
                     .accessibilityIdentifier("dashboard.charts")
+                    .modifier(SummingWidthMeasure(sumsUpEmpty: $sumsUpEmpty))
                 }
             }
             // Build 7 / item 7.2 — Home front door for logging + layout. Only
             // when the dashboard actually has tiles: the empty states above
             // carry their own contextual capture/customize CTAs, so the footer
             // would be a redundant second copy there.
-            if !visibleMetrics.isEmpty || !chartSlots.isEmpty {
+            if !slots.isEmpty || !chosenCharts.isEmpty {
                 DashboardQuickActionsFooter(onShowCustomize: onShowCustomize)
             }
         } else if DashboardMetricsSectionState.resolve(
@@ -347,6 +360,36 @@ struct DashboardMetricsHost: View {
         )
     }
 
+    private func standing(_ slots: [DashboardPulseTileSource.Slot]) -> [DashboardPulseTileSource.Slot] {
+        DashboardEmptyValues.standing(
+            slots,
+            states: store.metricStates,
+            liveTodaySteps: liveTodayStore.todayStepCount,
+            isSummedUp: sumsUpEmpty
+        )
+    }
+
+    /// What the line under the tiles names: every chosen metric without a
+    /// value, the ones the empty-tile policy hides included.
+    private func missingKinds(
+        _ metrics: [DashboardMetric],
+        charts: [DashboardPulseTileSource.Slot]
+    ) -> [MetricKind] {
+        let chosen = DashboardMetricOrdering.orderedSlots(
+            metrics,
+            digest: insights.comprehensive?.digest,
+            store: store,
+            layoutStore: layoutStore,
+            container: container,
+            includingEmpty: true
+        )
+        return DashboardEmptyValues.missing(
+            chosen + charts,
+            states: store.metricStates,
+            liveTodaySteps: liveTodayStore.todayStepCount
+        )
+    }
+
     private func layoutKinds(_ slots: [DashboardPulseTileSource.Slot]) -> [MetricKind: MetricKind] {
         Dictionary(slots.map { ($0.metric.kind, $0.layoutKind) }, uniquingKeysWith: { first, _ in first })
     }
@@ -391,6 +434,18 @@ struct DashboardMetricsHost: View {
             layoutStore: layoutStore,
             container: container
         )
+    }
+}
+
+/// Keeps whether the page is wide enough for the line of empty metrics. On
+/// the grids and on the line itself, so one of them always measures.
+private struct SummingWidthMeasure: ViewModifier {
+    @Binding var sumsUpEmpty: Bool
+
+    func body(content: Content) -> some View {
+        content.onGeometryChange(for: Bool.self) { proxy in
+            HLEmptyValuesRow.stands(contentWidth: proxy.size.width)
+        } action: { sumsUpEmpty = $0 }
     }
 }
 

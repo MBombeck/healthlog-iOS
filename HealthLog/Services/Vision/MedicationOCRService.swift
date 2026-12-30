@@ -150,7 +150,7 @@ public actor MedicationOCRService {
                 throw MedicationOCRError.invalidImage
             }
             let orientation = CGImagePropertyOrientation(uiOrientation: preprocessed.imageOrientation)
-            return try await runRecognition(on: cgImage, orientation: orientation)
+            return try runRecognition(on: cgImage, orientation: orientation)
         }
     #endif
 
@@ -158,7 +158,7 @@ public actor MedicationOCRService {
     /// AVFoundation callers that don't pass a `UIImage`. Tests cover the
     /// orientation up-arrow (already-upright pixel buffer).
     public func recognise(cgImage: CGImage, orientation: CGImagePropertyOrientation = .up) async throws -> MedicationOCRResult {
-        try await runRecognition(on: cgImage, orientation: orientation)
+        try runRecognition(on: cgImage, orientation: orientation)
     }
 
     // MARK: - Internals
@@ -166,48 +166,37 @@ public actor MedicationOCRService {
     /// Runs the `VNRecognizeTextRequest`. Kept private so the orientation
     /// invariant ("orientation must match the cgImage's pixel-data
     /// orientation") is enforced by the two `recognise(_:)` overloads.
-    private func runRecognition(on cgImage: CGImage, orientation: CGImagePropertyOrientation) async throws -> MedicationOCRResult {
+    ///
+    /// The results are read after `perform` returns. A completion handler is
+    /// also called for a request that then makes `perform` throw, so resuming
+    /// a continuation from both crashed the scan on a Vision failure.
+    private func runRecognition(on cgImage: CGImage, orientation: CGImagePropertyOrientation) throws -> MedicationOCRResult {
         let languages = Self.usableRecognitionLanguages(
             requested: recognitionLanguages,
             supported: Self.supportedRecognitionLanguages()
         )
-        return try await withCheckedThrowingContinuation { continuation in
-            let request = VNRecognizeTextRequest { request, error in
-                if let error {
-                    HLLog.api
-                        .error("MedicationOCRService: Vision request failed (\(String(describing: type(of: error)), privacy: .public))")
-                    continuation.resume(throwing: MedicationOCRError.visionFailure)
-                    return
-                }
-                let observations = (request.results as? [VNRecognizedTextObservation]) ?? []
-                let lines = Self.extractLines(from: observations, minimumConfidence: self.minimumConfidence)
-                guard !lines.isEmpty else {
-                    continuation.resume(throwing: MedicationOCRError.noTextRecognised)
-                    return
-                }
-                let rawText = lines.map(\.text).joined(separator: "\n")
-                continuation.resume(returning: MedicationOCRResult(
-                    rawText: rawText,
-                    observations: lines,
-                    recognitionLanguage: languages.first ?? "de-DE"
-                ))
-            }
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = true
-            if !languages.isEmpty {
-                request.recognitionLanguages = languages
-            }
-            request.minimumTextHeight = 0.012 // ~1.2% of the shorter image-side → catches small dose-strength text on blister foils
-
-            let handler = VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:])
-            do {
-                try handler.perform([request])
-            } catch {
-                HLLog.api
-                    .error("MedicationOCRService: VNImageRequestHandler failed (\(String(describing: type(of: error)), privacy: .public))")
-                continuation.resume(throwing: MedicationOCRError.visionFailure)
-            }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = true
+        if !languages.isEmpty {
+            request.recognitionLanguages = languages
         }
+        request.minimumTextHeight = 0.012 // ~1.2% of the shorter image-side → catches small dose-strength text on blister foils
+
+        do {
+            try VNImageRequestHandler(cgImage: cgImage, orientation: orientation, options: [:]).perform([request])
+        } catch {
+            HLLog.api
+                .error("MedicationOCRService: Vision request failed (\(String(describing: type(of: error)), privacy: .public))")
+            throw MedicationOCRError.visionFailure
+        }
+        let lines = Self.extractLines(from: request.results ?? [], minimumConfidence: minimumConfidence)
+        guard !lines.isEmpty else { throw MedicationOCRError.noTextRecognised }
+        return MedicationOCRResult(
+            rawText: lines.map(\.text).joined(separator: "\n"),
+            observations: lines,
+            recognitionLanguage: languages.first ?? "de-DE"
+        )
     }
 
     /// Converts a Vision observation set into our domain `Line` array.

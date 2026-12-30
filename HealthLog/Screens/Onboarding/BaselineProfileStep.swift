@@ -44,7 +44,7 @@ struct BaselineProfileStep: View {
     @State private var invalidHeight = false
 
     var body: some View {
-        ScrollView {
+        HLOnboardingPage {
             VStack(alignment: .leading, spacing: HLSpace.xl) {
                 header
                     .opacity(appeared ? 1 : 0)
@@ -67,7 +67,7 @@ struct BaselineProfileStep: View {
         .background(HLColor.background)
         // The pinned call to action rides the system's bottom bar, as on the
         // welcome and Apple Health steps.
-        .hlBottomBar {
+        .hlBottomBar(columnWidth: HLLayout.onboardingColumnWidth) {
             VStack(spacing: HLSpace.sm) {
                 if invalidHeight {
                     Text("onboarding.baselineProfile.invalidHeight")
@@ -126,8 +126,7 @@ struct BaselineProfileStep: View {
                 .font(.hlIcon(HLIconSize.display))
                 .foregroundStyle(HLText.primary)
             Text(String(localized: "onboarding.baselineProfile.title"))
-                .font(.hlTitle1)
-                .foregroundStyle(HLText.primary)
+                .hlOnboardingTitle()
             Text(String(localized: "onboarding.baselineProfile.subtitle"))
                 .font(.hlBody)
                 .foregroundStyle(HLText.secondary)

@@ -105,6 +105,14 @@ extension MeasurementSource {
     }
 }
 
+extension Measurement {
+    /// Why a reading is locked. An hourly/daily mean or a sleep night is a
+    /// summary, not a row from a connected source.
+    var readOnlyReason: LocalizedStringKey {
+        isSyntheticServerRow ? "measurement.readOnly.aggregate" : "measurement.readOnly.explain"
+    }
+}
+
 // MARK: - Editable raw row (read-only-aware swipe actions)
 
 /// #42 (v1.27.6) — a raw per-day `MeasurementRow` with its Edit/Delete swipe
@@ -126,11 +134,10 @@ struct MeasurementSwipeActions<Content: View>: View {
             content
         } else {
             content
-                .hlSwipeDelete(.undoable { await onDelete(measurement) }) {
-                    Button(HLControlWord.edit.key, systemImage: "pencil") {
-                        onEdit(measurement)
-                    }
-                }
+                .hlRowActions(
+                    delete: .undoable { await onDelete(measurement) },
+                    edit: HLRowEdit { onEdit(measurement) }
+                )
         }
     }
 }
@@ -170,10 +177,8 @@ struct MeasurementSwipeRow: View {
         }
     }
 
-    /// An hourly/daily mean or a sleep night is a summary, not a
-    /// row from a connected source.
     private var lockReason: LocalizedStringKey {
-        measurement.isSyntheticServerRow ? "measurement.readOnly.aggregate" : "measurement.readOnly.explain"
+        measurement.readOnlyReason
     }
 }
 

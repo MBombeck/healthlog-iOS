@@ -235,9 +235,8 @@ public enum CacheKey: Hashable, Sendable {
     case customMetrics
     /// The visit list (`GET /api/encounters`, both arms; HealthLog#2043).
     /// Read only when the page opens, never at launch. Cache-first so the
-    /// visits are readable offline; 60s TTL like the other record lists. The
-    /// app writes no visits, so nothing invalidates it but the TTL, a pull to
-    /// refresh and the logout purge.
+    /// visits are readable offline; 60s TTL like the other record lists. Every
+    /// write that lands invalidates it.
     case visits
     /// The vaccinations (`GET /api/vaccinations`; HealthLog#2057). Read only
     /// when the page opens, never at launch. Cache-first so the doses are

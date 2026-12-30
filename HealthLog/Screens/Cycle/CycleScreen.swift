@@ -33,6 +33,13 @@ struct CycleScreen: View {
     @State private var showCapture = false
     @State private var showAdvancedSettings = false
 
+    /// The page's height with its safe areas, so the window's.
+    @State private var windowHeight: CGFloat = 0
+
+    private var heroSide: CGFloat {
+        HLLayout.heroSide(windowHeight: windowHeight)
+    }
+
     private var store: CycleStore? {
         container?.cycleStore
     }
@@ -51,6 +58,9 @@ struct CycleScreen: View {
         // Inline when pushed; as a sidebar tab the page heads itself.
         .hlSectionRootTitle(Text("cycle.home.title"))
         .hlPageActions(pageActions)
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height + proxy.safeAreaInsets.top + proxy.safeAreaInsets.bottom
+        } action: { windowHeight = $0 }
         .task { await store?.load() }
         // AUD-6 Critical #2 — reload the calendar/prediction on foreground so the
         // current-phase / day-of-cycle rolls over at midnight (and an offline
@@ -185,11 +195,12 @@ struct CycleScreen: View {
                 )
                 // The ring reserves an 18% halo margin on every side (see
                 // `HLCycleRing.haloInsetFraction`), so the drawn ring is ~64% of
-                // this box. 360 keeps the visible ring ~230 pt (unchanged) while
-                // giving the additive bloom room to render uncut on all four
-                // sides — no `.clipped`.
-                .frame(maxWidth: 360)
-                .frame(height: 360)
+                // this box. 360 keeps the visible ring ~230 pt while giving
+                // the additive bloom room to render uncut on all four sides,
+                // no `.clipped`. In a low window the whole box is 320, ring
+                // and halo alike (#273).
+                .frame(maxWidth: heroSide)
+                .frame(height: heroSide)
                 .frame(maxWidth: .infinity)
                 verdictAsOfCaption(store: store)
                 provenanceCaption(store: store)

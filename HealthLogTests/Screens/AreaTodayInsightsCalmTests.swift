@@ -10,29 +10,6 @@ import Testing
 /// resolvers, info content and the retired catalog keys.
 @Suite("B2-a — Today, Measurements, Insights explain themselves")
 struct AreaTodayInsightsCalmTests {
-    // MARK: - Today
-
-    @Test("the update card never asks to connect while the banner already does")
-    func updateCardLeavesTheConnectAskToTheBanner() throws {
-        let defaults = try #require(UserDefaults(suiteName: "b2a.updateNotice.\(UUID().uuidString)"))
-        defaults.set(HealthKitUpdateNotice.Arming.armed.rawValue, forKey: HealthKitUpdateNotice.armingDefaultsKey)
-        let banner = HealthKitUpdateNotice.visibleVariant(
-            state: .notRequested, statuses: [:], bannerAsksToConnect: true, defaults: defaults
-        )
-        #expect(banner == nil, "the banner owns the connect request")
-        let latch = HealthKitUpdateNotice.visibleVariant(
-            state: .notRequested, statuses: [:], bannerAsksToConnect: false, defaults: defaults
-        )
-        #expect(latch == .connect, "where the banner refuses, the card still asks")
-        let newTypes = HealthKitUpdateNotice.visibleVariant(
-            state: .partiallyGranted(missing: ["x"]),
-            statuses: ["HKQuantityTypeIdentifierBodyMass": .sharingAuthorized],
-            bannerAsksToConnect: true,
-            defaults: defaults
-        )
-        #expect(newTypes == .newTypes, "the new-types notice is not the banner's")
-    }
-
     // MARK: - Records
 
     @Test("the time-range picker offers only ranges that hold a record, narrowest first")
@@ -93,7 +70,8 @@ struct AreaTodayInsightsCalmTests {
         "records.empty.bucket",
         "workouts.paging.end",
         "measurement.form.backdateHint",
-        "insights.bp.derived.info"
+        "insights.bp.derived.info",
+        "healthkit.notice.ecgMood"
     ]
 
     @Test("retired hint keys stay out of the catalog")

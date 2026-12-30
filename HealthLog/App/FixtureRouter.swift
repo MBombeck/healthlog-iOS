@@ -22,6 +22,15 @@ enum FixtureRouter {
     static func answer(for request: URLRequest) -> FixtureAnswer {
         let path = request.url?.path ?? "/"
         let method = request.httpMethod ?? "GET"
+        if FixtureSwitches.fails(path) {
+            return FixtureAnswer(
+                status: 500,
+                contentType: "application/json",
+                body: Data(#"{ "data": null, "error": "fixture" }"#.utf8),
+                tail: nil,
+                tailDelay: 0
+            )
+        }
         // The document filter contract is about *which* answer is on screen,
         // so the router needs the query, not just the path.
         let base = {

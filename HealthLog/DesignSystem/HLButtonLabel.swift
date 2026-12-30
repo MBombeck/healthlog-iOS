@@ -18,12 +18,15 @@ public struct HLButtonLabel: View {
     private let icon: String?
     private let variant: HLButton.Variant
     private let size: HLButton.Size
+    private let width: HLButton.Width
     private let isLoading: Bool
 
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.hlButtonOnboardingSize) private var onboardingSize
     @Environment(\.hlButtonRowSize) private var rowSize
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    /// The width of the page around the button, for a fitted one.
+    @Environment(\.hlPageContentWidth) private var pageContentWidth
 
     /// The primary fill is the ink of the appearance, so the words on it
     /// have to be resolved against that appearance.
@@ -52,6 +55,7 @@ public struct HLButtonLabel: View {
         icon: String?,
         variant: HLButton.Variant,
         size: HLButton.Size,
+        width: HLButton.Width = .full,
         isLoading: Bool
     ) {
         titleText = title
@@ -59,6 +63,7 @@ public struct HLButtonLabel: View {
         self.icon = icon
         self.variant = variant
         self.size = size
+        self.width = width
         self.isLoading = isLoading
     }
 
@@ -79,6 +84,7 @@ public struct HLButtonLabel: View {
                 RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)
                     .strokeBorder(HLText.tertiary.opacity(0.25), lineWidth: 1)
             }
+            .frame(maxWidth: widthLimit)
             .hlAnimation(.easeOut(duration: 0.12), value: isLoading)
     }
 
@@ -179,6 +185,13 @@ public struct HLButtonLabel: View {
         } else {
             ProgressView().controlSize(.small)
         }
+    }
+
+    /// `nil` keeps the whole width: a full button always, a fitted one on
+    /// the phone.
+    private var widthLimit: CGFloat? {
+        guard width == .fitted else { return nil }
+        return HLLayout.actionWidthLimit(pageContentWidth: pageContentWidth, dynamicTypeSize: dynamicTypeSize)
     }
 
     /// A button in a small row is the compact form whatever it was given.

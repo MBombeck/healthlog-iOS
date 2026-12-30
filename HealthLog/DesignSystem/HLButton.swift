@@ -39,6 +39,16 @@ public struct HLButton: View {
         case large
     }
 
+    /// How wide the button stands. The caller names the role, never a number.
+    public enum Width: Sendable {
+        /// The whole width it is offered: the action of a sheet or a phone page.
+        case full
+        /// An action in a card or a bottom bar: the whole width on the phone,
+        /// at most ``HLLayout/actionMaxWidth`` from two modules of page width
+        /// on (``HLLayout/actionWidthLimit(pageContentWidth:dynamicTypeSize:)``).
+        case fitted
+    }
+
     /// Pure, test-visible description of the load-bearing restraint contract
     /// of the `.restrained` variant — so the W-BUTTONS regression (an
     /// accidental re-inflation back to a `.tint`-filled / oversized CTA) is
@@ -75,6 +85,7 @@ public struct HLButton: View {
     private let icon: String?
     private let variant: Variant
     private let size: Size
+    private var width: Width = .full
     private let isLoading: Bool
     private let action: () -> Void
     /// Push form (`destination:`): the button builds the `NavigationLink`
@@ -102,6 +113,7 @@ public struct HLButton: View {
         _ title: LocalizedStringKey,
         systemImage: String? = nil,
         variant: Variant = .primary,
+        width: Width = .full,
         isLoading: Bool = false,
         action: @escaping () -> Void
     ) {
@@ -110,6 +122,7 @@ public struct HLButton: View {
         icon = systemImage
         self.variant = variant
         size = .regular
+        self.width = width
         self.isLoading = isLoading
         self.action = action
         destination = nil
@@ -121,6 +134,7 @@ public struct HLButton: View {
         _ title: Text,
         systemImage: String? = nil,
         variant: Variant = .primary,
+        width: Width = .full,
         isLoading: Bool = false,
         action: @escaping () -> Void
     ) {
@@ -128,6 +142,7 @@ public struct HLButton: View {
         icon = systemImage
         self.variant = variant
         size = .regular
+        self.width = width
         self.isLoading = isLoading
         self.action = action
         destination = nil
@@ -141,9 +156,10 @@ public struct HLButton: View {
         _ title: LocalizedStringKey,
         systemImage: String? = nil,
         variant: Variant = .primary,
+        width: Width = .full,
         destination: () -> some View
     ) {
-        self.init(Text(title), systemImage: systemImage, variant: variant, destination: destination)
+        self.init(Text(title), systemImage: systemImage, variant: variant, width: width, destination: destination)
         titleWords = HLLocalizedKey.string(title)
     }
 
@@ -152,12 +168,14 @@ public struct HLButton: View {
         _ title: Text,
         systemImage: String? = nil,
         variant: Variant = .primary,
+        width: Width = .full,
         destination: () -> some View
     ) {
         titleText = title
         icon = systemImage
         self.variant = variant
         size = .regular
+        self.width = width
         isLoading = false
         action = {}
         self.destination = AnyView(destination())
@@ -247,7 +265,15 @@ public struct HLButton: View {
     }
 
     private var label: HLButtonLabel {
-        HLButtonLabel(title: titleText, words: titleWords, icon: icon, variant: variant, size: size, isLoading: isLoading)
+        HLButtonLabel(
+            title: titleText,
+            words: titleWords,
+            icon: icon,
+            variant: variant,
+            size: size,
+            width: width,
+            isLoading: isLoading
+        )
     }
 
     /// Smallest scale a title shrinks to before it may wrap.

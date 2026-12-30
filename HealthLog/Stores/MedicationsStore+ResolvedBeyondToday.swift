@@ -25,10 +25,16 @@ struct ResolvedBeyondToday {
     var slots: [MedicationReminderCompletion.ResolvedSlot] = []
     /// When each medication's window was last read, for the throttle.
     var readAt: [String: Date] = [:]
+    /// When this process noted a slot from the answer of a write.
+    var notedAt: [MedicationReminderCompletion.ResolvedSlot: Date] = [:]
     /// Where ``ResolvedSlotsRoute`` keeps the feature key (a test seam).
     var routeDefaults: UserDefaults = .standard
     /// M1: the slots the last process kept were taken over once.
     var adoptedStored = false
+
+    func saysTheSame(as other: ResolvedBeyondToday) -> Bool {
+        slots == other.slots && slots.map(\.wasTaken) == other.slots.map(\.wasTaken)
+    }
 }
 
 /// **M1 — the resolved slots of other days outlive the process.**
@@ -98,6 +104,24 @@ extension MedicationsStore {
         beyondToday.slots += adopted
     }
 
+    /// **#366 — today's own list decides about its doses.** A dose logged
+    /// in the form is noted here, and nothing took the note back when the take
+    /// was moved to another dose or deleted on the web: the dose was open
+    /// again, and no surface named it. A slot with a row of its own in a list
+    /// the server answered after the note (`askedAt`) follows that row. A slot
+    /// without one (another day, an older server) stays as it is known.
+    func settleBeyondToday(byListAskedAt askedAt: Date) {
+        adoptStoredResolvedSlots()
+        let settled = beyondToday.slots.compactMap { slot -> MedicationReminderCompletion.ResolvedSlot? in
+            let known = max(beyondToday.notedAt[slot] ?? .distantPast, beyondToday.readAt[slot.medicationId] ?? .distantPast)
+            let rows = todayIntakes.filter { $0.isDose(of: slot.medicationId, at: slot.scheduledAt) }
+            guard known < askedAt, !rows.isEmpty, !rows.contains(where: { $0.status == .unknown }) else { return slot }
+            guard let done = rows.first(where: { $0.status == .taken }) ?? rows.first(where: { $0.status == .skipped }) else { return nil }
+            return .init(medicationId: slot.medicationId, scheduledAt: slot.scheduledAt, wasTaken: done.status == .taken)
+        }
+        beyondToday.slots = settled
+    }
+
     /// Today's resolved slots and those of other days, once each.
     var allResolvedSlots: [MedicationReminderCompletion.ResolvedSlot] {
         Self.merging(MedicationReminderCompletion.resolvedSlots(in: derivedTodayIntakes), beyondToday.slots)
@@ -110,22 +134,24 @@ extension MedicationsStore {
     ) -> [MedicationReminderCompletion.ResolvedSlot] {
         rows.compactMap { row in
             guard row.kind == "slot" else { return nil }
-            let resolved: Bool = if let state = row.stateRaw?.lowercased() {
-                state == "taken" || state == "skipped"
+            let wasTaken: Bool? = if let state = row.stateRaw?.lowercased() {
+                state == "taken" ? true : (state == "skipped" ? false : nil)
             } else {
                 switch row.status {
-                case .takenOnTime, .takenLate, .skipped: true
-                case .missed, .upcoming, .adHoc, nil: false
+                case .takenOnTime, .takenLate: true
+                case .skipped: false
+                case .missed, .upcoming, .adHoc, nil: nil
                 }
             }
-            return resolved ? .init(medicationId: medicationId, scheduledAt: row.at) : nil
+            return wasTaken.map { .init(medicationId: medicationId, scheduledAt: row.at, wasTaken: $0) }
         }
     }
 
-    /// Whether a medication needs the window: it is reminded of, and some
-    /// entry is not daily (a daily dose lands in today's list).
+    /// Whether a medication needs the window: some entry is not daily (a
+    /// daily dose lands in today's list). Reminders or not: the watch names
+    /// the next dose of a medication without reminders too (#366).
     nonisolated static func needsResolvedWindow(_ medication: Medication) -> Bool {
-        guard MedicationReminderDeliveryPolicy.plansLocalReminder(for: medication) else { return false }
+        guard medication.countsAsActive, medication.tracksIntake, !medication.hasEndedCourseNow else { return false }
         return medication.schedule.entries.contains { entry in
             switch entry.cadence {
             case .daily, .asNeeded: false

@@ -57,9 +57,7 @@ struct HLPeriodPicker<Option: HLRangeOption>: View where Option.AllCases: Random
                     .font(.hlHeadline)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.hlFootnote.weight(.semibold))
-                    .accessibilityHidden(true)
+                HLMenuSign(ink: HLText.primary)
             }
             .foregroundStyle(HLText.primary)
             .frame(maxWidth: .infinity, minHeight: HLHitTarget.minimum, alignment: .leading)

@@ -31,11 +31,7 @@ extension APIClient: APIConditionalReading {
         do {
             let (data, response) = try await executeSharingAuthMe(request)
             if response.statusCode == 304 { return .notModified(response) }
-            let value = try recordingFailure(method: request.method, path: request.path, response: response, data: data) {
-                try ensureSuccess(response: response, data: data)
-                return try decodePayload(T.self, data: data, status: response.statusCode)
-            }
-            return .fresh(value, response)
+            return try await .fresh(readAnswer(to: request, data: data, response: response), response)
         } catch {
             EndpointFailureDiagnostics.record(error, method: request.method, path: request.path, since: started)
             throw error

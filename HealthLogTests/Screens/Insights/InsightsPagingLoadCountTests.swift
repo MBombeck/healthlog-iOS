@@ -63,8 +63,7 @@
                     ChartDetailStore(
                         kind: kind,
                         measurementsRepo: MeasurementsRepository(api: api, outbox: outbox),
-                        insightsRepo: MetricInsightsRepository(api: api),
-                        resolveLocale: { "de" }
+                        insightsRepo: MetricInsightsRepository(api: api)
                     )
                 }
             } onLoad: { kind in

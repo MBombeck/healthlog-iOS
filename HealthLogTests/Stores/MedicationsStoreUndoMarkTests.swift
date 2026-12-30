@@ -158,6 +158,7 @@ struct MedicationsStoreUndoMarkTests {
         // Bulk-intake endpoint returns the BulkIntakeResponse shape on success
         // including the event id required for a real inverse DELETE.
         MockURLProtocol.install { req in
+            if EmptyDoseHistory.isAsked(req.url?.path) { return (Self.ok(req), Data(EmptyDoseHistory.json.utf8)) }
             requests.append((req.httpMethod ?? "", req.url?.path ?? ""))
             if req.httpMethod == "DELETE" {
                 return (

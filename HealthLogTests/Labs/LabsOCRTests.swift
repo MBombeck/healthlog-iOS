@@ -2,6 +2,9 @@ import Foundation
 @testable import HealthLog
 import Synchronization
 import Testing
+#if canImport(UIKit)
+    import UIKit
+#endif
 
 // swiftlint:disable force_unwrapping file_length type_body_length
 
@@ -645,6 +648,28 @@ struct LabsOCRTests {
         #expect(scan.readLimits.isEmpty)
         #expect(scan.origin == .device)
     }
+
+    #if canImport(UIKit)
+        /// #322: the page has no text the recogniser could read, so the
+        /// rows can only come from the table.
+        @Test("Tables on a page reach the review list; a blank page without one says so")
+        func storeReadsTables() async throws {
+            let blank = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 300)).image { context in
+                UIColor.white.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 300, height: 300))
+            }
+            let table = LabReportTable(rows: [["Parameter", "Ergebnis", "Einheit"], ["Ferritin", "87", "µg/l"]])
+            let scan = try LabScanStore(labsStore: makeLabsStore(api: makeAPI()), tableReader: { _, _ in [table] })
+            await scan.ingest(images: [blank])
+            #expect(scan.step == .review)
+            #expect(scan.origin == .device)
+            #expect(scan.rows.map(\.analyte) == ["Ferritin"])
+
+            let empty = try LabScanStore(labsStore: makeLabsStore(api: makeAPI()), tableReader: { _, _ in [] })
+            await empty.ingest(images: [blank])
+            #expect(empty.failure == .noText)
+        }
+    #endif
 
     @Test("A failed read lands on the chooser with its own sentence; local stops keep theirs")
     func flowFailureMapping() {

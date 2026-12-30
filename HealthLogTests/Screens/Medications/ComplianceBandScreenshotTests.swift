@@ -13,9 +13,8 @@ import Testing
 /// renders each surface's compliance presentation in isolation via
 /// `ImageRenderer` and writes PNGs.
 ///
-/// By default the PNGs land in a scratch directory under
-/// `FileManager.default.temporaryDirectory` so a normal unit-test run never
-/// dirties the checkout (D-11-29-A: a stale-but-committed set of these PNGs
+/// By default the PNGs land in the run's own folder (``TestOutput``) so a
+/// normal unit-test run never dirties the checkout (D-11-29-A: a stale-but-committed set of these PNGs
 /// once made the release sealer refuse a candidate build because the test
 /// left modified tracked files behind). Set `HL_WRITE_SCREENSHOTS=1` in the
 /// environment (`TEST_RUNNER_HL_WRITE_SCREENSHOTS=1` when invoking via
@@ -41,14 +40,13 @@ struct ComplianceBandScreenshotTests {
         .deletingLastPathComponent() // repo root
         .appendingPathComponent("docs/screenshots/compliance", isDirectory: true)
 
-    /// Default: a temp scratch dir, so a plain test run never writes into the
+    /// Default: the run's own folder, so a plain test run never writes into the
     /// checkout. Opt into the repo path with `HL_WRITE_SCREENSHOTS=1`.
     private static let outputDir: URL =
         if ProcessInfo.processInfo.environment["HL_WRITE_SCREENSHOTS"] == "1" {
             repoOutputDir
         } else {
-            FileManager.default.temporaryDirectory
-                .appendingPathComponent("hl-w4-screens", isDirectory: true)
+            TestOutput.directory("hl-w4-screens")
         }
 
     /// The three band-representative percentages.

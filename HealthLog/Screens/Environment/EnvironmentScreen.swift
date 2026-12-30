@@ -21,6 +21,9 @@ struct EnvironmentScreen: View {
     /// 1.5 MOVE — "Unterwegs", owned by the screen so pull to refresh reads
     /// it again with the rest. Hidden until it knows it has something to show.
     @State private var movement: MovementStore?
+    /// The day's weather while "Unterwegs" has no day of its own (server
+    /// 1.51, #246).
+    @State private var dayWeather: DayWeatherStore?
 
     var body: some View {
         HLAsyncListScreen(
@@ -94,7 +97,12 @@ struct EnvironmentScreen: View {
     @ViewBuilder
     private var movementSection: some View {
         if let movement {
-            EnvironmentMovementSection(store: movement)
+            EnvironmentMovementSection(store: movement) {
+                await loadDayWeather()
+            }
+        }
+        if let dayWeather {
+            EnvironmentWeatherSection(store: dayWeather)
         }
     }
 
@@ -179,7 +187,9 @@ struct EnvironmentScreen: View {
             store = container?.environmentStore
         }
         if movement == nil, let api = container?.api {
-            movement = MovementStore(repository: MovementRepository(api: api))
+            let repository = MovementRepository(api: api)
+            movement = MovementStore(repository: repository)
+            dayWeather = DayWeatherStore(repository: repository)
         }
         await reload()
     }
@@ -190,7 +200,14 @@ struct EnvironmentScreen: View {
         // overview says so and the movement read is not made at all.
         if store?.isDisabled == false {
             await movement?.load()
+            await loadDayWeather()
         }
+    }
+
+    /// After every movement read, the retry of that section included.
+    private func loadDayWeather() async {
+        guard let store, let movement, let dayWeather else { return }
+        await dayWeather.follow(movement.phase, context: store.context)
     }
 
     // MARK: - Date helpers (tolerant — raw string fallback)

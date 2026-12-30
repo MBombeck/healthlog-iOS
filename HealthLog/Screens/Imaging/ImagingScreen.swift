@@ -32,8 +32,9 @@ struct ImagingScreen: View {
     }
 
     var body: some View {
-        HLListDetail(detailAvailable: phase == .loaded && !examIDs.isEmpty) { layout in
+        HLListDetail(kind: .rows, detailAvailable: phase == .loaded && !examIDs.isEmpty) { layout in
             listRoot(layout)
+                .hlHoldsPane($selection, in: examIDs, while: layout.showsDetail)
                 .onChange(of: layout.isSideBySide, initial: true) { _, beside in showsDetailBeside = beside }
         } detail: {
             detailPane
@@ -130,8 +131,7 @@ struct ImagingScreen: View {
         let content = ImagingExamRow(exam: exam)
         if layout.isSideBySide {
             HLRowButton { selection.select(exam.id) } label: { content }
-                .listRowBackground(isSelected ? HLSurface.tertiary : HLSurface.secondary)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .hlPaneRow(isSelected: isSelected)
                 .modifier(ImagingRowSwipe(exam: exam, store: store, canManage: permissions.canManage) { editing = exam })
         } else {
             content
@@ -196,7 +196,7 @@ struct ImagingExamRow: View {
     }
 }
 
-/// Edit and delete on a swipe, for a reader with MANAGE only.
+/// Edit and delete on a swipe and in the row's menu, for a reader with MANAGE only.
 private struct ImagingRowSwipe: ViewModifier {
     let exam: ImagingExam
     let store: ImagingStore
@@ -206,12 +206,12 @@ private struct ImagingRowSwipe: ViewModifier {
     func body(content: Content) -> some View {
         if canManage {
             content
-                .hlSwipeDelete(.confirmed(title: "imaging.deleteTitle", message: "imaging.deleteDescription") {
-                    await store.delete(exam)
-                }) {
-                    Button("imaging.editTitle", systemImage: "pencil", action: edit)
-                        .tint(HLAccent.userBrandTint)
-                }
+                .hlRowActions(
+                    delete: .confirmed(title: "imaging.deleteTitle", message: "imaging.deleteDescription") {
+                        await store.delete(exam)
+                    },
+                    edit: HLRowEdit("imaging.editTitle", perform: edit)
+                )
         } else {
             content
         }

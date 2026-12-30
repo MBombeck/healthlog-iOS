@@ -36,12 +36,12 @@ extension QASweepScreenshotsTest {
             row.tap()
             settle(3)
             shotToEnd("42-seizures-detail")
-            goBack()
+            leaveDetail(of: "seizures.list.row")
         } else {
             note("42: no seizure row")
         }
         scrollUpToTop()
-        if tap(element("seizures.toolbar.more"), "diary menu"), tap(element("seizures.toolbar.types"), "types") {
+        if openListMenu("seizures.toolbar.more", beside: "seizures.detail.menu"), tap(element("seizures.toolbar.types"), "types") {
             settle(3)
             shot("42-seizures-types")
             if tap(element("seizures.types.row"), "first type") {
@@ -51,7 +51,7 @@ extension QASweepScreenshotsTest {
             }
             goBack()
         }
-        if tap(element("seizures.toolbar.more"), "diary menu"), tap(element("seizures.toolbar.rule"), "rule") {
+        if openListMenu("seizures.toolbar.more", beside: "seizures.detail.menu"), tap(element("seizures.toolbar.rule"), "rule") {
             settle(2)
             shot("42-seizures-rule")
             dismissSheet()

@@ -222,9 +222,7 @@ struct MoodScreen: View {
                 .accessibilityHint(Text("mood.annotate.suggest.hint"))
             }
         }
-        .padding(HLSpace.md)
-        .background(HLSurface.tertiary)
-        .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
+        .hlFieldPlate()
     }
 
     private var iconRow: some View {

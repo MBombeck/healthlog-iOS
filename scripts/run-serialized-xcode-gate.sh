@@ -282,6 +282,17 @@ if [[ "$gate_runs_tests" -eq 1 ]]; then
     printf 'run-serialized-xcode-gate: resultBundle=%s\n' "$gate_result_bundle" >&2
 fi
 
+# Pictures and logs a test leaves go to a folder of this call's own (see
+# HealthLogUITests/Support/TestOutput.swift). `/tmp` is one folder for every
+# simulator on the Mac, so without a name of its own a run could clear, or be
+# answered by, what another one wrote. A caller's own value wins. A week is
+# enough to look at them.
+if [[ "$gate_runs_tests" -eq 1 ]]; then
+    export TEST_RUNNER_HL_TEST_RUN="${TEST_RUNNER_HL_TEST_RUN:-$gate_suffix${gate_result_label:+-$gate_result_label}-$$}"
+    printf 'run-serialized-xcode-gate: testOutput=/tmp/hl-test-out/%s\n' "$TEST_RUNNER_HL_TEST_RUN" >&2
+    find /tmp/hl-test-out -mindepth 1 -maxdepth 1 -mtime +7 -exec rm -rf -- {} + 2>/dev/null || true
+fi
+
 "${gate_command[@]}"
 gate_status=$?
 
@@ -321,7 +332,9 @@ if [[ "$gate_runs_tests" -eq 1 && $gate_status -eq 0 ]]; then
             gate_selector_suite="${gate_selector_path#*/}"
             gate_selector_suite="${gate_selector_suite%%/*}"
             [[ -n "$gate_selector_suite" ]] || continue
-            if ! printf '%s\n' "$gate_executed_suites" | grep -Fxq "$gate_selector_suite"; then
+            # No pipe: `grep -q` leaves at the first hit, and under pipefail the
+            # broken pipe of the writer read as a suite that never ran.
+            if ! grep -Fxq -- "$gate_selector_suite" <<<"$gate_executed_suites"; then
                 _gate_fail "selector $gate_selector contributed no tests — suite $gate_selector_suite never ran (a bare case name matches nothing in Swift Testing)"
             fi
         done

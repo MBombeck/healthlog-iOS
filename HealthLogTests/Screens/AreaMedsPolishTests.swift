@@ -55,11 +55,6 @@ struct AreaMedsPolishTests {
         ))
     }
 
-    @Test("The year grid names every other weekday, starting with Monday")
-    func yearGridLabels() {
-        #expect((0 ..< 7).filter(MoodHeatmapSection.showsYearLabel(row:)) == [0, 2, 4, 6])
-    }
-
     // MARK: - Cycle
 
     @Test("Cycle history bars carry the start in words, with the year only when two would read alike")

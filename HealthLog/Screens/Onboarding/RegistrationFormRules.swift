@@ -86,7 +86,6 @@ struct RegistrationSetupTokenField: View {
                 .foregroundStyle(HLText.secondary)
             SecureField(String(localized: "onboarding.registration.setup.tokenLabel"), text: $token)
                 .hlSecretEntry()
-                .font(.hlHeadline)
                 .hlFieldPlate()
                 .accessibilityIdentifier("onboarding.registration.setupToken")
         }

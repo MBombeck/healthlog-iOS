@@ -66,13 +66,23 @@ struct HLAdaptiveGridTests {
         #expect(HLAdaptiveGrid.columns(width: 300, minimum: 240, maximum: 3, even: true) == 1)
     }
 
-    @Test("a tile never grows over the tile maximum; the row then stands narrower", arguments: AdaptiveWidths.all)
+    @Test(
+        "a tile never grows over the tile maximum, the row then stands narrower; one column fills",
+        arguments: AdaptiveWidths.all
+    )
     func tileCap(window: CGFloat) {
         let width = AdaptiveWidths.content(window)
         let columns = HLAdaptiveGrid.columns(width: width, minimum: 240, maximum: 3, spacing: HLLayout.tileGap)
         let tile = HLAdaptiveGrid.tileWidth(width: width, columns: columns)
-        #expect(tile <= HLLayout.tileMaxWidth)
+        if columns > 1 {
+            #expect(tile <= HLLayout.tileMaxWidth)
+        } else {
+            #expect(tile == width)
+        }
         #expect(HLAdaptiveGrid.rowWidth(width: width, columns: columns) <= width + 0.001)
+        // Without a cap the row fills its width.
+        let filled = HLAdaptiveGrid.rowWidth(width: width, columns: columns, maximum: nil)
+        #expect(abs(filled - width) <= 0.001)
     }
 
     @Test("the grid lays its tiles in rows of equal height, a short last row included")

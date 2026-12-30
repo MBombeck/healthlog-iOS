@@ -11,9 +11,20 @@ import SwiftUI
 struct DocumentPreviewView: View {
     let store: DocumentsStore
     let document: InboundDocument
-    /// The preview takes the height it is offered (the pane beside the list)
-    /// instead of the fixed height of a card in a page.
-    var fillsHeight = false
+    /// A PDF grows with the height of the page around it (the column beside
+    /// the list) instead of standing at the phone's fixed height.
+    var followsPageHeight = false
+
+    /// The height of a PDF, and the most a picture gets, on the phone.
+    static let baseHeight: CGFloat = 420
+    /// The share of a tall page a PDF takes, so what was read from it still
+    /// shows under it.
+    static let pageShare: CGFloat = 0.6
+
+    /// The height of a PDF in a page of `pageHeight`.
+    static func height(pageHeight: CGFloat) -> CGFloat {
+        max(baseHeight, (pageHeight * pageShare).rounded())
+    }
 
     @State private var phase: Phase = .loading
 
@@ -53,7 +64,7 @@ struct DocumentPreviewView: View {
     private var loadingBox: some View {
         RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)
             .fill(HLSurface.secondary)
-            .frame(minHeight: 200, maxHeight: fillsHeight ? .infinity : 200)
+            .frame(height: 200)
             .overlay { ProgressView() }
             .accessibilityLabel(Text("documents.detail.previewLoading"))
     }
@@ -61,10 +72,11 @@ struct DocumentPreviewView: View {
     #if canImport(PDFKit)
         @ViewBuilder
         private func pdfView(_ data: Data) -> some View {
-            if fillsHeight {
-                PDFKitView(data: data).frame(minHeight: 160, maxHeight: .infinity)
+            if followsPageHeight {
+                PDFKitView(data: data)
+                    .containerRelativeFrame(.vertical) { length, _ in Self.height(pageHeight: length) }
             } else {
-                PDFKitView(data: data).frame(height: 420)
+                PDFKitView(data: data).frame(height: Self.baseHeight)
             }
         }
     #endif
@@ -76,7 +88,7 @@ struct DocumentPreviewView: View {
                 Image(uiImage: uiImage)
                     .resizable()
                     .scaledToFit()
-                    .frame(maxHeight: fillsHeight ? .infinity : 420)
+                    .frame(maxHeight: Self.baseHeight)
                     .clipShape(RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous))
                     .accessibilityLabel(Text("documents.detail.previewImage"))
             } else {

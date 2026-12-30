@@ -14,6 +14,8 @@ extension AppContainer {
     /// - The glucose unit follows `SettingsStore.onGlucoseUnitChange` into the
     ///   same App-Group mirror and re-pushes the watch snapshot, and the value
     ///   the store holds right now is copied across at wiring time.
+    /// - #365: a weight, blood-pressure or unit-system change re-pushes the
+    ///   watch snapshot too, because the wrist enters in those units.
     ///
     /// Both writes are scoped to the signed-in account and no-op without one;
     /// the logout cascade clears the mirror (`performFullLocalLogout`).
@@ -21,16 +23,17 @@ extension AppContainer {
         settingsStore: SettingsStore,
         profileTimeZoneBox: ProfileTimeZoneBox,
         sharedPrefs: SharedAccountPrefs = .live,
-        onGlucoseUnitChange: @escaping @MainActor () -> Void
+        onUnitsChange: @escaping @MainActor () -> Void
     ) {
         settingsStore.onGlucoseUnitChange = { unit in
             sharedPrefs.setGlucoseUnit(unit)
-            onGlucoseUnitChange()
+            onUnitsChange()
         }
         sharedPrefs.setGlucoseUnit(settingsStore.glucoseUnit)
         // Unit system + weight unit, for Siri weight/temperature.
         settingsStore.onAccountUnitsChange = { units in
             sharedPrefs.setAccountUnits(system: units.system, weight: units.weight)
+            onUnitsChange()
         }
         sharedPrefs.setAccountUnits(system: settingsStore.unitPreference, weight: settingsStore.weightUnit)
         profileTimeZoneBox.mirrorIntoSharedIfUnset()
@@ -42,7 +45,8 @@ extension AppContainer {
     /// (#115 B5 — zone and glucose unit, which the extension reads) belong to
     /// the account that is leaving. Runs after the store registry, whose
     /// settings reset still writes the prefs once more.
-    /// The review prompt's counters go with them; its pacing stays.
+    /// A review prompt still waiting ends; that it was asked, and on how many
+    /// days the app was used, belongs to the installation and stays.
     func resetDeviceMirrorsOnLogout() {
         resetWatchSnapshotOnLogout()
         SharedAccountPrefs.live.clear()

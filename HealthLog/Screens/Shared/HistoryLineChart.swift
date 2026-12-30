@@ -56,7 +56,7 @@ struct HistoryLineChart: View {
         if !orderedPoints.isEmpty {
             HLCard(title) {
                 chart
-                    .frame(height: HLChartStyle.heightRegular)
+                    .frame(height: HLChartStyle.height(.side))
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(title))
                     .accessibilityValue(Text(accessibilityValue))
@@ -75,13 +75,14 @@ struct HistoryLineChart: View {
                 )
                 .foregroundStyle(HLChartTints.series)
                 .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineJoin: .round))
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
 
                 PointMark(
                     x: .value(xValueLabel, point.date),
                     y: .value(yValueLabel, point.value)
                 )
                 .foregroundStyle(HLChartTints.series)
-                .symbolSize(point.id == lastID ? 55 : 35)
+                .symbolSize(point.id == lastID ? HLChartStyle.latestPointSymbolSize : HLChartStyle.pointSymbolSize)
                 .annotation(position: .top, alignment: .trailing) {
                     if point.id == lastID, selectedDate == nil, let text = annotation(point) {
                         Text(text)

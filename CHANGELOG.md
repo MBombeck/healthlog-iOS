@@ -2,6 +2,34 @@
 
 > This changelog resumes at v0.6.2; earlier detailed release notes are not included in this repository.
 
+## 1.8.0 (363, beta)
+
+This source state corresponds to beta build 363. The App Store has 1.7.3 at this point. A large release for iPad, the Apple Watch and the widgets, with visits you can manage in the app. Parts of it need HealthLog server 1.51; on an older server the app keeps what it had.
+
+New:
+
+- iPad pages use their width. Lists such as documents, labs, visits, vaccinations, workouts and settings stand beside their detail. The Coach and the questions about a document open in a column of their own when there is room, and a page keeps its scroll position, its selection and what is typed when the window changes size.
+- Every series page has the same head: the latest reading, its date and the actions stand in the same place for a metric, a lab marker, a nutrient and your own metrics. A tap on the chart opens it on the whole screen.
+- Blood pressure week. With a server that offers it, a guided week asks for two readings in the morning and two in the evening and shows the result on the blood pressure page.
+- Visits and the address book can be added, edited and deleted in the app. A visit can keep its questions, documents and lab results.
+- Medications. A plan can hold several rhythms, earlier plans stay visible, categories are your own, and side effects can be logged for every medication.
+- Two widgets you put together yourself. "My rings" draws the rings you choose, side by side or nested. "My overview" holds a reading, a dose, steps or mood in slots you arrange.
+- Life events can be added and edited on the timeline, vaccinations remind you of a booster, and the emergency profile can be edited in the app.
+- Waist circumference and completed mood questionnaires can be written to Apple Health on request. A profile without a height takes it from Apple Health.
+
+Changed:
+
+- Insights opens faster. The last known curve appears at once with its time and gives way to the current one without moving the page.
+- The Apple Watch names the same next dose as the iPhone, shows what is still being sent, never calls an open or unknown dose done, and enters values in the unit of the app.
+- Lab scan keeps values from blood and urine apart, lets you choose the marker by hand, and says why a row was refused.
+- Every notice says what happened and what to do. One that guards a sign-in or a dose stays until it is settled.
+
+Fixed:
+
+- Archiving a medication keeps its history. Before, it deleted the medication together with every recorded dose.
+- A late "Skip" never removes a dose you took, entries made offline are sent after more than a day too, and 0.125 is read as written in every region.
+- New kinds of data in Apple Health no longer make a working connection look broken.
+
 ## 1.7.3 (359) - 2026-12-23
 
 HealthLog Companion App 1.7.3 is available on the [App Store](https://apps.apple.com/app/id6769501341). This source release corresponds to the published build 359. It is mostly about fixes. The source here jumps from build 356 to 359, so the entry also lists what 1.7.2 already had in the App Store as build 358: the crash fix below, more Chinese, and the parts for server 1.51. Those parts are marked; on an older server the app keeps what it had.

@@ -17,7 +17,7 @@ settings:
     # 2026-08-21 three of them hardcoded "0.19.0" instead — the same split as
     # the build number below, and it would have shipped a stale marketing
     # version on the first release that changed one.
-    MARKETING_VERSION: "1.7.3"
+    MARKETING_VERSION: "1.8.0"
     # 11-03 THE SINGLE FROZEN BUILD-NUMBER ALLOCATION POINT.
     #
     # This is the ONLY `CURRENT_PROJECT_VERSION:` assignment in this file, and
@@ -415,8 +415,8 @@ targets:
           - CFBundleURLName: dev.healthlog.app.deeplink
             CFBundleURLSchemes:
               - healthlog
-        NSHealthShareUsageDescription: "HealthLog liest die von dir freigegebenen Gesundheitsdaten aus Apple Health (darunter Vitalwerte, Aktivität, Ernährung, Schlaf, Stimmung, Zyklusdaten, EKGs, Trainings- und Pulsdaten sowie Medikamente), um sie anzuzeigen, zu synchronisieren und Trends zu berechnen."
-        NSHealthUpdateUsageDescription: "HealthLog speichert von dir erfasste Messungen, Stimmungs- und Zykluseinträge sowie Messungen aus von dir verbundenen Geräten oder Importen in Apple Health, wenn du HealthLog Schreibzugriff erlaubst."
+        NSHealthShareUsageDescription: "HealthLog liest die von dir freigegebenen Gesundheitsdaten aus Apple Health (darunter Vitalwerte, Körpergröße, Aktivität, Ernährung, Schlaf, Stimmung, Zyklusdaten, EKGs, Trainings- und Pulsdaten sowie Medikamente), um sie anzuzeigen, zu synchronisieren und Trends und den BMI zu berechnen."
+        NSHealthUpdateUsageDescription: "HealthLog speichert von dir erfasste Messungen, Stimmungs- und Zykluseinträge, Fragebögen (PHQ-9, GAD-7) sowie Messungen aus von dir verbundenen Geräten oder Importen in Apple Health, wenn du HealthLog Schreibzugriff erlaubst."
         # 1.7 (#180) — lab results from Health Records. Asked for on its own
         # from the Labs screen, never in the onboarding sheet; the reader is
         # `ClinicalLabRecordReader` (lab results only). Goes with the
@@ -439,9 +439,10 @@ targets:
         # supported; the user reviews the text before sending.
         NSSpeechRecognitionUsageDescription: "HealthLog nutzt Spracherkennung, um deine diktierte Frage an den Coach in Text umzuwandeln, wo möglich direkt auf dem Gerät. Du prüfst den Text vor dem Senden."
         NSMicrophoneUsageDescription: "HealthLog nutzt das Mikrofon, um deine Frage an den Coach zu diktieren. Die Aufnahme wird auf dem Gerät in Text umgewandelt und nicht gespeichert."
-        # Camera serves two explicit user-driven flows: local Vision OCR for
-        # medication/lab entry, and the optional document vault whose selected
-        # scans are uploaded to the configured server.
+        # Camera serves three explicit user-driven flows: local Vision OCR for
+        # medication/lab entry, the server address from a QR code during setup
+        # (#314), and the optional document vault whose selected scans are
+        # uploaded to the configured server.
         #
         # 1.0.3 / audit row 26 (5.1.1(ii)) — `NSPhotoLibraryUsageDescription` was
         # REMOVED, not forgotten. Every photo entry point is the SwiftUI
@@ -453,7 +454,7 @@ targets:
         # in the source: zero hits for `PHPhotoLibrary`,
         # `PHPickerViewController`, `UIImagePickerController` and `import Photos`.
         # Reinstate the key the moment any of those four appears.
-        NSCameraUsageDescription: "HealthLog nutzt die Kamera, um Medikamenten-Packungen und Laborberichte auf dem Gerät auszulesen oder von dir ausgewählte Scans in deinen Dokumententresor auf dem konfigurierten HealthLog-Server hochzuladen. Wenn du es auswählst, geht ein Foto von Laborbericht oder Etikett außerdem zum Lesen an deinen HealthLog-Server."
+        NSCameraUsageDescription: "HealthLog nutzt die Kamera, um Medikamenten-Packungen und Laborberichte auf dem Gerät auszulesen, die Adresse deines Servers aus einem QR-Code zu lesen oder von dir ausgewählte Scans in deinen Dokumententresor auf dem konfigurierten HealthLog-Server hochzuladen. Wenn du es auswählst, geht ein Foto von Laborbericht oder Etikett außerdem zum Lesen an deinen HealthLog-Server."
         # v0.5.6 F.1 — SpeziBluetooth lazily allocates a `CBCentralManager`
         # the first time a `scanNearbyDevices` / `powerOn()` call mounts.
         # iOS requires `NSBluetoothAlwaysUsageDescription` for any
@@ -576,6 +577,12 @@ targets:
     deploymentTarget: "26.0"
     sources:
       - HealthLogTests
+      # Plain arithmetic of the UI test scaffold, unit-tested here and shared
+      # so both targets write their output into a folder of the run's own.
+      - path: HealthLogUITests/Support/ExchangeFile.swift
+      - path: HealthLogUITests/Support/ScrollLandmarks.swift
+      - path: HealthLogUITests/Support/TestOutput.swift
+      - path: HealthLogUITests/Support/WindowDrag.swift
     dependencies:
       - target: HealthLog
       - package: SnapshotTesting
@@ -900,6 +907,8 @@ targets:
       - path: HealthLog/Services/MedicationReminderRedactor.swift
       # "Hide content in notifications" and the push diagnostics counters.
       - path: HealthLog/Services/NotificationContentPrivacy.swift
+      # #324: thread and relevance, the same rule as for local ones.
+      - path: HealthLog/Services/NotificationGrouping.swift
       - path: HealthLog/PushRelay/PushDeliveryCounters.swift
       # #189 — the confirmation push of a dose recorded elsewhere: the
       # Foundation-only ledger, push parser and reminder plan, and the App
@@ -975,9 +984,19 @@ targets:
       # `Tokens.swift` / `LiveActivityTokens.swift` use UIKit APIs unavailable
       # on watchOS, so they are deliberately NOT compiled here.
       - path: HealthLog/WatchConnectivity/WatchPayload.swift
+      # #364 — which dose is next, the phone widget's rule.
+      - path: HealthLog/WatchConnectivity/WatchSnapshot+NextDose.swift
+      # #366 — the optional fields, and what the dose widget shows when.
+      - path: HealthLog/WatchConnectivity/WatchSnapshot+Extras.swift
+      - path: HealthLog/WatchConnectivity/WatchDoseFrames.swift
+      - path: HealthLog/WatchConnectivity/WatchEntryUnits.swift
       - path: HealthLog/WatchConnectivity/WatchSnapshot+Today.swift
+      # #364 — what the wearer chose per dose, until the phone says the same.
+      - path: HealthLog/WatchConnectivity/WatchDoseTracker.swift
       # N9 — the crown readout in the wearer's locale (tested on the phone).
       - path: HealthLog/WatchConnectivity/WatchMeasureFormat.swift
+      # #365 — what a wrist entry sends and what became of it.
+      - path: HealthLog/WatchConnectivity/WatchMeasurementEntry.swift
       # #191 — the dose term list and glyph rule, shared with the phone.
       - path: HealthLog/WidgetShared/MedicationDoseVocabulary.swift
       # Shared PHI backup policy. The phone, widgets, watch app, and watch
@@ -1051,7 +1070,16 @@ targets:
           - "Info.plist"
       # Shared snapshot type + the App-Group store (read side here).
       - path: HealthLog/WatchConnectivity/WatchPayload.swift
+      # #364 — which dose is next, the phone widget's rule.
+      - path: HealthLog/WatchConnectivity/WatchSnapshot+NextDose.swift
+      # #366 — the optional fields, and what the dose widget shows when.
+      - path: HealthLog/WatchConnectivity/WatchSnapshot+Extras.swift
+      - path: HealthLog/WatchConnectivity/WatchDoseFrames.swift
+      - path: HealthLog/WatchConnectivity/WatchEntryUnits.swift
+      # #366 — a tap in the watch app shows on the face at once.
+      - path: HealthLog/WatchConnectivity/WatchDoseTracker.swift
       - path: HealthLogWatch/Shared/WatchSnapshotStore.swift
+      - path: HealthLogWatch/Shared/WatchLocalStore.swift
       - path: HealthLog/Util/SensitiveDataBackupExclusion.swift
       # v0.15.2 W-WATCH-COMPLICATIONS — the watch-local design tokens (LAColor
       # signal palette) so the score-ring complication colours its band signal
@@ -1066,6 +1094,16 @@ targets:
       - path: HealthLog/WidgetShared/WidgetTint+View.swift
       - path: HealthLog/WidgetShared/NextDoseRelevance.swift
       - path: HealthLog/WidgetShared/WidgetMetrics.swift
+      # The reading, dose and ring blocks the iPhone draws too, and the clock
+      # they write times with (#367).
+      - path: HealthLog/WidgetShared/WidgetBlockContent.swift
+      - path: HealthLog/WidgetShared/WidgetBlocks.swift
+      - path: HealthLog/DesignSystem/HLTimeFormat.swift
+      # The rings the iPhone widgets draw (#379), for the Watch's own ring
+      # widgets. No complication draws them yet.
+      - path: HealthLog/WidgetShared/WidgetRingItem.swift
+      - path: HealthLog/WidgetShared/WidgetRingBlocks.swift
+      - path: HealthLog/WidgetShared/WidgetRingLayouts.swift
       # M10 — the watch app's "is this snapshot still today" rule, so the
       # next-dose complication cuts at the same midnight.
       - path: HealthLog/WatchConnectivity/WatchSnapshot+Today.swift
@@ -1122,8 +1160,33 @@ targets:
       - HealthLogWatchTests
       # The units under test (Foundation-only, identical to the watch build).
       - path: HealthLogWatch/Shared/WatchSnapshotStore.swift
+      - path: HealthLogWatch/Shared/WatchLocalStore.swift
+      - path: HealthLogWatch/WatchEntryState.swift
       - path: HealthLog/WatchConnectivity/WatchPayload.swift
+      # #364 — which dose is next, the phone widget's rule.
+      - path: HealthLog/WatchConnectivity/WatchSnapshot+NextDose.swift
+      # #366 — the optional fields, and what the dose widget shows when.
+      - path: HealthLog/WatchConnectivity/WatchSnapshot+Extras.swift
+      - path: HealthLog/WatchConnectivity/WatchDoseFrames.swift
+      - path: HealthLog/WatchConnectivity/WatchEntryUnits.swift
+      - path: HealthLog/WatchConnectivity/WatchSnapshot+Today.swift
+      - path: HealthLog/WatchConnectivity/WatchDoseTracker.swift
+      - path: HealthLog/WatchConnectivity/WatchMeasureFormat.swift
+      - path: HealthLog/WatchConnectivity/WatchMeasurementEntry.swift
       - path: HealthLog/Util/SensitiveDataBackupExclusion.swift
+      # The widget blocks as the complications draw them, for the picture
+      # matrix (#367), with the complications' own words.
+      - path: HealthLogWatchWidgets/WatchWidgetContent.swift
+      - path: HealthLogWatchWidgets/Localizable.xcstrings
+        buildPhase: resources
+      - path: HealthLogWatch/DesignSystem/WatchTokens.swift
+      - path: HealthLog/DesignSystem/HLScoreBand.swift
+      - path: HealthLog/DesignSystem/HLTimeFormat.swift
+      - path: HealthLog/WidgetShared/WidgetBlockContent.swift
+      - path: HealthLog/WidgetShared/WidgetBlocks.swift
+      - path: HealthLog/WidgetShared/WidgetMetrics.swift
+      - path: HealthLog/WidgetShared/WidgetTintPolicy.swift
+      - path: HealthLog/WidgetShared/WidgetTint+View.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.healthlog.app.watchkitapp.tests

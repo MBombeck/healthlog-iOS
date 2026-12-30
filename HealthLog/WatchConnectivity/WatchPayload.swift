@@ -50,6 +50,18 @@ public enum WatchMeasurementKind: String, Codable, Sendable, Hashable, CaseItera
         rawValue
     }
 
+    /// The symbol of the kind on the iPhone (`MetricKind.descriptor`), which
+    /// the watch targets do not have; `WatchSnapshotBuilderTests` holds the
+    /// two together.
+    public var symbol: String {
+        switch self {
+        case .weight: "scalemass"
+        case .bloodPressure: "waveform.path.ecg"
+        case .glucose: "drop.fill"
+        case .pulse: "heart.fill"
+        }
+    }
+
     /// The pulse bounds the phone's `MeasurementRanges` accepts for a typed
     /// pulse. The optional pulse after a wrist blood-pressure reading uses the
     /// same bounds, so the watch never sends one the phone would refuse.
@@ -67,62 +79,6 @@ public struct WatchMeasurementCapture: Sendable, Equatable {
         self.kind = kind
         self.value = value
         self.secondary = secondary
-    }
-}
-
-/// **The unit the wrist enters glucose in: the account's.** Raw values
-/// match the app's `GlucoseUnit`. The WIRE stays canonical: the watch converts
-/// to mg/dL itself (``canonicalMgdL(fromDisplayed:)``) before it sends, so a
-/// phone on any build stores what the wrist showed. A unit flag on the action
-/// instead would let an older phone file 5.3 mmol/L as 5.3 mg/dL.
-public enum WatchGlucoseUnit: String, Codable, Sendable, Hashable {
-    case mgdL
-    case mmolL
-
-    /// mg/dL per mmol/L — the app's `UnitPreferences.mgdLToMmolL` factor
-    /// inverted, and the server's `MGDL_PER_MMOL`.
-    public static let mgdlPerMmol = 18.0182
-
-    /// The unit label under the dialled value.
-    public var suffix: String {
-        switch self {
-        case .mgdL: "mg/dL"
-        case .mmolL: "mmol/L"
-        }
-    }
-
-    /// Digital Crown bounds: the same 20…600 mg/dL band in either unit.
-    public var entryRange: ClosedRange<Double> {
-        switch self {
-        case .mgdL: 20 ... 600
-        case .mmolL: 1.1 ... 33.3
-        }
-    }
-
-    /// Crown step: whole mg/dL, tenths of mmol/L.
-    public var entryStep: Double {
-        switch self {
-        case .mgdL: 1
-        case .mmolL: 0.1
-        }
-    }
-
-    /// Where the crown starts.
-    public var entryDefault: Double {
-        switch self {
-        case .mgdL: 100
-        case .mmolL: 5.5
-        }
-    }
-
-    /// The dialled value in canonical mg/dL — the phone entry path's arithmetic
-    /// (`UnitPreferences.canonicalGlucose`: divide by `1 / 18.0182`), unrounded,
-    /// so wrist and sheet store the identical number and it reads back as dialled.
-    public func canonicalMgdL(fromDisplayed displayed: Double) -> Double {
-        switch self {
-        case .mgdL: displayed
-        case .mmolL: displayed / (1.0 / Self.mgdlPerMmol)
-        }
     }
 }
 
@@ -151,6 +107,35 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         /// `true` for injection meds (syringe glyph; the site itself is set
         /// on the phone, not the watch).
         public let isInjection: Bool
+        /// #364 — the last moment the phone widget names this dose (the
+        /// schedule's own grace). `nil` from an older phone build.
+        public let openUntil: Date?
+        /// The time a snoozed dose was moved to.
+        public let snoozedUntil: Date?
+        /// The dose's phase as the phone knows it: a `MedicationDosePhase` raw
+        /// value or ``snoozedPhase``. A plain string, so a word this build
+        /// does not know costs nothing.
+        public let phase: String?
+        /// `false` when the phone widget never names this dose (reminders off
+        /// for the medication). `nil` from an older phone build.
+        public let isReminded: Bool?
+        /// #366 — the medication of this dose. The row of one slot can
+        /// change its ``id``; medication and time stay.
+        public let medicationID: String?
+        /// #366 — `true` for a dose of the day before that is still open.
+        /// It leaves the list when its time is over and is not in the counts.
+        public let isFromDayBefore: Bool?
+        /// #366 — when the state of this one dose last matched the server,
+        /// for a dose no list of today names. `nil` for every other dose: the
+        /// snapshot's ``WatchSnapshot/dosesAsOf`` counts.
+        public internal(set) var asOf: Date?
+        /// #366 — `true` when only this phone knows the dose as taken or
+        /// skipped so far. Taken back or given up, it is open again
+        /// (``WatchSnapshot/resolving(_:)``).
+        public internal(set) var isUnsynced: Bool?
+
+        /// The ``phase`` of a snoozed dose.
+        public static let snoozedPhase = "snoozed"
 
         public init(
             id: String,
@@ -159,8 +144,20 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
             scheduledAt: Date,
             isTaken: Bool,
             isActionable: Bool,
-            isInjection: Bool
+            isInjection: Bool,
+            openUntil: Date? = nil,
+            snoozedUntil: Date? = nil,
+            phase: String? = nil,
+            isReminded: Bool? = nil,
+            medicationID: String? = nil,
+            isFromDayBefore: Bool? = nil,
+            asOf: Date? = nil,
+            isUnsynced: Bool? = nil
         ) {
+            self.asOf = asOf
+            self.isUnsynced = isUnsynced
+            self.isFromDayBefore = isFromDayBefore
+            self.medicationID = medicationID
             self.id = id
             self.medicationName = medicationName
             self.doseText = doseText
@@ -168,6 +165,10 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
             self.isTaken = isTaken
             self.isActionable = isActionable
             self.isInjection = isInjection
+            self.openUntil = openUntil
+            self.snoozedUntil = snoozedUntil
+            self.phase = phase
+            self.isReminded = isReminded
         }
     }
 
@@ -183,10 +184,14 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         /// the server emitted no band — the complication then stays neutral
         /// (#115 B7; it used to derive ≥ 70 / ≥ 40 thresholds of its own).
         public let band: String?
+        /// #366 (F13) — when the server gave this score. `nil` from an
+        /// older phone build.
+        public let asOf: Date?
 
-        public init(score: Int, band: String?) {
+        public init(score: Int, band: String?, asOf: Date? = nil) {
             self.score = max(0, min(100, score))
             self.band = band
+            self.asOf = asOf
         }
 
         /// Ring fill fraction, `score / 100`, clamped `0…1`.
@@ -247,19 +252,19 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
     }
 
     /// Today's actionable + recently-acted doses, soonest-first.
-    public let doses: [Dose]
+    public internal(set) var doses: [Dose]
     /// Today's total scheduled count (for the "x/y" compliance line).
     public let scheduledCount: Int
     /// Doses already taken today.
-    public let takenCount: Int
+    public internal(set) var takenCount: Int
     /// Most-recent mood score 1…5 logged *today*, or `nil` if none today.
     /// Kept as a quiet "last logged" hint — NOT a day-level lock; the watch
     /// allows unlimited mood check-ins/day.
-    public let recentMoodScore: Int?
+    public internal(set) var recentMoodScore: Int?
     /// How many mood entries were logged *today* (caller-locale day). Drives
     /// the wrist's quiet "N today" subhead. Tolerant-decodes to 0 for an
     /// older/partial blob.
-    public let moodCountToday: Int
+    public internal(set) var moodCountToday: Int
     /// `false` when the phone can't accept writes (no auth token) — the watch
     /// shows a calm "sign in on iPhone" state. `true` when the phone is signed
     /// in, so the watch lets the user log mood / mark intakes.
@@ -268,32 +273,42 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
     /// Health Score, for the watch-face health-score-ring complication. `nil`
     /// until the dashboard score has loaded (or on logout). Mirrored verbatim
     /// from the server — the watch never recomputes it (server-first).
-    public let healthScore: HealthScoreGlance?
+    public internal(set) var healthScore: HealthScoreGlance?
     /// The most-recent measurement reading,
     /// for the watch-face latest-measurement complication. Carries a single
     /// pre-formatted value (formatted phone-side through the canonical
     /// `MetricKindDescriptor` formatter so it matches the dashboard tile) plus
     /// its unit + symbol + timestamp. `nil` until a measurement has loaded.
-    public let latestMeasurement: LatestMeasurement?
+    public internal(set) var latestMeasurement: LatestMeasurement?
     /// The account's glucose unit, which the wrist enters glucose
     /// in. mg/dL when the phone did not say (a blob from an older phone build).
     public let glucoseUnit: WatchGlucoseUnit
+    /// #365 — the units the app shows weight and blood pressure in. kg
+    /// and mmHg when the phone did not say (an older phone build).
+    public let weightUnit: WatchWeightUnit
+    public let bloodPressureUnit: WatchBloodPressureUnit
     /// #191 — the account's snooze span, so the wrist's "Remind me later
     /// (30 min)" names what the phone will do. 30 for an older phone build.
     public let snoozeMinutes: Int
     /// When the snapshot was generated (staleness / debugging).
-    public let generatedAt: Date
+    public internal(set) var generatedAt: Date
     /// **H2** — when the phone's dose state last matched the server (its
     /// `doseConfirmation.asOf`). `generatedAt` is restamped by every mood,
     /// score or measurement change; this is the age of the doses themselves.
     /// `nil` from an older phone build: the doses count as before.
-    public let dosesAsOf: Date?
+    public internal(set) var dosesAsOf: Date?
     /// #9 — an opaque hash of the signed-in account (``WatchOwnerHash``).
     /// The watch copies it into every action it sends, and the phone drops an
     /// action that names another account: one tapped for A and delivered
     /// after a switch to B must not land in B's record. `nil` while signed
     /// out and from an older phone build.
     public let ownerHash: String?
+    /// #364 — the ``Dose/id`` of the dose the phone widget names in this
+    /// moment. `nil` when it names none and from an older phone build.
+    public let nextDoseID: String?
+    /// #366 — what the watch widgets can be set to, and the next day's
+    /// doses. `nil` from an older phone build.
+    public internal(set) var extras: WatchSnapshotExtras?
 
     public init(
         doses: [Dose],
@@ -305,11 +320,17 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         healthScore: HealthScoreGlance? = nil,
         latestMeasurement: LatestMeasurement? = nil,
         glucoseUnit: WatchGlucoseUnit = .mgdL,
+        weightUnit: WatchWeightUnit = .kg,
+        bloodPressureUnit: WatchBloodPressureUnit = .mmHg,
         snoozeMinutes: Int = 30,
         generatedAt: Date,
         dosesAsOf: Date? = nil,
-        ownerHash: String? = nil
+        ownerHash: String? = nil,
+        nextDoseID: String? = nil,
+        extras: WatchSnapshotExtras? = nil
     ) {
+        self.extras = extras
+        self.nextDoseID = nextDoseID
         self.ownerHash = ownerHash
         self.dosesAsOf = dosesAsOf
         self.doses = doses
@@ -321,6 +342,8 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         self.healthScore = healthScore
         self.latestMeasurement = latestMeasurement
         self.glucoseUnit = glucoseUnit
+        self.weightUnit = weightUnit
+        self.bloodPressureUnit = bloodPressureUnit
         self.snoozeMinutes = snoozeMinutes
         self.generatedAt = generatedAt
     }
@@ -347,11 +370,19 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         glucoseUnit = (try? c.decodeIfPresent(String.self, forKey: .glucoseUnit))
             .flatMap { $0 }
             .flatMap(WatchGlucoseUnit.init(rawValue:)) ?? .mgdL
+        weightUnit = (try? c.decodeIfPresent(String.self, forKey: .weightUnit))
+            .flatMap { $0 }
+            .flatMap(WatchWeightUnit.init(rawValue:)) ?? .kg
+        bloodPressureUnit = (try? c.decodeIfPresent(String.self, forKey: .bloodPressureUnit))
+            .flatMap { $0 }
+            .flatMap(WatchBloodPressureUnit.init(rawValue:)) ?? .mmHg
         snoozeMinutes = (try? c.decodeIfPresent(Int.self, forKey: .snoozeMinutes)).flatMap { $0 }
             .flatMap { (5 ... 240).contains($0) ? $0 : nil } ?? 30
         generatedAt = try c.decodeIfPresent(Date.self, forKey: .generatedAt) ?? .distantPast
         dosesAsOf = (try? c.decodeIfPresent(Date.self, forKey: .dosesAsOf)).flatMap { $0 }
         ownerHash = (try? c.decodeIfPresent(String.self, forKey: .ownerHash)).flatMap { $0 }
+        nextDoseID = (try? c.decodeIfPresent(String.self, forKey: .nextDoseID)).flatMap { $0 }
+        extras = (try? c.decodeIfPresent(WatchSnapshotExtras.self, forKey: .extras)).flatMap { $0 }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -368,15 +399,20 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         try c.encodeIfPresent(healthScore, forKey: .healthScore)
         try c.encodeIfPresent(latestMeasurement, forKey: .latestMeasurement)
         try c.encode(glucoseUnit, forKey: .glucoseUnit)
+        try c.encode(weightUnit, forKey: .weightUnit)
+        try c.encode(bloodPressureUnit, forKey: .bloodPressureUnit)
         try c.encode(snoozeMinutes, forKey: .snoozeMinutes)
         try c.encode(generatedAt, forKey: .generatedAt)
         try c.encodeIfPresent(dosesAsOf, forKey: .dosesAsOf)
         try c.encodeIfPresent(ownerHash, forKey: .ownerHash)
+        try c.encodeIfPresent(nextDoseID, forKey: .nextDoseID)
+        try c.encodeIfPresent(extras, forKey: .extras)
     }
 
     private enum CodingKeys: String, CodingKey {
         case doses, scheduledCount, takenCount, recentMoodScore, moodCountToday, signedIn, canLog
-        case healthScore, latestMeasurement, glucoseUnit, snoozeMinutes, generatedAt, dosesAsOf, ownerHash
+        case healthScore, latestMeasurement, glucoseUnit, weightUnit, bloodPressureUnit, snoozeMinutes, generatedAt, dosesAsOf, ownerHash,
+             nextDoseID, extras
     }
 
     /// Fraction taken, clamped `0...1`. A day with no scheduled doses reads
@@ -401,7 +437,17 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
             && moodCountToday == 0
             && healthScore == nil
             && latestMeasurement == nil
+            && extras == nil
             && !signedIn
+    }
+
+    /// `true` when this snapshot ends the account `previous` was for: signed
+    /// out, or another account. What the wrist remembers of its own taps and
+    /// readings belongs to the account that left.
+    public func endsAccount(of previous: WatchSnapshot) -> Bool {
+        if isCleared { return true }
+        guard let before = previous.ownerHash, let now = ownerHash else { return false }
+        return before != now
     }
 
     /// Neutral state before the phone has pushed anything (or signed out).
@@ -413,42 +459,6 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         signedIn: false,
         generatedAt: .distantPast
     )
-}
-
-// MARK: - H2: trust in a due dose
-
-// Here and not in `WatchSnapshot+Today.swift`: the complication target
-// compiles only this file of the contract.
-
-public extension WatchSnapshot {
-    /// How long before its time a dose state may be from and still be trusted
-    /// once the dose is due. The phone widget's rule
-    /// (`WidgetTimelinePolicy.dueSnapshotMaxLead`), kept in step by a test.
-    static let dueDoseMaxLead: TimeInterval = 2 * 60 * 60
-
-    /// **H2** — `true` when `dose` is due at `now` but the dose state is from
-    /// more than ``dueDoseMaxLead`` before its time: it may have been taken
-    /// elsewhere since. The wrist shows it neutrally with "As of", and the
-    /// complication does not name it as the next dose. A snapshot without
-    /// ``dosesAsOf`` (an older phone build) trusts its doses as before.
-    func isDoseStateUntrusted(for dose: Dose, now: Date = Date()) -> Bool {
-        guard let dosesAsOf, dose.isActionable, now >= dose.scheduledAt else { return false }
-        return dose.scheduledAt.timeIntervalSince(dosesAsOf) > Self.dueDoseMaxLead
-    }
-
-    /// The soonest open dose the wrist may name as next at `now`.
-    func nextOpenDose(now: Date = Date()) -> Dose? {
-        doses.first { $0.isActionable && !isDoseStateUntrusted(for: $0, now: now) }
-    }
-
-    /// The dose times ahead of `now` at which ``isDoseStateUntrusted(for:now:)``
-    /// can flip, so a screen left open re-evaluates there.
-    func doseTrustBoundaries(after now: Date = Date()) -> [Date] {
-        guard let dosesAsOf else { return [] }
-        return doses
-            .filter { $0.isActionable && $0.scheduledAt > now && $0.scheduledAt.timeIntervalSince(dosesAsOf) > Self.dueDoseMaxLead }
-            .map(\.scheduledAt)
-    }
 }
 
 /// **Pure count-combine math for the wrist's "N today" mood subhead.**
@@ -529,7 +539,7 @@ public enum WatchActionKind: Codable, Sendable, Equatable {
     case logMood(score: Int, at: Date)
     /// Quick-capture a manual measurement at the wrist. `value` is the primary
     /// scalar (weight kg, glucose mg/dL, pulse bpm, or BP systolic) — always the
-    /// canonical unit; the wrist converts an mmol/L entry. `secondary`
+    /// canonical unit; the wrist converts a pound, kPa or mmol/L entry. `secondary`
     /// carries the BP diastolic and is `nil` for every scalar kind. The phone
     /// bridges `kind` onto `MetricKind` and funnels the value into the SAME
     /// `MeasurementsStore` capture path the app's `MeasureSheet` uses (server
@@ -556,6 +566,19 @@ public enum WatchActionKind: Codable, Sendable, Equatable {
     }
 }
 
+/// #366 — the dose an intake action is about, by medication and slot. The
+/// id of a dose can change (a placeholder gets the server's row) or leave
+/// today's list at midnight; these two stay.
+public struct WatchDoseRef: Codable, Sendable, Equatable {
+    public let medicationID: String
+    public let slot: Date
+
+    public init(medicationID: String, slot: Date) {
+        self.medicationID = medicationID
+        self.slot = slot
+    }
+}
+
 /// An action the watch asks the phone to perform. Encoded into a durable
 /// `transferUserInfo` payload; the phone bridges it onto the live stores and
 /// echoes a ``WatchAck`` back keyed by `id` so the watch can show honest
@@ -566,8 +589,12 @@ public struct WatchAction: Codable, Sendable, Equatable, Identifiable {
     /// #9 — the ``WatchSnapshot/ownerHash`` of the snapshot the action was
     /// tapped on. `nil` from an older watch build.
     public let ownerHash: String?
+    /// The dose of a ``WatchActionKind/markIntake(intakeId:status:at:)``.
+    /// `nil` for everything else and from an older watch build.
+    public let dose: WatchDoseRef?
 
-    public init(id: String = UUID().uuidString, kind: WatchActionKind, ownerHash: String? = nil) {
+    public init(id: String = UUID().uuidString, kind: WatchActionKind, ownerHash: String? = nil, dose: WatchDoseRef? = nil) {
+        self.dose = dose
         self.id = id
         self.kind = kind
         self.ownerHash = ownerHash
@@ -590,10 +617,11 @@ public struct WatchAction: Codable, Sendable, Equatable, Identifiable {
             kind = try WatchActionKind(from: decoder)
         }
         ownerHash = (try? c.decodeIfPresent(String.self, forKey: .ownerHash)).flatMap { $0 }
+        dose = (try? c.decodeIfPresent(WatchDoseRef.self, forKey: .dose)).flatMap(\.self)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, kind, ownerHash
+        case id, kind, ownerHash, dose
     }
 
     /// When the wrist was tapped, whatever the transport took to deliver it.
@@ -601,6 +629,13 @@ public struct WatchAction: Codable, Sendable, Equatable, Identifiable {
         switch kind {
         case let .markIntake(_, _, at), let .logMood(_, at), let .logMeasurement(_, _, _, at, _): at
         }
+    }
+
+    /// #365 (F14) — the same write once more after a failure: what was
+    /// entered, when it was entered and for which account stay; only the id
+    /// is new, because the phone answers a known id from memory.
+    public func resent() -> WatchAction {
+        WatchAction(kind: kind, ownerHash: ownerHash, dose: dose)
     }
 
     /// Convenience: a mark-intake action with a fresh id.
@@ -667,6 +702,9 @@ public enum WatchTransport {
     public static let snapshotKey = "hl.snapshot"
     public static let actionKey = "hl.action"
     public static let ackKey = "hl.ack"
+    /// #366 — the watch app was opened and asks the phone to load. It
+    /// carries no action and no value; an older phone reads past it.
+    public static let refreshKey = "hl.refresh"
 
     private static var encoder: JSONEncoder {
         let e = JSONEncoder()
@@ -702,6 +740,14 @@ public enum WatchTransport {
     public static func decodeAction(_ dict: [String: Any]) -> WatchAction? {
         guard let data = dict[actionKey] as? Data else { return nil }
         return try? decoder.decode(WatchAction.self, from: data)
+    }
+
+    public static func refreshRequest() -> [String: Data] {
+        [refreshKey: Data("1".utf8)]
+    }
+
+    public static func isRefreshRequest(_ dict: [String: Any]) -> Bool {
+        dict[refreshKey] != nil
     }
 
     public static func encode(ack: WatchAck) -> [String: Data] {

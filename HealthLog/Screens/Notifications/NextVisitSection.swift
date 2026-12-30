@@ -53,11 +53,7 @@ struct NextVisitSection<PageContent: View>: View {
             .accessibilityIdentifier("visit.next.disabled")
         case .failed:
             HLCard("visit.next.title") {
-                VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    HLEmptyNote("visit.next.loadFailed")
-                    HLButton(HLControlWord.retry.key, variant: .secondary) { attempt += 1 }
-                        .accessibilityIdentifier("visit.next.retry")
-                }
+                HLBlockFailure("visit.next.loadFailed", retryIdentifier: "visit.next.retry") { attempt += 1 }
             }
             .accessibilityIdentifier("visit.next.failed")
         }
@@ -130,13 +126,8 @@ struct NextVisitCard: View {
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("visit.next")
         .sheet(isPresented: $editingSeries, onDismiss: onChanged) {
-            if let api = appContainer?.api {
-                SeriesVisitSheet(
-                    repository: TreatmentSeriesRepository(api: api),
-                    editing: visit,
-                    seriesId: visit.series?.id,
-                    kind: nil
-                )
+            if let store = appContainer?.visitsStore {
+                VisitSheet(store: store, target: .edit(visit.id))
             }
         }
     }

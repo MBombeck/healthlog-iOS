@@ -83,7 +83,7 @@ struct ServerAccessHeadersEditor: View {
                     rows.removeAll { $0.id == id }
                 })
                 TextField("Name", text: row.name)
-                    .font(.hlHeadline)
+                    .hlText(.objectName)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .accessibilityIdentifier("serverAccessHeaders.name")
@@ -96,14 +96,11 @@ struct ServerAccessHeadersEditor: View {
                         .hlSecretEntry()
                 }
             }
-            .font(.hlBody)
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .accessibilityIdentifier("serverAccessHeaders.value")
         }
-        .padding(HLSpace.md)
-        .background(HLSurface.tertiary)
-        .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
+        .hlFieldPlate()
     }
 
     /// Adds the preset's names that are not there yet, with empty values.

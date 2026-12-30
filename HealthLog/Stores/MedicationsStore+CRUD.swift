@@ -84,25 +84,7 @@ public extension MedicationsStore {
         do {
             let updated = try await repo.update(id: id, patch: patch)
             try sessionLease.requireCurrent()
-            bumpMutationGeneration() // Protect this optimistic swap
-            if let i = medications.firstIndex(where: { $0.id == id }) {
-                medications[i] = updated
-            } else {
-                medications.append(updated)
-            }
-            // Compliance-window must invalidate too — schedule / dose / unit
-            // edits change which intakes count for today's ring (Arch-C1).
-            if let swr {
-                await swr.writeThrough(.medicationsList, value: medications)
-                try sessionLease.requireCurrent()
-                await swr.invalidate([
-                    dashboardSummaryKey,
-                    .healthScore,
-                    .medicationsCompliance(days: Self.complianceDaysWindow)
-                ])
-                try sessionLease.requireCurrent()
-            }
-            reconcileSpeziSchedulerIfAvailable()
+            try await adoptUpdated(updated, sessionLease: sessionLease)
             return .success
         } catch let err as HLError {
             guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
@@ -116,17 +98,39 @@ public extension MedicationsStore {
         }
     }
 
-    /// Archive (soft-delete) the medication. Uses
-    /// `MedicationsRepository.delete` which routes to the server's
-    /// `DELETE /api/medications/[id]` (204) — the row stays in the
-    /// database with `active = false` server-side. Locally we apply
-    /// the same `active=false` patch + an `archivedAt` timestamp so the
+    /// The server's row after a write takes the local one's place, and every
+    /// planner reads the plan anew (reminders, alarms, Live Activity).
+    internal func adoptUpdated(_ updated: Medication, sessionLease: AuthenticatedSessionLease) async throws {
+        bumpMutationGeneration() // Protect this optimistic swap
+        if let i = medications.firstIndex(where: { $0.id == updated.id }) {
+            medications[i] = updated
+        } else {
+            medications.append(updated)
+        }
+        // Compliance-window must invalidate too — schedule / dose / unit
+        // edits change which intakes count for today's ring (Arch-C1).
+        if let swr {
+            await swr.writeThrough(.medicationsList, value: medications)
+            try sessionLease.requireCurrent()
+            await swr.invalidate([
+                dashboardSummaryKey,
+                .healthScore,
+                .medicationsCompliance(days: Self.complianceDaysWindow)
+            ])
+            try sessionLease.requireCurrent()
+        }
+        reconcileSpeziSchedulerIfAvailable()
+    }
+
+    /// Archive the medication: `active = false` on the server, which keeps
+    /// the row and its history (``MedicationsRepository/archive(id:)``).
+    /// Locally we apply the same patch + an `archivedAt` timestamp so the
     /// "Archived" filter renders relative-time without a refresh.
     ///
     /// On retriable failure we still apply the optimistic local patch so
     /// the user sees their archive intent reflected; the outbox replay
-    /// drains the DELETE later. On non-retriable failure we restore the
-    /// original row (no archive happened, surface the error).
+    /// sends it later. On non-retriable failure we restore the original row
+    /// (no archive happened, surface the error).
     @discardableResult
     func archive(id: String, now: Date = .now) async -> WriteOutcome {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return .failed(.canceled) }
@@ -154,19 +158,22 @@ public extension MedicationsStore {
         // The roll-back below re-runs the reconcile to restore them
         // if the server delete fails non-retriably.
         reconcileSpeziSchedulerIfAvailable()
-        // Queue undo BEFORE the network round-trip. Unlike measurement +
-        // mood deletes, the medication archive is a soft-delete server-
-        // side (active=false), so the undo simply flips active=true via
-        // the existing `unarchive(id:)` path — no id loss.
-        let medicationID = id
+        // Queue undo BEFORE the network round-trip. An archiving still on the
+        // device is taken back there and the row stands as it was; one the
+        // server has is reversed by `active = true`.
         undoCoordinator?.enqueue(
             message: String(localized: "undo.medication.archived")
         ) { [weak self] in
             guard let self, sessionLease.isCurrent else { return }
-            _ = await unarchive(id: medicationID)
+            if await repo.withdrawQueuedArchive(id: original.id) {
+                guard sessionLease.isCurrent else { return }
+                await putBack(original, sessionLease: sessionLease)
+            } else {
+                _ = await unarchive(id: original.id)
+            }
         }
         do {
-            try await repo.delete(id: id)
+            try await repo.archive(id: id)
             try sessionLease.requireCurrent()
             return .success
         } catch let err as HLError {
@@ -178,16 +185,8 @@ public extension MedicationsStore {
                 // the undo affordance live — the user can still recover.
                 return .queued
             }
-            if let i = medications.firstIndex(where: { $0.id == id }) {
-                medications[i] = original
-            }
-            if let swr {
-                await swr.writeThrough(.medicationsList, value: medications)
-                guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
-            }
-            // Roll-back also restores the Spezi schedule entries that
-            // the optimistic archive purged above.
-            reconcileSpeziSchedulerIfAvailable()
+            await putBack(original, sessionLease: sessionLease)
+            guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
             // Non-retriable failure rolled the optimistic archive back —
             // the row is back to `active=true` locally and never went
             // archive-side server-side. The undo affordance would just
@@ -207,12 +206,35 @@ public extension MedicationsStore {
         }
     }
 
+    /// The row as it stood before an archiving that did not happen, with the
+    /// reminders the archiving had taken out of the plan.
+    private func putBack(_ original: Medication, sessionLease: AuthenticatedSessionLease) async {
+        bumpMutationGeneration()
+        if let i = medications.firstIndex(where: { $0.id == original.id }) {
+            medications[i] = original
+        }
+        if let swr {
+            await swr.writeThrough(.medicationsList, value: medications)
+            guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        }
+        reconcileSpeziSchedulerIfAvailable()
+    }
+
     /// Restore an archived medication (rollback the archive intent before
     /// the server has confirmed, or undo from the Archived list). Routes
     /// through `update(id:, patch:)` with `active=true`.
     @discardableResult
     func unarchive(id: String) async -> WriteOutcome {
-        await update(id: id, patch: .init(active: true))
+        await switchOn(id: id)
+    }
+
+    /// `active = true`. An archiving still waiting is taken back first: sent
+    /// afterwards, it would switch the medication off again.
+    private func switchOn(id: String) async -> WriteOutcome {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { return .failed(.canceled) }
+        _ = await repo.withdrawQueuedArchive(id: id)
+        guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
+        return await update(id: id, patch: .init(active: true))
     }
 
     // MARK: - Build 6.2 — lifecycle (pause / reactivate / end)
@@ -234,7 +256,7 @@ public extension MedicationsStore {
     /// `true`; the server clears `pausedAt` and closes the open pause era.
     @discardableResult
     func reactivateMedication(id: String) async -> WriteOutcome {
-        await update(id: id, patch: .init(active: true))
+        await switchOn(id: id)
     }
 
     /// **End the course.** With `canEndCourse` on the row (server 1.46.0,
@@ -442,13 +464,29 @@ public extension MedicationsStore {
             // + tap).
             return SynthesizedMarkReceipt(outcome: .success, serverEventID: nil, queuedOperationID: nil)
         }
-        // Coalesce a rapid second tap — the first mark
-        // owns the real outcome + the single CREATE; the duplicate is a
-        // benign no-op (mirrors the malformed-id soft-success above).
-        guard beginMark(intakeId) else {
-            return SynthesizedMarkReceipt(outcome: .success, serverEventID: nil, queuedOperationID: nil)
+        // A rapid second tap makes no second CREATE: it is the first one's
+        // outcome. Another choice waits for it (``claimMark(_:status:)``).
+        if case let .settled(outcome) = await claimMark(intakeId, status: status) {
+            return SynthesizedMarkReceipt(outcome: outcome, serverEventID: nil, queuedOperationID: nil)
         }
-        defer { endMark(intakeId) }
+        let receipt = await writeSynthesizedPlaceholder(
+            intakeId: intakeId, parsed: parsed, status: status, now: now, injectionSite: injectionSite, sessionLease: sessionLease
+        )
+        endMark(intakeId, outcome: receipt.outcome)
+        return receipt
+    }
+
+    private func writeSynthesizedPlaceholder(
+        intakeId: String,
+        parsed: (medicationId: String, scheduledAt: Date),
+        status: IntakeStatus,
+        now: Date,
+        injectionSite: InjectionSite?,
+        sessionLease: AuthenticatedSessionLease
+    ) async -> SynthesizedMarkReceipt {
+        guard authenticatedEffectIsCurrent(sessionLease) else {
+            return SynthesizedMarkReceipt(outcome: .failed(.canceled), serverEventID: nil, queuedOperationID: nil)
+        }
         // bughunt #14: the tap's moment, or on an older server the slot.
         let resolvedTakenAt = status == .taken ? takeInstant(slot: parsed.scheduledAt, now: now) : nil
         let optimistic = MedicationIntake(

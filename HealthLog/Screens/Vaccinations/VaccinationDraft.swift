@@ -24,6 +24,8 @@ struct VaccinationDraft: Equatable {
     var site: VaccinationSite?
     var practitionerId: String?
     var note: String
+    /// Vault documents filed against the dose, in link order.
+    private(set) var documentIds: [String] = []
 
     init(dose: Vaccination?, calendar: Calendar = .current, now: Date = .now) {
         if let slug = dose?.antigenSlug {
@@ -45,6 +47,23 @@ struct VaccinationDraft: Equatable {
         note = dose?.note ?? ""
     }
 
+    /// The server's bound on filed documents (`documentIds`).
+    static let documentLimit = 100
+
+    /// Takes over the dose's documents once they are read.
+    mutating func adoptDocuments(_ ids: [String]) {
+        documentIds = ids
+    }
+
+    mutating func link(_ id: String) {
+        guard !documentIds.contains(id), documentIds.count < Self.documentLimit else { return }
+        documentIds.append(id)
+    }
+
+    mutating func unlink(_ id: String) {
+        documentIds.removeAll { $0 == id }
+    }
+
     /// A vaccine is named: picked from a list or typed.
     var canSave: Bool {
         choice != .none || Self.cleaned(vaccineName) != nil
@@ -54,12 +73,12 @@ struct VaccinationDraft: Equatable {
         CalendarDate.key(forPicked: day, calendar: calendar)
     }
 
-    private var slug: String? {
+    var slug: String? {
         if case let .catalog(slug) = choice { return slug }
         return nil
     }
 
-    private var customId: String? {
+    var customId: String? {
         if case let .custom(id) = choice { return id }
         return nil
     }
@@ -83,6 +102,7 @@ struct VaccinationDraft: Equatable {
         body.site = site
         body.practitionerId = practitionerId
         body.note = Self.cleaned(note)
+        body.documentIds = documentIds.isEmpty ? nil : documentIds
         if let expiryKey, let lotExpiry {
             body.lotExpiry = (expiryKey, CalendarDate.key(forPicked: lotExpiry, calendar: calendar))
         }
@@ -90,9 +110,12 @@ struct VaccinationDraft: Equatable {
     }
 
     /// What changed against `dose`; `nil` when the draft cannot be saved.
+    /// `documents`: the ids filed so far, `nil` while they are not known;
+    /// then the links are left alone, whatever the draft holds.
     func patch(
         for dose: Vaccination,
         expiryKey: String?,
+        documents: [String]? = nil,
         calendar: Calendar = .current,
         dateOnly: Bool = DateOnlyInput.isOpen()
     ) -> VaccinationPatch? {
@@ -112,6 +135,7 @@ struct VaccinationDraft: Equatable {
         patch.site = VaccinationPatch.field(site?.rawValue, original.site?.rawValue)
         patch.practitionerId = VaccinationPatch.field(practitionerId, original.practitionerId)
         patch.note = VaccinationPatch.field(Self.cleaned(note), Self.cleaned(original.note))
+        if let documents, documents != documentIds { patch.documentIds = documentIds }
         if let expiryKey {
             patch.lotExpiryKey = expiryKey
             patch.lotExpiry = VaccinationPatch.field(

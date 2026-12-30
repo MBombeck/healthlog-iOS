@@ -4,6 +4,12 @@ import Foundation
 #endif
 
 extension AppContainer {
+    /// The account of the record on screen; `nil` for the person's own.
+    var activeRecordID: String? {
+        guard case let .authenticated(user) = authStore.phase else { return nil }
+        return user.accountAccess.active?.accountId
+    }
+
     /// #193 — the Wallet card's store: the live client, PassKit, the
     /// record on screen from the signed-in user's selected grant, and the
     /// instance origin for "Create on the web".
@@ -21,10 +27,7 @@ extension AppContainer {
                 guard let authStore = self?.authStore, case let .authenticated(user) = authStore.phase else { return .other }
                 return EmergencyWalletRecord.from(active: user.accountAccess.active)
             },
-            recordID: { [weak self] in
-                guard let authStore = self?.authStore, case let .authenticated(user) = authStore.phase else { return nil }
-                return user.accountAccess.active?.accountId
-            },
+            recordID: { [weak self] in self?.activeRecordID },
             origin: { AppEnvironment.currentBaseURL(keychain: keychain) }
         )
     }

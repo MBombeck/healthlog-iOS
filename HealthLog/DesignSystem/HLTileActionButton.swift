@@ -20,7 +20,9 @@ enum HLTileAction {
         let minHeight: CGFloat
         /// Never larger than a card heading (`.hlHeadline`).
         let font: FontToken
-        /// Monochrome. Never the user's accent pick, never the primary ink.
+        /// Monochrome, never the user's accent pick: the content ink of a
+        /// secondary ``HLButton``. The grey of before read as switched off
+        /// on a wide card (#380).
         let ink: InkToken
         /// No `.tint` slab — the tile leads, the button does not.
         let hasFill: Bool
@@ -33,7 +35,7 @@ enum HLTileAction {
 
     /// Ink token identity.
     enum InkToken: String, Equatable, Sendable {
-        case textSecondary
+        case textPrimary
     }
 
     /// **The canonical tile-action shape.** Both twins render from this and the
@@ -46,7 +48,7 @@ enum HLTileAction {
     static let tokens = Tokens(
         minHeight: 44,
         font: .hlSubhead,
-        ink: .textSecondary,
+        ink: .textPrimary,
         hasFill: false
     )
 
@@ -85,10 +87,14 @@ enum HLTileAction {
 /// The quick actions at the foot of an object card: two or three
 /// ``HLTileActionButton``s of equal width, stacked when a label would break
 /// (``HLTileActionRow``). This is the one way to build them; a single tile
-/// action outside such a row is a secondary ``HLButton``.
+/// action outside such a row is a secondary ``HLButton``. From two modules
+/// of page width on each action is at most ``HLLayout/actionMaxWidth`` wide,
+/// like a fitted ``HLButton``, and the row starts at the leading edge.
 struct HLTileActions: View {
     private let items: [HLTileAction.Item]
     private let spacing: CGFloat
+    @Environment(\.hlPageContentWidth) private var pageContentWidth
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     init(_ items: [HLTileAction.Item], spacing: CGFloat = HLSpace.sm) {
         self.items = items
@@ -96,7 +102,10 @@ struct HLTileActions: View {
     }
 
     var body: some View {
-        HLTileActionRow(spacing: spacing) {
+        HLTileActionRow(
+            spacing: spacing,
+            maximumItemWidth: HLLayout.actionWidthLimit(pageContentWidth: pageContentWidth, dynamicTypeSize: dynamicTypeSize)
+        ) {
             ForEach(items) { item in
                 HLTileActionButton(item.title, icon: item.icon, action: item.action)
                     .modifier(HLOptionalIdentifier(identifier: item.identifier))
@@ -111,7 +120,7 @@ struct HLTileActions: View {
 /// not out-shout the tile it belongs to. Its tokens are written into the
 /// standard (`.planning/ux/STANDARD-ui.md`, R9 Amendment A1, 2026-08-23) and
 /// mirrored here: 44 pt height class, `.hlSubhead`, monochrome
-/// `HLText.secondary` ink, no fill, 1 pt hairline.
+/// `HLText.primary` ink (#380, `.secondary` before), no fill, 1 pt hairline.
 ///
 /// **Why this exists as a shared primitive rather than as good intentions.**
 /// The Vorsorge tiles were matched to the medication tiles twice — b210
@@ -130,8 +139,8 @@ struct HLTileActions: View {
 ///
 /// **Not `HLButton`.** `HLButton` is the full-width flow CTA
 /// (`.primary`/`.secondary`/`.destructive`). Its `.secondary` at `size:
-/// .compact` hits the height and the font of a tile action but paints
-/// `HLText.primary`, which fails the ink row of R9/E2-A1 — and reviving the
+/// .compact` hits the height of a tile action but sets its title in semibold,
+/// louder than a tile wants — and reviving the
 /// retired `.restrained` variant for this would raise
 /// `hl_button_legacy_variant` (38 → 41) and fail the `UIStandardBaseline`
 /// ratchet. A separate primitive is the shape that is correct *and* costs the
@@ -173,7 +182,7 @@ struct HLTileActionButton: View {
             .frame(minHeight: HLTileAction.tokens.minHeight)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, HLSpace.lg)
-            .foregroundStyle(HLText.secondary)
+            .foregroundStyle(HLText.primary)
             .clipShape(RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: HLRadius.md, style: .continuous)

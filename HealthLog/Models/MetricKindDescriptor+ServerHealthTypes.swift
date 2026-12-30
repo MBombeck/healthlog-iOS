@@ -235,7 +235,7 @@ extension MetricKindDescriptor {
             tint: HLSurface.secondary,
             title: LocalizedStringResource("Hypertension notification", comment: "Metric title — server type HYPERTENSION_EVENT"),
             unitLabel: LocalizedStringResource("", comment: "Unit — none shown"),
-            trendPolarity: .lowerIsBetter,
+            trendPolarity: .neutral,
             renderHint: .scalar,
             supportsDrillDown: true,
             formatStyle: .integer,
@@ -250,7 +250,7 @@ extension MetricKindDescriptor {
                 comment: "Metric title — server type LOW_CARDIO_FITNESS_EVENT"
             ),
             unitLabel: LocalizedStringResource("", comment: "Unit — none shown"),
-            trendPolarity: .lowerIsBetter,
+            trendPolarity: .neutral,
             renderHint: .scalar,
             supportsDrillDown: true,
             formatStyle: .integer,

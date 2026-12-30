@@ -10,6 +10,9 @@ import Foundation
 public enum WidgetMetricSelection {
     /// The id of the "Zuletzt erfasst" choice.
     public static let latestToken = "latest"
+    /// The id of the "Schritte heute" choice: the total of the day, never one
+    /// sample (#378).
+    public static let stepsTodayToken = "stepsToday"
 
     public struct Resolved: Equatable, Sendable {
         /// The reading to paint, or `nil` when there is nothing to show.
@@ -26,9 +29,40 @@ public enum WidgetMetricSelection {
         }
     }
 
-    public static func resolve(snapshot: WidgetSnapshot, choice kindRaw: String?) -> Resolved {
+    /// The day's steps, as the reading "Steps today". A total of an earlier
+    /// day is no reading: it never stands as today's.
+    private static func stepsToday(_ steps: WidgetStepsGlance?, title: String?, now: Date) -> Resolved {
+        guard let steps, steps.isToday(now) else { return Resolved(reading: nil, trend: [], followsLatest: false) }
+        let descriptor = MetricKind.steps.descriptor
+        return Resolved(
+            reading: WidgetSnapshot.LatestMeasurement(
+                kindRaw: MetricKind.steps.rawValue,
+                title: title ?? String(localized: descriptor.title),
+                formattedValue: steps.total.formatted(),
+                unit: "",
+                symbol: WidgetRingKind.steps.symbol,
+                recordedAt: steps.readAt
+            ),
+            trend: steps.trend,
+            followsLatest: false
+        )
+    }
+
+    /// - Parameter pickedTitle: the title of the picked metric, in the words
+    ///   of the widget's own catalog.
+    public static func resolve(
+        snapshot: WidgetSnapshot,
+        choice kindRaw: String?,
+        pickedTitle: String? = nil,
+        now: Date = .now
+    ) -> Resolved {
+        if kindRaw == stepsTodayToken { return stepsToday(snapshot.steps, title: pickedTitle, now: now) }
         guard let kindRaw, kindRaw != latestToken else {
-            let latest = snapshot.latestMeasurement
+            // A snapshot of an older version may still name a step sample
+            // (#378): the newest reading of the glances stands in.
+            let stored = snapshot.latestMeasurement
+            let isDayTotal = stored.flatMap { MetricKind(rawValue: $0.kindRaw) }?.isCumulative == true
+            let latest = isDayTotal ? snapshot.metricGlances.latestReading : stored
             let trend = latest.flatMap { latest in
                 snapshot.metricGlances.first { $0.kindRaw == latest.kindRaw }?.trend
             } ?? []
@@ -46,17 +80,16 @@ public enum WidgetMetricSelection {
         case accessoryCircular, accessoryRectangular, accessoryInline
     }
 
-    /// Whether a family draws the trend. The families a measurement widget
-    /// already had before the choice existed (small, large, rectangular) draw it
-    /// only for a picked metric, so a widget placed earlier keeps its look even
-    /// though the app now writes trends. The families added with the choice draw
-    /// it whenever a trend is known. The circular and inline accessories have no
-    /// room for one.
+    /// Whether a family draws the trend. Small and the Lock Screen rectangle
+    /// draw it only for a picked metric, so a widget placed earlier keeps its
+    /// look. The sizes with room for it draw it whenever a trend is known,
+    /// for "Zuletzt erfasst" too (#378): one number alone left them empty.
+    /// The circular and inline accessories have no room for one.
     public static func drawsTrend(in family: TrendFamily, resolved: Resolved) -> Bool {
         guard resolved.drawsTrend else { return false }
         switch family {
-        case .small, .large, .accessoryRectangular: return !resolved.followsLatest
-        case .medium, .extraLarge: return true
+        case .small, .accessoryRectangular: return !resolved.followsLatest
+        case .medium, .large, .extraLarge: return true
         case .accessoryCircular, .accessoryInline: return false
         }
     }
@@ -248,5 +281,13 @@ public extension WidgetSnapshot.MetricGlance {
         let freshKinds = Set(fresh.map(\.kindRaw))
         result += stored.filter { !freshKinds.contains($0.kindRaw) }
         return Array(result.sorted { $0.recordedAt > $1.recordedAt }.prefix(maxKinds))
+    }
+}
+
+public extension [WidgetSnapshot.MetricGlance] {
+    /// "Last recorded" out of the stored glances (``LatestReadingRule``), for
+    /// a page so full of step samples that no other reading is on it.
+    var latestReading: WidgetSnapshot.LatestMeasurement? {
+        LatestReadingRule.pick(self, kind: { MetricKind(rawValue: $0.kindRaw) ?? .unknown }, at: \.recordedAt)?.latest
     }
 }

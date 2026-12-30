@@ -171,6 +171,13 @@ struct NextDoseProvider: TimelineProvider {
             completion(Timeline(entries: [Self.moduleOffEntry(now: now)], policy: .never))
             return
         }
+        let plan = plan(now: now)
+        completion(Timeline(entries: plan.entries, policy: .after(plan.reload)))
+    }
+
+    /// The frames from `now` on and when to build new ones. "My overview"
+    /// names the dose by the same frames, so the two never disagree.
+    func plan(now: Date) -> (entries: [NextDoseEntry], reload: Date) {
         let snapshot = store.read() ?? .placeholder
         // Suppress a stale dose (+ its live action button)
         // when the snapshot is older than the next-dose staleness cutoff.
@@ -227,7 +234,7 @@ struct NextDoseProvider: TimelineProvider {
         if outcome == .notSaved, let at = outcomeStore.read()?.at {
             reload = min(reload, max(now, at.addingTimeInterval(WidgetDoseOutcomeStore.notSavedWindow)))
         }
-        completion(Timeline(entries: entries, policy: .after(reload)))
+        return (entries, reload)
     }
 }
 
@@ -383,31 +390,7 @@ private struct NextDoseWidgetView: View {
     /// reloads, re-rendering this as "Bestätigen?" — only a fresh tap on that
     /// armed state records the intake. One accidental tap never records a dose.
     private func takenButton(_ dose: WidgetSnapshot.NextDose) -> some View {
-        let armed = entry.pendingConfirm
-        return Button(
-            intent: MarkNextDoseFromWidgetIntent(
-                medicationId: dose.medicationId,
-                medicationName: dose.medicationName,
-                scheduledForEpoch: dose.scheduledAt.timeIntervalSince1970
-            )
-        ) {
-            Label {
-                Text(armed ? "la.med.action.taken.confirm" : "med.dose.action.take")
-            } icon: {
-                Image(systemName: armed ? "checkmark.circle" : "checkmark")
-            }
-            .font(.subheadline.weight(.semibold))
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
-            // Was `.tint(LAColor.accent) + .buttonStyle(.borderedProminent)`,
-            // which rendered white-on-white in dark mode. Now the shared dark-pill
-            // (explicit fill/text/border, honouring the armed two-state); the
-            // outlined variant where the system drops the hues.
-            .widgetTakenPill(pendingConfirm: armed, tint: tint)
-        }
-        .buttonStyle(.plain)
-        .widgetLayer(.actionButton, in: .nextDose)
-        .accessibilityLabel(Text(armed ? "la.med.action.taken.confirm" : "med.dose.action.take"))
+        WidgetTakeDoseButton(dose: dose, armed: entry.pendingConfirm, tint: tint, surface: .nextDose)
     }
 
     private var emptyState: some View {
@@ -430,49 +413,33 @@ private struct NextDoseWidgetView: View {
     // MARK: Lock-Screen accessories (glanceable, non-interactive)
 
     private var accessoryRectangular: some View {
-        VStack(alignment: .leading, spacing: WidgetMetrics.lineSpacing) {
-            if entry.isStale {
-                // Stale snapshot: prompt to open the app rather
-                // than paint an out-of-date dose as if it were still due.
-                Label {
-                    Text("widget.stale.open_app")
-                } icon: {
-                    Image(systemName: "exclamationmark.arrow.circlepath")
-                        .widgetLayer(.statusSymbol, in: .nextDose)
-                }
-                .font(.headline)
-            } else if let dose = entry.dose {
-                Label {
-                    Text(dose.medicationName).lineLimit(1)
-                } icon: {
-                    Image(systemName: isSaved ? savedSymbol : "pills.fill")
-                        .widgetLayer(.statusSymbol, in: .nextDose)
-                }
-                .font(.headline)
-                // Lock-screen accessory: the medication name is PHI — redact it
-                // when the device is locked (QA-b198 Sec-L-3).
-                .privacySensitive()
-                // A settled dose says so; it never keeps reading "due at".
-                if isSaved {
-                    Text(savedKey)
-                        .font(.caption)
-                        .lineLimit(1)
-                } else {
-                    Text(dueLine(dose))
-                        .font(.caption)
-                        .lineLimit(1)
-                }
-            } else {
-                Label {
-                    Text("widget.next_dose.empty")
-                } icon: {
-                    Image(systemName: "checkmark.circle")
-                        .widgetLayer(.statusSymbol, in: .nextDose)
-                }
-                .font(.headline)
-            }
+        WidgetDoseBlock(content: accessoryContent, form: .rectangular, surface: .nextDose)
+    }
+
+    /// The dose line of the shared block. A stale snapshot names no dose, and a
+    /// settled dose says what the tap did.
+    private var accessoryContent: WidgetDoseContent {
+        let title = String(localized: "widget.next_dose.header")
+        if entry.isStale {
+            return .message(
+                title: title, symbol: circularSymbol, text: String(localized: "widget.stale.open_app")
+            )
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        guard let dose = entry.dose else {
+            return .message(title: title, symbol: circularSymbol, text: String(localized: "widget.next_dose.empty"))
+        }
+        // The sentence takes the place of the time, so a settled dose never
+        // reads as one still to take.
+        if isSaved {
+            let saved = isQueued
+                ? String(localized: "widget.next_dose.queued")
+                : String(localized: "widget.next_dose.recorded")
+            return .message(title: title, symbol: circularSymbol, text: saved, detail: dose.medicationName)
+        }
+        return .open(
+            title: title, symbol: circularSymbol, time: clock(dose.scheduledAt), name: dose.medicationName,
+            dose: dose.doseText
+        )
     }
 
     private var accessoryCircular: some View {
@@ -513,12 +480,14 @@ private struct NextDoseWidgetView: View {
     /// `.formatted(...)` so the widget shows the SAME 12h/24h/auto string the
     /// app does.
     private func dueLine(_ dose: WidgetSnapshot.NextDose) -> String {
-        let format = HLTimeFormat(rawValue: entry.timeFormatRaw) ?? .auto
-        let time = format.formatTime(dose.scheduledAt)
-        return String(
+        String(
             format: String(localized: "widget.next_dose.due_at"),
-            time
+            clock(dose.scheduledAt)
         )
+    }
+
+    private func clock(_ date: Date) -> String {
+        (HLTimeFormat(rawValue: entry.timeFormatRaw) ?? .auto).formatTime(date)
     }
 }
 
@@ -527,5 +496,40 @@ private extension View {
     /// noise into the call site.
     func widgetAccessibilityLabel(_ label: Text) -> some View {
         accessibilityElement().accessibilityLabel(label)
+    }
+}
+
+/// The "Take" button of an open dose, one for every widget that names one.
+struct WidgetTakeDoseButton: View {
+    let dose: WidgetSnapshot.NextDose
+    let armed: Bool
+    let tint: WidgetTint
+    let surface: WidgetSurface
+
+    var body: some View {
+        Button(
+            intent: MarkNextDoseFromWidgetIntent(
+                medicationId: dose.medicationId,
+                medicationName: dose.medicationName,
+                scheduledForEpoch: dose.scheduledAt.timeIntervalSince1970
+            )
+        ) {
+            Label {
+                Text(armed ? "la.med.action.taken.confirm" : "med.dose.action.take")
+            } icon: {
+                Image(systemName: armed ? "checkmark.circle" : "checkmark")
+            }
+            .font(.subheadline.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.8)
+            // Was `.tint(LAColor.accent) + .buttonStyle(.borderedProminent)`,
+            // which rendered white-on-white in dark mode. Now the shared dark-pill
+            // (explicit fill/text/border, honouring the armed two-state); the
+            // outlined variant where the system drops the hues.
+            .widgetTakenPill(pendingConfirm: armed, tint: tint)
+        }
+        .buttonStyle(.plain)
+        .widgetLayer(.actionButton, in: surface)
+        .accessibilityLabel(Text(armed ? "la.med.action.taken.confirm" : "med.dose.action.take"))
     }
 }

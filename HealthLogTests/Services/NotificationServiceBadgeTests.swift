@@ -54,14 +54,29 @@ import Testing
         /// propagating to the system API (`UNUserNotificationCenter`
         /// requires non-negative).
         @Test("setBadgeCount clamps negative input to zero")
-        func setBadgeCountClampsNegative() async {
+        func setBadgeCountClampsNegative() {
             let service = makeService()
             // No throw expected — the implementation `max(0, count)` is
             // exercised here. Simulator authorization may be absent;
             // the `try?` inside the impl swallows the error path. The
             // assertion below is "no crash" — i.e. the function returns.
-            await service.setBadgeCount(-5)
+            service.setBadgeCount(-5)
             #expect(Bool(true))
+        }
+
+        /// iOS sometimes leaves a badge call unanswered; the sign-out hung on
+        /// it. Nothing waits for the answer, and the counts leave in order, so
+        /// an older one cannot replace a newer one.
+        @Test("a badge call iOS never answers holds nothing up, and the counts leave in call order", .timeLimit(.minutes(1)))
+        func unansweredBadgeCall() async {
+            let service = makeService()
+            var sent: [Int] = []
+            service.sendBadgeCount = { count, _ in sent.append(count) }
+            service.setBadgeCount(3)
+            service.setBadgeCount(-1)
+            service.setBadgeCount(2)
+            await service.clearAllNotificationsOnLogout()
+            #expect(sent == [3, 0, 2, 0])
         }
 
         /// `attachMedicationsStoreAccessor` stores the closure; the

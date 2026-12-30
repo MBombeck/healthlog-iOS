@@ -19,7 +19,7 @@ struct InsightsTrendCard<Plot: View>: View {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 // The head of a Today tile and the compact cell value, as
                 // on the overview's Vitals cards. The value is a finished
-                // text ("12,4 von 21"), so it takes the compact number font
+                // text ("12,4 von 21"), so it takes the compact value role
                 // rather than a number and a unit.
                 HLAdaptiveStack(spacing: HLSpace.sm) { stacked in
                     HStack(spacing: HLSpace.xs) {
@@ -31,9 +31,7 @@ struct InsightsTrendCard<Plot: View>: View {
                         Spacer(minLength: HLSpace.sm)
                     }
                     Text(valueText)
-                        .font(HLValueSize.compact.numberFont)
-                        .monospacedDigit()
-                        .foregroundStyle(HLText.primary)
+                        .hlText(.compactValue)
                 }
                 // No sentence under the line: the overview's trend
                 // sentence is spoken with the card, not painted under it.

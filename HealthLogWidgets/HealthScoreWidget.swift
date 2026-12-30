@@ -1,25 +1,30 @@
 import SwiftUI
 import WidgetKit
 
-/// **v0.15 companion-#3 — Personal Health Score ring widget.**
+/// **"My rings"** (#379), grown out of the health score widget and still
+/// placed under its identifier.
 ///
-/// `systemSmall` + Lock-Screen `accessoryCircular`. Renders the latest
-/// server-resolved Personal Health Score (the daily wellness/condition score)
-/// as a calm monochrome ring with the number, mirroring the in-app
-/// ``HLScoreRing`` look (single-accent fill over a hairline track, the canonical
-/// dark Tonal-Mono palette via ``LAColor``). Reads the App Group snapshot the
-/// app writes (`WidgetSnapshotWriter.refreshHealthScore`) — no network in the
-/// widget process, server-first (the score is mirrored verbatim, never
-/// recomputed). Non-interactive: tapping opens the app to Insights.
+/// The person picks the rings and how they stand: side by side, one inside
+/// the other, or one large ring with the others beside it. Numbers, bands and
+/// names come out of the App Group snapshot the app writes; nothing is worked
+/// out here and nothing is read from the network.
+///
+/// Without a choice the small size and the Lock Screen circle show the health
+/// score alone, exactly as before; the sizes that came later start with the
+/// rings of the Home row.
 struct HealthScoreWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetKind.healthScore, provider: HealthScoreProvider()) { entry in
+        AppIntentConfiguration(
+            kind: WidgetKind.healthScore,
+            intent: RingsWidgetIntent.self,
+            provider: HealthScoreProvider()
+        ) { entry in
             HealthScoreWidgetView(entry: entry)
                 .containerBackground(LAColor.surface, for: .widget)
         }
-        .configurationDisplayName(Text("widget.health_score.title"))
-        .description(Text("widget.health_score.description"))
-        .supportedFamilies([.systemSmall, .accessoryCircular])
+        .configurationDisplayName(Text("widget.rings.title"))
+        .description(Text("widget.rings.description"))
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .accessoryCircular, .accessoryRectangular])
     }
 }
 
@@ -27,14 +32,22 @@ struct HealthScoreWidget: Widget {
 
 struct HealthScoreEntry: TimelineEntry {
     let date: Date
+    /// The health score as its own widget shows it.
     let glance: WidgetSnapshot.HealthScoreGlance?
+    /// The rings to draw, the first one leading.
+    var items: [WidgetRingItem] = []
+    var look: WidgetRingLook = .sideBySide
+
+    /// One ring, and it is the health score: the widget as it always was.
+    var isHealthScoreAlone: Bool {
+        items.isEmpty || items.map(\.kind) == [.health]
+    }
 }
 
-/// Reads the App Group snapshot. The score only moves when the dashboard
-/// revalidates (app-driven `reloadTimelines`) or at the day boundary, so the
-/// timeline backstops with a reload at the next local midnight plus the app's
-/// explicit reloads for immediacy.
-struct HealthScoreProvider: TimelineProvider {
+/// Reads the App Group snapshot. The rings move when the app reads the
+/// morning or the steps (app-driven reloads) and at midnight, when a value
+/// of the day before stops being today's; that moment is a frame of its own.
+struct HealthScoreProvider: AppIntentTimelineProvider {
     private let store: WidgetSnapshotStore
 
     init(store: WidgetSnapshotStore = WidgetSnapshotStore()) {
@@ -45,16 +58,57 @@ struct HealthScoreProvider: TimelineProvider {
         HealthScoreEntry(date: .now, glance: nil)
     }
 
-    func getSnapshot(in _: Context, completion: @escaping @Sendable (HealthScoreEntry) -> Void) {
-        let snapshot = store.read() ?? .placeholder
-        completion(HealthScoreEntry(date: .now, glance: snapshot.healthScore))
+    /// None on iPhone and iPad, as in ``LatestMeasurementProvider``.
+    func recommendations() -> [AppIntentRecommendation<RingsWidgetIntent>] {
+        []
     }
 
-    func getTimeline(in _: Context, completion: @escaping @Sendable (Timeline<HealthScoreEntry>) -> Void) {
+    func snapshot(for configuration: RingsWidgetIntent, in context: Context) async -> HealthScoreEntry {
+        entry(for: configuration, family: context.family, snapshot: store.read() ?? .placeholder, date: .now)
+    }
+
+    func timeline(for configuration: RingsWidgetIntent, in context: Context) async -> Timeline<HealthScoreEntry> {
         let now = Date.now
         let snapshot = store.read() ?? .placeholder
-        let entry = HealthScoreEntry(date: now, glance: snapshot.healthScore)
-        completion(Timeline(entries: [entry], policy: .after(WidgetTimelinePolicy.complianceReload(after: now))))
+        let midnight = WidgetTimelinePolicy.complianceReload(after: now)
+        return Timeline(
+            entries: [now, midnight].map { entry(for: configuration, family: context.family, snapshot: snapshot, date: $0) },
+            policy: .after(midnight)
+        )
+    }
+
+    private func entry(
+        for configuration: RingsWidgetIntent,
+        family: WidgetFamily,
+        snapshot: WidgetSnapshot,
+        date: Date
+    ) -> HealthScoreEntry {
+        let look = configuration.look?.look ?? .sideBySide
+        let size = Self.size(family)
+        let modules = ModuleStateMirror()
+        let words = WidgetRingWords.catalog
+        let kinds = WidgetRingBoard.kinds(
+            chosen: configuration.rings?.map(\.id) ?? [],
+            startsWithOne: family == .accessoryCircular || (family == .systemSmall && look == .sideBySide),
+            maximum: family == .accessoryCircular ? 1 : WidgetRingsView.maximum(size, look: look),
+            snapshot: snapshot,
+            isModuleOn: modules.isEnabled
+        )
+        return HealthScoreEntry(
+            date: date,
+            glance: snapshot.healthScore,
+            items: kinds.map { WidgetRingBoard.item($0, snapshot: snapshot, words: words, now: date) },
+            look: look
+        )
+    }
+
+    static func size(_ family: WidgetFamily) -> WidgetRingsView.Size {
+        switch family {
+        case .systemMedium: .medium
+        case .systemLarge: .large
+        case .accessoryRectangular: .rectangle
+        default: .small
+        }
     }
 }
 
@@ -93,14 +147,38 @@ enum HealthScoreSignal {
 
 private struct HealthScoreWidgetView: View {
     @Environment(\.widgetFamily) private var family
+    @Environment(\.widgetRenderingMode) private var renderingMode
     let entry: HealthScoreEntry
 
     var body: some View {
         switch family {
         case .accessoryCircular:
-            accessoryCircular
-        default:
+            if entry.isHealthScoreAlone { accessoryCircular } else { ringCircular }
+        case .systemSmall where entry.isHealthScoreAlone:
             homeSmall
+        default:
+            rings
+        }
+    }
+
+    /// The chosen rings. Medium and large open each ring's own page, the
+    /// other sizes know one tap and open the first ring's.
+    private var rings: some View {
+        let isWide = family == .systemMedium || family == .systemLarge
+        return WidgetRingsView(
+            items: entry.items,
+            look: entry.look,
+            size: HealthScoreProvider.size(family),
+            style: WidgetRingStyle(tint: WidgetTint(renderingMode), surface: .healthScore, opensPages: isWide)
+        )
+        .widgetURL(entry.items.first?.kind.link)
+    }
+
+    @ViewBuilder
+    private var ringCircular: some View {
+        if let item = entry.items.first {
+            WidgetSmallRing(content: WidgetRingContent(item), surface: .healthScore)
+                .widgetURL(item.kind.link)
         }
     }
 
@@ -122,6 +200,7 @@ private struct HealthScoreWidgetView: View {
                     scoreTone: HealthScoreSignal.tone(band: glance.band)
                 )
                 .accessibilityLabel(Text(verbatim: HealthScoreSignal.spokenScore(glance.score, band: glance.band)))
+                .privacySensitive()
                 // v1.35.0 — the Home widget is the number and nothing
                 // else, so it carries the provenance mark: a chosen composition
                 // is not the default one, and a widget that said nothing would
@@ -155,38 +234,28 @@ private struct HealthScoreWidgetView: View {
     }
 
     private var accessoryCircular: some View {
-        Gauge(value: entry.glance?.fraction ?? 0) {
-            Image(systemName: "heart.text.square.fill")
-                .widgetLayer(.statusSymbol, in: .healthScore)
-        } currentValueLabel: {
-            Text(entry.glance.map { "\($0.score)" } ?? HLScoreRingTone.trackOnlyMark)
-                .minimumScaleFactor(0.5)
-                .widgetLayer(.primaryValue, in: .healthScore)
-                // Lock-screen accessory: redact the health-score value when the
-                // device is locked (QA-b198 Sec-L-3 — PHI on the Lock Screen).
-                .privacySensitive()
-        }
-        .gaugeStyle(.accessoryCircular)
-        .widgetAccessibilityLabel(accessoryLabel)
+        WidgetSmallRing(
+            content: .score(
+                entry.glance?.score,
+                band: entry.glance?.band,
+                title: String(localized: "widget.health_score.header"),
+                spoken: accessorySpoken
+            ),
+            surface: .healthScore
+        )
     }
 
-    private var accessoryLabel: Text {
-        if let glance = entry.glance {
-            // The lock-screen accessory has room for a two-digit number and
-            // nothing else, so the mark reaches it through VoiceOver only —
-            // where it costs no space and still qualifies the number.
-            // The band's word follows the number, as in every ring's label.
-            let spoken = HealthScoreSignal.spokenScore(glance.score, band: glance.band)
-            let base = Text("\(Text("widget.health_score.header")): \(Text(verbatim: spoken))")
-            return glance.configured
-                ? Text("\(base). \(Text("widget.health_score.configured"))")
-                : base
-        } else {
-            return Text("widget.health_score.empty")
-        }
+    /// The Lock Screen ring has room for a number and nothing else, so the
+    /// "own selection" mark reaches it through VoiceOver only, where it still
+    /// qualifies the number. The band's word follows the number, as in every
+    /// ring's label.
+    private var accessorySpoken: String {
+        guard let glance = entry.glance else { return String(localized: "widget.health_score.empty") }
+        let spoken = HealthScoreSignal.spokenScore(glance.score, band: glance.band)
+        return glance.configured ? "\(spoken). \(String(localized: "widget.health_score.configured"))" : spoken
     }
 
-    /// Deep link the whole-tile tap opens — the in-app Insights OVERVIEW surface
+    /// Deep link the whole-tile tap opens: the in-app Insights OVERVIEW surface
     /// where the full Personal Health Score lives. The score is a composite, not
     /// a single chartable `MetricKind`, so this deliberately lands on the
     /// Insights root (`.insights(metric: nil)` → pager index 0) rather than a
@@ -194,8 +263,16 @@ private struct HealthScoreWidgetView: View {
     private static let insightsDeepLink = URL(string: InsightsLatestMeasurementDeepLink.rootURLString)
 }
 
-private extension View {
-    func widgetAccessibilityLabel(_ label: Text) -> some View {
-        accessibilityElement().accessibilityLabel(label)
+extension WidgetRingContent {
+    /// Any chosen ring in the Lock Screen circle.
+    init(_ item: WidgetRingItem) {
+        self.init(
+            symbol: item.symbol,
+            bandSymbol: item.bandSymbol,
+            value: item.value ?? Self.missing,
+            fraction: item.fraction,
+            tone: item.tone,
+            spoken: item.spoken
+        )
     }
 }

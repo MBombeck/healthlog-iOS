@@ -51,6 +51,8 @@ PATTERNS = [
     ("areaHeader", re.compile(r"HLColumnHeader\(\s*" + LITERAL)),
     ("cardLabel", re.compile(r"HLCardLabel\(\s*" + LITERAL)),
     ("navTitle", re.compile(r"navigationTitle\(\s*(?:Text\()?\s*" + LITERAL)),
+    # A settings page: the bar's title, or the head of its column.
+    ("navTitle", re.compile(r"hlSubpageTitle\(\s*" + LITERAL)),
     ("navTitle", re.compile(r"HLSheetScaffold\(\s*(?:title:\s*)?" + LITERAL)),
     ("navTitle", re.compile(r"HLSheet\(\s*(?:title:\s*)?" + LITERAL)),
     ("role", re.compile(

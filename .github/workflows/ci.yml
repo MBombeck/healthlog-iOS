@@ -262,6 +262,12 @@ jobs:
           # permission prompts and the Swift-composed strings. Self-test first.
           python3 scripts/check-visible-punctuation.py --self-test
           python3 scripts/check-visible-punctuation.py
+          # #358 — no technical terms in texts everybody sees (Today,
+          # Medications, Insights, Log, notifications, first steps). The word
+          # list, the areas and the reasoned exceptions stand in
+          # scripts/plain-words.json. Self-test first.
+          python3 scripts/check-plain-words.py --self-test
+          python3 scripts/check-plain-words.py
           # 1.5 Z1 — catalog workbench (R2 3.3). Self-tests first, so a check
           # that no longer bites fails before it can wave the catalogs
           # through: the catalog writer, the merge driver, the format gate.
@@ -560,10 +566,11 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # SPM Core Build verifies the iOS-free subset compiles. SPM `swift test` is
-      # intentionally NOT run — the same suites run under xcodebuild test (above)
-      # against an iOS Simulator with the URLProtocol-mock infrastructure that
-      # macOS-host SPM doesn't honour identically.
+      # SPM Core Build verifies the iOS-free subset compiles and that its
+      # arithmetic and decoding suites pass on the Mac (#354; the list is
+      # `coreTestSources` in `Package.swift`). The suites that need the
+      # URLProtocol stub stay out, macOS-host SPM doesn't honour it identically;
+      # they run under xcodebuild test above.
       #
       # 09-15 — this step invoked `swift build` raw and was therefore red from
       # `a617af3f` onwards without anything noticing, because a red step nobody

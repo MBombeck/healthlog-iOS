@@ -71,6 +71,7 @@ struct MarkNextDoseFromWidgetIntent: AppIntent {
             await commit(scheduledFor: scheduledFor)
         }
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.nextDose)
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.overview)
         return .result()
     }
 

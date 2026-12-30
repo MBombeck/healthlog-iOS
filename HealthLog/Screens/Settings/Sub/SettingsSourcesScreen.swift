@@ -43,8 +43,7 @@ struct SettingsSourcesScreen: View {
                 priorityLadderCard
             }
         }
-        .navigationTitle("Source priority")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Source priority")
         .task {
             if priorityStore.ladder == nil {
                 await priorityStore.load()

@@ -65,7 +65,7 @@ public struct SymptomEvent: Codable, Sendable, Equatable, Identifiable, Hashable
 
     /// The instant, or `nil` when the server sent something unreadable.
     public var occurredDate: Date? {
-        ISO8601DateFormatter.fractional.date(from: occurredAt) ?? ISO8601DateFormatter.plain.date(from: occurredAt)
+        WireDate.instant(occurredAt)
     }
 
     /// The intensity scale the server accepts.
@@ -105,23 +105,36 @@ public struct SymptomDefinition: Decodable, Sendable, Equatable, Identifiable, H
     /// count over 30 days and the last occurrence. `nil` when the server
     /// sends none; the symptom then sorts with the unused ones.
     public let recent: SymptomRecentUse?
+    /// The icon's name in the server's list; `nil` for none.
+    public let icon: String?
+    /// The code of a symptom Apple Health brought in (`FEVER`); `nil` for one
+    /// the person named.
+    public let code: String?
+
+    public var isBuiltIn: Bool {
+        code != nil
+    }
 
     public init(
         id: String,
         label: String?,
         sortOrder: Int = 0,
         isActive: Bool = true,
-        recent: SymptomRecentUse? = nil
+        recent: SymptomRecentUse? = nil,
+        icon: String? = nil,
+        code: String? = nil
     ) {
         self.id = id
         self.label = label
         self.sortOrder = sortOrder
         self.isActive = isActive
         self.recent = recent
+        self.icon = icon
+        self.code = code
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, label, sortOrder, isActive, recent
+        case id, label, sortOrder, isActive, recent, icon, code
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,6 +145,8 @@ public struct SymptomDefinition: Decodable, Sendable, Equatable, Identifiable, H
         isActive = try c.decodeIfPresent(Bool.self, forKey: .isActive) ?? true
         // An odd summary costs the summary, never the symptom.
         recent = try? c.decodeIfPresent(SymptomRecentUse.self, forKey: .recent)
+        icon = try? c.decodeIfPresent(String.self, forKey: .icon)
+        code = try? c.decodeIfPresent(String.self, forKey: .code)
     }
 }
 
@@ -161,7 +176,7 @@ public struct SymptomRecentUse: Decodable, Sendable, Equatable, Hashable {
     /// The last occurrence as an instant, `nil` for never or unreadable.
     public var lastOccurredDate: Date? {
         guard let lastOccurredAt else { return nil }
-        return ISO8601DateFormatter.fractional.date(from: lastOccurredAt) ?? ISO8601DateFormatter.plain.date(from: lastOccurredAt)
+        return WireDate.instant(lastOccurredAt)
     }
 }
 

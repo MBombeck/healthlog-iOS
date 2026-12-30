@@ -50,6 +50,25 @@ extension OutboxReplayService {
         .uploadAppleHealthSymptoms, .deleteAppleHealthRecords
     ]
 
+    /// Kinds the server knows by their instant: a second reading or mood of the
+    /// same minute, kind and source is refused (`409 …duplicate_timestamp`), never
+    /// filed twice. The window does not hold them back. Up to 1.7.3 every entry
+    /// made without a connection carried the "unconfirmed" note although it had
+    /// never left the phone, and one older than a day was set aside unsent.
+    static let instantKeyedKinds: Set<OutboxQueue.Operation.Kind> = [.createMeasurement, .logMood]
+
+    /// Edits and deletes that can be queued on a reading or mood before it lands.
+    static let instantKeyedDependentKinds: Set<OutboxQueue.Operation.Kind> = [
+        .updateMeasurement, .deleteMeasurement, .updateMood, .deleteMood
+    ]
+
+    /// Such a row while its entry has not landed. 1.7.3 could send it past the
+    /// waiting create, to a `local-` id no server knows: an "unconfirmed" note
+    /// from then says nothing about the entry.
+    static func precedesItsEntry(_ op: OutboxQueue.Operation) -> Bool {
+        instantKeyedDependentKinds.contains(op.kind) && remapKey(of: op) != nil
+    }
+
     /// Kinds that carry nothing a refusal could lose: the record is either gone
     /// already or still on the server.
     static let deleteKinds: Set<OutboxQueue.Operation.Kind> = [
@@ -87,8 +106,18 @@ extension OutboxReplayService {
     /// own, while it stays live (unconfirmed or parked), so a dependent update
     /// or delete cannot overtake its create.
     func holdingDependents(_ op: OutboxQueue.Operation, afterNonRetriable error: Error, now: Date) async -> Set<String> {
-        guard await onNonRetriable(op, error: error, now: now), let key = op.clientEntityId else { return [] }
-        return [key]
+        await onNonRetriable(op, error: error, now: now) ? op.orderKeys : []
+    }
+
+    /// Whether a row this pass does not send goes out later by itself: its
+    /// first send is running, or it sits in a back-off or the server's
+    /// rate-limit hold. Later changes of the same record then wait behind it.
+    /// A row that is gone, delivered, set aside or out of attempts holds
+    /// nobody up.
+    func stillHasItsTurn(_ op: OutboxQueue.Operation, now: Date) async -> Bool {
+        if await outbox.isSending(op.id) { return true }
+        guard !isDelivered(op), op.holdReason(maxAttempts: maxAttempts) == nil, isOnHoldThisPass(op, now: now) else { return false }
+        return await outbox.isReplayable(op.id)
     }
 
     // MARK: - Sent, unconfirmed
@@ -112,7 +141,8 @@ extension OutboxReplayService {
             await completeDelivery(op)
             return true
         }
-        if !Self.externalIdDedupedKinds.contains(op.kind),
+        if !Self.externalIdDedupedKinds.contains(op.kind), !Self.instantKeyedKinds.contains(op.kind),
+           !Self.precedesItsEntry(op),
            let since = Self.unconfirmedSince(op.lastError),
            now.timeIntervalSince(since) >= Self.unconfirmedResendWindow
         {

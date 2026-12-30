@@ -66,6 +66,11 @@ struct MentalWellbeingResult: View {
                         MentalWellbeingAttribution(instrument: result.instrument)
                     }
                 }
+                // Never beside the crisis card: support is not mixed with a
+                // question about storage.
+                if result.crisis == nil, let export = store.appleHealth, export.offersCard {
+                    AssessmentHealthOfferCard(export: export)
+                }
             }
         }
     }

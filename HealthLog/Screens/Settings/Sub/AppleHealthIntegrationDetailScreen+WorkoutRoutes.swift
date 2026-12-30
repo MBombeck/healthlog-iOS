@@ -155,31 +155,39 @@ final class WorkoutRoutesSettingModel {
 }
 
 extension AppleHealthIntegrationDetailScreen {
-    /// The „Erweitert" link with the route switch, only where it can work:
-    /// a server of v1.44.0 or newer and the workouts module on.
+    /// The „Erweitert" link, while there is something behind it: an app that
+    /// writes to Apple Health, or the route switch.
     @ViewBuilder
-    var workoutRoutesAdvanced: some View {
-        if let container,
-           WorkoutRouteOptIn.serverSupportsRoutes(),
-           container.moduleGate.isEnabled(.workouts)
-        {
-            AppleHealthWorkoutRoutesAdvanced(makeModel: {
-                let healthKit = container.healthKit
-                let keychain = container.keychain
-                let owner = keychain.getString(forKey: KeychainKey.userID)
-                return WorkoutRoutesSettingModel(
-                    service: WorkoutRoutesSettingRepository(api: container.api),
-                    ownerUserID: owner,
-                    requestAuthorization: {
-                        try await (healthKit as? HealthKitService)?.requestWorkoutRouteAuthorization()
-                    },
-                    backfill: Self.routeBackfill(
-                        healthKit: healthKit as? HealthKitService,
-                        repository: container.serverStatsRepos.workouts,
-                        ownerUserID: owner
-                    )
+    var advancedSection: some View {
+        let sources = sourceLog.current(now: Date())
+        let makeRoutes = makeRoutesModel
+        if !sources.isEmpty || makeRoutes != nil {
+            AppleHealthAdvancedSection(sources: sources, makeModel: makeRoutes)
+        }
+    }
+
+    /// The route switch only where it can work: a server of v1.44.0 or newer
+    /// and the workouts module on.
+    private var makeRoutesModel: (@MainActor () -> WorkoutRoutesSettingModel)? {
+        guard let container,
+              WorkoutRouteOptIn.serverSupportsRoutes(),
+              container.moduleGate.isEnabled(.workouts) else { return nil }
+        return {
+            let healthKit = container.healthKit
+            let keychain = container.keychain
+            let owner = keychain.getString(forKey: KeychainKey.userID)
+            return WorkoutRoutesSettingModel(
+                service: WorkoutRoutesSettingRepository(api: container.api),
+                ownerUserID: owner,
+                requestAuthorization: {
+                    try await (healthKit as? HealthKitService)?.requestWorkoutRouteAuthorization()
+                },
+                backfill: Self.routeBackfill(
+                    healthKit: healthKit as? HealthKitService,
+                    repository: container.serverStatsRepos.workouts,
+                    ownerUserID: owner
                 )
-            })
+            )
         }
     }
 }
@@ -199,9 +207,11 @@ extension AppleHealthIntegrationDetailScreen {
     }
 }
 
-/// The centred „Erweitert" link and, once open, the route card.
-struct AppleHealthWorkoutRoutesAdvanced: View {
-    let makeModel: @MainActor () -> WorkoutRoutesSettingModel
+/// The centred „Erweitert" link and, once open, the apps that write to Apple
+/// Health and the route card.
+struct AppleHealthAdvancedSection: View {
+    var sources: [HealthKitSourceLog.Source] = []
+    let makeModel: (@MainActor () -> WorkoutRoutesSettingModel)?
     @State private var expanded = false
     @State private var model: WorkoutRoutesSettingModel?
 
@@ -211,14 +221,17 @@ struct AppleHealthWorkoutRoutesAdvanced: View {
                 withHLAnimation(.easeInOut(duration: 0.25)) { expanded.toggle() }
             }
             .accessibilityIdentifier("settings.applehealth.advanced")
+            if expanded, !sources.isEmpty {
+                AppleHealthSourcesCard(sources: sources)
+                    .transition(.opacity)
+            }
             if expanded, let model {
                 WorkoutRoutesCard(model: model)
                     .transition(.opacity)
             }
         }
         .task(id: expanded) {
-            guard expanded else { return }
-            let model = model ?? makeModel()
+            guard expanded, let model = model ?? makeModel?() else { return }
             self.model = model
             if model.phase == .idle || model.phase == .failed {
                 await model.load()
@@ -295,6 +308,7 @@ struct WorkoutRoutesCard: View {
             "settings.applehealth.routes.backfill.action",
             systemImage: "arrow.up.circle",
             variant: .secondary,
+            width: .fitted,
             isLoading: running
         ) {
             Task { await model.runBackfill() }
@@ -332,7 +346,7 @@ struct WorkoutRoutesCard: View {
             .font(.hlCaption)
             .foregroundStyle(HLColor.statusBad)
             .fixedSize(horizontal: false, vertical: true)
-        HLButton(HLControlWord.retry.key, systemImage: "arrow.clockwise", variant: .secondary) {
+        HLButton(HLControlWord.retry.key, systemImage: "arrow.clockwise", variant: .secondary, width: .fitted) {
             Task { await model.load() }
         }
         .accessibilityIdentifier("settings.applehealth.routes.retry")

@@ -379,6 +379,14 @@ public struct SideEffectEntrySnapshot: Sendable, Hashable, Identifiable {
             : max(1, min(5, severity))
     }
 
+    /// The same entry, now known to the server as `serverID`.
+    func mirrored(as serverID: String) -> SideEffectEntrySnapshot {
+        SideEffectEntrySnapshot(
+            id: id, medicationID: medicationID, loggedAt: loggedAt, kindRaw: kindRaw,
+            severity: severity, note: note, createdAt: createdAt, serverID: serverID
+        )
+    }
+
     init(from model: SideEffectEntry) {
         id = model.id
         medicationID = model.medicationID

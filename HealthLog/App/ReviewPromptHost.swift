@@ -11,6 +11,26 @@ enum ReviewPromptEnvironment {
         return environment["XCTestConfigurationFilePath"] != nil
     }
 
+    /// Whether this copy came from TestFlight, where the system ignores the
+    /// request. `nil` when StoreKit does not say. A development build runs in
+    /// the sandbox too, but does show the dialog.
+    static func isTestFlight() async -> Bool? {
+        #if DEBUG
+            return false
+        #else
+            guard let transaction = try? await AppTransaction.shared else { return nil }
+            return transaction.unsafePayloadValue.environment == .sandbox
+        #endif
+    }
+
+    /// Whether a dose is due or was missed; `nil` while today's list is not
+    /// there.
+    @MainActor
+    static func hasDueDose(medicationsEnabled: Bool, hasListOfToday: Bool, dueCount: Int) -> Bool? {
+        guard medicationsEnabled else { return false }
+        return hasListOfToday ? dueCount > 0 : nil
+    }
+
     /// Whether the selected tab shows its root page, from the router where the
     /// tab keeps its path there. `nil` when the router does not know.
     @MainActor
@@ -67,10 +87,10 @@ enum ReviewPromptWindowProbe {
 /// Waits for a request from ``ReviewPromptCoordinator``, then for the user to
 /// be back on a tab root of the active app with nothing presented and no
 /// banner up, twice in a row a short while apart so the dialog never lands in
-/// a dismiss animation. If the app leaves the foreground, the wait pauses and
-/// the request stays; it resumes when the app is active again. After a minute
-/// of the user staying busy in the active app it gives the request up; the
-/// next recorded value asks again.
+/// a dismiss animation. An interruption such as Control Center pauses the
+/// wait; the background ends the request. After a minute of the user staying
+/// busy in the active app it gives the request up; the next occasion asks
+/// again.
 struct ReviewPromptHost: ViewModifier {
     @Environment(\.appContainer) private var container
     @Environment(AppRouter.self) private var router
@@ -93,6 +113,16 @@ struct ReviewPromptHost: ViewModifier {
     func body(content: Content) -> some View {
         content
             .task { container?.wireReviewPrompt(coordinator) }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                switch phase {
+                case .active: coordinator.noteAppActive()
+                case .background: coordinator.noteAppInBackground()
+                default: break
+                }
+            }
+            .onChange(of: router.selectedTab) { before, now in
+                if before == .insights, now == .home { coordinator.noteReturnFromInsights() }
+            }
             .task(id: WaitKey(request: coordinator.promptRequest, active: scenePhase == .active)) {
                 guard coordinator.hasPendingRequest, scenePhase == .active else { return }
                 await waitForCalmMoment()
@@ -101,17 +131,24 @@ struct ReviewPromptHost: ViewModifier {
 
     private func waitForCalmMoment() async {
         var wasCalm = false
+        var lastCheck: ReviewPromptLastCheck?
         for _ in 0 ..< Self.attempts {
             do { try await Task.sleep(for: Self.settle) } catch { return }
             guard coordinator.hasPendingRequest else { return }
-            let moment = await currentObservation().moment
-            switch ReviewPromptPolicy.waitStep(moment, wasCalm: wasCalm) {
+            var observation = await currentObservation()
+            observation.lastCheck = lastCheck
+            switch ReviewPromptPolicy.waitStep(observation, wasCalm: wasCalm) {
+            case .check:
+                // Both answers take a moment, so the screen is looked at again.
+                lastCheck = await makeLastCheck()
             case .prompt:
-                // A calm moment the pacing still refuses ends the request too.
-                if coordinator.promptNow(moment: moment) != nil { requestReview() } else { coordinator.dropRequest() }
+                // A quiet period that began during the wait ends the request too.
+                if coordinator.promptNow(moment: observation.moment) { requestReview() } else { coordinator.dropRequest() }
+                return
+            case .giveUp:
+                coordinator.dropRequest()
                 return
             case .suspend:
-                // Background or inactive: keep the request for the next activation.
                 return
             case let .wait(calm):
                 wasCalm = calm
@@ -138,7 +175,25 @@ struct ReviewPromptHost: ViewModifier {
                 arguments: ProcessInfo.processInfo.arguments,
                 environment: ProcessInfo.processInfo.environment
             ),
-            hasOverlay: queuedBannerAt != nil || container?.undoCoordinator.current != nil
+            hasOverlay: queuedBannerAt != nil || container?.undoCoordinator.current != nil,
+            hasDueDose: container.flatMap {
+                ReviewPromptEnvironment.hasDueDose(
+                    medicationsEnabled: $0.moduleGate.isEnabled(.medications),
+                    hasListOfToday: $0.medicationsStore.hasListOfToday,
+                    dueCount: $0.medicationsStore.dueOrMissedCount()
+                )
+            }
+        )
+    }
+
+    private func makeLastCheck() async -> ReviewPromptLastCheck {
+        guard let container else { return ReviewPromptLastCheck() }
+        let hasOpenIllness = container.moduleGate.isEnabled(.illness)
+            ? await container.illnessStore.hasOpenNonChronicEpisode()
+            : false
+        return await ReviewPromptLastCheck(
+            hasOpenIllness: hasOpenIllness,
+            isTestFlight: ReviewPromptEnvironment.isTestFlight()
         )
     }
 }

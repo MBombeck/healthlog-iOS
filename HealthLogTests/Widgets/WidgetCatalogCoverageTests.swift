@@ -70,6 +70,29 @@
             #expect(missing.isEmpty, "widget literals without a full widget-catalog entry: \(missing)")
         }
 
+        /// **#378.** The extension carries no asset catalog either: a
+        /// colour out of it draws nothing there. The trend line of the
+        /// measurement widget was invisible that way, while the app target,
+        /// where the pictures are taken, showed it.
+        @Test("no widget view takes a colour from the app's asset catalog")
+        func noAssetCatalogColours() throws {
+            let pattern = try NSRegularExpression(pattern: #"\b(HLChartTints|HLChartGrid|HLColor|HLText|HLSurface|HLAccent)\."#)
+            for folder in ["HealthLogWidgets", "HealthLog/WidgetShared"] {
+                let root = Self.repoRoot().appendingPathComponent(folder)
+                let files = try #require(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
+                    .compactMap { $0 as? URL }
+                    .filter { $0.pathExtension == "swift" }
+                #expect(!files.isEmpty)
+                for file in files {
+                    let code = try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n")
+                        .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
+                        .joined(separator: "\n")
+                    let hits = pattern.numberOfMatches(in: code, range: NSRange(code.startIndex..., in: code))
+                    #expect(hits == 0, "\(file.lastPathComponent) paints with an app-only colour")
+                }
+            }
+        }
+
         /// **Bughunt 5, N8.** The Live Activity confirmed "Taken at 08:00"
         /// with the scheduled time for a tap at 10:37. The extension cannot be
         /// hosted here, so this pins the source: no confirmation formats a

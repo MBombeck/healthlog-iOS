@@ -63,6 +63,13 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
 
     public static let conditionLimit = 100
 
+    /// An entry left the address book: both people let go of it, except where
+    /// the series already names it (``PractitionerEntry/choice(_:afterDeleting:original:)``).
+    mutating func forgetPractitioner(_ id: String, editing series: TreatmentSeriesDTO?) {
+        prescriberId = PractitionerEntry.choice(prescriberId, afterDeleting: id, original: series?.prescriber?.id)
+        performerId = PractitionerEntry.choice(performerId, afterDeleting: id, original: series?.performer?.id)
+    }
+
     /// `POST /api/treatment-series`. `multipleConditions` is whether the
     /// server names `care.treatment-series-conditions`: then the set goes as
     /// `episodeIds`, else the one condition as `episodeId`, never both.
@@ -138,43 +145,5 @@ public struct TreatmentSeriesDraft: Equatable, Sendable {
 
     private static func field<T>(_ value: T?) -> RecordPatchField<T> {
         value.map { .set($0) } ?? .clear
-    }
-}
-
-/// The session form (#195): when, how it went, and which series it
-/// belongs to. A new visit sends what the form holds; an edit sends what
-/// changed, and choosing no series sends `seriesId: null`.
-public struct SeriesVisitDraft: Equatable, Sendable {
-    /// The statuses a visit can have, in the web's order.
-    public static let statuses = ["PLANNED", "DONE", "CANCELLED", "NO_SHOW"]
-
-    public var occurredAt: Date
-    public var status: String
-    public var seriesId: String?
-
-    /// A new session: booked when it lies ahead, done otherwise.
-    public init(newIn seriesId: String?, at date: Date = .now, now: Date = .now) {
-        occurredAt = date
-        status = date > now ? "PLANNED" : "DONE"
-        self.seriesId = seriesId
-    }
-
-    public init(editing visit: EncounterDTO) {
-        occurredAt = visit.occurredAt
-        status = visit.status ?? "DONE"
-        seriesId = visit.series?.id
-    }
-
-    public func createBody(kind: String?) -> SeriesVisitCreate {
-        SeriesVisitCreate(occurredAt: occurredAt, status: status, kind: kind, seriesId: seriesId)
-    }
-
-    public func patch(against visit: EncounterDTO) -> SeriesVisitUpdate {
-        let before = SeriesVisitDraft(editing: visit)
-        var body = SeriesVisitUpdate()
-        if occurredAt != before.occurredAt { body.occurredAt = .set(occurredAt) }
-        if status != before.status { body.status = .set(status) }
-        if seriesId != before.seriesId { body.seriesId = seriesId.map { .set($0) } ?? .clear }
-        return body
     }
 }

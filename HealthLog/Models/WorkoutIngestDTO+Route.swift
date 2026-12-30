@@ -58,23 +58,9 @@ public extension WorkoutIngestDTO {
 
     /// The same workout with a route, or without one.
     func withRoute(_ route: Route?) -> WorkoutIngestDTO {
-        WorkoutIngestDTO(
-            sportType: sportType,
-            startedAt: startedAt,
-            endedAt: endedAt,
-            totalEnergyKcal: totalEnergyKcal,
-            totalDistanceM: totalDistanceM,
-            avgHeartRate: avgHeartRate,
-            maxHeartRate: maxHeartRate,
-            minHeartRate: minHeartRate,
-            stepCount: stepCount,
-            elevationM: elevationM,
-            pauseDurationSec: pauseDurationSec,
-            source: source,
-            externalId: externalId,
-            samples: samples,
-            route: route
-        )
+        var workout = self
+        workout.route = route
+        return workout
     }
 
     /// Upload chunks for one set of workouts. Without a route the caps stay

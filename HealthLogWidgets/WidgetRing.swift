@@ -1,4 +1,5 @@
 import SwiftUI
+import WidgetKit
 
 /// **Widget-safe compliance ring.**
 ///
@@ -36,6 +37,8 @@ struct WidgetRing: View {
     /// dose ring), which keeps the monochrome accent.
     var scoreTone: HLScoreRingTone?
 
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     /// Mirrors `HLRing.strokeRatio` / `HLRing.minStroke` so the stroke
     /// derivation matches the app ring 1:1.
     private static let strokeRatio: CGFloat = 0.085
@@ -45,6 +48,15 @@ struct WidgetRing: View {
         max(minStroke, side * strokeRatio)
     }
 
+    /// Tinted and clear rendering paint everything opaque in one tone, so an
+    /// opaque track would read as a full ring there (#378).
+    private var track: Color {
+        guard scoreTone != nil else { return LAColor.text.opacity(0.12) }
+        return WidgetTint(renderingMode).keepsStatusColor
+            ? HLScoreBandPalette.track.color
+            : LAColor.text.opacity(WidgetTintPolicy.tintedTrackOpacity)
+    }
+
     var body: some View {
         GeometryReader { geo in
             let side = min(geo.size.width, geo.size.height)
@@ -52,7 +64,7 @@ struct WidgetRing: View {
             ZStack {
                 Circle()
                     .stroke(
-                        scoreTone == nil ? LAColor.text.opacity(0.12) : HLScoreBandPalette.track.color,
+                        track,
                         style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
                     )
                 Circle()

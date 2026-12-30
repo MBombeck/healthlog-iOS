@@ -51,10 +51,10 @@ struct SettingsAnamnesisScreen: View {
                     page(store: store)
                 }
             } else {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                HLPage { HLCard { HLBlockLoading(rows: 4) } }
             }
         } else {
-            ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+            HLPage { HLCard { HLBlockLoading(rows: 4) } }
         }
     }
 

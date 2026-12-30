@@ -96,7 +96,7 @@ final class SleepHypnogramWalkthroughTest: XCTestCase {
         add(attachment)
         // Also export to the walkthrough evidence dir (simulator shares the
         // host filesystem) so the proof shots survive without xcresult export.
-        let dir = URL(fileURLWithPath: "/tmp/sleep")
+        let dir = TestOutput.directory("sleep")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         try? shot.pngRepresentation.write(to: dir.appendingPathComponent("\(name).png"))
     }

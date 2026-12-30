@@ -9,7 +9,8 @@ import Foundation
 /// - `GET /api/measurements?type=WEIGHT`: a week of weight, the two
 ///   newest readings taken in New York (`timeZone`), the rest at home;
 /// - `GET /api/workouts` and `GET /api/workouts/{id}`: one run whose detail
-///   carries the `performance` object (one figure left `null`).
+///   carries the `performance` object (one figure left `null`) and the
+///   heart rate zones.
 /// Everything is invented; no value of any real person appears here. `nil`
 /// for every other route.
 enum CatchupAFixtures {
@@ -88,11 +89,18 @@ enum CatchupAFixtures {
         let performance = detail
             ? #","performance":{"aerobicTrainingEffect":3.4,"anaerobicTrainingEffect":1.2,"trainingLoad":148,"#
             + #""recoveryTimeMin":1260,"sweatLossMl":720,"avgPowerW":284,"avgVerticalOscillationMm":86,"#
-            + #""avgGroundContactTimeMs":242,"avgGroundContactBalancePct":null}"#
+            + #""avgGroundContactTimeMs":242,"avgGroundContactBalancePct":null},"# + zonesJSON
             : ""
         return #"{"id":"\#(workoutID)","sportType":"running","startedAt":"\#(start)","endedAt":"\#(end)","#
             + #""durationSec":2880,"distanceM":9200,"activeEnergyKcal":610,"avgHr":151,"maxHr":176,"#
             + #""source":"GARMIN","externalId":"fit:catchup-1"\#(performance)}"#
+    }
+
+    /// Five zones of Apple Health's own making (#372).
+    private static var zonesJSON: String {
+        let bands = [(1, 96, 114, 310), (2, 115, 133, 690), (3, 134, 152, 980), (4, 153, 171, 720), (5, 172, 190, 180)]
+            .map { #"{"zone":\#($0),"lowBpm":\#($1),"highBpm":\#($2),"seconds":\#($3)}"# }
+        return #""zones":{"model":"apple","hrMax":190,"source":"system","zones":[\#(bands.joined(separator: ","))]}"#
     }
 
     // MARK: - Time

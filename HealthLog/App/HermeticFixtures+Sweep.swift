@@ -119,6 +119,7 @@ enum SweepFixtures {
         // target and its reads first.
         guard method == "GET" else {
             return CatchupBFixtures.response(forPath: path, method: method)
+                ?? BloodPressureWeekFixtures.response(forPath: path, method: method)
                 ?? HomeDHermeticFixtures.response(forPath: path, method: method)
                 ?? TodayHeroFixtures.response(forPath: path, method: method)
                 ?? SecFixtures.mintResponse(forPath: path, method: method)
@@ -133,6 +134,7 @@ enum SweepFixtures {
         if let overlay = CatchupBFixtures.response(forPath: path, method: method)
             ?? Server148Fixtures.response(forPath: path, method: method, query: query)
             ?? BloodPressureTimeOfDayFixtures.response(forPath: path, query: query)
+            ?? BloodPressureWeekFixtures.response(forPath: path, method: method)
             ?? MovementFixtures.response(forPath: path)
             ?? VisitFixtures.response(forPath: path)
             ?? KetoneReminderFixtures.response(forPath: path, query: query)
@@ -140,6 +142,7 @@ enum SweepFixtures {
             ?? HomeDHermeticFixtures.response(forPath: path, method: method)
             ?? TodayHeroFixtures.response(forPath: path, method: method) { return overlay }
         if let records = SweepRecordFixtures.response(forPath: path, query: query)
+            ?? CustomMetricFixtures.response(forPath: path)
             ?? noMedicationsResponse(forPath: path) { return records }
         func value(_ name: String) -> String? {
             query.first { $0.name == name }?.value

@@ -129,6 +129,10 @@ final class AppRouter {
     /// bumped counter) means "Insights root / Übersicht".
     private(set) var pendingInsightsMetricSlug: String?
 
+    /// The score a widget ring was tapped for (#379), until Home opens
+    /// its page (``TodayScoreLink``).
+    private(set) var pendingScore: HeroRingID?
+
     /// Counter paired with `pendingInsightsMetricSlug` so back-to-back deep links
     /// to the same metric always re-fire the selection even if the container
     /// hasn't processed the previous edge yet (same pattern as the other
@@ -227,6 +231,19 @@ final class AppRouter {
         guard let token = pendingInviteToken else { return nil }
         pendingInviteToken = nil
         return token
+    }
+
+    /// `healthlog://score/<ring>`: Home, with that score's page over it.
+    func requestScore(_ ring: HeroRingID) {
+        selectedTab = .home
+        homePath = .init()
+        pendingScore = ring
+    }
+
+    /// The parked score, once.
+    func consumePendingScore() -> HeroRingID? {
+        defer { pendingScore = nil }
+        return pendingScore
     }
 
     /// v0.12 W0-fix (review H1) — consume the parked Insights metric slug exactly
@@ -593,8 +610,9 @@ final class AppRouter {
             morePath = .init()
             morePath.append(PersonalRecordRoute(id: id))
         case .settingsNotifications, .checkups, .checkupsVisit, .checkupsSeries, .cycle, .timeline, .seizures, .seizureEvent,
-             .labs, .settingsSecurity, .settingsIntegrations, .aboutMe:
-            // Every More-stack screen a link opens (see `+PushPaths`).
+             .labs, .settingsSecurity, .settingsIntegrations, .aboutMe, .score, .capture:
+            // Every More-stack screen a link opens, and what a widget's slot
+            // opens on Home (see `+PushPaths`).
             applyMoreStackRoute(route)
         case .mood:
             // `healthlog://mood` (the systemSmall mood widget's

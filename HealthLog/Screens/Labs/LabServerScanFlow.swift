@@ -34,6 +34,9 @@ final class LabServerScanFlow {
 
     let repository: LabsOCRRepository
     private var task: Task<Void, Never>?
+    /// The text that went out in `text` mode, for the headings its rows stood
+    /// under.
+    private var sentLines: [String] = []
 
     init(repository: LabsOCRRepository) {
         self.repository = repository
@@ -84,11 +87,12 @@ final class LabServerScanFlow {
             guard let mode = capability?.mode else { return }
             let repository = repository
             let pdfSupported = capability?.pdfSupported ?? false
-            start(scan: scan) {
+            start(scan: scan) { [weak self] in
                 switch mode {
                 case .text:
                     let lines = await scan.recognisedLines(in: images)
                     guard !lines.isEmpty else { throw LocalStop.noText }
+                    self?.sentLines = lines
                     return try await repository.extract(.text(lines.joined(separator: "\n")))
                 case .vision:
                     let pages = try images.map(Self.jpeg)
@@ -124,6 +128,7 @@ final class LabServerScanFlow {
 
     private func start(scan: LabScanStore, work: @escaping @MainActor () async throws -> LabsOCRExtractResult) {
         task?.cancel()
+        sentLines = []
         scan.ocrRepository = repository
         scan.beginServerRead()
         isReading = true
@@ -132,7 +137,7 @@ final class LabServerScanFlow {
             do {
                 let result = try await work()
                 try Task.checkCancellation()
-                scan.ingest(server: result)
+                scan.ingest(server: result, lines: self?.sentLines ?? [])
             } catch {
                 // Cancelled by the person: back at the chooser, nothing to say.
                 guard !Task.isCancelled, !(error is CancellationError) else { return }

@@ -64,6 +64,21 @@ public enum SideEffectKind: String, CaseIterable, Sendable, Hashable {
             }
         }
 
+        /// The groups the picker offers for one medication. The server takes
+        /// every entry for every medication; a tablet is just not asked about
+        /// its injection site, and only a GLP-1 medication about the entries
+        /// grouped under that class.
+        public static func offered(for medication: Medication) -> [Category] {
+            let isGLP1 = medication.treatmentClass?.uppercased() == "GLP1"
+            return allCases.filter { category in
+                switch category {
+                case .injectionSite: medication.isInjection
+                case .glp1Specific: isGLP1
+                case .gastrointestinal, .metabolic, .cognitive: true
+                }
+            }
+        }
+
         /// ``kinds`` as the picker offers them: without ``headache`` while the
         /// server does not list `medication.side-effect-headache`.
         public func pickerKinds(headacheOffered: Bool) -> [SideEffectKind] {

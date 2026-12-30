@@ -21,6 +21,8 @@ import SwiftUI
 struct WorkoutsScreen: View {
     @Environment(WorkoutsStore.self) private var store
     @State private var refreshTick: Int = 0
+    /// The workout beside the list on a wide window.
+    @State private var selection = HLPaneSelection<String>()
 
     /// The server's feature keys, observed so the filter and the summary
     /// follow the version answer the moment it arrives.
@@ -38,10 +40,18 @@ struct WorkoutsScreen: View {
                     emptyState.hlStateFreeArea()
                 }
             } else {
-                list
+                HLListDetail(kind: .rows, detailAvailable: !store.workouts.isEmpty) { layout in
+                    list(layout)
+                        .hlHoldsPane($selection, in: workoutIDs, while: layout.showsDetail)
+                } detail: {
+                    detailPane
+                }
             }
         }
         .hlPageActions(pageActions)
+        .navigationDestination(for: WorkoutRoute.self) { route in
+            WorkoutDetailView(workout: route.workout)
+        }
         // Server 1.50: the summary needs both keys; without them nothing is
         // asked. Re-read when the keys arrive.
         .task(id: featureKeys) { await store.loadSummary() }
@@ -67,8 +77,35 @@ struct WorkoutsScreen: View {
         }
     }
 
-    private var list: some View {
-        List {
+    private var workoutIDs: [String] {
+        store.workouts.map(\.id)
+    }
+
+    /// The chosen workout beside the list, the newest until one is chosen.
+    @ViewBuilder
+    private var detailPane: some View {
+        if let id = selection.resolvedOrFirst(in: workoutIDs), let workout = store.workouts.first(where: { $0.id == id }) {
+            WorkoutDetailView(workout: workout)
+                .id(id)
+        } else {
+            Color.clear.background(HLSurface.primary)
+        }
+    }
+
+    @ViewBuilder
+    private func row(_ workout: WorkoutListEntryDTO, selects: Bool, isSelected: Bool) -> some View {
+        if selects {
+            HLRowButton { selection.select(workout.id) } label: { WorkoutRow(workout: workout) }
+                .hlPaneRow(isSelected: isSelected)
+        } else {
+            WorkoutRow(workout: workout)
+                .hlRowLink(inList: true, value: WorkoutRoute(workout: workout))
+        }
+    }
+
+    private func list(_ layout: HLListDetailLayout.Resolution) -> some View {
+        let selectedID = layout.isSideBySide ? selection.resolvedOrFirst(in: workoutIDs) : nil
+        return List {
             SectionRootHeader(LocalizedStringResource(String.LocalizationValue(Layout.navigationTitle)), inList: true)
             if let summary = store.shownSummary {
                 WorkoutsSummarySection(measure: summary.measure, figure: summary.figure)
@@ -79,10 +116,7 @@ struct WorkoutsScreen: View {
             Section {
                 // A data row: the whole row opens the workout, no chevron.
                 ForEach(store.workouts) { workout in
-                    WorkoutRow(workout: workout)
-                        .hlRowLink(inList: true) {
-                            WorkoutDetailView(workout: workout)
-                        }
+                    row(workout, selects: layout.isSideBySide, isSelected: workout.id == selectedID)
                         .accessibilityIdentifier("workouts.row.\(workout.id)")
                 }
                 if store.workouts.isEmpty, !store.isLoading, store.currentSportType != nil {
@@ -187,6 +221,20 @@ extension WorkoutsScreen {
         static let navigationTitle = "Workouts"
         static let emptyTitle = "No workouts yet"
         static let emptySubtitle = "Workouts appear here as soon as Apple Watch or Withings reports one."
+    }
+}
+
+/// One workout on a navigation path. By value, so a page pushed on a phone
+/// stays when the window widens and the row turns into a choice.
+struct WorkoutRoute: Hashable {
+    let workout: WorkoutListEntryDTO
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.workout.id == rhs.workout.id
+    }
+
+    func hash(into hasher: inout Hasher) {
+        hasher.combine(workout.id)
     }
 }
 

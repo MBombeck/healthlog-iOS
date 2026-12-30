@@ -98,6 +98,16 @@ enum HLChartAxis {
     static func dates(_ dates: [Date]) -> some AxisContent {
         HLChartDateAxis.marks(for: dates)
     }
+
+    /// The axis over the hours of a day or a night: a tick every six hours on
+    /// a full day, closer on a shorter span, none in the outer eighth, so no
+    /// label is cut at the plot's edge. The labels are the time of day in the
+    /// reader's own form ("06:00", "6:00 AM"), and every other one goes when
+    /// the text grows, as on ``dates(_:)``. `zone` is the zone the day is laid
+    /// out in; `nil` is the device's.
+    static func hours(_ range: ClosedRange<Date>, zone: TimeZone? = nil) -> some AxisContent {
+        HLChartDateAxis.clockMarks(for: range, timeZone: zone)
+    }
 }
 
 /// The unit above the value axis, in the caption face.

@@ -35,6 +35,9 @@ final class OnboardingDraftStore {
     var webLoginAvailability: WebLoginAvailability = .probing
     /// A consumed invite token. Secret: memory only, like everything here.
     var inviteToken: String?
+    /// The invite token this store took from a pasted or scanned link, to tell
+    /// it from one that came as a deep link.
+    @ObservationIgnored private var linkedInvite: String?
     /// The post-authentication completion lookup in flight. Held here so a
     /// rebuilt flow can still cancel it on sign-out.
     @ObservationIgnored var routeResolution: Task<Void, Never>?
@@ -73,6 +76,16 @@ final class OnboardingDraftStore {
         }
     }
 
+    /// The user confirmed `url`. The invite of a pasted or scanned link opens
+    /// the registration only if this is the server the link named. An invite
+    /// that arrived as a deep link names no server and is left alone.
+    func applyLinkedInvite(confirmed url: URL) {
+        // An earlier link's invite does not move on to another server.
+        if let linkedInvite, inviteToken == linkedInvite { inviteToken = nil }
+        linkedInvite = server.link?.inviteToken(forConfirmed: url)
+        if let linkedInvite { inviteToken = linkedInvite }
+    }
+
     /// Drops the whole onboarding draft, address and header values included.
     func resetOnboarding() {
         routeResolution?.cancel()
@@ -85,6 +98,7 @@ final class OnboardingDraftStore {
         oidcStatus = .unknown
         webLoginAvailability = .probing
         inviteToken = nil
+        linkedInvite = nil
         setupFlow = nil
         server = ServerAddressDraft()
     }
@@ -99,4 +113,7 @@ struct ServerAddressDraft: Equatable {
     /// `true` once the form was filled from what is already stored (a typo'd
     /// address, headers from Settings). Later visits keep the user's edits.
     var isSeeded = false
+    /// The last pasted or scanned link. Its invite token is a secret: memory
+    /// only, like everything here.
+    var link: ServerLink?
 }

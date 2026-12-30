@@ -62,6 +62,13 @@ struct ActiveMedicationsSection: View {
     @Environment(MedicationsStore.self) private var store
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// The grid of the cards, and of their skeleton: one column on a phone,
+    /// two and three text cards beside each other on a wide page.
+    nonisolated static func grid(_ typeSize: DynamicTypeSize) -> HLAdaptiveGrid {
+        HLAdaptiveGrid(role: .text, dynamicTypeSize: typeSize)
+    }
 
     /// What the section shows for the visible and hidden active medications.
     enum Content: Equatable {
@@ -90,7 +97,7 @@ struct ActiveMedicationsSection: View {
         case .cards:
             HLSectionHeader("medications.section.active.title")
             let marked = markedIDs
-            LazyVStack(spacing: HLLayout.cardGap) {
+            Self.grid(dynamicTypeSize).callAsFunction {
                 ForEach(medications, id: \.id) { med in
                     MedicationCard(
                         medication: med,
@@ -124,7 +131,8 @@ struct ActiveMedicationsSection: View {
                         // v0.14.1 INV-med-cadence-phantom (BUG 1) — anchor the
                         // card's next-dose projection on the server-profile
                         // zone so it matches the detail screen + reminders.
-                        profileTimeZone: store.profileTimeZone
+                        profileTimeZone: store.profileTimeZone,
+                        fillsHeight: true
                     )
                     // Subtle skid-in on mount /
                     // insert so the card-stack reads as "settling
@@ -139,7 +147,7 @@ struct ActiveMedicationsSection: View {
                     .hlCardMark(marked.contains(med.id))
                 }
             }
-            // Bind the LazyVStack to the medication-id list so the
+            // Bind the grid to the medication-id list so the
             // ForEach diff drives the transition cleanly on insertion
             // (new med added) and reorder (archive removes a card).
             .hlAnimation(.smooth(duration: 0.3), value: medications.map(\.id))

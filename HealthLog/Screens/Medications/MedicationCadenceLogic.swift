@@ -90,7 +90,7 @@ enum MedicationCadenceLogic {
     /// The `entry.cadence` → `(kind, sub)` mapping. Split out of `infer` so
     /// each function stays under the cyclomatic budget; the medication-level
     /// `oneShot` short-circuit is handled by the caller.
-    private static func inferFromCadence(
+    static func inferFromCadence(
         _ cadence: Cadence,
         sub baseSub: CadenceSubControls,
         now: Date,

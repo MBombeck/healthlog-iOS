@@ -97,6 +97,7 @@ struct MarkNextDoseTakenIntent: AppIntent {
             now: now
         )
         WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.nextDose)
+        WidgetCenter.shared.reloadTimelines(ofKind: WidgetKind.overview)
         guard let failure else {
             return .result(dialog: IntentDialog(Self.confirmation(medicationName: nextDose.medicationName)))
         }

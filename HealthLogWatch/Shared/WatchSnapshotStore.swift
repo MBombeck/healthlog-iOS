@@ -18,10 +18,12 @@ import Foundation
 enum WatchAppGroup {
     static let identifier = "group.dev.healthlog.app"
 
+    static func containerURL() -> URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+    }
+
     static func snapshotURL() -> URL? {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: identifier)?
-            .appendingPathComponent("watch-snapshot.json")
+        containerURL()?.appendingPathComponent("watch-snapshot.json")
     }
 }
 

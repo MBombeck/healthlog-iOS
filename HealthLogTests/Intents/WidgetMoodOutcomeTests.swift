@@ -36,6 +36,26 @@ struct WidgetMoodOutcomeTests {
     private func teardown() {
         IntentDependencies.testOverride = nil
         LogMoodIntent.outcomeStoreOverride = nil
+        LogMoodIntent.reloadOverride = nil
+    }
+
+    @Test("a tap redraws the mood widget and My overview, saved or not", arguments: [true, false])
+    func tapReloadsBothWidgets(signedIn: Bool) async throws {
+        try install(signedIn: signedIn)
+        defer { teardown() }
+        let store = makeStore()
+        LogMoodIntent.outcomeStoreOverride = store
+        var reloaded: [String] = []
+        LogMoodIntent.reloadOverride = { kind in
+            #expect(store.read() != nil, "the widgets were redrawn before the outcome was written")
+            reloaded.append(kind)
+        }
+
+        let intent = LogMoodIntent()
+        intent.level = MoodLevelAppEnum(score: 4)
+        _ = try await intent.perform()
+
+        #expect(reloaded == [WidgetKind.mood, WidgetKind.overview])
     }
 
     @Test("a tap that went to the outbox: the provider entry carries the tapped mood as logged today")

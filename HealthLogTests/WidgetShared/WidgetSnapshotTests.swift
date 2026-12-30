@@ -382,7 +382,7 @@ struct WidgetSnapshotTests {
     @Test("HealthScoreGlance mirrors the server score + band verbatim")
     func healthScoreGlanceMapsFromServer() throws {
         let score = HealthScore(score: 84, band: .green, delta: nil)
-        let glance = try #require(WidgetSnapshot.HealthScoreGlance.make(from: score, now: now))
+        let glance = try #require(WidgetSnapshot.HealthScoreGlance.make(from: score, asOf: now))
         #expect(glance.score == 84)
         #expect(glance.band == "green")
         #expect(abs(glance.fraction - 0.84) < 0.0001)

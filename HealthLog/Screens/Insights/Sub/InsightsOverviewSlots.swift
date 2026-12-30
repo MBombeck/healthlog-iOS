@@ -456,16 +456,23 @@ struct InsightsOverviewBody: View {
         // "Your health scores" cannot take them away. ──
         InsightsScoreHeadSlot(appContainer: appContainer, onSelectMetric: onSelectMetric, onSelectMood: onSelectMood)
 
-        // ── Quiet Coach re-engagement + cadence suggestions. ──
-        InsightsCoachSlot(appContainer: appContainer)
+        // One column in the person's order on a phone; on a wide page what is
+        // read stands left and the values stand right (#348).
+        HLPageFlow {
+            // ── Quiet Coach re-engagement + cadence suggestions. ──
+            InsightsCoachSlot(appContainer: appContainer)
+                .hlPageColumn(.leading)
 
-        ForEach(layoutStore.layout.visibleSectionIds, id: \.self) { id in
-            section(id)
+            ForEach(layoutStore.layout.visibleSectionIds, id: \.self) { id in
+                section(id)
+                    .hlPageColumn(InsightsOverviewColumns.side(of: id))
+            }
+
+            // Available without competing with the primary health hierarchy. The
+            // block itself owns a collapsed-by-default disclosure.
+            InsightsCorrelationsSlot(appContainer: appContainer, onSelectMetric: onSelectMetric)
+                .hlPageColumn(.leading)
         }
-
-        // Available without competing with the primary health hierarchy. The
-        // block itself owns a collapsed-by-default disclosure.
-        InsightsCorrelationsSlot(appContainer: appContainer, onSelectMetric: onSelectMetric)
     }
 
     /// One overview section by its server id. The case order below is the

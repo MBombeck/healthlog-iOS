@@ -154,6 +154,30 @@ enum HLChartDateAxis {
 }
 
 extension HLChartDateAxis {
+    /// The ticks of the time-of-day axis (``HLChartAxis/hours(_:zone:)``):
+    /// the date axis's own rule, counted in `timeZone`.
+    static func clockTicks(in range: ClosedRange<Date>, timeZone: TimeZone?) -> [Date] {
+        ticks(from: range.lowerBound, to: range.upperBound, calendar: zoned(Calendar.current, timeZone))
+    }
+
+    /// The words under one tick of the time-of-day axis, in the person's
+    /// 12 or 24 hour form.
+    static func clockLabel(_ date: Date, timeZone: TimeZone?) -> String {
+        HLTimeFormat.shortTime(date, locale: HLTimeFormat.current().formattingLocale, timeZone: timeZone ?? .current)
+    }
+
+    static func clockMarks(for range: ClosedRange<Date>, timeZone: TimeZone?) -> some AxisContent {
+        AxisMarks(values: clockTicks(in: range, timeZone: timeZone)) { value in
+            AxisGridLine(stroke: StrokeStyle(lineWidth: HLChartGrid.lineWidth))
+                .foregroundStyle(HLChartTints.series.opacity(HLChartGrid.lineOpacity))
+            if let date = value.as(Date.self) {
+                AxisValueLabel(anchor: .top) {
+                    HLChartClockAxisLabel(text: clockLabel(date, timeZone: timeZone), index: value.index)
+                }
+            }
+        }
+    }
+
     /// `calendar` in `timeZone`, unchanged for `nil`.
     static func zoned(_ calendar: Calendar, _ timeZone: TimeZone?) -> Calendar {
         guard let timeZone else { return calendar }
@@ -168,6 +192,20 @@ extension HLChartDateAxis {
         var zoned = format
         zoned.timeZone = timeZone
         return zoned
+    }
+}
+
+/// One time label under a chart, thinned like the dates.
+private struct HLChartClockAxisLabel: View {
+    let text: String
+    let index: Int
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    var body: some View {
+        if HLChartDateAxis.showsLabel(index: index, dynamicTypeSize: dynamicTypeSize) {
+            Text(verbatim: text)
+                .hlText(.chartAxis)
+        }
     }
 }
 

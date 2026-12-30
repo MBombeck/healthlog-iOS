@@ -105,8 +105,7 @@
             return ChartDetailStore(
                 kind: kind,
                 measurementsRepo: repo,
-                insightsRepo: MetricInsightsRepository(api: api),
-                resolveLocale: { "de" }
+                insightsRepo: MetricInsightsRepository(api: api)
             )
         }
 

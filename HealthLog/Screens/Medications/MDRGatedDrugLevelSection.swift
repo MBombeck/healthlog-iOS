@@ -67,7 +67,7 @@ struct MDRGatedDrugLevelSection: View {
 // MARK: - Loading
 
 /// The reserved frame the curve will fill. Same caption line and same ghost
-/// card as the chart, and the height comes from `HLChartStyle.heightRegular` —
+/// card as the chart, and the height comes from `HLChartStyle.height(.side)` —
 /// the chart's own height rule — so nothing moves when the curve arrives and
 /// Phase 17's consistency sweep has no hardcoded point value to chase.
 private struct DrugLevelLoadingPlaceholder: View {
@@ -75,7 +75,7 @@ private struct DrugLevelLoadingPlaceholder: View {
         HLCard {
             HLInlineProgress()
                 .frame(maxWidth: .infinity)
-                .frame(height: HLChartStyle.heightRegular)
+                .frame(height: HLChartStyle.height(.side))
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(String(localized: "Loading")))
@@ -144,7 +144,7 @@ private struct DrugLevelChartView: View {
                         )
                         .foregroundStyle(HLText.primary)
                         .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth))
-                        .interpolationMethod(.monotone)
+                        .interpolationMethod(HLChartStyle.seriesInterpolation)
                     }
                     ForEach(Array(doses.enumerated()), id: \.offset) { _, dose in
                         PointMark(
@@ -152,7 +152,7 @@ private struct DrugLevelChartView: View {
                             y: .value("medication.drugLevel.chart.level", 0)
                         )
                         .symbol(.circle)
-                        .symbolSize(60)
+                        .symbolSize(HLChartStyle.latestPointSymbolSize)
                         .foregroundStyle(HLText.primary)
                         .annotation(position: .bottom, alignment: .center) {
                             Image(systemName: "syringe.fill")
@@ -162,7 +162,7 @@ private struct DrugLevelChartView: View {
                     }
                     RuleMark(x: .value("Now", asOf))
                         .foregroundStyle(HLText.tertiary.opacity(0.6))
-                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
+                        .lineStyle(StrokeStyle(lineWidth: HLChartGrid.thresholdWidth, dash: HLChartGrid.thresholdDash))
                         // Kept inside the plot: above it the label sat on
                         // the card's top edge and was cut.
                         .annotation(
@@ -183,7 +183,7 @@ private struct DrugLevelChartView: View {
                 .chartYAxis(.hidden)
                 // The app's one date-axis rule.
                 .chartXAxis { ChartDateAxis.marks(for: samples.map { date(for: $0.tHours) } + [asOf]) }
-                .frame(height: HLChartStyle.heightRegular)
+                .frame(height: HLChartStyle.height(.side))
                 .accessibilityChartDescriptor(
                     HLChartDescriptor(Self.buildDescriptor(drug: drug, curve: curve))
                 )

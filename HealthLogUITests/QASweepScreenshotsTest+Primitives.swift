@@ -65,7 +65,8 @@ extension QASweepScreenshotsTest {
             "cycle": [.en: "Cycle", .de: "Zyklus", .nl: "Cyclus", .es: "Ciclo"],
             "mental_wellbeing": [.en: "Mental wellbeing", .de: "Seelisches Wohlbefinden", .nl: "Mentaal welzijn", .es: "Bienestar mental"],
             "workouts": [.en: "Workouts", .de: "Trainings", .nl: "Trainingen", .es: "Entrenamientos"],
-            "vorsorge": [.en: "Care", .de: "Vorsorge", .nl: "Controles", .es: "Revisiones"]
+            "vorsorge": [.en: "Care", .de: "Vorsorge", .nl: "Controles", .es: "Revisiones"],
+            "medical_sources": [.en: "Medical sources", .de: "Medizinische Quellen", .nl: "Medische bronnen", .es: "Fuentes médicas"]
         ]
         guard let names = titles[row] else { return nil }
         return names[language] ?? names[.en]
@@ -210,6 +211,21 @@ extension QASweepScreenshotsTest {
         settle(1)
     }
 
+    /// Leaves the page the row `identifier` opened. In a wide window it stands
+    /// beside its list: the row is still there and nothing was pushed.
+    func leaveDetail(of identifier: String) {
+        if AdaptiveShell.isRegular(app), element(identifier).exists { return }
+        goBack()
+    }
+
+    /// Opens a list's own menu. Beside its detail the entries stand in the
+    /// menu of the chosen record.
+    func openListMenu(_ identifier: String, beside: String) -> Bool {
+        let own = element(identifier)
+        if own.waitForExistence(timeout: 3) { return tap(own, identifier) }
+        return tap(element(beside), beside)
+    }
+
     func goBack() {
         let back = app.navigationBars.buttons.element(boundBy: 0)
         if back.exists, back.isHittable {
@@ -311,7 +327,7 @@ extension QASweepScreenshotsTest {
     /// waits for the page itself.
     func bootBuildingBlocks(extra: [String] = []) {
         app = XCUIApplication()
-        var arguments = language.launchArguments + [
+        var arguments = baseArguments + [
             "-uitest-hermetic",
             "-uitest-ack-disclaimer",
             "-uitest-disable-biometric-lock",
@@ -350,6 +366,7 @@ extension QASweepScreenshotsTest {
         } catch {
             note("write failed \(name): \(error)")
         }
+        if let problem = record?.capture(name, of: app) { note("record of \(name): \(problem)") }
         // An alert is a finding: it is in the picture above; name it, then
         // clear it so the walk can go on.
         let alert = app.alerts.firstMatch

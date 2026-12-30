@@ -48,7 +48,8 @@ enum HealthKitAcceptedTypes {
     /// The types the server holds back (`HK_QUANTITY_TYPE_DEFERRED`, v1.47.0)
     /// that the app would otherwise have a reason to read. They stay in this
     /// table as "not accepted": never asked for, never collected, whatever the
-    /// version. Height belongs to the profile, dietary energy, macros and
+    /// version. Height belongs to the profile (``ProfileHeight`` reads it there
+    /// once, #297), dietary energy, macros and
     /// sodium stay closed, water and caffeine go through
     /// `POST /api/nutrients/batch` (the nutrient sync, not this path). Basal
     /// energy left the list with server v1.47.1 (``HealthKitBasalEnergy``).

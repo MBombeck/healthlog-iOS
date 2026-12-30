@@ -101,12 +101,11 @@ struct RelatedLinksTests {
 
     // MARK: - Rows
 
-    @Test("Lab, document, episode and medication open a page; visit and vaccination do not")
+    @Test("Lab, document, episode, medication and visit open a page; a vaccination does not")
     func kindsThatOpen() {
-        let opening = [RelatedLink.Kind.labResult, .document, .conditionEpisode, .medication]
+        let opening = [RelatedLink.Kind.labResult, .document, .conditionEpisode, .medication, .encounter]
         let allOpen = opening.allSatisfy(\.opensInApp)
         #expect(allOpen)
-        #expect(!RelatedLink.Kind.encounter.opensInApp)
         #expect(!RelatedLink.Kind.vaccination.opensInApp)
     }
 

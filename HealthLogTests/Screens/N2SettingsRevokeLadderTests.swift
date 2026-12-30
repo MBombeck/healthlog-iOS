@@ -53,9 +53,19 @@ struct N2SettingsRevokeLadderTests {
         )
     ]
 
+    /// A passkey is an entry and says "Delete"; it asks and runs like the
+    /// others.
+    private static let passkey = Case(
+        name: "passkey",
+        make: { SettingsRevokeAction.passkey(perform: $0) },
+        title: "settings.passkeys.delete.title",
+        message: "settings.passkeys.delete.message",
+        word: HLControlWord.delete.key
+    )
+
     @Test("every revoke asks first and cannot be swiped through")
     func asksFirst() {
-        for item in Self.cases {
+        for item in Self.cases + [Self.passkey] {
             let action = item.make {}
             #expect(action.requiresConfirmation, "\(item.name)")
             #expect(!action.allowsFullSwipe, "\(item.name)")
@@ -77,7 +87,7 @@ struct N2SettingsRevokeLadderTests {
 
     @Test("the answer to the question revokes exactly once")
     func revokesOnce() async {
-        for item in Self.cases {
+        for item in Self.cases + [Self.passkey] {
             let log = Log()
             let runner = HLDeleteRunner()
             let action = item.make { log.revokes += 1 }
@@ -90,6 +100,21 @@ struct N2SettingsRevokeLadderTests {
             }
             #expect(log.revokes == 1, "\(item.name)")
         }
+    }
+
+    @Test("a passkey keeps its question and its word")
+    func passkeyWords() {
+        let action = Self.passkey.make {}
+        #expect(action.question?.title == Text(Self.passkey.title))
+        #expect(action.question?.message == Text(Self.passkey.message))
+        #expect(action.word == Self.passkey.word)
+    }
+
+    @Test("a share link says whether it was opened, also when it was not")
+    func shareLinkOpened() {
+        #expect(ShareLinkRow.openedText(count: 0) == String(localized: "shareLink.row.neverOpened"))
+        #expect(ShareLinkRow.openedText(count: 0) != "shareLink.row.neverOpened")
+        #expect(ShareLinkRow.openedText(count: 3).contains("3"))
     }
 
     @Test("the access-header error line keeps its identifier in Settings and onboarding")

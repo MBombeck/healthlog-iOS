@@ -34,7 +34,7 @@ struct ComparisonBand: View {
                 }
             }
         }
-        .buttonStyle(HLPressableButtonStyle())
+        .hlPressable(hover: .lift) // The card rises under the pointer
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityLabel)
         .accessibilityHint(Text(LocalizedStringKey(Layout.accessibilityHint)))

@@ -106,14 +106,7 @@ struct AppIconPickerRow: View {
             }
             .pickerStyle(.inline)
         } label: {
-            HStack(alignment: .firstTextBaseline, spacing: HLSpace.xxs) {
-                Text(LocalizedStringKey(setting.choice.label))
-                    .lineLimit(1)
-                    .minimumScaleFactor(Self.nameMinimumScale)
-                Image(systemName: "chevron.up.chevron.down")
-                    .imageScale(.small)
-                    .accessibilityHidden(true)
-            }
+            HLMenuLabel(LocalizedStringKey(setting.choice.label), keepsOneLine: true)
         }
         .accessibilityLabel(Text("settings.appIcon"))
         .accessibilityValue(Text(LocalizedStringKey(setting.choice.label)))
@@ -122,7 +115,7 @@ struct AppIconPickerRow: View {
 
     /// How far a name may shrink before it would have to wrap. Reached only
     /// by a name wider than the whole row.
-    static let nameMinimumScale: CGFloat = 0.7
+    static let nameMinimumScale: CGFloat = HLMenuLabel.minimumScale
 }
 
 /// The part of `UIApplication` the icon setting uses, so tests can stand in.

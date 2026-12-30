@@ -54,7 +54,7 @@ struct AnamnesisStep: View {
     @State private var partialSave: AllergySaveResult?
 
     var body: some View {
-        ScrollView {
+        HLOnboardingPage {
             VStack(alignment: .leading, spacing: HLSpace.xl) {
                 header
                     .opacity(appeared ? 1 : 0)
@@ -73,7 +73,7 @@ struct AnamnesisStep: View {
         .background(HLColor.background)
         // The pinned call to action rides the system's bottom bar, as on the
         // welcome and Apple Health steps.
-        .hlBottomBar {
+        .hlBottomBar(columnWidth: HLLayout.onboardingColumnWidth) {
             VStack(spacing: HLSpace.sm) {
                 if let partialSave {
                     // Counts, never substances: the entries themselves are
@@ -134,8 +134,7 @@ struct AnamnesisStep: View {
                 .font(.hlIcon(HLIconSize.display))
                 .foregroundStyle(HLText.primary)
             Text(String(localized: "onboarding.anamnesis.title"))
-                .font(.hlTitle1)
-                .foregroundStyle(HLText.primary)
+                .hlOnboardingTitle()
             Text(String(localized: "onboarding.anamnesis.subtitle"))
                 .font(.hlBody)
                 .foregroundStyle(HLText.secondary)

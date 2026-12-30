@@ -66,11 +66,13 @@ private struct InsightsContextStrip: View {
     }
 }
 
-/// Where the strip runs on a wide window: over the readable column and one
-/// page margin on each side, the same on both sides.
+/// Where the strip runs on a wide window: over the column of the page under
+/// it and one page margin on each side, the same on both sides.
 enum InsightsStripLayout {
     /// The widest the strip runs: the column and a margin on each side.
-    static let maximumWidth = HLLayout.readableWidth + 2 * HLLayout.pageMargin
+    static func maximumWidth(for page: HLPageWidth) -> CGFloat {
+        page.maximumContentWidth + 2 * HLLayout.pageMargin
+    }
 
     /// The fade at a cut end: the page margin where the strip runs over it,
     /// twice that where it ends at the column, so a chip there fades out
@@ -80,8 +82,8 @@ enum InsightsStripLayout {
     }
 
     /// The strip's width in a pager `pageWidth` wide.
-    static func width(pageWidth: CGFloat) -> CGFloat {
-        min(max(0, pageWidth), maximumWidth)
+    static func width(pageWidth: CGFloat, page: HLPageWidth = .readable) -> CGFloat {
+        min(max(0, pageWidth), maximumWidth(for: page))
     }
 }
 
@@ -94,12 +96,14 @@ struct InsightsPinnedStrip: View {
     var shownSelection: InsightsTabSelection?
     /// Where the pager stands, for the indicator that travels with it.
     var indicator: InsightsStripIndicatorModel?
+    /// How wide the active page grows.
+    var pageWidth: HLPageWidth = .readable
 
     var body: some View {
         // The pills run over the page's column and a margin on each side;
         // the background spans the window.
         InsightsContextStrip(context: context, shownSelection: shownSelection, indicator: indicator)
-            .frame(maxWidth: InsightsStripLayout.maximumWidth)
+            .frame(maxWidth: InsightsStripLayout.maximumWidth(for: pageWidth))
             .clipped()
             .frame(maxWidth: .infinity)
             // The app's own background behind the whole row of pills, from

@@ -35,10 +35,40 @@ struct WatchSnapshotFreshnessTests {
 
     @Test("signed in: push only once medications and the today list have loaded; signed out → push")
     func pushGate() {
-        #expect(!WatchSnapshotPushGate.allowsPush(signedIn: true, hasLoadedMedications: false, hasLoadedTodayList: false))
-        #expect(!WatchSnapshotPushGate.allowsPush(signedIn: true, hasLoadedMedications: true, hasLoadedTodayList: false))
-        #expect(WatchSnapshotPushGate.allowsPush(signedIn: true, hasLoadedMedications: true, hasLoadedTodayList: true))
-        #expect(WatchSnapshotPushGate.allowsPush(signedIn: false, hasLoadedMedications: false, hasLoadedTodayList: false))
+        #expect(!WatchSnapshotPushGate.allowsPush(
+            signedIn: true,
+            hasLoadedMedications: false,
+            hasLoadedTodayList: false,
+            listIsFromToday: false
+        ))
+        #expect(!WatchSnapshotPushGate.allowsPush(
+            signedIn: true,
+            hasLoadedMedications: true,
+            hasLoadedTodayList: false,
+            listIsFromToday: false
+        ))
+        #expect(WatchSnapshotPushGate.allowsPush(
+            signedIn: true,
+            hasLoadedMedications: true,
+            hasLoadedTodayList: true,
+            listIsFromToday: true
+        ))
+        #expect(WatchSnapshotPushGate.allowsPush(
+            signedIn: false,
+            hasLoadedMedications: false,
+            hasLoadedTodayList: false,
+            listIsFromToday: false
+        ))
+    }
+
+    @Test("#366: a list from yesterday sends no empty today")
+    func listFromYesterday() {
+        #expect(!WatchSnapshotPushGate.allowsPush(
+            signedIn: true, hasLoadedMedications: true, hasLoadedTodayList: true, listIsFromToday: false
+        ))
+        #expect(WatchSnapshotPushGate.allowsPush(
+            signedIn: false, hasLoadedMedications: false, hasLoadedTodayList: false, listIsFromToday: false
+        ))
     }
 
     @Test("logout forgets the today list")

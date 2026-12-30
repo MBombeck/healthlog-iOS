@@ -66,6 +66,11 @@ struct SleepHypnogramScreen: View {
 
     var body: some View {
         HLPage {
+            HLTabHeader(
+                "sleep.hypnogram.title",
+                titleIdentifier: "insights.page.header.title.hypnogram",
+                actions: [.info(InsightsSpecialPageInfo.sleepStages(), identifier: "sleep.hypnogram.info")]
+            )
             nightNavigationHeader
             switch Self.content(for: night, isLoading: isLoading) {
             case .loading:
@@ -83,8 +88,7 @@ struct SleepHypnogramScreen: View {
                 emptyState
             }
         }
-        .navigationTitle(Text("sleep.hypnogram.title"))
-        .navigationBarTitleDisplayMode(.inline)
+        .hlPushedPageHead("sleep.hypnogram.title")
         .task(id: dayKey) { await load() }
     }
 
@@ -130,16 +134,20 @@ struct SleepHypnogramScreen: View {
                 // INSTANT) in the device zone while the header printed the
                 // UTC-anchored wake day, so the two could — and far from UTC
                 // routinely did — name one night with two different dates.
-                if let day = SleepNightDay.displayDate(for: session) {
+                // Only where no header above names the night already.
+                if displayedDayKey == nil, let day = SleepNightDay.displayDate(for: session) {
                     Text(day, format: SleepNightDay.labelStyle())
                         .hlText(.rowSubtitle)
                 }
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: HLSpace.md) {
-                    summaryStat("sleep.summary.inBed", value: durationText(session.inBedMinutes))
-                    summaryStat("sleep.summary.bedtime", value: bedtimeText(for: session))
-                    summaryStat("sleep.summary.awake", value: durationText(session.awakeMinutes))
-                    summaryStat("sleep.summary.awakenings", value: countText(session.awakenings))
-                }
+                HLStatGrid(
+                    cells: [
+                        HLStatCell(label: String(localized: "sleep.summary.inBed"), value: durationText(session.inBedMinutes)),
+                        HLStatCell(label: String(localized: "sleep.summary.bedtime"), value: bedtimeText(for: session)),
+                        HLStatCell(label: String(localized: "sleep.summary.awake"), value: durationText(session.awakeMinutes)),
+                        HLStatCell(label: String(localized: "sleep.summary.awakenings"), value: countText(session.awakenings))
+                    ],
+                    minimumCellWidth: HLLayout.statCellWideMinWidth
+                )
                 SleepSourceDiscrepancyNote(session: session)
                 if let zoneNote = Self.zoneNote(for: session) {
                     Text(zoneNote)
@@ -173,21 +181,6 @@ struct SleepHypnogramScreen: View {
     private var activeAccount: AccountAccessEntry? {
         guard let authStore, case let .authenticated(user) = authStore.phase else { return nil }
         return user.accountAccess.active
-    }
-
-    private func summaryStat(_ titleKey: LocalizedStringKey, value: String) -> some View {
-        VStack(alignment: .leading, spacing: HLSpace.xxs) {
-            Text(titleKey)
-                .hlText(.rowSubtitle)
-            // A grid cell: the compact value size of `HLValueText`. The
-            // value is a formatted duration or clock time, so the text sets
-            // that font itself.
-            Text(value)
-                .font(HLValueSize.compact.numberFont)
-                .foregroundStyle(HLText.primary)
-                .monospacedDigit()
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - Hypnogram
@@ -238,7 +231,7 @@ struct SleepHypnogramScreen: View {
             // alternating onsets, render as-is.
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 hypnogramChart(for: chart)
-                    .frame(height: HLChartStyle.heightRegular)
+                    .frame(height: HLChartStyle.height(.side))
                     .accessibilityLabel(Text(Self.chartAccessibilityLabel(for: session)))
                     // A11Y — a proper chart descriptor so VoiceOver
                     // reads each sleep phase + its clock span (via the audio-graph
@@ -318,8 +311,7 @@ struct SleepHypnogramScreen: View {
                 }
             }
         }
-        // The app's one date-axis rule (time of day for a night).
-        .chartXAxis { ChartDateAxis.marks(for: [session.start, session.end], timeZone: Self.displayZone(for: session)) }
+        .chartXAxis { HLChartAxis.hours(session.start ... session.end, zone: Self.displayZone(for: session)) }
     }
 
     /// Lane label, bottom→top: the deep-most stage at index 0, the shallow
@@ -378,23 +370,18 @@ struct SleepHypnogramScreen: View {
         }
     }
 
+    /// Each phase in its colour with the time spent in it.
     private func stageRows(_ stages: [SleepStage], session: SleepSession) -> some View {
-        ForEach(stages, id: \.self) { stage in
-            HStack(spacing: HLSpace.sm) {
-                RoundedRectangle(cornerRadius: HLRadius.xs)
-                    .fill(color(for: stage))
-                    .frame(width: 16, height: 16)
-                Text(stage.displayKey)
-                    .font(.hlFootnote)
-                    .foregroundStyle(HLText.primary)
-                Spacer()
-                if let minutes = session.stages[stage] {
-                    Text(durationText(minutes))
-                        .hlText(.note)
-                        .monospacedDigit()
-                }
-            }
-        }
+        HLChartLegend(
+            stages.map { stage in
+                HLChartLegend.Item(
+                    .area(color(for: stage)),
+                    Text(stage.displayKey),
+                    value: session.stages[stage].map { Text(durationText($0)) }
+                )
+            },
+            arrangement: .rows
+        )
     }
 
     // MARK: - Naps (secondary section)
@@ -434,12 +421,15 @@ struct SleepHypnogramScreen: View {
     }
 
     /// No night to show: the page's own empty lockup, without a card.
+    /// A read that failed says so with the way to try again.
+    @ViewBuilder
     private var emptyState: some View {
-        HLEmptyState(
-            icon: "moon.zzz",
-            title: loadError ? "sleep.hypnogram.error" : "sleep.hypnogram.empty"
-        )
-        .accessibilityIdentifier("sleep.hypnogram.empty")
+        if loadError {
+            HLErrorState("sleep.hypnogram.error") { await load() }
+        } else {
+            HLEmptyState(icon: "moon.zzz", title: "sleep.hypnogram.empty")
+                .accessibilityIdentifier("sleep.hypnogram.empty")
+        }
     }
 
     // MARK: - Phase palette (W-SLEEPHYP — muted-pastel category colors)

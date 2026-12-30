@@ -53,6 +53,13 @@ public enum HLSheetSize: Equatable, Sendable {
     /// (the score page "Verlauf": its card and its parts side by side).
     case wide
 
+    /// A popover at the control that opened it in a regular window, and the
+    /// given size's sheet in a compact one. For a short choice or an
+    /// explanation. A caller presents with ``SwiftUI/View/hlAnchored(isPresented:attachmentAnchor:onDismiss:content:)``;
+    /// the presented sheet names its compact size as before and is wrapped
+    /// into this one while it stands in the popover.
+    indirect case anchored(compact: HLSheetSize)
+
     /// The presentation detents this size resolves to in a compact window.
     public var detents: Set<PresentationDetent> {
         switch self {
@@ -60,7 +67,16 @@ public enum HLSheetSize: Equatable, Sendable {
         case .compact: [.medium]
         case .form, .formMeasured, .cover, .wide: [.large]
         case let .fitted(height): [.height(height)]
+        case let .anchored(compact): compact.detents
         }
+    }
+
+    /// This size inside a presentation opened as a popover, else unchanged.
+    /// A full screen cover never is a popover.
+    public func anchored(_ isAnchored: Bool) -> HLSheetSize {
+        guard isAnchored, self != .cover else { return self }
+        if case .anchored = self { return self }
+        return .anchored(compact: self)
     }
 }
 
@@ -89,6 +105,9 @@ public enum HLSheetSizing: Equatable, Sendable {
     case formHeight(CGFloat)
     /// The system's page sheet: the window's width less its margins.
     case page
+    /// A popover at its anchor: the system places and sizes it from the
+    /// content's ideal size (``HLAnchoredPopover``).
+    case popover
     /// Nothing set: a full screen cover.
     case unset
 
@@ -104,6 +123,9 @@ public enum HLSheetSizing: Equatable, Sendable {
         grows: Bool = false
     ) -> HLSheetSizing {
         if size == .cover { return .unset }
+        if case let .anchored(compact) = size {
+            return sizeClass == .regular ? .popover : resolve(compact, sizeClass: sizeClass, grows: grows)
+        }
         guard sizeClass == .regular else { return .detents(size.detents) }
         // The annotate panel fits the system's form sheet; more scrolls.
         if grows { return .formSystem }
@@ -114,6 +136,7 @@ public enum HLSheetSizing: Equatable, Sendable {
         case let .fitted(height): return .formHeight(height)
         case let .formMeasured(height): return height.map { .formHeight($0) } ?? .form
         case .cover: return .unset
+        case .anchored: return .popover
         }
     }
 
@@ -193,7 +216,7 @@ struct HLSheetPresentationSizing: PresentationSizing {
             ProposedViewSize(width: form.width, height: min(height, form.height ?? height))
         case .page:
             PagePresentationSizing.page.proposedSize(for: root, context: context)
-        case .detents, .unset:
+        case .detents, .popover, .unset:
             AutomaticPresentationSizing.automatic.proposedSize(for: root, context: context)
         }
     }
@@ -278,7 +301,7 @@ public extension View {
     /// In a regular window the sheet becomes a form sheet instead
     /// (``HLSheetSizing``).
     func hlSheetPresentation(_ size: HLSheetSize = .form) -> some View {
-        modifier(HLSheetPresentationModifier(size: size, selection: nil))
+        modifier(HLSheetPresentationModifier(requestedSize: size, selection: nil))
     }
 
     /// The same presentation for a sheet that moves between the detents of
@@ -286,7 +309,7 @@ public extension View {
     /// `selection` holds the detent the sheet stands at and must be one of
     /// `size.detents`. The detents only move in a compact window.
     func hlSheetPresentation(_ size: HLSheetSize, selection: Binding<PresentationDetent>) -> some View {
-        modifier(HLSheetPresentationModifier(size: size, selection: selection))
+        modifier(HLSheetPresentationModifier(requestedSize: size, selection: selection))
     }
 }
 
@@ -295,11 +318,17 @@ public extension View {
 /// change of class. Detents are given in every class; a form sheet ignores
 /// them.
 private struct HLSheetPresentationModifier: ViewModifier {
-    let size: HLSheetSize
+    let requestedSize: HLSheetSize
     let selection: Binding<PresentationDetent>?
 
     @Environment(\.hlPresentingSizeClass) private var presentingSizeClass
     @Environment(\.horizontalSizeClass) private var ownSizeClass
+
+    @Environment(\.hlOpenedAsPopover) private var openedAsPopover
+
+    private var size: HLSheetSize {
+        requestedSize.anchored(openedAsPopover)
+    }
 
     private var sizing: HLSheetSizing {
         HLSheetSizing.resolve(size, sizeClass: presentingSizeClass ?? ownSizeClass, grows: selection != nil)
@@ -319,6 +348,25 @@ private struct HLSheetPresentationModifier: ViewModifier {
     }
 
     func body(content: Content) -> some View {
+        if openedAsPopover {
+            // Fixed for the life of the presentation. The frame only names
+            // the popover's ideal size; adapted to a sheet it fills it.
+            sheet(content
+                .environment(\.hlOpenedAsPopover, false)
+                .frame(
+                    minWidth: HLAnchoredPopover.minimumWidth,
+                    idealWidth: HLAnchoredPopover.idealWidth,
+                    maxWidth: .infinity,
+                    idealHeight: HLAnchoredPopover.idealHeight(for: size),
+                    maxHeight: .infinity
+                ))
+        } else {
+            sheet(content)
+        }
+    }
+
+    @ViewBuilder
+    private func sheet(_ content: some View) -> some View {
         if size == .cover {
             content
         } else if let selection {

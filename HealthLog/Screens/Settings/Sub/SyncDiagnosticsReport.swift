@@ -41,6 +41,8 @@ struct SyncDiagnosticsReport: Equatable {
         /// gates in words only; the identifiers a tester quotes back live
         /// here. `nil` leaves the block out.
         var hrBuckets: HRBucketDiagnosticsSnapshot?
+        /// Whether iOS lets the app sync while it is closed (#299).
+        var background: HealthSyncBackgroundHold.Conditions?
     }
 
     let text: String
@@ -52,6 +54,10 @@ struct SyncDiagnosticsReport: Equatable {
         lines.append("app: \(input.build.marketingVersion ?? "unknown") (\(input.build.build ?? "unknown"))")
         lines.append("os: iOS \(input.osVersion)")
         lines.append("server version: \(input.serverVersion ?? "unknown")")
+        if let background = input.background {
+            lines.append("background app refresh: \(background.refresh.rawValue)")
+            lines.append("low power mode: \(background.isLowPowerMode ? "on" : "off")")
+        }
         lines.append("")
         lines += Self.serverSection(input)
         lines.append("")
@@ -149,6 +155,7 @@ struct SyncDiagnosticsReport: Equatable {
             let stats = row.stats
             var line = "  \(row.kind.rawValue): read \(stats.samplesReadTotal), uploaded \(stats.samplesUploadedTotal)"
             line += ", skipped \(max(stats.samplesSkippedTotal, row.registeredSkipCount)), parked \(stats.samplesParkedTotal)"
+            if stats.samplesDirectTotal > 0 { line += ", connected directly \(stats.samplesDirectTotal)" }
             line += ", \(timeWords(row.timeFact))"
             lines.append(line)
         }

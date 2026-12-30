@@ -452,6 +452,12 @@ struct KindRow: Equatable {
                 localized: "settings.hkdiag.detail_problems \(read) \(uploaded) \(skipped) \(stats.samplesParkedTotal)"
             )
         }
+        // #300: left out because the app is connected directly.
+        if stats.samplesDirectTotal > 0 {
+            return String(
+                localized: "settings.hkdiag.detail_direct \(read) \(uploaded) \(stats.samplesDirectTotal)"
+            )
+        }
         if statsActions > 0 {
             return String(
                 localized: "settings.hkdiag.detail_stats \(read) \(uploaded) \(statsActions)"

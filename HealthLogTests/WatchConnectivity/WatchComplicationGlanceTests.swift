@@ -226,13 +226,31 @@ struct WatchComplicationGlanceTests {
         #expect(snap.nextOpenDose(now: eight.addingTimeInterval(-60))?.id == "d8")
     }
 
+    @Test("a due dose of unknown state is reported, so the face never says all done for it")
+    func untrustedDueDoseIsReported() {
+        let twenty = now
+        let stale = doses(asOf: twenty.addingTimeInterval(-8 * 3600), [dose("d20", at: twenty)])
+        #expect(!stale.hasUntrustedDueDose(now: twenty.addingTimeInterval(-60)))
+        #expect(stale.hasUntrustedDueDose(now: twenty))
+        #expect(stale.nextOpenDose(now: twenty) == nil)
+        // The timeline has an entry at the very time the answer changes.
+        #expect(stale.doseMoments(after: twenty.addingTimeInterval(-60)).contains(twenty))
+
+        let taken = doses(asOf: twenty.addingTimeInterval(-8 * 3600), [dose("d20", at: twenty, taken: true)])
+        #expect(!taken.hasUntrustedDueDose(now: twenty.addingTimeInterval(60)))
+        let recent = doses(asOf: twenty.addingTimeInterval(-3600), [dose("d20", at: twenty)])
+        #expect(!recent.hasUntrustedDueDose(now: twenty.addingTimeInterval(60)))
+        let olderPhone = doses(asOf: nil, [dose("d20", at: twenty)])
+        #expect(!olderPhone.hasUntrustedDueDose(now: twenty.addingTimeInterval(60)))
+    }
+
     @Test("H2: the later dose stays next; a state close enough to the dose is trusted")
     func trustedDosesStay() {
         let eight = now
         let twenty = eight.addingTimeInterval(12 * 3600)
         let stale = doses(asOf: eight.addingTimeInterval(-150 * 60), [dose("d8", at: eight), dose("d20", at: twenty)])
         #expect(stale.nextOpenDose(now: eight.addingTimeInterval(30 * 60))?.id == "d20")
-        #expect(stale.doseTrustBoundaries(after: eight.addingTimeInterval(-60)) == [eight, twenty])
+        #expect(Set([eight, twenty]).isSubset(of: stale.doseMoments(after: eight.addingTimeInterval(-60))))
 
         let recent = doses(asOf: eight.addingTimeInterval(-60 * 60), [dose("d8", at: eight)])
         #expect(recent.nextOpenDose(now: eight.addingTimeInterval(30 * 60))?.id == "d8")

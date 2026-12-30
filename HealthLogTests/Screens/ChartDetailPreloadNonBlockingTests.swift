@@ -81,8 +81,7 @@ struct ChartDetailPreloadNonBlockingTests {
         let store = ChartDetailStore(
             kind: .weight,
             measurementsRepo: repo,
-            insightsRepo: MetricInsightsRepository(api: api),
-            resolveLocale: { "de" }
+            insightsRepo: MetricInsightsRepository(api: api)
         )
         let before = store.queryKey
         store.range = .week
@@ -111,7 +110,6 @@ struct ChartDetailPreloadNonBlockingTests {
             kind: .steps, // cumulative kind — the real wiring attaches a hook here
             measurementsRepo: repo,
             insightsRepo: MetricInsightsRepository(api: api),
-            resolveLocale: { "de" },
             preLoadHook: { await gate.wait() }
         )
 
@@ -146,7 +144,6 @@ struct ChartDetailPreloadNonBlockingTests {
             kind: .weight, // spot kind — no pre-load hook in production wiring
             measurementsRepo: repo,
             insightsRepo: MetricInsightsRepository(api: api),
-            resolveLocale: { "de" },
             preLoadHook: nil
         )
         await store.load()

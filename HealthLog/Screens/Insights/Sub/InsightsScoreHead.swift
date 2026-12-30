@@ -11,10 +11,11 @@ import SwiftUI
 ///
 /// A tile is a ring with its number, its name and one line. It shows
 /// no course and no band word: a tap opens the score's own page
-/// (``ScoreDetailPage``), where the course stands. The row scrolls sideways
-/// with the next tile showing at the edge; where every tile fits, they share
-/// the width and nothing scrolls (``InsightsScoreRowLayout``). At the
-/// accessibility text sizes the row becomes a grid.
+/// (``ScoreDetailPage``), where the course stands. The row is the band of
+/// every score row (``HLScoreRingBand``): three share it, from a fourth it
+/// scrolls sideways with the next tile showing at the edge where not every
+/// tile fits (``InsightsScoreRowLayout``). At the accessibility text sizes
+/// the row becomes a grid.
 ///
 /// Not a section on purpose, as on the web: a section the account hid would
 /// take the rings with it. The first three always stand here when they have
@@ -53,7 +54,6 @@ struct InsightsScoreHead: View {
 
     /// The narrowest tile at the reader's text size.
     @ScaledMetric(relativeTo: .caption) private var minimumTileWidth = InsightsScoreRowLayout.minimumTileWidth
-    @State private var width: CGFloat = 0
     @State private var detail: InsightsScoreCardDetail?
 
     /// The ids at the head, in their fixed order. The health score follows them.
@@ -133,7 +133,6 @@ struct InsightsScoreHead: View {
             }
             .hlContainerGap(HLLayout.cardGap)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
             .sheet(item: $detail) { detail in
                 InsightsScoreDetailRoute(detail: detail, onSelectMetric: onSelectMetric, onSelectMood: onSelectMood)
             }
@@ -145,7 +144,7 @@ struct InsightsScoreHead: View {
         let nameLines = InsightsScoreTile.nameLines(for: models.map(\.name))
         if dynamicTypeSize.isAccessibilitySize {
             // A row tile is narrower than its own name at these sizes.
-            HLTileGrid(
+            HLAdaptiveGrid(
                 minimumTileWidth: InsightsScoreRowLayout.minimumTileWidth,
                 maximumColumns: InsightsScoreRowLayout.accessibilityColumns(dynamicTypeSize),
                 maximumTileWidth: nil,
@@ -156,24 +155,18 @@ struct InsightsScoreHead: View {
                 }
             }
         } else {
-            let layout = InsightsScoreRowLayout.row(width: width, count: models.count, minimum: minimumTileWidth)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: InsightsScoreRowLayout.gap) {
-                    ForEach(models) { model in
-                        tile(model, ringDiameter: InsightsScoreTile.ringDiameter, nameLines: nameLines)
-                            .frame(width: layout.tileWidth)
-                            .frame(maxHeight: .infinity)
-                    }
-                }
-                // Every tile as tall as the tallest of the row.
-                .fixedSize(horizontal: false, vertical: true)
-                .scrollTargetLayout()
+            // The band of every score row (``HLScoreRingBand``): one line,
+            // three standing still, from a fourth a swipe with the next tile
+            // cut across the page margin. Every tile as tall as the tallest.
+            HLScoreRingBand(
+                models,
+                minimumTileWidth: InsightsScoreRowLayout.bandMinimum(minimumTileWidth),
+                spacing: InsightsScoreRowLayout.gap,
+                bleed: HLLayout.pageMargin,
+                narrowestTile: InsightsScoreTile.ringDiameter
+            ) { model in
+                tile(model, ringDiameter: InsightsScoreTile.ringDiameter, nameLines: nameLines)
             }
-            .scrollIndicators(.hidden)
-            .scrollTargetBehavior(.viewAligned)
-            .scrollDisabled(!layout.scrolls)
-            // The next tile shows across the page margin, up to the edge.
-            .scrollClipDisabled()
         }
     }
 
@@ -188,30 +181,39 @@ struct InsightsScoreHead: View {
 
 // MARK: - The row's widths
 
-/// **How wide the tiles of the score row are, as a pure function.**
+/// **How wide the tiles of the score row are, as a pure function**: the
+/// band of every score row (``HLScoreRingBandLayout``) with the head's tile.
 ///
-/// Every tile has the same width. Where all of them fit at the minimum, they
-/// share the row and nothing scrolls. Where they do not, the row scrolls and
-/// the width is chosen so that whole tiles stand from the leading edge and a
-/// part of the next one (``peek``) shows at the trailing edge of the window:
-/// the cut tile says that there is more.
+/// Every tile has the same width. Up to three always share the row; from a
+/// fourth, where all of them fit at the ring role's minimum, they share the
+/// row and nothing scrolls. Where they do not, the row scrolls with at least
+/// three whole tiles from the leading edge and a part of the next one
+/// (``peek``) at the trailing edge of the window: the cut tile says that
+/// there is more. A tile never grows past the ring role's cap; a short row
+/// stands centred.
 enum InsightsScoreRowLayout {
-    /// The narrowest tile at the standard text size: three and a part on
-    /// every phone from 375 pt on, with the ring of 60 pt and the longest
-    /// glossary name on one line.
+    /// The narrowest tile's base at the standard text size, scaled with the
+    /// reader's text size (`@ScaledMetric`): the ring of 60 pt and the
+    /// longest glossary name on one line.
     nonisolated static let minimumTileWidth: CGFloat = 100
-    /// The widest tile, so a ring never floats in an empty card on a wide
-    /// window with few scores.
-    nonisolated static let maximumTileWidth: CGFloat = 168
+    /// The widest tile: the ring role's cap, so a ring never floats in an
+    /// empty card on a wide window with few scores.
+    nonisolated static let maximumTileWidth: CGFloat = HLLayout.tileMaxWidth
     /// The gap between two tiles.
     nonisolated static let gap: CGFloat = HLSpace.sm
     /// The share of the next tile that shows at the edge of a scrolling row.
-    nonisolated static let peek: CGFloat = 0.3
+    nonisolated static let peek: CGFloat = HLScoreRingBandLayout.peek
 
     struct Row: Equatable {
         let tileWidth: CGFloat
         /// Whether the row scrolls sideways; `false` where every tile fits.
         let scrolls: Bool
+    }
+
+    /// The band's minimum for a scaled tile minimum: the ring role's 128,
+    /// more where the reader's text size asks for it.
+    nonisolated static func bandMinimum(_ scaled: CGFloat) -> CGFloat {
+        max(HLTileRole.ring.minimumWidth, scaled)
     }
 
     /// The row for `count` tiles in a column of `width`. `trailingRoom` is
@@ -223,19 +225,16 @@ enum InsightsScoreRowLayout {
         minimum: CGFloat = minimumTileWidth,
         trailingRoom: CGFloat = HLLayout.pageMargin
     ) -> Row {
-        guard count > 0, width > 0 else { return Row(tileWidth: minimum, scrolls: false) }
-        let gaps = gap * CGFloat(count - 1)
-        if minimum * CGFloat(count) + gaps <= width {
-            let share = (width - gaps) / CGFloat(count)
-            return Row(tileWidth: min(max(minimum, maximumTileWidth), share), scrolls: false)
-        }
-        let visible = width + trailingRoom
-        func tileWidth(whole: Int) -> CGFloat {
-            (visible - gap * CGFloat(whole)) / (CGFloat(whole) + peek)
-        }
-        // As many whole tiles as stand at the minimum, at least one.
-        let whole = (1 ..< count).reversed().first { tileWidth(whole: $0) >= minimum } ?? 1
-        return Row(tileWidth: max(minimum, min(max(minimum, maximumTileWidth), tileWidth(whole: whole))), scrolls: true)
+        let band = HLScoreRingBandLayout.arrangement(
+            width: width,
+            count: count,
+            minimum: bandMinimum(minimum),
+            maximum: maximumTileWidth,
+            spacing: gap,
+            bleed: trailingRoom,
+            narrowest: InsightsScoreTile.ringDiameter
+        )
+        return Row(tileWidth: band.tileWidth, scrolls: band.scrolls)
     }
 
     /// The columns of the grid the row becomes at an accessibility text

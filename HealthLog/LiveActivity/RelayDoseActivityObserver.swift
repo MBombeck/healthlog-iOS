@@ -401,7 +401,7 @@
                     medicationId: dose.medicationId,
                     slotInstant: dose.slotInstant,
                     title: medication.name,
-                    detail: medication.dose,
+                    detail: medication.shownDose,
                     startId: startId(of: id)
                 )
                 labels[id] = hideNames ? label.withoutName : label

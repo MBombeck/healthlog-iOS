@@ -67,6 +67,7 @@ public struct WidgetSnapshotWriter {
     public func refresh(
         medications: [Medication],
         derivedIntakes: [MedicationIntake],
+        resolvedElsewhere: [MedicationIntake] = [],
         serverCompliancePercent: Int? = nil,
         timeZone: TimeZone = .current,
         now: Date = .now
@@ -82,6 +83,7 @@ public struct WidgetSnapshotWriter {
         let mapped = WidgetSnapshot.make(
             medications: medications,
             derivedIntakes: derivedIntakes,
+            resolvedElsewhere: resolvedElsewhere,
             serverCompliancePercent: serverCompliancePercent,
             // The app's resolved time-format, so the widget renders
             // dose times with the same clock (the widget process can't see it).
@@ -101,12 +103,15 @@ public struct WidgetSnapshotWriter {
                 healthScore: current?.healthScore,
                 latestMeasurement: current?.latestMeasurement,
                 metricGlances: current?.metricGlances ?? [],
+                rings: current?.rings ?? [],
+                steps: current?.steps,
                 timeFormatRaw: mapped.timeFormatRaw,
                 // The open slots of the next day: without them the dose
                 // widget knows only a dose already inside its surface window
                 // and reads "Nothing due" until the app runs again.
                 upcomingDoses: mapped.upcomingDoses,
-                generatedAt: mapped.generatedAt
+                generatedAt: mapped.generatedAt,
+                moodAsOf: current?.moodAsOf ?? .distantPast
             )
             // Diff before reload. `onIntakesDidChange` fires on
             // every store load (incl. idempotent revalidations that return
@@ -158,11 +163,14 @@ public struct WidgetSnapshotWriter {
                     healthScore: current.healthScore,
                     latestMeasurement: current.latestMeasurement,
                     metricGlances: current.metricGlances,
+                    rings: current.rings,
+                    steps: current.steps,
                     // Preserve the med-refresh-owned time-format so a mood-only
                     // write doesn't reset the widget's clock to AUTO.
                     timeFormatRaw: current.timeFormatRaw,
                     upcomingDoses: current.upcomingDoses,
-                    generatedAt: now
+                    generatedAt: current.generatedAt,
+                    moodAsOf: now
                 ),
                 reloadKinds: [WidgetKind.mood]
             )
@@ -174,12 +182,15 @@ public struct WidgetSnapshotWriter {
     /// own. Called when the dashboard score loads / changes (see
     /// `AppContainer+Widgets`). Diff-skips a no-op and reloads only the score
     /// timeline.
-    public func refreshHealthScore(_ glance: WidgetSnapshot.HealthScoreGlance?, now: Date = .now) {
+    public func refreshHealthScore(_ glance: WidgetSnapshot.HealthScoreGlance?) {
         enqueueWrite(failureNote: "widget-snapshot score write failed") { snapshot in
             let current = snapshot ?? .placeholder
             switch (current.healthScore, glance) {
             case (nil, nil): return .skip
-            case let (old?, new?) where old.hasSameContent(as: new): return .skip
+            // A new day still writes: the day of the score is what keeps an old
+            // one from standing as today's beside other rings (#379).
+            case let (old?, new?) where old.hasSameContent(as: new)
+                && Calendar.current.isDate(old.resolvedAt, inSameDayAs: new.resolvedAt): return .skip
             default: break
             }
             return .write(
@@ -190,9 +201,12 @@ public struct WidgetSnapshotWriter {
                     healthScore: glance,
                     latestMeasurement: current.latestMeasurement,
                     metricGlances: current.metricGlances,
+                    rings: current.rings,
+                    steps: current.steps,
                     timeFormatRaw: current.timeFormatRaw,
                     upcomingDoses: current.upcomingDoses,
-                    generatedAt: now
+                    generatedAt: current.generatedAt,
+                    moodAsOf: current.moodAsOf
                 ),
                 reloadKinds: [WidgetKind.healthScore]
             )
@@ -207,18 +221,21 @@ public struct WidgetSnapshotWriter {
         _ latest: WidgetSnapshot.LatestMeasurement?,
         glances: [WidgetSnapshot.MetricGlance]? = nil,
         pageMayBeTruncated: Bool = false,
-        discardingKinds: Set<String> = [],
-        now: Date = .now
+        discardingKinds: Set<String> = []
     ) {
         enqueueWrite(failureNote: "widget-snapshot measurement write failed") { snapshot in
             let current = snapshot ?? .placeholder
             // `nil` glances leave the choosable readings as they were.
+            let isFullLoad = glances != nil
             let glances = glances.map {
                 WidgetSnapshot.MetricGlance.merged(
                     stored: current.metricGlances, fresh: $0, pageMayBeTruncated: pageMayBeTruncated,
                     discarding: discardingKinds
                 )
             } ?? current.metricGlances
+            // #366: day totals no longer count as the latest reading, so a
+            // page of step samples alone names none; the stored ones still do.
+            let latest = latest ?? (isFullLoad ? glances.latestReading : nil)
             guard current.latestMeasurement != latest || current.metricGlances != glances else { return .skip }
             return .write(
                 WidgetSnapshot(
@@ -228,9 +245,12 @@ public struct WidgetSnapshotWriter {
                     healthScore: current.healthScore,
                     latestMeasurement: latest,
                     metricGlances: glances,
+                    rings: current.rings,
+                    steps: current.steps,
                     timeFormatRaw: current.timeFormatRaw,
                     upcomingDoses: current.upcomingDoses,
-                    generatedAt: now
+                    generatedAt: current.generatedAt,
+                    moodAsOf: current.moodAsOf
                 ),
                 reloadKinds: [WidgetKind.latestMeasurement]
             )
@@ -303,7 +323,7 @@ public struct WidgetSnapshotWriter {
     /// A failed write is logged (no PHI) and swallowed, unchanged from before: a
     /// widget hiccup must never break a medication mark. Only ``reset()``
     /// propagates, because the logout clear is a hard PHI invariant.
-    private func enqueueWrite(
+    func enqueueWrite(
         failureNote: StaticString,
         _ mutate: @escaping @Sendable (WidgetSnapshot?) -> WidgetSnapshotDecision
     ) {
@@ -316,7 +336,8 @@ public struct WidgetSnapshotWriter {
             do {
                 let kinds = try await boundary.apply(epoch: epoch, mutate)
                 completed = true
-                for kind in kinds {
+                // "My overview" shows a piece of every other widget.
+                for kind in kinds.isEmpty || kinds.contains(WidgetKind.overview) ? kinds : kinds + [WidgetKind.overview] {
                     reloader.reload(kind)
                 }
             } catch {

@@ -68,6 +68,7 @@ public struct HealthKitWriteBackPolicy: Sendable, Equatable {
         "restingHeartRate": .restingHeartRate,
         "heartRateVariabilitySDNN": .hrv,
         "vo2Max": .vo2Max,
-        "bodyMassIndex": .bmi
+        "bodyMassIndex": .bmi,
+        "waistCircumference": .waistCircumference
     ]
 }

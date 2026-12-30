@@ -247,7 +247,7 @@ struct LogCustomMetricValueIntentTests {
     func providerRegistersShortcut() {
         let shortcuts = HealthLogAppShortcuts.appShortcuts
         #expect(shortcuts.count <= 10)
-        #expect(shortcuts.count == 8)
+        #expect(shortcuts.count == 9)
     }
 
     // MARK: - Harness

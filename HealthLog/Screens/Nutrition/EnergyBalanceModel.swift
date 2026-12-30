@@ -51,11 +51,17 @@ final class EnergyBalanceModel {
 /// The page's wording, pure so tests can pin it. Every number is the
 /// server's; nothing is recomputed here.
 enum EnergyBalanceFormat {
+    static let unit = "kcal"
+
+    static func signedNumber(_ value: Double) -> String {
+        HLValueFormat.signedNumber(value, fractionDigits: 0 ... 0)
+    }
+
     /// A balance with its sign: "+120 kcal", "-340 kcal". Never coloured as
     /// good or bad: a deficit is a goal for one person and a warning for
     /// another.
     static func signedKcal(_ value: Double) -> String {
-        "\(HLValueFormat.signedNumber(value, fractionDigits: 0 ... 0)) kcal"
+        "\(signedNumber(value)) \(unit)"
     }
 
     static func kcal(_ value: Double) -> String {

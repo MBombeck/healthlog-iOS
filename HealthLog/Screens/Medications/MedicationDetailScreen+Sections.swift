@@ -194,8 +194,8 @@ struct MedicationHeroSection: View {
     /// would otherwise remind (MED-PLUS, v1.42.2 `remindersActive`), "erinnert
     /// nicht" in the same line.
     static func subtitle(_ medication: Medication) -> String {
-        guard medication.saysNoReminders else { return medication.dose }
-        let dose = medication.dose.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard medication.saysNoReminders else { return medication.shownDose }
+        let dose = medication.shownDose.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !dose.isEmpty else { return String(localized: "med.hero.noReminders") }
         return String(localized: "med.hero.dose.noReminders \(dose)")
     }

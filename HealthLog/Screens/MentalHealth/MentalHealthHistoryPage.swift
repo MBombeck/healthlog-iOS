@@ -114,8 +114,7 @@ struct MentalHealthHistoryRowContent: Equatable {
 
 enum MentalHealthDateFormat {
     static func date(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw)
-            ?? ISO8601DateFormatter.plain.date(from: raw)
+        WireDate.instant(raw)
     }
 
     static func short(_ raw: String) -> String {
@@ -163,16 +162,12 @@ struct MentalHealthInstrumentHistoryPage: View {
 
     @ViewBuilder private var content: some View {
         if store.isDetailLoading, rows.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 180)
-                .accessibilityLabel(Text("mentalHealth.history.chartTitle"))
+            HLCard { HLBlockLoading(height: HLChartStyle.height(.side)) }
         } else if store.detailError != nil, rows.isEmpty {
             errorState
         } else {
             if store.isDetailLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel(Text("mentalHealth.history.chartTitle"))
+                HLInlineProgress()
             } else if store.detailError != nil {
                 errorState
             }

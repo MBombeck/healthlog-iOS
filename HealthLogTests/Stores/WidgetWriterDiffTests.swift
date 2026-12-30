@@ -97,8 +97,8 @@ struct WidgetWriterDiffTests {
         #expect(written.upcomingDoses.allSatisfy { $0.medicationId == "med-1" && $0.scheduledAt > now })
 
         writer.refreshMood(recentMood: WidgetSnapshot.RecentMood(score: 4, loggedAt: now), now: now)
-        writer.refreshHealthScore(nil, now: now)
-        writer.refreshLatestMeasurement(nil, glances: [], now: now)
+        writer.refreshHealthScore(nil)
+        writer.refreshLatestMeasurement(nil, glances: [])
         await writer.drainPendingWrites()
         #expect(store.read()?.upcomingDoses == written.upcomingDoses)
     }
@@ -110,11 +110,11 @@ struct WidgetWriterDiffTests {
 
         writer.refreshMood(recentMood: mood, now: now)
         await writer.drainPendingWrites()
-        let firstStamp = store.read()?.generatedAt
+        let firstStamp = store.read()?.moodAsOf
 
         writer.refreshMood(recentMood: mood, now: now.addingTimeInterval(300))
         await writer.drainPendingWrites()
-        #expect(store.read()?.generatedAt == firstStamp)
+        #expect(store.read()?.moodAsOf == firstStamp)
     }
 
     // MARK: - The app-side boundary is serialized
@@ -217,14 +217,14 @@ struct WidgetWriterDiffTests {
                 // Distinct scores below the 100 clamp: a repeated score is a
                 // no-op write by design and would keep the earlier stamp.
                 lastScore = WidgetSnapshot.HealthScoreGlance(score: index, band: "amber", resolvedAt: stamp)
-                writer.refreshHealthScore(lastScore, now: stamp)
+                writer.refreshHealthScore(lastScore)
             default:
                 lastMeasurement = WidgetSnapshot.LatestMeasurement(
                     kindRaw: "weight", title: "Weight",
                     formattedValue: "\(70 + index)", unit: "kg",
                     symbol: "scalemass", recordedAt: stamp
                 )
-                writer.refreshLatestMeasurement(lastMeasurement, now: stamp)
+                writer.refreshLatestMeasurement(lastMeasurement)
             }
         }
         await writer.drainPendingWrites()

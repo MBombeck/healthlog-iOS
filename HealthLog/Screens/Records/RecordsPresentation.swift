@@ -180,10 +180,7 @@ enum RecordsDateFormat {
     /// the raw string if unparseable. Routes through ``HLDateFormat`` so the field
     /// order honours the user's date-format preference.
     static func mediumDate(_ raw: String) -> String {
-        if let date = ISO8601DateFormatter.fractional.date(from: raw) {
-            return HLDateFormat.date(date, style: .abbreviated)
-        }
-        if let date = ISO8601DateFormatter.plain.date(from: raw) {
+        if let date = WireDate.instant(raw) {
             return HLDateFormat.date(date, style: .abbreviated)
         }
         return raw

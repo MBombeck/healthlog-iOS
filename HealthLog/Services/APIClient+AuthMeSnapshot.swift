@@ -104,7 +104,10 @@ struct AuthMeSnapshot {
 struct SharedReadFlights {
     /// The reads that share. Each is exactly the request two callers send.
     static let routes: [(path: String, query: [String: String])] = [
-        ("/api/analytics", ["slice": "summaries"])
+        ("/api/analytics", ["slice": "summaries"]),
+        // The marks of a chart: the same whole record for every page, asked
+        // by the landed page and by each neighbour built after it.
+        ("/api/insights/context", [:])
     ]
 
     /// How long a landed 2xx answer serves the next identical read: the two
@@ -113,6 +116,8 @@ struct SharedReadFlights {
 
     private(set) var generation: UInt64 = 0
     private var flights: [SHA256Digest: (generation: UInt64, task: Task<(Data, HTTPURLResponse), Error>)] = [:]
+    /// Every read on the wire, also after a write emptied ``flights``.
+    private var running: [UUID: Task<(Data, HTTPURLResponse), Error>] = [:]
     private var landed: [SHA256Digest: (at: ContinuousClock.Instant, answer: (Data, HTTPURLResponse))] = [:]
 
     func recent(for key: SHA256Digest) -> (Data, HTTPURLResponse)? {
@@ -125,20 +130,40 @@ struct SharedReadFlights {
         return flight.task
     }
 
-    mutating func begin(key: SHA256Digest, task: Task<(Data, HTTPURLResponse), Error>) {
+    /// Returns the ticket ``finish(key:ticket:startedIn:answer:)`` hands back.
+    mutating func begin(key: SHA256Digest, task: Task<(Data, HTTPURLResponse), Error>) -> UUID {
+        let ticket = UUID()
         flights[key] = (generation, task)
+        running[ticket] = task
+        return ticket
     }
 
-    mutating func finish(key: SHA256Digest, startedIn flightGeneration: UInt64, answer: (Data, HTTPURLResponse)?) {
+    mutating func finish(
+        key: SHA256Digest,
+        ticket: UUID,
+        startedIn flightGeneration: UInt64,
+        answer: (Data, HTTPURLResponse)?
+    ) {
+        running[ticket] = nil
         if flights[key]?.generation == flightGeneration { flights[key] = nil }
         guard flightGeneration == generation, let answer, (200 ... 299).contains(answer.1.statusCode) else { return }
         landed[key] = (ContinuousClock.now, answer)
     }
 
+    /// After a write: nobody joins these reads any more. They run on for the
+    /// callers that wait for them.
     mutating func invalidate() {
         generation &+= 1
         flights.removeAll()
         landed.removeAll()
+    }
+
+    /// At the end of the account: the reads themselves end too, those a write
+    /// already took out of the registry included.
+    mutating func cancelAll() {
+        running.values.forEach { $0.cancel() }
+        running.removeAll()
+        invalidate()
     }
 }
 
@@ -200,13 +225,13 @@ extension APIClient {
         let generation = sharedReadFlights.generation
         // Unstructured for the same reason as the snapshot's flight.
         let task = Task { try await self.execute(request) }
-        sharedReadFlights.begin(key: key, task: task)
+        let ticket = sharedReadFlights.begin(key: key, task: task)
         do {
             let answer = try await task.value
-            sharedReadFlights.finish(key: key, startedIn: generation, answer: answer)
+            sharedReadFlights.finish(key: key, ticket: ticket, startedIn: generation, answer: answer)
             return answer
         } catch {
-            sharedReadFlights.finish(key: key, startedIn: generation, answer: nil)
+            sharedReadFlights.finish(key: key, ticket: ticket, startedIn: generation, answer: nil)
             throw error
         }
     }
@@ -217,6 +242,11 @@ extension APIClient {
         let query = Dictionary(request.query, uniquingKeysWith: { first, _ in first })
         guard query.count == request.query.count else { return false }
         return SharedReadFlights.routes.contains { $0.path == request.path && $0.query == query }
+    }
+
+    /// See ``APIClientProtocol/cancelSharedReads()``.
+    public func cancelSharedReads() async {
+        sharedReadFlights.cancelAll()
     }
 
     /// Drops the snapshot. For the write paths that do not run through

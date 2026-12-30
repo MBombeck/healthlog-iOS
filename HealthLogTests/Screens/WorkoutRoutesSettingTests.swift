@@ -191,7 +191,7 @@
         }
 
         private func collapsedLink() -> some View {
-            AppleHealthWorkoutRoutesAdvanced(makeModel: {
+            AppleHealthAdvancedSection(makeModel: {
                 WorkoutRoutesSettingModel(
                     service: FakeRouteSettingService(server: false),
                     ownerUserID: nil,

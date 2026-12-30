@@ -84,6 +84,7 @@ struct OnboardingFlow: View {
                         .accessibilityIdentifier("onboarding.route.retry")
                     }
                     .padding(.horizontal, HLSpace.xl)
+                    .hlOnboardingColumn()
                 case .healthKit:
                     HealthKitPermissionStep(
                         onNext: { advanceFromHealthKit() },
@@ -191,6 +192,9 @@ struct OnboardingFlow: View {
             )
             .padding(.top, HLSpace.sm)
         }
+        // The back button and the progress bar keep the edges of the step
+        // below them: the onboarding column, centred in a wide window.
+        .hlOnboardingColumn()
     }
 
     // MARK: - Invite deep link

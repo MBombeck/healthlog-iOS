@@ -57,7 +57,7 @@ struct SleepStageCompositionCard: View {
                         } else {
                             // The page's period control names the range.
                             chart
-                                .frame(height: HLChartStyle.heightRegular)
+                                .frame(height: HLChartStyle.height(.side))
                                 .accessibilityLabel(Text("sleep.composition.a11y"))
                                 .accessibilityValue(Text(accessibilitySummary))
                             percentageRows

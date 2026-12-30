@@ -136,10 +136,10 @@ struct ImagingExamSheet: View {
                 }
             }
             HLFormField("imaging.form.conclusion") {
-                TextField(text: capped(\.conclusion, ImagingTextLimit.conclusion), prompt: Text(verbatim: ""), axis: .vertical) {
+                TextField(text: capped(\.conclusion, ImagingTextLimit.conclusion), prompt: Text("Optional"), axis: .vertical) {
                     Text("imaging.form.conclusion")
                 }
-                .lineLimit(3 ... 8)
+                .lineLimit(2 ... 8)
                 .accessibilityIdentifier("imaging.field.conclusion")
             }
         }
@@ -232,7 +232,7 @@ struct ImagingExamSheet: View {
     }
 }
 
-/// A file filed against an exam, as a row can name it.
+/// A file filed against an exam or a vaccination, as a row can name it.
 struct ImagingLinkedFile: Identifiable, Hashable {
     let id: String
     let label: String?
@@ -258,16 +258,18 @@ struct ImagingLinkedFile: Identifiable, Hashable {
     }
 }
 
-/// One file in the sheet or on the exam page: its name over its filing day.
+/// One file in the sheet or on the record's page: its name over its filing
+/// day.
 struct ImagingFileRow: View {
     let file: ImagingLinkedFile
+    var kind = DocumentKind.imaging
 
     var body: some View {
         HLRow(
             title: Text(verbatim: file.title),
             detail: file.dateText.map { Text(verbatim: $0) }
         ) {
-            HLRowGlyph(symbol: DocumentKindMeta.icon(.imaging))
+            HLRowGlyph(symbol: DocumentKindMeta.icon(kind))
         }
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("imaging.document.row")

@@ -293,7 +293,7 @@
         @Test("the bulk entry carries the pin on a take, not on a skip")
         func wire() async throws {
             let answer = #"{"processed":1,"inserted":1,"entries":[{"index":0,"status":"inserted","id":"r1"}]}"#
-            let api = D3ScriptedAPI(["/intake/bulk": answer])
+            let api = D3ScriptedAPI(["/intake/bulk": answer, "/dose-history": EmptyDoseHistory.json])
             let repo = try MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true))
             _ = try await repo.recordFromReminder(
                 medicationId: "m1",
@@ -308,7 +308,7 @@
                 forceSlotInstant: D3Clock.at(22, 8)
             )
             _ = try await repo.recordFromReminder(medicationId: "m1", scheduledFor: D3Clock.at(22, 8), status: .taken)
-            let entries = api.calls.map { ($0.body?["entries"] as? [[String: Any]])?.first }
+            let entries = api.calls.filter { $0.method == "POST" }.map { ($0.body?["entries"] as? [[String: Any]])?.first }
             #expect(entries[0]?["forceSlotInstant"] != nil)
             #expect(entries[1]?["forceSlotInstant"] == nil)
             #expect(entries[2]?["forceSlotInstant"] == nil, "update path: an unpinned take keeps its old body")
@@ -404,10 +404,12 @@
             @Test("a quiet notice with the first take's time")
             func notice() {
                 let already = MedicationAlreadyTaken(takenAt: D3Clock.at(22, 7, 12), source: "INTEGRATION")
-                let request = MedicationAlarmActions.alreadyTakenRequest(already)
+                let request = MedicationAlarmActions.alreadyTakenRequest(already, medicationId: "med-1")
                 #expect(request.trigger == nil)
                 #expect(request.content.interruptionLevel == .passive)
                 #expect(request.content.body == already.message)
+                #expect(request.content.threadIdentifier == "medication-med-1")
+                #expect(request.content.relevanceScore == NotificationGrouping.hint)
                 #expect(!request.content.title.isEmpty)
             }
         }

@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The custom-metric detail page in the section order of the Insights metric
-/// pages: title, latest value, Min/Ø/Max/Median, the chart with the target
-/// band, the latest values with the way to all of them, and the description
-/// last as background. Log and edit live in the system bar of the pushed page.
+/// pages: the head with the description behind its (i), latest value,
+/// Min/Ø/Max/Median, the chart with the target band, the latest values with
+/// the way to all of them. Log and edit stand in the head's actions.
 ///
 /// **The chart is the shared ``BiomarkerChart``**, driven through its generic
 /// `points:` initialiser — same tokens, same neutral band styling, same
@@ -15,6 +15,7 @@ struct CustomMetricDetailScreen: View {
     @State private var range: CustomMetricSeries.Range = .standard
     @State private var showEditor = false
     @State private var showEntrySheet = false
+    @State private var showsFullscreen = false
     @State private var editingEntry: CustomMetricEntryDTO?
 
     /// How many values the detail page lists inline before the drill row to
@@ -67,16 +68,10 @@ struct CustomMetricDetailScreen: View {
                     chartSlot(metric)
                     recentValuesSlot(metric)
                 }
-                descriptionSlot(metric)
                 HLSyncStatusFooter(screenLoading: store.isLoading || store.isLoadingEntries)
             }
         }
-        // The header in the content carries the title; the bar stays compact
-        // and holds the back button and the page's actions.
-        .navigationBarTitleDisplayMode(.inline)
-        // Editing the definition is an entry of "More"; logging a value is
-        // the plus at the trailing edge.
-        .hlPageActions(pageActions)
+        .hlPushedPageHead(LocalizedStringResource(String.LocalizationValue(metric?.name ?? "")))
         // The period bar of every detail page, floating at the bottom edge.
         .hlPeriodBar(selection: $range, label: "customMetric.detail.range.a11y")
         .task { await store.loadEntries(metricID: metricID) }
@@ -103,27 +98,41 @@ struct CustomMetricDetailScreen: View {
 
     private var pageActions: HLTabHeaderActions {
         Self.pageActions(
-            hasMetric: metric != nil,
+            metric: metric,
+            fullscreen: CustomMetricSeries.chartPoints(allEntries).count >= 2 ? $showsFullscreen : nil,
             editDefinition: { showEditor = true },
             logValue: { showEntrySheet = true }
         )
     }
 
+    /// The person's own description behind the (i), when there is one.
     /// Logging a value is the plus at the trailing edge; editing the
     /// definition is an entry of "More", never the page-setting slider.
     static func pageActions(
-        hasMetric: Bool,
+        metric: CustomMetricDTO?,
+        fullscreen: Binding<Bool>? = nil,
         editDefinition: @escaping () -> Void,
         logValue: @escaping () -> Void
     ) -> HLTabHeaderActions {
-        guard hasMetric else { return .none }
-        return [
+        guard let metric else { return .none }
+        var items: [HLTabHeaderAction] = []
+        if let description = metric.description, !description.isEmpty {
+            items.append(.info(
+                HLInfoContent(title: metric.name, identifier: "customMetric.detail.info.sheet", about: description),
+                identifier: "customMetric.detail.info"
+            ))
+        }
+        if let fullscreen {
+            items.append(.fullScreenChart(identifier: "customMetric.detail.fullscreen", isPresented: fullscreen))
+        }
+        items += [
             .more(identifier: "customMetric.detail.more") {
                 Button("customMetric.detail.editDefinition", systemImage: "pencil", action: editDefinition)
                     .accessibilityIdentifier("customMetric.detail.gear")
             },
             .add(label: "customMetric.detail.logValue", identifier: "customMetric.detail.add", action: logValue)
         ]
+        return HLTabHeaderActions(items)
     }
 
     // MARK: - Sections
@@ -132,45 +141,28 @@ struct CustomMetricDetailScreen: View {
         HLTabHeader(
             LocalizedStringResource(String.LocalizationValue(metric.name)),
             titleIdentifier: "insights.page.header.title.customMetric",
-            actions: .none
+            actions: pageActions
         )
     }
 
-    @ViewBuilder
-    private func descriptionSlot(_ metric: CustomMetricDTO) -> some View {
-        if let description = metric.description, !description.isEmpty {
-            HLSectionHeader("About", rank: .area)
-            HLCard {
-                Text(verbatim: description)
-                    .font(.hlBody)
-                    .foregroundStyle(HLText.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
+    /// When the latest value was logged, in the one date line of the hero.
+    static func dateText(_ entry: CustomMetricEntryDTO, defaults: UserDefaults = .standard) -> String {
+        LabsDateFormat.parse(entry.measuredAt).map { HLReadingHeroStyle.dateText(for: $0, defaults: defaults) } ?? entry.measuredAt
     }
 
     @ViewBuilder
     private func latestSlot(_ metric: CustomMetricDTO) -> some View {
         if let latest {
-            HLSectionHeader("customMetric.detail.lastValue", rank: .area)
-            HLCard {
-                HStack(alignment: .top, spacing: HLSpace.sm) {
-                    VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                        // The entry's own unit snapshot, as everywhere else.
-                        HLValueText(
-                            latest.value,
-                            unit: HLUnit(symbol: latest.unit),
-                            size: .hero,
-                            fractionDigits: CustomMetricSeries.fractionDigits(decimals: metric.decimals)
-                        )
-                        Text(verbatim: LabsDateFormat.mediumDateTime(latest.measuredAt))
-                            .hlText(.factLabel)
-                    }
-                    Spacer(minLength: HLSpace.sm)
-                    CustomMetricBandBadge(status: latest.bandStatus(in: metric))
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
+            HLSectionHeader("Last measurement", rank: .area)
+            HLReadingHero(
+                number: latest.value.map {
+                    HLValueFormat.number($0, fractionDigits: CustomMetricSeries.fractionDigits(decimals: metric.decimals))
+                },
+                // The entry's own unit snapshot, as everywhere else.
+                unit: latest.unit,
+                date: Text(verbatim: Self.dateText(latest))
+            ) {
+                CustomMetricBandBadge(status: latest.bandStatus(in: metric))
             }
         }
     }
@@ -203,11 +195,14 @@ struct CustomMetricDetailScreen: View {
     /// self-set goal band should look like.
     private func chartSlot(_ metric: CustomMetricDTO) -> some View {
         BiomarkerChart(
+            title: metric.name,
             points: CustomMetricSeries.chartPoints(windowedEntries),
             unit: metric.unit,
             referenceLow: metric.targetLow,
             referenceHigh: metric.targetHigh,
-            caption: inBandCaption(metric)
+            caption: inBandCaption(metric),
+            period: $range,
+            isFullscreen: $showsFullscreen
         )
     }
 

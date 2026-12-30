@@ -23,8 +23,12 @@ extension MeasurementsRepository {
     /// near-exclusively HK-sourced in practice).
     func recentCumulative(kind: MetricKind, limit: Int) async throws -> [Measurement] {
         let days = Self.seriesDays(forLimit: limit)
-        let series = try await series(kind: kind, days: days)
-        return series.points.map { point in
+        return try await Self.measurements(fromCumulative: series(kind: kind, days: days), kind: kind)
+    }
+
+    /// The day rows of a cumulative series as readings.
+    static func measurements(fromCumulative series: MeasurementSeries, kind: MetricKind) -> [Measurement] {
+        series.points.map { point in
             let value: MeasurementValue = if let secondary = point.secondary {
                 .bloodPressure(systolic: point.value, diastolic: secondary)
             } else {

@@ -126,6 +126,42 @@ struct ChartContextTests {
         #expect(APIClient.recordRoute(for: ChartContextRepository.path) == .wholeRecord)
     }
 
+    /// #204: every page with marks asks for the same whole record. On
+    /// production three of them did within a quarter of a second.
+    @Test("pages that ask for the marks at the same moment share one request, another account does not")
+    func simultaneousReadsShareOneRequest() async throws {
+        let keychain = InMemoryKeychain()
+        try keychain.setString("one", forKey: KeychainKey.authToken)
+        let api = APIClient(
+            environment: AppEnvironment(
+                baseURL: URL(string: "https://test.healthlog.local"),
+                bundleID: "dev.healthlog.app",
+                appVersion: "1.7.0",
+                buildNumber: "1"
+            ),
+            keychain: keychain,
+            sessionConfiguration: .mock()
+        )
+        let seen = SeenURLs()
+        let body = Data(Self.body.utf8)
+        MockURLProtocol.install { req in
+            seen.append(req.url!)
+            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+        }
+        let repo = ChartContextRepository(api: api)
+        async let first = repo.fetch()
+        async let second = repo.fetch()
+        async let third = repo.fetch()
+        let answers = try await [first, second, third]
+        #expect(answers.map(\.medications.count) == [6, 6, 6])
+        #expect(seen.all.count == 1)
+
+        // The answer is kept under the bearer that asked for it.
+        try keychain.setString("two", forKey: KeychainKey.authToken)
+        _ = try await repo.fetch()
+        #expect(seen.all.count == 2)
+    }
+
     // MARK: - Gate
 
     /// The `features` of beta-day on 1.49.0 (25.11.2026): no chart context.

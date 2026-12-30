@@ -35,8 +35,8 @@ public struct SeizureAlertThreshold: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-/// One of the person's seizure types (`SeizureType`). The plan text and the
-/// rescue medication are edited on the web; the app shows them.
+/// One of the person's seizure types (`SeizureType`), with the plan text and
+/// the rescue medication agreed with the care team.
 public struct SeizureTypeDTO: Codable, Sendable, Equatable, Hashable, Identifiable {
     public let id: String
     /// The family's own name; `nil` when the stored label cannot be read.
@@ -531,7 +531,7 @@ struct SeizureLossy<Value: Decodable>: Decodable {
 /// Parsing and the clock text of the diary.
 public enum SeizureDateFormat {
     public static func parse(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw)
+        WireDate.instant(raw)
     }
 
     public static func wire(_ date: Date) -> String {

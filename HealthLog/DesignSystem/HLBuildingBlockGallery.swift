@@ -40,6 +40,8 @@
         var body: some View {
             if ProcessInfo.processInfo.arguments.contains(HLActionBlockGallery.launchArgument) {
                 HLActionBlockGallery()
+            } else if ProcessInfo.processInfo.arguments.contains(HLPartsGallery.launchArgument) {
+                HLPartsGallery()
             } else {
                 mainPage
             }

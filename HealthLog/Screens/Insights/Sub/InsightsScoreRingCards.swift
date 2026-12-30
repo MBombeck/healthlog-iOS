@@ -1,8 +1,9 @@
 import SwiftUI
 
 // The score tiles of the Insights overview: the compact tile of the score
-// row (every 0 to 100 score, and the cycle) and the Cardio-Fitness
-// years-delta ring of the grid further down.
+// row (every 0 to 100 score, and the cycle). The derived values further down
+// (cardio fitness, vascular age, HRV balance) are metric tiles
+// (`InsightsDerivedValueTile`, #334).
 
 // MARK: - The compact tile of the score row
 
@@ -225,77 +226,4 @@ struct ScoreRingTileLabel: View {
 
     /// How far a name may reach into the card's inset on each side.
     nonisolated static let insetReach: CGFloat = HLSpace.sm
-}
-
-// MARK: - Cardio-fitness years-delta ring tile (no gauge)
-
-/// Cardio-Fitness as a half-width RING with the fitness-age delta
-/// centred ("3 yr older" / "younger"), WHOLE number only — the gauge/tacho is
-/// gone. Same shape as the other score tiles: ring + label below.
-struct FitnessDeltaRingCard: View {
-    let dto: DerivedMetricDTO
-    /// The tile's surface.
-    let style: InsightsTileStyle
-    /// Grid index for the phase-offset glow breath.
-    var glowPhaseIndex: Int = 0
-    let onTap: () -> Void
-
-    /// Cardio fitness carries no band, so its ring is neutral: the read is
-    /// "above or below" by position.
-    private var appearance: InsightsTileAppearance {
-        style.appearance
-    }
-
-    var body: some View {
-        Button(action: onTap) {
-            InsightsTileSurface(appearance: appearance, glowPhaseIndex: glowPhaseIndex) {
-                VStack(spacing: HLSpace.sm) {
-                    HLScoreRingLockup(
-                        fraction: WellnessScorePresentation.fitnessGaugeFraction(dto),
-                        value: deltaValue,
-                        unit: deltaUnit,
-                        tone: .neutral,
-                        accessibilityLabel: accessibilityLabel
-                    )
-                    // The tile-title weight; palette ink on the gradient
-                    // tile, primary on mono.
-                    ScoreRingTileLabel(title: InsightsDerivedCopy.title(for: dto.metric), color: appearance.labelColor)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.vertical, HLSpace.xs)
-            }
-        }
-        .hlPressable(hover: .lift) // Press feedback, the card rises under the pointer
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(accessibilityLabel))
-        .accessibilityIdentifier("insights.scoreCard.FITNESS_AGE")
-    }
-
-    /// The whole-number years-delta magnitude centred in the ring ("3"), or "—"
-    /// when the server carries no delta. WHOLE number only (§4: 34.9 → 35-style
-    /// rounding; here the delta itself is rounded to a whole year).
-    private var deltaValue: String {
-        guard let years = dto.value?.fitnessAgeDeltaYears, years.rounded() != 0,
-              let mag = Int(safeServer: abs(years)) else
-        {
-            return "0"
-        }
-        return "\(mag)"
-    }
-
-    /// The unit line under the centred number: "yr older" / "yr younger" / "on
-    /// par" — so the ring reads "3 / yr older". Honest, whole-number framing.
-    private var deltaUnit: String {
-        guard let years = dto.value?.fitnessAgeDeltaYears, years.rounded() != 0 else {
-            return String(localized: "yr on par")
-        }
-        return years < 0
-            ? String(localized: "yr younger")
-            : String(localized: "yr older")
-    }
-
-    private var accessibilityLabel: String {
-        let title = InsightsDerivedCopy.title(for: dto.metric)
-        return "\(title), \(InsightsDerivedCopy.fitnessHeadline(dto.value?.fitnessAgeDeltaYears))"
-    }
 }

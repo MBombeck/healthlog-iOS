@@ -781,8 +781,8 @@ public actor AuthService {
         return end
     }
 
-    /// How long before the end the notice shows: seven days.
-    nonisolated static let sessionEndNoticeLead: TimeInterval = 7 * 24 * 60 * 60
+    /// How long before the end the notice shows: fourteen days (#307).
+    nonisolated static let sessionEndNoticeLead: TimeInterval = 14 * 24 * 60 * 60
 
     /// Best-available, non-empty identity label for the cold-launch avatar
     /// seed: `displayName` → `username` → email-local-part (the part before

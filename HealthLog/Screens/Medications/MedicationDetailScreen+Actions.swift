@@ -70,7 +70,8 @@ extension MedicationDetailScreen {
                 medicationId: medicationId,
                 eventId: event.id,
                 status: status,
-                scheduledAt: scheduledAt
+                scheduledAt: scheduledAt,
+                wasTaken: event.takenAt != nil
             )
             handleOutcome(outcome, rollback: {
                 store.rollbackOptimisticMark(eventId: event.id, original: original)
@@ -98,7 +99,8 @@ extension MedicationDetailScreen {
             let outcome = await medicationsStore.editIntakeTakenAt(
                 medicationId: medicationId,
                 eventId: event.id,
-                takenAt: newTime
+                takenAt: newTime,
+                slotAt: event.scheduledFor
             )
             handleOutcome(outcome, rollback: {
                 store.rollbackOptimisticMark(eventId: event.id, original: original)
@@ -158,7 +160,8 @@ extension MedicationDetailScreen {
                 medicationId: medicationId,
                 eventId: eventId,
                 status: status,
-                scheduledAt: scheduledAt
+                scheduledAt: scheduledAt,
+                wasTaken: row.intake?.takenAt != nil
             )
             handleOutcome(outcome, rollback: {
                 if let original {
@@ -180,7 +183,8 @@ extension MedicationDetailScreen {
             let outcome = await medicationsStore.pinIntakeToSlot(
                 medicationId: medicationId,
                 eventId: eventId,
-                slotInstant: slot
+                slotInstant: slot,
+                slotAt: row.intake?.scheduledFor
             )
             handleOutcome(outcome, rollback: {})
             if case .success = outcome {
@@ -197,7 +201,8 @@ extension MedicationDetailScreen {
         Task {
             let outcome = await medicationsStore.unpinIntake(
                 medicationId: medicationId,
-                eventId: eventId
+                eventId: eventId,
+                slotAt: row.intake?.scheduledFor
             )
             handleOutcome(outcome, rollback: {})
             if case .success = outcome {

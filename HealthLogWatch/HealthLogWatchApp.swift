@@ -19,6 +19,7 @@ import SwiftUI
 @main
 struct HealthLogWatchApp: App {
     @State private var client: WatchConnectivityClient
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         let client = WatchConnectivityClient()
@@ -30,6 +31,10 @@ struct HealthLogWatchApp: App {
         WindowGroup {
             WatchRootView()
                 .environment(client)
+        }
+        // #366: opening the app asks the phone for current data.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { client.requestFreshData() } else { client.stopRequestingData() }
         }
         .backgroundTask(.watchConnectivity) { [client] in
             await client.receivePendingContent()

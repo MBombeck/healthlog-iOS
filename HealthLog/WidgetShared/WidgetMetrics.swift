@@ -19,4 +19,16 @@ public enum WidgetMetrics {
     public static let minTapTarget: CGFloat = 44
     /// Corner radius of a widget control.
     public static let controlCornerRadius: CGFloat = 12
+    /// Keeps the lines of a round block clear of the edge.
+    public static let circleInset: CGFloat = 4
+    /// The side of the square inside a small ring, as a part of its diameter.
+    public static let circleContentShare: CGFloat = 0.64
+    /// The height of the symbol in that square, as a part of the diameter.
+    public static let circleSymbolShare: CGFloat = 0.25
+    /// Width of the small trend beside the lines of a Lock Screen block.
+    public static let accessoryTrendWidth: CGFloat = 46
+    /// How far a value may shrink before it would be cut.
+    public static let valueMinimumScale: CGFloat = 0.5
+    /// How far a sentence may shrink; below this it wraps or is cut.
+    public static let messageMinimumScale: CGFloat = 0.8
 }

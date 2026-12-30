@@ -131,6 +131,24 @@ struct AnstehendeEinnahmenSheetTests {
         ])
     }
 
+    @Test("Under the medication cards the day reads by the clock, from two modules on")
+    func daySection() {
+        let snap = AnstehendeEinnahmenSheet.makeSnapshot(
+            todayIntakes: [
+                intake(id: "evening", medId: "m1", scheduledAt: at(hour: 20)),
+                intake(id: "morning", medId: "m1", scheduledAt: at(hour: 8), status: .taken),
+                intake(id: "noon", medId: "m1", scheduledAt: at(hour: 11))
+            ],
+            medications: [med(id: "m1")],
+            now: now
+        )
+        #expect(MedicationsDaySection.timeline(snap.rows).map(\.id) == ["morning", "noon", "evening"])
+        #expect(!MedicationsDaySection.stands(pageWidth: 408, dynamicTypeSize: .large))
+        #expect(!MedicationsDaySection.stands(pageWidth: nil, dynamicTypeSize: .large))
+        #expect(MedicationsDaySection.stands(pageWidth: 637, dynamicTypeSize: .large))
+        #expect(!MedicationsDaySection.stands(pageWidth: 1024, dynamicTypeSize: .accessibility3))
+    }
+
     /// **The doctrine test.** A pending slot whose time has passed
     /// is NOT overdue unless the SERVER says so. The old implementation read
     /// `scheduledAt < now` and painted this row red; the server, which knows the

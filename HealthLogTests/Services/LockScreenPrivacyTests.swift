@@ -125,5 +125,23 @@ struct LockScreenPrivacyTests {
             )
             #expect(steps == ["end", "replan"])
         }
+
+        /// The name is baked into the Activity planned for the next dose, so
+        /// the content switch has to take it back as the name switch does.
+        @Test("both switches of the card build the named surfaces again")
+        func bothSwitchesApply() throws {
+            let root = URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            let source = try String(
+                contentsOf: root.appendingPathComponent("HealthLog/Screens/Notifications/NotificationsScreen+Cards.swift"),
+                encoding: .utf8
+            )
+            for setter in ["LockScreenPrivacy.setHideMedicationName(newValue)", "NotificationContentPrivacy.set(newValue)"] {
+                let after = try #require(source.components(separatedBy: setter).dropFirst().first)
+                let next = after.split(separator: "\n", omittingEmptySubsequences: true).first ?? ""
+                #expect(next.trimmingCharacters(in: .whitespaces) == "applyLockScreenPrivacy()", "\(setter) leaves planned names standing")
+            }
+            #expect(source.contains("await container?.applyLockScreenPrivacyChange()"))
+        }
     }
 #endif

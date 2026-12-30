@@ -57,6 +57,11 @@ struct EpisodeSymptomsSection: View {
         }
     }
 
+    /// Something to log, or the right to add the first symptom there.
+    private var canLog: Bool {
+        model.canLog || container?.canManageSymptoms == true
+    }
+
     @ViewBuilder
     private var content: some View {
         switch model.state {
@@ -67,10 +72,10 @@ struct EpisodeSymptomsSection: View {
                 .frame(height: 0)
                 .accessibilityHidden(true)
         case let .loaded(rows):
-            if EpisodeSymptomsModel.isVisible(rows: rows, episodeIsActive: episode.isActive, canLog: model.canLog) {
+            if EpisodeSymptomsModel.isVisible(rows: rows, episodeIsActive: episode.isActive, canLog: canLog) {
                 VStack(spacing: HLSpace.sm) {
                     card(rows)
-                    if episode.isActive, model.canLog {
+                    if episode.isActive, canLog {
                         addLink
                     }
                 }
@@ -80,11 +85,7 @@ struct EpisodeSymptomsSection: View {
                 .accessibilityIdentifier("symptoms.disabled")
         case .failed:
             HLCard("symptoms.episode.title") {
-                HLEmptyNote("symptoms.loadFailed")
-                HLButton(HLControlWord.retry.key, variant: .secondary) {
-                    Task { await model.reload() }
-                }
-                .accessibilityIdentifier("symptoms.retry")
+                HLBlockFailure("symptoms.loadFailed", retryIdentifier: "symptoms.retry") { await model.reload() }
             }
         }
     }

@@ -72,6 +72,7 @@ public extension MeasurementsStore {
             let saved = try await repo.create(local)
             try lease.requireCurrent()
             noteWriteSettled()
+            FeatureTips.noteReading(kind)
             // Survive a concurrent `load()` that replaced `recent`
             // during the `await repo.create`. If the optimistic temp row is
             // gone, the server-saved row would otherwise vanish from the cache
@@ -121,6 +122,7 @@ public extension MeasurementsStore {
                 recent.removeAll { $0.id == local.id }
                 return (.failed(err), nil)
             }
+            FeatureTips.noteReading(kind)
             // Durably enqueued in the Outbox — the local row stands and will
             // replay; report `.queued` so the watch shows "will sync."
             return (.queued, nil)

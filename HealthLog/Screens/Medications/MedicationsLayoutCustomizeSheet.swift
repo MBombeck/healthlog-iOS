@@ -65,7 +65,7 @@ struct MedicationsLayoutCustomizeSheet: View {
     private func orderRow(_ medication: Medication) -> some View {
         HLRow(
             title: Text(verbatim: medication.name),
-            detail: HLRowDetail.text([medication.dose.trimmingCharacters(in: .whitespacesAndNewlines)])
+            detail: HLRowDetail.text([medication.shownDose.trimmingCharacters(in: .whitespacesAndNewlines)])
         ) {
             HLRowGlyph(symbol: "pills.fill")
         }

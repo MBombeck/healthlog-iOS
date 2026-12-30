@@ -116,3 +116,22 @@ struct TimelineDensityTests {
         #expect(TimelineValueLabel.reading(of: track, at: TimelineTracksTests.day("2026-09-20"), bucket: .week) == nil)
     }
 }
+
+/// #272: the timeline heads itself like every other section of the
+/// sidebar, where the window is high enough for it.
+@Suite("Timeline — its own head (#272)")
+struct TimelineHeadTests {
+    @Test("the page heads itself at every height but the short one")
+    func byHeight() {
+        #expect(TimelinePage.headsItself(density: .forHeight(1032), inCover: false))
+        #expect(TimelinePage.headsItself(density: .forHeight(678), inCover: false))
+        #expect(TimelinePage.headsItself(density: .forHeight(0), inCover: false))
+        #expect(!TimelinePage.headsItself(density: .forHeight(402), inCover: false))
+    }
+
+    @Test("the turned full screen keeps the title of its scaffold alone")
+    func inCover() {
+        #expect(!TimelinePage.headsItself(density: .regular, inCover: true))
+        #expect(!TimelinePage.headsItself(density: .short, inCover: true))
+    }
+}

@@ -368,8 +368,9 @@
             self.answer = Mutex(answer)
         }
 
-        func send<T: Decodable & Sendable>(_: APIRequest<T>) async throws -> T {
-            let json = try answer.withLock { $0 }.get()
+        func send<T: Decodable & Sendable>(_ request: APIRequest<T>) async throws -> T {
+            let answered = try answer.withLock { $0 }.get()
+            let json = EmptyDoseHistory.isAsked(request.path) ? EmptyDoseHistory.json : answered
             return try JSONDecoder.hlDefault.decode(T.self, from: Data(json.utf8))
         }
 
@@ -434,8 +435,10 @@
             let repo = try repository(.success(Self.bulkLanded))
             try await repo.recordFromReminder(medicationId: medicationId, scheduledFor: slot, status: .taken)
             #expect(heard.doses == [OwnDoseWrite.Dose(medicationId: medicationId, slots: [slot], taken: true)])
-            try await repo.recordFromReminder(medicationId: medicationId, scheduledFor: slot, status: .skipped)
-            #expect(heard.doses.last == OwnDoseWrite.Dose(medicationId: medicationId, slots: [slot], taken: false))
+            // Another dose: a skip of the one just taken is refused.
+            let next = slot.addingTimeInterval(3600)
+            try await repo.recordFromReminder(medicationId: medicationId, scheduledFor: next, status: .skipped)
+            #expect(heard.doses.last == OwnDoseWrite.Dose(medicationId: medicationId, slots: [next], taken: false))
         }
 
         @Test("a take that waits in the outbox is announced too: the dose is recorded on this device")

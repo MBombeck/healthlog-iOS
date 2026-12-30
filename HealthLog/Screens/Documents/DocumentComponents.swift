@@ -216,8 +216,10 @@ struct DocumentCardRow: View {
     }
 
     /// The recessed surface of the row shown beside the list, the soft tint of
-    /// a row the screen points at, else the section's own.
-    private var rowBackground: Color? {
+    /// a row the screen points at, else the section's own. A list reads it
+    /// from the row, never from a button's label, so a row that is a button
+    /// sets it outside as well.
+    var rowBackground: Color? {
         if isPaneSelected { return HLSurface.tertiary }
         return isHighlighted ? HLAccent.userBrandTint.opacity(0.12) : nil
     }

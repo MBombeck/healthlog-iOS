@@ -1,5 +1,6 @@
 import Foundation
 @testable import HealthLog
+import os
 import Testing
 
 // swiftlint:disable force_unwrapping
@@ -263,9 +264,9 @@ struct RecoveryInsightsRepositoryTests {
     }
 }
 
-/// **The store: family, trend lines, HRV measure, honest failure.**
+/// **The store: family, HRV measure, honest failure.**
 @MainActor
-@Suite("RecoveryInsightsStore — trend lines and the HRV measure (1.4 B3)", .serialized, .mockURLSession)
+@Suite("RecoveryInsightsStore — the family and the HRV measure (1.4 B3)", .serialized, .mockURLSession)
 struct RecoveryInsightsStoreTests {
     private func makeAPI() -> APIClient {
         let env = AppEnvironment(
@@ -281,27 +282,6 @@ struct RecoveryInsightsStoreTests {
         MockURLProtocol.install { req in
             (HTTPURLResponse(url: req.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, data)
         }
-    }
-
-    /// Records the kinds whose lines the store asked for.
-    final class Requests: @unchecked Sendable {
-        var kinds: [MetricKind] = []
-    }
-
-    @Test("loads the lines of the two trend cards and nothing else")
-    func loadsTrendLines() async {
-        let requests = Requests()
-        let store = RecoveryInsightsStore(repo: RecoveryInsightsRepository(api: makeAPI())) { kind in
-            requests.kinds.append(kind)
-            return [HealthLog.Measurement(id: "m-\(kind.rawValue)", kind: kind, recordedAt: .now, value: .scalar(1))]
-        }
-        serve(RecoveryInsightsRepositoryTests.body(RecoveryInsightsRepositoryTests.alex))
-        await store.load()
-        #expect(requests.kinds == [.recoveryScore, .dayStrain])
-        #expect(store.trendReadings[.dayStrain]?.count == 1)
-        #expect(store.trendReadings[.averageHeartRate] == nil)
-        #expect(store.hasContent)
-        #expect(!store.loadFailed)
     }
 
     @Test("the HRV page shows RMSSD whenever there is any; every other page shows itself")
@@ -342,16 +322,67 @@ struct RecoveryInsightsStoreTests {
         #expect(!store.loadFailed)
     }
 
-    @Test("logout clears family and lines")
-    func clearOnLogout() async {
-        let store = RecoveryInsightsStore(repo: RecoveryInsightsRepository(api: makeAPI())) { kind in
-            [HealthLog.Measurement(id: "m-\(kind.rawValue)", kind: kind, recordedAt: .now, value: .scalar(1))]
+    private struct Online: ReachabilityProviding {
+        var isOnlineStream: AsyncStream<Bool> {
+            get async { AsyncStream { $0.finish() } }
         }
+
+        func isCurrentlyOnline() async -> Bool {
+            true
+        }
+    }
+
+    /// The family of the account before must not come back after the sign-out:
+    /// the next account loads only while there is none (`family == nil`).
+    ///
+    /// The summaries are a shared read (``SharedReadFlights``), which belongs
+    /// to no caller. `endsSharedReads: false` leaves it running, so its answer
+    /// does arrive, long after the clear.
+    @Test("an answer 1.5 s late never reaches the store the sign-out cleared", arguments: [true, false])
+    func lateAnswerAfterSignOut(endsSharedReads: Bool) async throws {
+        let body = RecoveryInsightsRepositoryTests.body(RecoveryInsightsRepositoryTests.alex)
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        MockURLProtocol.install { req in
+            let turn = asked.withLock { $0 += 1
+                return $0
+            }
+            if turn == 1 { Thread.sleep(forTimeInterval: 1.5) }
+            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+        }
+        let api = makeAPI()
+        let swr = try SWRCoordinator(cache: SWRCache(modelContainer: SWRCache.makeInMemory()), reachability: Online())
+        let store = RecoveryInsightsStore(repo: RecoveryInsightsRepository(api: api, swr: swr))
+        let loads = OutlivingLoads()
+        let load = loads.start { await store.load() }
+        while asked.withLock({ $0 }) == 0 {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+
+        // The order of `AppContainer.endReadsAndPurgeCaches()`, then the clear.
+        loads.cancelAll()
+        if endsSharedReads { await api.cancelSharedReads() }
+        await swr.invalidateAll()
+        await loads.settle(within: endsSharedReads ? .seconds(1) : .milliseconds(50))
+        if endsSharedReads { #expect(loads.isIdle, "the shared read held the sign-out up") }
+        store.clearOnLogout()
+
+        await load.value
+        #expect(store.family == nil, "the family of the account before is back")
+        #expect(!store.hasSettledOnce && !store.loadFailed)
+
+        // The next account finds nothing and loads its own.
+        await store.load()
+        if endsSharedReads { #expect(asked.withLock { $0 } == 2, "the old answer served the next account") }
+        #expect(store.hasContent)
+    }
+
+    @Test("logout clears the family")
+    func clearOnLogout() async {
+        let store = RecoveryInsightsStore(repo: RecoveryInsightsRepository(api: makeAPI()))
         serve(RecoveryInsightsRepositoryTests.body(RecoveryInsightsRepositoryTests.alex))
         await store.load()
         store.clearOnLogout()
         #expect(store.family == nil)
-        #expect(store.trendReadings.isEmpty)
         #expect(!store.hasSettledOnce)
     }
 }

@@ -52,26 +52,26 @@ struct LogBloodGlucoseIntent: AppIntent {
     }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         try await SystemBudget.run { try await performInBudget() }
     }
 
     /// The intent's work. It runs in the system's time budget (``SystemBudget``),
     /// so a write the system cancels stays queued.
     @MainActor
-    private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
+    private func performInBudget() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let deps = IntentDependencies.resolve()
         guard IntentDependencies.isSignedIn(deps) else {
-            return .result(dialog: IntentCopy.signInRequired)
+            return .result(dialog: IntentCopy.signInRequired, view: MeasurementIntentSnippet(glance: nil))
         }
         // A switched-off module records and answers nothing (``ModuleStateMirror``).
         guard ModuleStateMirror().isEnabled(.glucose) else {
-            return .result(dialog: IntentCopy.moduleOff(.glucose))
+            return .result(dialog: IntentCopy.moduleOff(.glucose), view: MeasurementIntentSnippet(glance: nil))
         }
 
         let unit = deps.glucoseUnit()
         guard let canonical = Self.canonicalValue(value, unit: unit) else {
-            return .result(dialog: IntentDialog(IntentCopy.measurementOutOfRange))
+            return .result(dialog: IntentDialog(IntentCopy.measurementOutOfRange), view: MeasurementIntentSnippet(glance: nil))
         }
 
         let measurement = Measurement(
@@ -82,6 +82,7 @@ struct LogBloodGlucoseIntent: AppIntent {
             source: .manual,
             glucoseContext: context.domainValue
         )
+        let snippet = MeasurementIntentSnippet(glance: LatestValue.savedGlance(measurement, units: deps.units()))
 
         do {
             _ = try await deps.measurementsRepo.create(measurement)
@@ -93,16 +94,17 @@ struct LogBloodGlucoseIntent: AppIntent {
                         "Logged \(shaped) \(suffix) blood glucose.",
                         comment: "AppIntents — blood glucose logged confirmation; %1$@ value, %2$@ unit (mg/dL or mmol/L)"
                     )
-                )
+                ),
+                view: snippet
             )
         } catch let error as HLError where error.shouldPersistToOutbox {
             // Optimistic-write contract: the value is now in the Outbox
             // and will sync on the next app foreground (incl. a transient-
             // refresh 401 the repo durably enqueued). Tell the user it
             // is saved (not lost) so an offline log still feels reliable.
-            return .result(dialog: IntentCopy.queued(after: error))
+            return .result(dialog: IntentCopy.queued(after: error), view: snippet)
         } catch {
-            return .result(dialog: IntentCopy.writeFailed)
+            return .result(dialog: IntentCopy.writeFailed, view: MeasurementIntentSnippet(glance: nil))
         }
     }
 }

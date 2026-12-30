@@ -60,6 +60,8 @@ enum HealthDataResetResync {
             for typeIdentifier in typeIdentifiers {
                 guard let key = lease.cursorKey(typeIdentifier: typeIdentifier) else { continue }
                 do {
+                    // #300: what a direct connection had brought is gone too.
+                    try await store.resetDirectSourcesOnce(resetID, for: key, requiring: lease)
                     if try await store.resetCursorOnce(resetID, for: key, requiring: lease) { reset += 1 }
                 } catch {
                     complete = false

@@ -33,7 +33,11 @@ public extension ChartDetailStore {
     /// (`/api/analytics/range`, ``rangeTrend``): the month is the rule the
     /// dashboard card's arrow follows, so the tile and the page agree. Its
     /// direction is the server's `trend`, never the sign read here.
+    ///
+    /// None while the page shows a stored state: a verdict carries no age of
+    /// its own, so it waits for the answer (#204).
     var rangeChange: RangeChange? {
+        guard storedStateFrom == nil else { return nil }
         let current = rangeTrend?.windowDays == range.rawValue ? rangeTrend?.value : nil
         return Self.rangeChange(series: series, rangeTrend: Self.usableRangeTrend(current, kind: kind))
     }

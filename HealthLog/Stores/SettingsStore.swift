@@ -45,8 +45,9 @@ public final class SettingsStore {
     /// Fired after every glucose-unit change (adoption, pick, logout):
     /// the App-Group mirror and the watch snapshot follow the account's unit.
     public var onGlucoseUnitChange: ((GlucoseUnit) -> Void)?
-    /// Fired after the unit system or the weight unit changes: Siri
-    /// in the extension takes weight and temperature in the account's unit.
+    /// Fired after the unit system, the weight or the blood-pressure unit
+    /// changes: Siri in the extension takes weight and temperature in the
+    /// account's unit, and the watch enters weight and blood pressure in it.
     public var onAccountUnitsChange: ((UnitPreferences) -> Void)?
 
     /// Fired after each `/api/auth/me` hydration with the account's
@@ -119,7 +120,7 @@ public final class SettingsStore {
     }
 
     public var bloodPressureUnit: BloodPressureUnit {
-        didSet { defaults.set(bloodPressureUnit.rawValue, forKey: Keys.bpUnit) }
+        didSet { bloodPressureUnitDidChange(from: oldValue) }
     }
 
     /// The account's unit: adopted from `/me`, written via `setGlucoseUnit`.
@@ -185,7 +186,8 @@ public final class SettingsStore {
 
     let repo: SettingsRepository
     let defaults: UserDefaults
-    private let swr: SWRCoordinator?
+    /// Internal so the `+ProfileHeight` extension mirrors its write.
+    let swr: SWRCoordinator?
     /// **9.3** — cycle write-leg (`PATCH /api/auth/me/cycle-prefs`) for the toggle
     /// + migration. Internal so the `+ServerPrefs` extension reaches it.
     let cycleRepo: CycleRepository?
@@ -655,7 +657,7 @@ public final class SettingsStore {
         cycleTrackingServerEnabled = nil
         defaults.removeObject(forKey: Self.cycleServerEnabledKey)
         defaults.removeObject(forKey: Self.cycleOptInMigratedKey)
-        clearAccountUnitAndZone() // The account's unit + zone
+        clearAccountUnitAndZone() // The account's unit, zone and height mark
     }
 
     private enum Keys {
@@ -663,7 +665,7 @@ public final class SettingsStore {
         static let dashLayout = "hl.settings.dashLayout"
         static let appearance = "hl.settings.appearance"
         static let weightUnit = "hl.settings.weightUnit"
-        static let bpUnit = "hl.settings.bpUnit"
+        static let bpUnit = SettingsStore.bloodPressureUnitDefaultsKey
         static let glucoseUnit = "hl.settings.glucoseUnit"
         static let coachHeroDismissed = "dev.healthlog.app.coach.hero.dismissed"
         static let darkDefaultReasserted = "hl.settings.darkDefault.reasserted.v1"

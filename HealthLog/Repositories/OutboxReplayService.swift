@@ -165,6 +165,9 @@ public actor OutboxReplayService {
     /// carried by the on-disk `clientEntityId` column (see `applyEntityRemap`).
     /// Written only by the pass that owns the queue.
     var idRemap: [String: String] = [:]
+    /// The diastolic row of a blood pressure that landed in this pass, by the
+    /// server id of the pair. Cleared with ``idRemap``.
+    var peerRemap: [String: String] = [:]
 
     // No shared "last created server id" any more: `dispatch(_:)`
     // returns it to the pass that sent the request (see `+Pass`).
@@ -374,6 +377,7 @@ public actor OutboxReplayService {
         case .createMeasurement:
             let measurement = try decoder.decode(Measurement.self, from: op.payload)
             let saved = try await measurementsRepo.replay(measurement, idempotencyKey: op.idempotencyKey)
+            peerRemap[saved.id] = saved.bloodPressureDiastolicId
             return provisionalCreateLanded(measurement.id, as: saved.id)
         case .logMood:
             let entry = try decoder.decode(MoodEntry.self, from: op.payload)
@@ -396,7 +400,7 @@ public actor OutboxReplayService {
             // mis-decode raises a `keyNotFound` (intakeId vs entry) that
             // discriminates cleanly.
             if let body = try? decoder.decode(MedicationsRepository.IntakeUpdate.self, from: op.payload) {
-                _ = try await medicationsRepo.replay(body, idempotencyKey: op.idempotencyKey)
+                _ = try await medicationsRepo.replay(body, idempotencyKey: op.idempotencyKey, queuedAt: op.createdAt)
             } else {
                 let envelope = try decoder.decode(OutboxQueue.Payloads.ReminderIntake.self, from: op.payload)
                 try await medicationsRepo.replayReminderIntake(
@@ -424,12 +428,19 @@ public actor OutboxReplayService {
         switch op.kind {
         case .updateMeasurement:
             let p = try decoder.decode(OutboxQueue.Payloads.UpdateMeasurement.self, from: op.payload)
+            let id = resolveEntityId(p.id, op: op)
+            let diastolicId = p.diastolicId ?? peerRemap[id]
+            // Sent without its second row, the edit would lose the lower value
+            // and still count as delivered. Set aside and reported instead.
+            if p.kind == .bloodPressure, p.diastolicValue != nil, diastolicId == nil {
+                throw HLError.server(status: 409, code: "measurement.pairUnknown", message: "Diastolic row unknown")
+            }
             _ = try await measurementsRepo.replayUpdate(
-                id: resolveEntityId(p.id, op: op),
+                id: id,
                 patch: p.patch,
                 kind: p.kind,
                 idempotencyKey: op.idempotencyKey,
-                diastolicId: p.diastolicId,
+                diastolicId: diastolicId,
                 diastolicValue: p.diastolicValue,
                 glucoseContext: p.glucoseContext
             )
@@ -482,13 +493,15 @@ public actor OutboxReplayService {
             _ = try await medicationsRepo.replayUpdate(id: p.id, patch: p.patch, idempotencyKey: op.idempotencyKey)
         case .deleteMedication:
             let p = try decoder.decode(OutboxQueue.Payloads.DeleteMedication.self, from: op.payload)
-            try await medicationsRepo.replayDelete(id: p.id, idempotencyKey: op.idempotencyKey)
+            try await medicationsRepo.replayArchive(id: p.id, idempotencyKey: op.idempotencyKey)
         case .updateIntake:
             let p = try decoder.decode(OutboxQueue.Payloads.UpdateIntake.self, from: op.payload)
             _ = try await medicationsRepo.replayUpdateIntake(
                 medicationId: p.medicationId,
                 eventId: p.eventId,
                 patch: p.patch,
+                replacesTake: p.replacesTake == true,
+                queuedAt: op.createdAt,
                 idempotencyKey: op.idempotencyKey
             )
         case .deleteIntake:

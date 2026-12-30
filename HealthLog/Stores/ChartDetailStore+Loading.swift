@@ -10,10 +10,10 @@ extension ChartDetailStore {
 
     /// The two `measurementsRepo` fan-out fetches below
     /// (`series` + `recent(kind:)`) route through the SWR-wrapped paths
-    /// the repo exposes since W1-1. Warm cache hits return in ≤ a few ms;
-    /// `isLoading` stays true only long enough for the spinner to flash
-    /// (≤ 50 ms on a warm tap). On cold cache the full `task.value`
-    /// await drives the skeleton path as before.
+    /// the repo exposes since W1-1. A fresh row answers in a few ms. A stale
+    /// one is drawn with its age while the server is asked
+    /// (``showStoredStateIfEmpty(range:limit:now:)``); without a row the
+    /// skeleton stands for the length of the round trip.
     ///
     /// **Non-blocking pre-load.** The HK daily-stats
     /// refresh (`preLoadHook`, wired only for cumulative kinds like active
@@ -36,18 +36,6 @@ extension ChartDetailStore {
         let generation = supersedeLoad()
         let currentRange = range
         let currentKind = kind
-        let localeTag = resolveLocale()
-        // Consult the consent gate ON THE MAIN ACTOR before the
-        // task body so the Befunde fetch never even gets queued when consent
-        // is missing. Setting `findingsConsentClosed` early lets the UI
-        // render the CTA on first paint rather than after a flicker.
-        let consentOpen: Bool = consentGate.map { $0() } ?? true
-        findingsConsentClosed = !consentOpen
-        if !consentOpen {
-            // Clear stale findings — a user who declined after previously
-            // consenting should not still see the old prose dangling.
-            findings = nil
-        }
         let hook = preLoadHook
         let task = Task { [measurementsRepo, insightsRepo] in
             isLoading = true
@@ -58,8 +46,6 @@ extension ChartDetailStore {
             await self.runFanOut(
                 currentRange: currentRange,
                 currentKind: currentKind,
-                localeTag: localeTag,
-                consentOpen: consentOpen,
                 measurementsRepo: measurementsRepo,
                 insightsRepo: insightsRepo,
                 forceSeriesRevalidate: false
@@ -88,7 +74,7 @@ extension ChartDetailStore {
     /// forced revalidation so today's freshly-POSTed HK day-total replaces the
     /// stale snapshot the first paint may have shown. Best-effort: a failure
     /// keeps the already-painted series (the hook is decoration, not a gate).
-    /// Does NOT touch `dataState` / `recentInRange` / findings — those were
+    /// Does NOT touch `dataState` / `recentInRange` — those were
     /// already resolved by the first-paint fan-out.
     private func revalidateSeriesAfterPreload(
         currentRange: Range,
@@ -111,6 +97,14 @@ extension ChartDetailStore {
             series = await Task.detached(priority: .userInitiated) {
                 Self.makeSeries(from: raw, rangeDays: rangeDays)
             }.value
+            // Only a page that showed an old state has an age to lose.
+            guard storedStateFrom != nil else { return }
+            await noteAge(
+                of: currentKind,
+                seriesDays: rangeDays,
+                pageLimit: Self.recentLimit(for: currentRange),
+                startedAt: .now
+            )
         } catch {
             let detail = LogSanitizer.redact(String(describing: error))
             HLLog.api.warning(
@@ -119,7 +113,7 @@ extension ChartDetailStore {
         }
     }
 
-    /// The series + recent + findings + summary fan-out, extracted
+    /// The series + recent + summary fan-out, extracted
     /// from `load()` so the pre-load hook can run OFF the first-paint path.
     /// Behaviour is byte-for-byte the prior `load()` body; only the inline
     /// `preLoadHook` await was lifted out (it now runs after this completes).
@@ -128,8 +122,6 @@ extension ChartDetailStore {
     private func runFanOut(
         currentRange: Range,
         currentKind: MetricKind,
-        localeTag: String,
-        consentOpen: Bool,
         measurementsRepo: MeasurementsRepository,
         insightsRepo: MetricInsightsRepository,
         forceSeriesRevalidate: Bool
@@ -164,6 +156,8 @@ extension ChartDetailStore {
             // SourcesChipStrip + dataState still derive cleanly from
             // the `recent(kind:)` page below.
             let supportsSeries = Self.kindSupportsSeries(currentKind)
+            let startedAt = Date.now
+            let seriesDays = supportsSeries ? currentRange.rawValue : nil
             async let seriesAsync: MeasurementSeries? = supportsSeries
                 ? try await measurementsRepo.series(
                     kind: currentKind,
@@ -182,10 +176,16 @@ extension ChartDetailStore {
             // (Layer 3) widens to the full ~10y day-row history instead
             // of capping at the legacy ~1y window. Non-cumulative kinds
             // ignore the larger limit beyond what the server page holds.
-            let recentLimit = currentRange == .all ? 2000 : 400
+            let recentLimit = Self.recentLimit(for: currentRange)
             async let recentAsync = measurementsRepo.recent(kind: currentKind, limit: recentLimit)
 
+            // Both reads are on the wire; until they land the page shows what
+            // the last ones left on the device.
+            await showStoredStateIfEmpty(range: currentRange, limit: recentLimit)
+
             let raw = try await seriesAsync
+            // Offline the cache answered: its age stands before its values do.
+            await noteAge(of: currentKind, seriesDays: seriesDays, pageLimit: nil, startedAt: startedAt, settles: false)
             if Task.isCancelled { return }
             // Off-main downsample (see `revalidateSeriesAfterPreload`).
             let rangeDays = currentRange.rawValue
@@ -193,7 +193,7 @@ extension ChartDetailStore {
                 Self.makeSeries(from: raw, rangeDays: rangeDays)
             }.value
             // The measurements page is awaited HERE, with the
-            // series, and no longer behind the two best-effort insight
+            // series, and no longer behind the best-effort insight
             // roundtrips it does not depend on.
             //
             // The operator's A2 is "Zahlenwerte kommen deutlich später als ihre
@@ -201,39 +201,34 @@ extension ChartDetailStore {
             // chart paints the moment the line above returns; but the value
             // furniture that sits ABOVE it — the Min/Ø/Max/Median strip (gated
             // on `dataState.hasValue`) and the headline's raw-latest refinement
-            // (`latestRawMeasurement`) — settled only after findings AND
-            // summary had returned. Two requests later, above the chart,
+            // (`latestRawMeasurement`) — settled only after the
+            // insight reads had returned. Two requests later, above the chart,
             // pushing it down.
             //
             // Both fetches were ALREADY in flight concurrently (`async let`
             // above), so this changes the order of the awaits and nothing else:
             // the request count is identical, the page is the same page, and
-            // findings/summary keep refining the header afterwards exactly as
+            // the summary keeps refining the header afterwards exactly as
             // before. What they may no longer do is be what first creates the
             // value block.
             do {
                 let recent = try await recentAsync
+                await noteAge(
+                    of: currentKind, seriesDays: seriesDays, pageLimit: recentLimit, startedAt: startedAt, settles: false
+                )
                 applyRecentPage(recent, currentRange: currentRange, limit: recentLimit)
+                await noteAge(of: currentKind, seriesDays: seriesDays, pageLimit: recentLimit, startedAt: startedAt)
+            } catch where keepsStoredState(after: error) {
+                HLLog.api.notice("ChartDetail: the page failed, the stored state stays")
             } catch {
                 applyRecentPageFailure(error, currentKind: currentKind)
-            }
-            // Findings are best-effort + gated — a failed insights call
-            // must not hide the chart, and a closed consent gate skips
-            // the call entirely (no LLM round-trip can leak past consent).
-            if consentOpen {
-                do {
-                    findings = try await insightsRepo.fetch(metric: currentKind, locale: localeTag)
-                } catch {
-                    let detail = LogSanitizer.redact(String(describing: error))
-                    HLLog.api.warning("MetricInsights fetch failed for \(currentKind.rawValue, privacy: .public): \(detail)")
-                    findings = nil
-                }
+                await noteAge(of: currentKind, seriesDays: seriesDays, pageLimit: nil, startedAt: startedAt)
             }
             // Best-effort per-metric summary
             // (slopes + last-year average) for the HeroStrip trend chips
             // + "vor 1 Jahr" delta. Extracted to keep `load()` under the
             // cyclomatic-complexity ceiling; a failure never hides the
-            // chart (it's caught + logged like the findings fetch).
+            // chart (it's caught + logged).
             if Task.isCancelled { return }
             await loadMetricSummary(kind: currentKind, repo: insightsRepo)
             // #176 — the window comparison the dashboard arrow follows (best-effort).
@@ -260,8 +255,13 @@ extension ChartDetailStore {
         }
     }
 
+    /// How many readings the page of a range asks for.
+    static func recentLimit(for range: Range) -> Int {
+        range == .all ? 2000 : 400
+    }
+
     /// The measurements page's own derivation, lifted verbatim out
-    /// of ``runFanOut(currentRange:currentKind:localeTag:consentOpen:measurementsRepo:insightsRepo:forceSeriesRevalidate:)``
+    /// of ``runFanOut(currentRange:currentKind:measurementsRepo:insightsRepo:forceSeriesRevalidate:)``
     /// so the page can be awaited beside the series instead of behind the two
     /// insight roundtrips. Same inputs, same assignments, same order — only the
     /// call site moved.
@@ -270,7 +270,7 @@ extension ChartDetailStore {
     /// `recent(kind:)` page, which is what guarantees the chart-detail
     /// subtitle/drill-down/empty-predicate agrees with what the drill-down
     /// `MeasurementListScreen` would actually show.
-    private func applyRecentPage(_ recent: [Measurement], currentRange: Range, limit: Int) {
+    func applyRecentPage(_ recent: [Measurement], currentRange: Range, limit: Int) {
         let cutoff = Date.now.addingTimeInterval(-Double(currentRange.rawValue) * 86400)
         recentPageCapLimit = Self.recentPageIsCut(recent, limit: limit, cutoff: cutoff) ? limit : nil
         sourceCountsForRange = Self.computeSourceCounts(measurements: recent, since: cutoff)
@@ -383,6 +383,7 @@ extension ChartDetailStore {
                 forceRevalidate: false
             )
             if Task.isCancelled { return }
+            await noteAge(of: .weight, seriesDays: currentRange.rawValue, pageLimit: nil, startedAt: .now)
             guard let heightCm, heightCm > 0, !weight.points.isEmpty else {
                 // No height or no weight history → genuinely no BMI to chart.
                 series = nil
@@ -419,8 +420,7 @@ extension ChartDetailStore {
             }.value
             let synthetic = Self.measurementsFromSeriesPoints(bmiPoints, kind: .bmi)
             let cutoff = Date.now.addingTimeInterval(-Double(currentRange.rawValue) * 86400)
-            let inRange = synthetic.filter { $0.recordedAt >= cutoff }
-            recentInRange = inRange
+            recentInRange = synthetic.filter { $0.recordedAt >= cutoff }
             // BMI is derived (no raw rows), but the HeroStrip
             // "Letzte Messung" must still be range-independent: use the latest
             // projected BMI point, not `displaySeries.points.last` (a midnight
@@ -429,7 +429,7 @@ extension ChartDetailStore {
             sourceCountsForRange = []
             dataState = MetricDataState.derive(
                 allSamples: synthetic,
-                inRange: inRange,
+                inRange: recentInRange,
                 sourceFilterApplied: false
             )
         } catch {

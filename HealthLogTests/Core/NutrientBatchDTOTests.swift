@@ -19,11 +19,13 @@ struct NutrientBatchDTOTests {
         // only: the HealthKit catalogue is the 26 SYNCABLE codes.
         // 1.7: twelve energy and macro codes (server 1.48.0), synced only
         // while the server reports them (`NutrientCatalog.macros`).
-        #expect(NutrientCode.serverCases.count == 40)
-        #expect(NutrientCode.allCases.count == 41)
+        // Server 1.51.0 (#219): six more codes, responses only.
+        #expect(NutrientCode.serverCases.count == 46)
+        #expect(NutrientCode.allCases.count == 47)
         let codes = Set(NutrientCatalog.syncItems(includingMacros: true).map(\.code))
         #expect(codes == Set(NutrientCode.serverCases.filter(\.isSyncable)), "every catalog code is unique + present")
         #expect(!codes.contains(.dha) && !codes.contains(.epa))
+        #expect(!codes.contains(.chloride) && !codes.contains(.alcohol))
         #expect(!codes.contains(.unknown))
         for item in NutrientCatalog.all {
             #expect(["mg", "ug", "ml"].contains(item.unit), "\(item.code.rawValue) unit must be mg|ug|ml")
@@ -59,6 +61,23 @@ struct NutrientBatchDTOTests {
                 #expect(!item.hkIdentifier.contains(banned), "must not request \(banned)")
             }
         }
+    }
+
+    @Test("The codes only Health Connect or a token brings read as a word and never go out (server 1.51.0, #219)")
+    func responseOnlyCodesHaveNames() {
+        let wire = ["alcohol", "chloride", "folic_acid", "trans_fat", "unsaturated_fat", "energy_from_fat"]
+        for raw in wire {
+            let code = NutrientCode(tolerant: raw)
+            #expect(code.rawValue == raw)
+            #expect(!code.isSyncable, "\(raw) must never be posted")
+            let name = NutrientDisplay.name(for: code, rawCode: raw)
+            #expect(name != raw && !name.hasPrefix("nutrients.names."), "\(raw) has no name")
+            #expect(!NutrientDisplay.missingReferenceMeansNoSex(for: code))
+        }
+        let request = NutrientBatchRequestDTO(entries: wire.map {
+            NutrientIntakeEntryDTO(day: "2027-01-02", nutrient: NutrientCode(tolerant: $0), unit: "mg", amount: 1)
+        })
+        #expect(request.entries.isEmpty)
     }
 
     // MARK: - NutrientCode wire strings

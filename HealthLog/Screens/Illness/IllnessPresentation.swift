@@ -37,6 +37,14 @@ enum IllnessPresentation {
         }
     }
 
+    /// The episodes as the journal lists them: the active groups, then the
+    /// resolved ones while they are shown, a child after its parent.
+    static func shownEpisodes(_ episodes: [IllnessEpisodeDTO], includeResolved: Bool) -> [IllnessEpisodeDTO] {
+        let groups = groupEpisodes(episodes)
+        let resolved = includeResolved ? groups.filter { !$0.parent.isActive } : []
+        return (groups.filter(\.parent.isActive) + resolved).flatMap { [$0.parent] + $0.children }
+    }
+
     static func impactLabel(for level: Int) -> String? {
         // Literal keys — a runtime-interpolated `String.LocalizationValue`
         // (`"illness.daylog.impact.\(level)"`) treats `\(level)` as a FORMAT
@@ -270,8 +278,7 @@ enum IllnessDateFormat {
     /// (`ISO8601DateFormatter.fractional` / `.plain`, declared in `APIClient`)
     /// so there's no per-file non-Sendable static formatter.
     private static func parse(_ raw: String) -> Date? {
-        if let d = ISO8601DateFormatter.fractional.date(from: raw) { return d }
-        if let d = ISO8601DateFormatter.plain.date(from: raw) { return d }
+        if let d = WireDate.instant(raw) { return d }
         // `YYYY-MM-DD` day key — parse via DateComponents (no shared formatter).
         let parts = raw.split(separator: "-")
         guard parts.count == 3,

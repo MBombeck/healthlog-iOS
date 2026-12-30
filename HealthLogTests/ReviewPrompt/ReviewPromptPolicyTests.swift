@@ -2,7 +2,8 @@ import Foundation
 @testable import HealthLog
 import Testing
 
-/// Pins when the App Store review prompt may appear.
+/// Pins when the App Store review prompt may appear: once per installation,
+/// after 14 days of use, in a calm moment.
 @Suite("Review prompt policy")
 struct ReviewPromptPolicyTests {
     private let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -14,112 +15,101 @@ struct ReviewPromptPolicyTests {
         start.addingTimeInterval(count * day)
     }
 
-    /// Seen on `start`, ten clean values recorded.
-    private var tenValues: ReviewPromptState {
-        var state = ReviewPromptPolicy.seen(ReviewPromptState(), now: start)
-        for _ in 0 ..< 10 {
-            state = ReviewPromptPolicy.recordingCapture(state, flagged: false, now: start)
-        }
-        return state
-    }
-
-    private func adherentWeek(endingOn last: Int = 7) -> ReviewPromptState {
-        var state = ReviewPromptPolicy.seen(ReviewPromptState(), now: start)
-        for dayOfMonth in (last - 6) ... last {
-            state = ReviewPromptPolicy.recordingDay(
-                state,
-                day: String(format: "2027-03-%02d", dayOfMonth),
-                statuses: [.taken, .taken]
-            )
-        }
-        return state
-    }
-
-    // MARK: Triggers
-
-    @Test("The tenth value arms the prompt, the ninth does not")
-    func tenthValue() {
-        var state = ReviewPromptPolicy.seen(ReviewPromptState(), now: start)
-        for _ in 0 ..< 9 {
-            state = ReviewPromptPolicy.recordingCapture(state, flagged: false, now: start)
-        }
-        #expect(ReviewPromptPolicy.trigger(for: state) == nil)
-        state = ReviewPromptPolicy.recordingCapture(state, flagged: false, now: start)
-        #expect(ReviewPromptPolicy.trigger(for: state) == .tenthValue)
-    }
-
-    @Test("Seven consecutive days with every dose taken arm the prompt")
-    func adherenceWeek() {
-        #expect(ReviewPromptPolicy.trigger(for: adherentWeek()) == .adherenceWeek)
-        #expect(adherentWeek().streakDays == 7)
-    }
-
-    @Test("Six days are not a week")
-    func sixDays() {
+    private func used(_ count: Int, every step: Int = 1) -> ReviewPromptState {
         var state = ReviewPromptState()
-        for dayOfMonth in 1 ... 6 {
-            state = ReviewPromptPolicy.recordingDay(state, day: "2027-03-0\(dayOfMonth)", statuses: [.taken])
+        for index in 0 ..< count {
+            state = ReviewPromptPolicy.opened(state, dayKey: "day-\(index * step)")
         }
-        #expect(state.streakDays == 6)
-        #expect(ReviewPromptPolicy.trigger(for: state) == nil)
+        return state
     }
 
-    @Test("A gap day starts the streak over")
-    func gapResets() {
-        var state = ReviewPromptPolicy.recordingDay(ReviewPromptState(), day: "2027-03-01", statuses: [.taken])
-        state = ReviewPromptPolicy.recordingDay(state, day: "2027-03-02", statuses: [.taken])
-        state = ReviewPromptPolicy.recordingDay(state, day: "2027-03-04", statuses: [.taken])
-        #expect(state.streakDays == 1)
+    private func mayAsk(_ state: ReviewPromptState, at now: Date) -> Bool {
+        ReviewPromptPolicy.mayAsk(state, moment: calm, now: now)
     }
 
-    @Test("A day with an open, skipped, or missed dose, or no dose at all, does not count")
-    func incompleteDays() {
-        let base = ReviewPromptState()
-        for statuses: [IntakeStatus] in [[], [.taken, .pending], [.taken, .skipped], [.missed], [.snoozed]] {
-            #expect(ReviewPromptPolicy.recordingDay(base, day: "2027-03-01", statuses: statuses) == base)
-        }
+    // MARK: Days of use
+
+    @Test("Thirteen days of use are not enough, fourteen are")
+    func fourteenDays() {
+        #expect(!mayAsk(used(13), at: start))
+        #expect(mayAsk(used(14), at: start))
     }
 
-    @Test("The same day reported twice counts once")
+    @Test("The same day counts once, however often the app is opened")
     func sameDayOnce() {
-        let once = ReviewPromptPolicy.recordingDay(ReviewPromptState(), day: "2027-03-01", statuses: [.taken])
-        #expect(ReviewPromptPolicy.recordingDay(once, day: "2027-03-01", statuses: [.taken]) == once)
+        var state = used(13)
+        for _ in 0 ..< 20 {
+            state = ReviewPromptPolicy.opened(state, dayKey: "day-12")
+        }
+        #expect(state.usedDays == 13)
+        #expect(!mayAsk(state, at: start))
     }
 
-    @Test("Streaks carry across month and year ends")
-    func previousDay() {
-        #expect(ReviewPromptPolicy.previousDay(of: "2027-03-01") == "2027-02-28")
-        #expect(ReviewPromptPolicy.previousDay(of: "2028-03-01") == "2028-02-29")
-        #expect(ReviewPromptPolicy.previousDay(of: "2027-01-01") == "2026-12-31")
-        #expect(ReviewPromptPolicy.previousDay(of: "garbage") == nil)
+    @Test("Gaps between the days do no harm")
+    func gaps() {
+        #expect(mayAsk(used(14, every: 9), at: start))
+    }
+
+    @Test("Nobody is asked on a fresh state")
+    func freshState() {
+        #expect(!mayAsk(ReviewPromptState(), at: start))
+    }
+
+    // MARK: Once
+
+    @Test("Asked once means never again, whatever happens later")
+    func onlyOnce() {
+        var state = ReviewPromptPolicy.asked(used(14), now: start)
+        #expect(!mayAsk(state, at: start))
+        for index in 100 ..< 200 {
+            state = ReviewPromptPolicy.opened(state, dayKey: "day-\(index)")
+        }
+        #expect(!mayAsk(state, at: days(2 * 365)))
+        #expect(state.lastPromptAt == start)
+    }
+
+    // MARK: Quiet
+
+    @Test("Quiet until the instant given, not longer")
+    func quietEnds() {
+        let state = ReviewPromptPolicy.quiet(used(14), until: days(1))
+        #expect(!mayAsk(state, at: days(0.999)))
+        #expect(mayAsk(state, at: days(1)))
+    }
+
+    @Test("A shorter quiet period never shortens a longer one")
+    func quietNeverShortens() {
+        var state = ReviewPromptPolicy.quiet(used(14), until: days(7))
+        state = ReviewPromptPolicy.quiet(state, until: days(1))
+        #expect(state.quietUntil == days(7))
+        #expect(!mayAsk(state, at: days(6.9)))
+    }
+
+    @Test("A day after an uneasy value, a week after a hard moment")
+    func quietLengths() {
+        #expect(ReviewPromptPolicy.quietAfterUneasyCapture == day)
+        #expect(ReviewPromptPolicy.quietAfterHardMoment == 7 * day)
+        #expect(ReviewPromptPolicy.openBeforeReturn == 60)
     }
 
     // MARK: Moment
 
-    @Test("Each unsettled moment blocks the prompt")
-    func momentBlocks() {
-        let unsettle: [(inout ReviewPromptMoment) -> Void] = [
-            { $0.isForegroundActive = false },
-            { $0.isDemo = true },
-            { $0.isOffline = true },
-            { $0.hasError = true },
-            { $0.isInOnboarding = true },
-            { $0.isInCoach = true },
-            { $0.isSheetPresented = true },
-            { $0.hasOverlay = true },
-            { $0.isAtTabRoot = false }
-        ]
+    @Test("Each unsettled moment blocks the prompt", arguments: [
+        \ReviewPromptMoment.isDemo, \.isOffline, \.hasError, \.isInOnboarding, \.isInCoach, \.isSheetPresented,
+        \.hasOverlay, \.hasDueDose, \.hasOpenIllness, \.isTestFlight
+    ] as [WritableKeyPath<ReviewPromptMoment, Bool> & Sendable])
+    func momentBlocks(_ field: WritableKeyPath<ReviewPromptMoment, Bool> & Sendable) {
         #expect(calm.isCalm)
-        for change in unsettle {
-            var moment = calm
-            change(&moment)
-            #expect(!moment.isCalm)
-            #expect(ReviewPromptPolicy.promptNow(tenValues, moment: moment, version: "1.6", now: days(8)) == nil)
-        }
+        var moment = calm
+        moment[keyPath: field] = true
+        #expect(!moment.isCalm)
+        #expect(!ReviewPromptPolicy.mayAsk(used(14), moment: moment, now: start))
     }
 
-    @Test("A moment built without arguments is not calm")
-    func defaultMomentNotCalm() {
+    @Test("In the background and away from a tab root the moment is not calm")
+    func neededFields() {
+        #expect(!ReviewPromptMoment(isForegroundActive: false, isAtTabRoot: true).isCalm)
+        #expect(!ReviewPromptMoment(isForegroundActive: true, isAtTabRoot: false).isCalm)
         #expect(!ReviewPromptMoment().isCalm)
     }
 
@@ -131,8 +121,15 @@ struct ReviewPromptPolicyTests {
             scenePhaseIsActive: true,
             routerSaysRoot: true,
             interfaceUp: true,
-            serverAnswers: true
+            serverAnswers: true,
+            hasDueDose: false
         )
+    }
+
+    private var checked: ReviewPromptObservation {
+        var observation = settled
+        observation.lastCheck = ReviewPromptLastCheck(hasOpenIllness: false, isTestFlight: false)
+        return observation
     }
 
     @Test("Without an active foreground scene the moment is not calm")
@@ -140,7 +137,6 @@ struct ReviewPromptPolicyTests {
         #expect(settled.moment.isCalm)
         var noScene = settled
         noScene.hasActiveScene = false
-        #expect(!noScene.moment.isCalm)
         #expect(!noScene.moment.isForegroundActive)
         var inactive = settled
         inactive.scenePhaseIsActive = false
@@ -166,128 +162,120 @@ struct ReviewPromptPolicyTests {
         #expect(!demo.moment.isCalm)
     }
 
-    @Test("The router decides the root where it keeps a path, the stack where it does not, else not root")
+    @Test("The router says root and the stack does not disagree; without a stack the router decides, without a path the stack")
     func rootSources() {
-        var stack = settled
-        stack.routerSaysRoot = nil
-        stack.stackIsAtRoot = true
-        #expect(stack.moment.isAtTabRoot)
-        stack.stackIsAtRoot = false
-        #expect(!stack.moment.isAtTabRoot)
-        stack.stackIsAtRoot = nil
-        #expect(!stack.moment.isAtTabRoot)
-        var router = settled
-        router.routerSaysRoot = false
-        router.stackIsAtRoot = true
-        #expect(!router.moment.isAtTabRoot)
+        func isRoot(router: Bool?, stack: Bool?) -> Bool {
+            var observation = settled
+            observation.routerSaysRoot = router
+            observation.stackIsAtRoot = stack
+            return observation.moment.isAtTabRoot
+        }
+        #expect(isRoot(router: true, stack: true))
+        #expect(isRoot(router: true, stack: nil))
+        #expect(isRoot(router: nil, stack: true))
+        // The symptom entry on Home: not in the router's path.
+        #expect(!isRoot(router: true, stack: false))
+        #expect(!isRoot(router: false, stack: true))
+        #expect(!isRoot(router: false, stack: nil))
+        #expect(!isRoot(router: nil, stack: false))
+        #expect(!isRoot(router: nil, stack: nil))
     }
 
     // MARK: Waiting
 
-    @Test("The wait suspends outside the active app and prompts only on a second calm look")
+    @Test("The wait suspends outside the active app and needs two calm looks in a row")
     func waitSteps() {
-        var background = calm
-        background.isForegroundActive = false
-        #expect(ReviewPromptPolicy.waitStep(background, wasCalm: true) == .suspend)
-        #expect(ReviewPromptPolicy.waitStep(calm, wasCalm: false) == .wait(calm: true))
-        #expect(ReviewPromptPolicy.waitStep(calm, wasCalm: true) == .prompt)
-        var busy = calm
-        busy.isSheetPresented = true
+        var inactive = checked
+        inactive.scenePhaseIsActive = false
+        #expect(ReviewPromptPolicy.waitStep(inactive, wasCalm: true) == .suspend)
+        #expect(ReviewPromptPolicy.waitStep(checked, wasCalm: false) == .wait(calm: true))
+        #expect(ReviewPromptPolicy.waitStep(checked, wasCalm: true) == .prompt)
+        var busy = checked
+        busy.hasPresentation = true
         #expect(ReviewPromptPolicy.waitStep(busy, wasCalm: true) == .wait(calm: false))
     }
 
-    // MARK: Pacing
-
-    @Test("Not in the first week after the first launch")
-    func firstWeek() {
-        #expect(ReviewPromptPolicy.promptNow(tenValues, moment: calm, version: "1.6", now: days(6.9)) == nil)
-        #expect(ReviewPromptPolicy.promptNow(tenValues, moment: calm, version: "1.6", now: days(7)) == .tenthValue)
+    @Test("Without the last check there is no prompt, only the check")
+    func lastCheckComesFirst() {
+        #expect(ReviewPromptPolicy.waitStep(settled, wasCalm: false) == .wait(calm: true))
+        #expect(ReviewPromptPolicy.waitStep(settled, wasCalm: true) == .check)
     }
 
-    @Test("Without a first-launch date nothing is shown")
-    func noFirstSeen() {
-        var state = tenValues
-        state.firstSeenAt = nil
-        #expect(ReviewPromptPolicy.promptNow(state, moment: calm, version: "1.6", now: days(30)) == nil)
+    @Test("A due dose ends the wait instead of putting the dialog behind its confirmation")
+    func dueDose() {
+        var due = checked
+        due.hasDueDose = true
+        #expect(!due.moment.isCalm)
+        #expect(ReviewPromptPolicy.waitStep(due, wasCalm: true) == .giveUp)
     }
 
-    @Test("Not within a day of a flagged value")
-    func quietAfterFlaggedValue() {
-        let flagged = ReviewPromptPolicy.recordingCapture(tenValues, flagged: true, now: days(10))
-        #expect(flagged.capturedValues == 11)
-        #expect(ReviewPromptPolicy.promptNow(flagged, moment: calm, version: "1.6", now: days(10.5)) == nil)
-        #expect(ReviewPromptPolicy.promptNow(flagged, moment: calm, version: "1.6", now: days(11)) == .tenthValue)
+    @Test("While today's doses are not known the wait goes on, but never asks")
+    func unknownDoses() {
+        var unknown = checked
+        unknown.hasDueDose = nil
+        #expect(ReviewPromptPolicy.waitStep(unknown, wasCalm: true) == .wait(calm: false))
     }
 
-    @Test("Once per version and 120 days apart")
-    func pacing() {
-        let shown = ReviewPromptPolicy.prompted(tenValues, version: "1.6", now: days(8))
-        var armed = shown
-        armed.streakDays = 7
-        #expect(ReviewPromptPolicy.promptNow(armed, moment: calm, version: "1.6", now: days(300)) == nil)
-        #expect(ReviewPromptPolicy.promptNow(armed, moment: calm, version: "1.7", now: days(127)) == nil)
-        #expect(ReviewPromptPolicy.promptNow(armed, moment: calm, version: "1.7", now: days(128)) == .adherenceWeek)
+    @Test("An open illness ends the wait, and so does a list that cannot be read")
+    func openIllness() {
+        for answer in [true, nil] as [Bool?] {
+            var observation = settled
+            observation.lastCheck = ReviewPromptLastCheck(hasOpenIllness: answer, isTestFlight: false)
+            #expect(observation.moment.hasOpenIllness)
+            #expect(ReviewPromptPolicy.waitStep(observation, wasCalm: true) == .giveUp)
+        }
     }
 
-    @Test("Prompting spends the tenth value and the streak")
-    func promptingSpendsTriggers() {
-        let shown = ReviewPromptPolicy.prompted(tenValues, version: "1.6", now: days(8))
-        #expect(shown.tenthValueUsed)
-        #expect(shown.streakDays == 0)
-        #expect(shown.promptedVersion == "1.6")
-        #expect(shown.lastPromptAt == days(8))
-        #expect(ReviewPromptPolicy.trigger(for: shown) == nil)
+    @Test("TestFlight ends the wait, and so does a StoreKit that does not say")
+    func copyFromTestFlight() {
+        for answer in [true, nil] as [Bool?] {
+            var observation = settled
+            observation.lastCheck = ReviewPromptLastCheck(hasOpenIllness: false, isTestFlight: answer)
+            #expect(observation.moment.isTestFlight)
+            #expect(ReviewPromptPolicy.waitStep(observation, wasCalm: true) == .giveUp)
+        }
     }
 
-    @Test("Signing out clears the counters and keeps the pacing")
-    func signOut() {
-        var state = ReviewPromptPolicy.prompted(tenValues, version: "1.6", now: days(8))
-        state = ReviewPromptPolicy.recordingCapture(state, flagged: true, now: days(9))
-        state = ReviewPromptPolicy.recordingDay(state, day: "2027-03-01", statuses: [.taken])
-        let out = ReviewPromptPolicy.signedOut(state)
-        #expect(out.capturedValues == 0)
-        #expect(out.streakDays == 0)
-        #expect(out.lastAdherentDay == nil)
-        #expect(out.lastFlaggedCaptureAt == nil)
-        #expect(!out.tenthValueUsed)
-        #expect(out.firstSeenAt == start)
-        #expect(out.lastPromptAt == days(8))
-        #expect(out.promptedVersion == "1.6")
+    // MARK: Stored state
+
+    /// What 1.7.3 wrote, dates as reference-date seconds.
+    private func stored173(prompted: Bool) -> Data {
+        let prompt = prompted ? #","lastPromptAt":820200000,"promptedVersion":"1.7.3""# : ""
+        return Data("""
+        {"firstSeenAt":800000000,"capturedValues":14,"tenthValueUsed":\(prompted),"streakDays":5,\
+        "lastAdherentDay":"2026-12-28","lastFlaggedCaptureAt":820100000\(prompt)}
+        """.utf8)
     }
 
-    @Test("The account day is cut in the profile zone, and rows from another day are left out")
-    func todayInProfileZone() throws {
-        let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
-        let utc = try #require(TimeZone(identifier: "UTC"))
-        // 23:15 UTC on 1 March is 00:15 on 2 March in Berlin.
-        let now = Date(timeIntervalSince1970: 1_803_942_900)
-        let lateEvening = now.addingTimeInterval(-3600)
-        let afterMidnight = now.addingTimeInterval(1800)
-        let intakes = [
-            MedicationIntake(id: "a", medicationId: "m", scheduledAt: lateEvening, takenAt: nil, status: .pending),
-            MedicationIntake(id: "b", medicationId: "m", scheduledAt: afterMidnight, takenAt: now, status: .taken)
-        ]
-        let inBerlin = ReviewPromptPolicy.today(intakes, now: now, timeZone: berlin)
-        #expect(inBerlin.day == "2027-03-02")
-        #expect(inBerlin.statuses == [.taken])
-        let inUTC = ReviewPromptPolicy.today(intakes, now: now, timeZone: utc)
-        #expect(inUTC.day == "2027-03-01")
-        #expect(inUTC.statuses == [.pending, .taken])
+    @Test("A state from 1.7.3 that was asked stays asked")
+    func updateKeepsAsked() throws {
+        var state = try JSONDecoder().decode(ReviewPromptState.self, from: stored173(prompted: true))
+        #expect(state.lastPromptAt == Date(timeIntervalSinceReferenceDate: 820_200_000))
+        for index in 0 ..< 30 {
+            state = ReviewPromptPolicy.opened(state, dayKey: "day-\(index)")
+        }
+        #expect(!mayAsk(state, at: Date(timeIntervalSinceReferenceDate: 900_000_000)))
     }
 
-    @Test("The first-launch date is set once")
-    func seenOnce() {
-        let first = ReviewPromptPolicy.seen(ReviewPromptState(), now: start)
-        #expect(ReviewPromptPolicy.seen(first, now: days(3)).firstSeenAt == start)
+    @Test("A state from 1.7.3 that was not asked starts at zero days")
+    func updateStartsAtZero() throws {
+        var state = try JSONDecoder().decode(ReviewPromptState.self, from: stored173(prompted: false))
+        #expect(state == ReviewPromptState())
+        let now = Date(timeIntervalSinceReferenceDate: 820_300_000)
+        #expect(!mayAsk(state, at: now), "nobody is asked right after the update")
+        for index in 0 ..< 14 {
+            #expect(!mayAsk(state, at: now))
+            state = ReviewPromptPolicy.opened(state, dayKey: "day-\(index)")
+        }
+        #expect(mayAsk(state, at: now))
     }
 
-    @Test("The stored state holds counters and dates only")
+    @Test("The stored state holds a count, a day and two dates only")
     func stateShape() throws {
-        let data = try JSONEncoder().encode(adherentWeek())
+        let full = ReviewPromptPolicy.asked(ReviewPromptPolicy.quiet(used(14), until: days(1)), now: start)
+        let data = try JSONEncoder().encode(full)
         let keys = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys
-        #expect(Set(keys).isSubset(of: [
-            "firstSeenAt", "capturedValues", "tenthValueUsed", "streakDays", "lastAdherentDay",
-            "lastFlaggedCaptureAt", "lastPromptAt", "promptedVersion"
-        ]))
+        #expect(Set(keys) == ["usedDays", "lastUsedDay", "quietUntil", "lastPromptAt"])
+        #expect(try JSONDecoder().decode(ReviewPromptState.self, from: data) == full)
     }
 }

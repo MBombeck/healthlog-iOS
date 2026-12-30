@@ -6,11 +6,17 @@ import SwiftUI
 /// + the `Derived<T>` correlation on appear (both tolerated defensively).
 struct IllnessEpisodeDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
+    /// Beside the list the next episode takes this page's place after a
+    /// delete; going back would leave the list.
+    @Environment(\.hlIsDetailColumn) private var isDetailColumn
     @Environment(\.appContainer) private var container
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     let store: IllnessStore
     let episode: IllnessEpisodeDTO
+    /// The entries of the journal's own menu: beside the list both share the
+    /// one menu in the bar.
+    let listMenu: AnyView?
 
     @State private var current: IllnessEpisodeDTO
     @State private var showEdit = false
@@ -20,9 +26,10 @@ struct IllnessEpisodeDetailScreen: View {
     /// The list row carries no `related`; the single read does.
     @State private var related = RelatedRecordsModel()
 
-    init(store: IllnessStore, episode: IllnessEpisodeDTO) {
+    init(store: IllnessStore, episode: IllnessEpisodeDTO, listMenu: AnyView? = nil) {
         self.store = store
         self.episode = episode
+        self.listMenu = listMenu
         _current = State(initialValue: episode)
     }
 
@@ -49,8 +56,9 @@ struct IllnessEpisodeDetailScreen: View {
             }
             HLSyncStatusFooter(screenLoading: store.isLoading)
         }
-        .navigationTitle(Text(verbatim: current.label))
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle(verbatim: current.label)
+        // Beside the list the row can change it too (its swipe, a reload).
+        .onChange(of: episode) { _, changed in current = changed }
         .hlPageActions(pageActions)
         // Asks for the menu's delete entry in the bar above.
         .hlDeleteConfirmation()
@@ -92,8 +100,12 @@ struct IllnessEpisodeDetailScreen: View {
                 }
                 HLDeleteMenuItem(.confirmed(title: "illness.delete.confirm.title") {
                     await store.deleteEpisode(current, undoMessage: String(localized: "illness.delete.undo"))
-                    dismiss()
+                    if !isDetailColumn { dismiss() }
                 })
+                if let listMenu {
+                    Divider()
+                    listMenu
+                }
             }
         ]
     }

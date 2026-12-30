@@ -75,7 +75,7 @@ import Foundation
             } catch let already as MedicationAlreadyTaken {
                 // D3 #13: taken elsewhere already; nothing was recorded. The
                 // alarm is gone, so a quiet notice says when the first dose was.
-                await MedicationAlarmActions.confirmAlreadyTaken(already)
+                await MedicationAlarmActions.confirmAlreadyTaken(already, medicationId: medicationId)
             } catch {
                 // Retriable errors already enqueued on the Outbox inside
                 // recordFromReminder; non-retriable are logged + swallowed so
@@ -171,9 +171,9 @@ enum MedicationAlarmActions {
     #if canImport(UserNotifications)
         /// The quiet "Already taken at 07:12 (pill box)" notice, the same one a
         /// banner's Take shows (`NotificationService.confirmAlreadyTaken`).
-        static func confirmAlreadyTaken(_ already: MedicationAlreadyTaken) async {
+        static func confirmAlreadyTaken(_ already: MedicationAlreadyTaken, medicationId: String) async {
             do {
-                try await UNUserNotificationCenter.current().add(alreadyTakenRequest(already))
+                try await UNUserNotificationCenter.current().add(alreadyTakenRequest(already, medicationId: medicationId))
             } catch {
                 HLLog.notifications.error(
                     "alarm.taken: already-taken notice failed err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
@@ -181,11 +181,15 @@ enum MedicationAlarmActions {
             }
         }
 
-        nonisolated static func alreadyTakenRequest(_ already: MedicationAlreadyTaken) -> UNNotificationRequest {
+        nonisolated static func alreadyTakenRequest(
+            _ already: MedicationAlreadyTaken,
+            medicationId: String
+        ) -> UNNotificationRequest {
             let content = UNMutableNotificationContent()
             content.title = String(localized: "med.already_taken.title")
             content.body = already.message
             content.interruptionLevel = .passive
+            NotificationGrouping.apply(to: content, eventType: MedicationIntakeRecordedPush.eventType, medicationId: medicationId)
             return UNNotificationRequest(
                 identifier: "med-already-taken-\(UUID().uuidString)",
                 content: content,

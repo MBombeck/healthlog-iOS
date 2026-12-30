@@ -28,7 +28,9 @@
             if let event = sample as? HKCategorySample {
                 return HeartHealthEventImporter.entry(from: event)
             }
-            guard sample.sourceRevision.source != HKSource.default() else { return nil }
+            // The marker covers a copy written on another phone of the same person.
+            guard sample.sourceRevision.source != HKSource.default(),
+                  sample.metadata?[HealthKitSampleOwnership.appOriginMetadataKey] == nil else { return nil }
             if let phq9 = sample as? HKPHQ9Assessment {
                 return assessmentEntry(phq9, score: phq9.score, answers: phq9.answers.map(\.rawValue))
             }
@@ -50,7 +52,7 @@
                 deviceType: HealthKitWireConverter.deviceType(for: sample.device),
                 assessmentAnswers: AppleHealthAssessmentAnswers.wire(answers, score: score)
             )
-            return HealthKitReadingTimeZone.stamp([entry], from: sample).first ?? entry
+            return HealthKitSampleDetails.stamp([entry], from: sample).first ?? entry
         }
 
         /// A symptom-batch row, or `nil` for a "not present" sample, an

@@ -10,12 +10,12 @@ public struct RelatedLink: Codable, Sendable, Hashable, Identifiable {
     public enum Kind: String, Codable, Sendable, Hashable {
         case labResult, encounter, document, conditionEpisode, medication, vaccination
 
-        /// Kinds with a page of their own in the app. A visit and a vaccination
-        /// have none, so their rows stand without a chevron.
+        /// Kinds whose row opens a page. A vaccination's does not yet, so it
+        /// stands as a plain row.
         public var opensInApp: Bool {
             switch self {
-            case .labResult, .document, .conditionEpisode, .medication: true
-            case .encounter, .vaccination: false
+            case .labResult, .document, .conditionEpisode, .medication, .encounter: true
+            case .vaccination: false
             }
         }
 

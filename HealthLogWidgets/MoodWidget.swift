@@ -68,7 +68,7 @@ struct MoodProvider: TimelineProvider {
     /// app writes the snapshot, the tap only leaves a marker.
     func entry(now: Date) -> MoodEntryTimeline {
         let snapshot = store.read() ?? .placeholder
-        let applied = outcomes.applied(to: snapshot.recentMood, snapshotGeneratedAt: snapshot.generatedAt, now: now)
+        let applied = outcomes.applied(to: snapshot.recentMood, snapshotGeneratedAt: snapshot.moodAsOf, now: now)
         return MoodEntryTimeline(
             date: now,
             recentMood: applied.recentMood,
@@ -111,6 +111,20 @@ enum MoodGlyph {
         case 3: "minus.circle"
         case 4: "face.smiling"
         default: "face.smiling.inverse"
+        }
+    }
+
+    /// Localized level name, from the WIDGET's own catalog. H3: it used the
+    /// app's intent-enum keys ("Lousy" … "Great"), which the widget target
+    /// does not bundle, so every language showed the English word. The words
+    /// are the web's (`mood.level*`).
+    static func name(for score: Int) -> String {
+        switch max(1, min(5, score)) {
+        case 1: String(localized: "widget.mood.level.1")
+        case 2: String(localized: "widget.mood.level.2")
+        case 3: String(localized: "widget.mood.level.3")
+        case 4: String(localized: "widget.mood.level.4")
+        default: String(localized: "widget.mood.level.5")
         }
     }
 }
@@ -307,18 +321,8 @@ private struct MoodWidgetView: View {
 
     // MARK: Copy helpers
 
-    /// Localized level name, from the WIDGET's own catalog. H3: it used the
-    /// app's intent-enum keys ("Lousy" … "Great"), which the widget target
-    /// does not bundle, so every language showed the English word. The words
-    /// are the web's (`mood.level*`).
     private func moodLevelName(_ score: Int) -> String {
-        switch max(1, min(5, score)) {
-        case 1: String(localized: "widget.mood.level.1")
-        case 2: String(localized: "widget.mood.level.2")
-        case 3: String(localized: "widget.mood.level.3")
-        case 4: String(localized: "widget.mood.level.4")
-        default: String(localized: "widget.mood.level.5")
-        }
+        MoodGlyph.name(for: score)
     }
 
     private func faceA11yLabel(_ score: Int) -> String {

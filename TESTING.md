@@ -82,6 +82,35 @@ Or in Xcode: ⌘U.
 
 The HealthLogTests target uses Swift Testing (Xcode 16+ only). UITests use XCTest.
 
+The suites that only touch `HealthLogCore` also run on the Mac, without a
+simulator: `scripts/verify-spm-core-build.sh` builds the package and runs the
+list `coreTestSources` in `Package.swift`.
+
+### Output of a test run
+
+Pictures and logs a test leaves behind go to `/tmp/hl-test-out/<run>/<name>`
+(`HealthLogUITests/Support/TestOutput.swift`). The serialized gate names `<run>`
+anew for every call and prints the folder, so two runs beside each other never
+clear or read each other's files; folders older than a week are removed. Scratch
+files a test only needs itself go to the temporary directory under a name with a
+`UUID`. The SwiftLint rule `shared_test_folder` refuses a fixed folder.
+
+### Reference data beside the pictures
+
+`TEST_RUNNER_HL_SWEEP_RECORD=1` makes the QA sweep write two files beside each
+picture: `<name>.tree.json`, the accessibility tree, and `<name>.http.jsonl`,
+every request the app made since the picture before, with its answer. The app is
+launched with `-uitest-record <folder>` for that. The Android port reads both.
+
+### Resizing and folding
+
+`ResizeStateUITests` changes the window under the running app. On the 13-inch
+iPad the simulator must run windowed apps (Settings, Multitasking & Gestures);
+the test drags the window itself. Folding the Duo needs someone, or a script,
+at the Device Hub: `TEST_RUNNER_HL_GEOMETRY_DIR=<folder of this run>` makes the
+test write each change it wants to `<folder>/request` and wait for the window to
+show it. Without the variable the Duo cases are skipped.
+
 ## Known gaps + roadmap
 
 See `.planning/ROADMAP.md` for phase breakdown. Current state:
@@ -106,7 +135,7 @@ and `xcodegen`. Debug is then compiled once with
 `xcodebuild build-for-testing`; the unit suite and the three release UI classes
 run from those products with `test-without-building`, so neither test step
 compiles again. A Release build for the symbol check and the HealthLogCore SPM
-build follow. The self-hosted Mac mini runner uses the exact Xcode 27.2
+build with its Mac suites (`scripts/verify-spm-core-build.sh`) follow. The self-hosted Mac mini runner uses the exact Xcode 27.2
 release/archive toolchain pinned in `project.yml`; a GitHub-hosted runner
 installs the same version, compiles with two jobs at a time and runs the unit
 suite in two parts without the UI classes. While it works,

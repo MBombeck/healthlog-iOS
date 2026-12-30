@@ -35,6 +35,7 @@ struct AppleHealthConnectActions: View {
                 "Connect to Apple Health",
                 systemImage: "heart.fill",
                 variant: .primary,
+                width: .fitted,
                 isLoading: isRequesting,
                 action: connect
             )
@@ -57,7 +58,8 @@ struct AppleHealthConnectActions: View {
                     HLButton(
                         "Open in Apple Health",
                         systemImage: HLRowIndicator.externalSymbol,
-                        variant: .primary
+                        variant: .primary,
+                        width: .fitted
                     ) {
                         #if canImport(UIKit)
                             UIApplication.shared.open(url)

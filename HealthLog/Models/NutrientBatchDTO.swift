@@ -52,6 +52,17 @@ public enum NutrientCode: String, Codable, Sendable, CaseIterable, Equatable {
     case cholesterol
     case sodium
     case potassium
+    /// What a Health Connect meal or an access token brings beside the codes
+    /// above (server 1.51.0, #219; `alcohol` since 1.48). Responses only:
+    /// the app reads none of them from Apple Health, so the batch never sends
+    /// them (``isSyncable``). Named here so a row reads as a word instead of
+    /// the server's code.
+    case alcohol
+    case chloride
+    case folicAcid = "folic_acid"
+    case transFat = "trans_fat"
+    case unsaturatedFat = "unsaturated_fat"
+    case energyFromFat = "energy_from_fat"
     /// Decode-only sentinel for a catalogue code this build cannot
     /// name. The server catalogue grows (this list matched it exactly at the
     /// time of writing, which is a snapshot, not a guarantee); before the

@@ -19,6 +19,8 @@ final class InsightsChromeMetrics {
     private(set) var headHeight: CGFloat = 0
     /// The strip, in points: the room every page leaves under its head.
     private(set) var stripHeight: CGFloat = 0
+    /// How wide the active page grows; the strip runs over the same column.
+    private(set) var pageWidth: HLPageWidth = .readable
 
     /// Below this the change is rounding, not a new height.
     nonisolated static let tolerance: CGFloat = 0.5
@@ -30,6 +32,10 @@ final class InsightsChromeMetrics {
     func report(stripHeight height: CGFloat) {
         if abs(height - stripHeight) > Self.tolerance { stripHeight = height }
     }
+
+    func report(pageWidth width: HLPageWidth) {
+        if width != pageWidth { pageWidth = width }
+    }
 }
 
 extension EnvironmentValues {
@@ -40,20 +46,26 @@ extension EnvironmentValues {
 extension View {
     /// Pins `head` at the top of a pager page, with the strip's room under
     /// it. Outside the pager (`enabled == false`) the page keeps its head in
-    /// its content and this does nothing.
-    func insightsPageHead(enabled: Bool, @ViewBuilder _ head: () -> some View) -> some View {
-        modifier(InsightsPageHeadModifier(enabled: enabled, head: head()))
+    /// its content and this does nothing. `width` is the page's own, so the
+    /// title and the strip stand on the page's edges.
+    func insightsPageHead(
+        enabled: Bool,
+        width: HLPageWidth = .readable,
+        @ViewBuilder _ head: () -> some View
+    ) -> some View {
+        modifier(InsightsPageHeadModifier(enabled: enabled, width: width, head: head()))
     }
 }
 
 private struct InsightsPageHeadModifier<Head: View>: ViewModifier {
     let enabled: Bool
+    let width: HLPageWidth
     let head: Head
 
     func body(content: Content) -> some View {
         if enabled {
             content.safeAreaInset(edge: .top, spacing: 0) {
-                InsightsPinnedHead(head: head)
+                InsightsPinnedHead(width: width, head: head)
             }
         } else {
             content
@@ -64,6 +76,7 @@ private struct InsightsPageHeadModifier<Head: View>: ViewModifier {
 /// The pinned head of a page and the strip's room under it, on the app's
 /// background so the page scrolls under both.
 private struct InsightsPinnedHead<Head: View>: View {
+    let width: HLPageWidth
     let head: Head
     @Environment(\.insightsChrome) private var chrome
     @Environment(\.insightsPageIsActive) private var isActive
@@ -77,7 +90,7 @@ private struct InsightsPinnedHead<Head: View>: View {
                 // The column and margins of `HLPage`, so the title stands
                 // where it stood at the top of the page's content.
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .frame(maxWidth: HLLayout.readableWidth)
+                .frame(maxWidth: width.maximumContentWidth)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, HLLayout.pageMargin)
                 .padding(.top, HLLayout.pageTop)
@@ -87,7 +100,9 @@ private struct InsightsPinnedHead<Head: View>: View {
                     if isActive { chrome?.report(headHeight: newHeight) }
                 }
                 .onChange(of: isActive, initial: true) { _, active in
-                    if active, height > 0 { chrome?.report(headHeight: height) }
+                    guard active else { return }
+                    if height > 0 { chrome?.report(headHeight: height) }
+                    chrome?.report(pageWidth: width)
                 }
             InsightsStripRoom()
         }
@@ -119,11 +134,17 @@ struct InsightsChromeStrip: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        InsightsPinnedStrip(context: context, shownSelection: pager.stripSelection, indicator: pager.stripIndicator)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.report(stripHeight: $0) }
-            .offset(y: chrome.headHeight)
-            // A page with a taller head (a title on two lines) moves the
-            // strip once, when the page lands.
-            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: chrome.headHeight)
+        InsightsPinnedStrip(
+            context: context,
+            shownSelection: pager.stripSelection,
+            indicator: pager.stripIndicator,
+            pageWidth: chrome.pageWidth
+        )
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chrome.report(stripHeight: $0) }
+        .offset(y: chrome.headHeight)
+        // A page with a taller head (a title on two lines) moves the
+        // strip once, when the page lands.
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: chrome.headHeight)
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: chrome.pageWidth)
     }
 }

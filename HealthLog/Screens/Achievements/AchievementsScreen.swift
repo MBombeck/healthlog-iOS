@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Apple-Fitness-Activity-Awards-style 3-column medallion grid with a slim
+/// Apple-Fitness-Activity-Awards-style medallion grid (three across on a phone) with a slim
 /// progress strip on top. Pushed from `MoreScreen` inside the parent
 /// NavigationStack — **this screen no longer wraps its own NavigationStack**
 /// (Foxtrot v0.4.0) so the parent stack handles `navigationTitle` +
@@ -31,11 +31,6 @@ import SwiftUI
 struct AchievementsScreen: View {
     @Environment(AchievementsStore.self) private var store
     @State private var selectedAchievement: Achievement?
-    private let columns = [
-        GridItem(.flexible(), spacing: HLSpace.md),
-        GridItem(.flexible(), spacing: HLSpace.md),
-        GridItem(.flexible(), spacing: HLSpace.md)
-    ]
 
     var body: some View {
         HLPage {
@@ -63,9 +58,6 @@ struct AchievementsScreen: View {
                 Task { await store.load() }
             }
         }
-        .sheet(item: $selectedAchievement) { achievement in
-            AchievementDetailSheet(achievement: achievement)
-        }
         // v0.5.5.1 haptic migration: replaces the per-cell
         // `UISelectionFeedbackGenerator().selectionChanged()` with a
         // declarative `.sensoryFeedback`. Fires whenever the user picks an
@@ -90,7 +82,7 @@ struct AchievementsScreen: View {
     private var skeletonGrid: some View {
         VStack(alignment: .leading, spacing: HLSpace.md) {
             progressStripSkeleton
-            LazyVGrid(columns: columns, spacing: HLSpace.lg) {
+            AchievementGrid {
                 ForEach(0 ..< 9, id: \.self) { _ in
                     VStack(spacing: HLSpace.xs) {
                         HLSkeleton(.circle, width: 72, height: 72)
@@ -123,12 +115,15 @@ struct AchievementsScreen: View {
         progressStrip
         // No rest-mode paragraph between progress and grid; the
         // note lives on Today and the recovery page.
-        LazyVGrid(columns: columns, spacing: HLSpace.lg) {
+        AchievementGrid {
             ForEach(store.achievements) { achievement in
                 AchievementMedallionButton(
                     achievement: achievement,
                     onTap: { selectedAchievement = achievement }
                 )
+                .hlAnchored(item: $selectedAchievement, for: achievement) {
+                    AchievementDetailSheet(achievement: $0)
+                }
             }
         }
         // Canonical sync-status footer (same

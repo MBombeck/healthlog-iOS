@@ -219,6 +219,7 @@ public actor MeasurementBatchUploader {
             do {
                 let delivered = try await deliver(chunk, requiring: authLease, asBackfill: asBackfill)
                 outcomes.append(contentsOf: delivered)
+                lastFailure = nil
                 // First success → Backoff komplett resetten.
                 resetBackoffOnSuccess()
                 // 2xx ist hier garantiert — `api.send` würde sonst geworfen haben.
@@ -232,6 +233,7 @@ public actor MeasurementBatchUploader {
                 }
             } catch {
                 try authLease?.validate()
+                lastFailure = (HealthUploadPauseReason(error), clock())
                 if case let .rateLimited(retryAfter)? = error as? HLError {
                     // Server 1.49.0 admits two bulk uploads per account and
                     // answers a third with 429 before it reads the body. The
@@ -297,6 +299,17 @@ public actor MeasurementBatchUploader {
             policy: .deployedMeasurementRoute
         )
         return response
+    }
+
+    /// The last failed upload and when it last kept a page back. Cleared by
+    /// the next accepted chunk.
+    private var lastFailure: (reason: HealthUploadPauseReason?, at: Date)?
+
+    /// Why uploads have not got through since `start`; `nil` when they did, or
+    /// when the failure has no reason worth telling.
+    func pauseReason(since start: Date) -> HealthUploadPauseReason? {
+        guard let lastFailure, lastFailure.at >= start else { return nil }
+        return lastFailure.reason
     }
 
     // MARK: - Slow server (HealthLog#2174)
@@ -419,6 +432,8 @@ public actor MeasurementBatchUploader {
     /// noch in einem Backoff-Block steht.
     private func checkBackoff() throws {
         if let until = blockedUntil, clock() < until {
+            // Still the failure that started the block.
+            lastFailure?.at = clock()
             throw BatchBackoffError.throttled(retryAfter: until)
         }
         // Block ist abgelaufen → freischalten, naechster Aufruf darf wieder
@@ -565,9 +580,13 @@ public extension JSONEncoder {
     /// Encoder für `POST /api/measurements/batch`. Server erwartet ISO-8601 Timestamps
     /// **mit Offset** (`z.iso.datetime({ offset: true })`) — `.iso8601`-Strategy + die
     /// SDK-Default-FormatOptions decken das ab.
+    ///
+    /// Sorted keys: the same batch encodes to the same bytes every time, which
+    /// a compressed resend under one `Idempotency-Key` needs (#301).
     static let hlBatch: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.sortedKeys]
         return e
     }()
 }

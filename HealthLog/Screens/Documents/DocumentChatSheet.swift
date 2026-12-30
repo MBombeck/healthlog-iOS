@@ -12,13 +12,16 @@ import SwiftUI
 /// bucket (`limitReached`) surfaced by the store.
 struct DocumentChatSheet: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Set while the questions stand beside the document (#359).
+    @Environment(\.hlCloseBeside) private var closeBeside
 
-    let store: DocumentChatStore
-
-    @State private var draft = ""
+    @Bindable var store: DocumentChatStore
+    /// The document's name, the head of the questions: they can stand beside
+    /// a page that shows more than one document.
+    let title: String
 
     var body: some View {
-        HLSheetScaffold("documents.chat.title", action: .done { store.cancel() }) {
+        HLSheetScaffold(verbatim: title, action: .done { store.cancel() }, closeBeside: closeBeside) {
             VStack(spacing: 0) {
                 caveat
                 transcript
@@ -30,6 +33,10 @@ struct DocumentChatSheet: View {
                 }
             }
             .task { await store.loadHistory() }
+        }
+        // Not when the questions only moved between their column and a sheet.
+        .onDisappear {
+            if closeBeside?.stillShows() != true { store.cancel() }
         }
     }
 
@@ -162,7 +169,7 @@ struct DocumentChatSheet: View {
     /// The app's one composer, the same as the coach's.
     private var inputRow: some View {
         HLComposerBar(
-            text: $draft,
+            text: $store.draft,
             prompt: Text("documents.chat.placeholder"),
             isBusy: store.isResponding,
             identifier: "documents.chat.composer",
@@ -173,9 +180,9 @@ struct DocumentChatSheet: View {
     }
 
     private func submit() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = store.draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !store.isResponding else { return }
-        draft = ""
+        store.draft = ""
         Task { await store.send(trimmed) }
     }
 }

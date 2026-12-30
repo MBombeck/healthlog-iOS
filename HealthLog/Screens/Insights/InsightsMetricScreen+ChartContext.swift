@@ -23,6 +23,13 @@ extension InsightsMetricScreen {
         }
     }
 
+    /// The marks the chart draws: the server's, on the blood pressure page
+    /// also the days of a hypertension notification from the watch.
+    var drawnChartContext: ChartContext? {
+        guard kind == .bloodPressure, let events = rhythmEventsStore?.events else { return chartContext }
+        return ChartContext.adding(hypertensionNoticesFrom: events, to: chartContext)
+    }
+
     /// Reads the marks, or clears them when the page draws none. Returns
     /// whether the read arrived (``LoadFreshness``).
     @discardableResult

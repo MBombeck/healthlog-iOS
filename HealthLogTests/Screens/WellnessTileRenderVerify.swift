@@ -16,12 +16,7 @@ import Testing
 @MainActor
 @Suite("Wellness tile render-verify")
 struct WellnessTileRenderVerify {
-    private var outDir: URL {
-        if let override = ProcessInfo.processInfo.environment["TILE_OUT"] {
-            return URL(fileURLWithPath: override, isDirectory: true)
-        }
-        return FileManager.default.temporaryDirectory.appendingPathComponent("insights-tiles", isDirectory: true)
-    }
+    private let outDir = TestOutput.directory("insights-tiles", override: "TILE_OUT")
 
     private func write(_ view: some View, name: String, scheme: ColorScheme) {
         let host = view

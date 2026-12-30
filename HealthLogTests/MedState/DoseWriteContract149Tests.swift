@@ -179,7 +179,7 @@
         @Test("update path: an answer without slotInstant (a server before 1.49.0) keeps the slot the write named")
         func olderServerKeepsSentSlot() async throws {
             let sent = Clock.plus(hours: -1)
-            let world = try World { _ in Answers.bulk(slotInstant: nil) }
+            let world = try World { EmptyDoseHistory.isAsked($0.path) ? EmptyDoseHistory.json : Answers.bulk(slotInstant: nil) }
             defer { world.cleanUp() }
 
             let receipt = try await world.repo.recordFromReminderReturningReceipt(
@@ -432,8 +432,13 @@
             skipped: Bool = false,
             extraDose: Bool = false
         ) async throws -> [String: Any] {
-            let world = try World { _ in
-                Answers.single(scheduledFor: takenAt, takenAt: skipped ? nil : takenAt, skipped: skipped, slotInstant: "null")
+            let world = try World { call in
+                EmptyDoseHistory.isAsked(call.path) ? EmptyDoseHistory.json : Answers.single(
+                    scheduledFor: takenAt,
+                    takenAt: skipped ? nil : takenAt,
+                    skipped: skipped,
+                    slotInstant: "null"
+                )
             }
             defer { world.cleanUp() }
             _ = try await world.repo.logIntakeReturningSlot(
@@ -557,7 +562,8 @@
             callerPin: Date? = nil
         ) async throws -> OneTap {
             let world = try World { call in
-                call.path.hasSuffix("/intake/bulk")
+                if EmptyDoseHistory.isAsked(call.path) { return EmptyDoseHistory.json }
+                return call.path.hasSuffix("/intake/bulk")
                     ? Answers.bulk(slotInstant: Answers.quoted(slot))
                     : Answers.single(scheduledFor: Clock.noon, takenAt: Clock.noon, slotInstant: "null")
             }
@@ -645,8 +651,9 @@
         func oneTapSkip() async throws {
             for slot in [Clock.plus(hours: 2), Clock.plus(hours: 7)] {
                 let sent = try await oneTap(policy: nil, slot: slot, status: .skipped)
-                #expect(sent.calls.map(\.path) == ["/api/medications/intake/bulk"])
-                let entry = try #require(sent.calls.first).entry
+                let writes = sent.calls.filter { $0.method == "POST" }
+                #expect(writes.map(\.path) == ["/api/medications/intake/bulk"])
+                let entry = try #require(writes.first).entry
                 #expect(Clock.date(entry["scheduledFor"]) == slot)
                 #expect(entry["forceSlotInstant"] == nil)
             }

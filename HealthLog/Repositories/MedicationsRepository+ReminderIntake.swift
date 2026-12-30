@@ -201,6 +201,7 @@ public extension MedicationsRepository {
                 message: "Only taken or skipped reminder dispositions can be recorded."
             )
         }
+        if status == .skipped { try requireNoKnownTake(medicationId: medicationId, slotAt: scheduledFor) }
         // Server 1.49.0 (#191): which field names the dose, and whether
         // the bulk route can say it at all.
         var pin = forceSlotInstant
@@ -263,7 +264,8 @@ public extension MedicationsRepository {
             // A tap the system cancels for its time budget stays queued,
             // never lost: the intent or action says so (`SystemBudget`).
             let receipt = try await outbox.writeAhead(op) { [self] in
-                try await postBulkIntakeInternal(entries: [entry], idempotencyKey: idempotencyKey)
+                try await askAboutTakeIfNeeded(entry)
+                return try await postBulkIntakeInternal(entries: [entry], idempotencyKey: idempotencyKey)
             }
             let slot = receipt?.slot ?? .unstated
             noteOwnDose(entry, answered: slot, writeKey: idempotencyKey.raw, awaitsUpload: false)
@@ -273,7 +275,16 @@ public extension MedicationsRepository {
             noteOwnDose(entry, answered: .unstated, writeKey: idempotencyKey.raw, awaitsUpload: true)
             await OwnDoseWrite.announce(Self.ownDose(entry, answered: .unstated))
             throw err
+        } catch let already as MedicationAlreadyTaken where entry.skipped {
+            await noteTakeHeld(already, medicationId: medicationId, slotAt: scheduledFor)
+            throw already
         }
+    }
+
+    /// A skip against a server that would write it over a take.
+    private func askAboutTakeIfNeeded(_ entry: BulkIntakeEntry) async throws {
+        guard entry.skipped, !serverKeepsTakesOverSkips, let slotAt = entry.scheduledFor else { return }
+        try await requireNoTake(medicationId: entry.medicationId, slotAt: slotAt)
     }
 
     /// A take of a dose more than six hours ahead is an extra dose, and only
@@ -337,8 +348,14 @@ public extension MedicationsRepository {
     /// **F2 — the outbox settled a queued intake.** Landed keeps the ledger
     /// entry (the next server answer supersedes it); given up removes it, so
     /// the dose is open again. A key without an entry is a no-op.
-    func settleOwnDose(writeKey: String, landed: Bool) {
+    /// `replacedTake`: the write was to change a take into a skip.
+    func settleOwnDose(writeKey: String, landed: Bool, replacedTake: Bool = false) async {
+        let noted = ownDoseLedger.read().first { $0.writeKey == writeKey }
         ownDoseLedger.settleOwnWrite(writeKey: writeKey, landed: landed)
+        guard let noted, !landed else { return }
+        await OwnDoseWrite.onGivenUp?(
+            OwnDoseWrite.Dose(medicationId: noted.medicationId, slots: [noted.slotAt], taken: noted.wasTaken), replacedTake
+        )
     }
 
     /// Cancels the exact durable reminder mark owned by an undo token before
@@ -358,12 +375,19 @@ public extension MedicationsRepository {
         idempotencyKey: String
     ) async throws {
         do {
+            try await askAboutTakeIfNeeded(entry)
             let receipt = try await postBulkIntakeInternal(
                 entries: [entry],
                 idempotencyKey: IdempotencyKey(raw: idempotencyKey)
             )
             correctQueuedOwnDose(entry, answered: receipt?.slot ?? .unstated, writeKey: idempotencyKey)
-        } catch is MedicationAlreadyTaken {
+        } catch let already as MedicationAlreadyTaken {
+            // A skip that waited too long: the take stands, and the person
+            // hears of it (``OutboxReplayService/onAlreadyTaken(_:_:)``).
+            if entry.skipped {
+                await noteTakeHeld(already, writeKey: idempotencyKey)
+                throw already
+            }
             // The slot was taken elsewhere while the write waited. Nothing is
             // left to deliver, and nothing was lost: the row is done, not a
             // non-retriable refusal that reports a discarded write.

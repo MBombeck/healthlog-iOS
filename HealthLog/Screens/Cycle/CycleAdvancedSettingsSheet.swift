@@ -5,6 +5,10 @@ import SwiftUI
 struct CycleAdvancedSettingsSheet: View {
     let store: CycleStore
 
+    @Environment(\.appContainer) private var container
+    @Environment(\.openURL) private var openURL
+    @Environment(AuthStore.self) private var authStore: AuthStore?
+
     @State private var goal: CycleGoal = .generalHealth
     @State private var predictionEnabled = true
     @State private var rawChartMode = false
@@ -89,6 +93,15 @@ struct CycleAdvancedSettingsSheet: View {
                             AppleHealthIntegrationDetailScreen()
                         }
                         .accessibilityIdentifier("cycle.settings.appleHealth")
+                        if let calendarPage {
+                            HLSettingsActionRow(
+                                icon: "calendar",
+                                title: "cycle.settings.calendar.title",
+                                subtitle: "cycle.settings.calendar.hint",
+                                presents: .external
+                            ) { openURL(calendarPage) }
+                                .accessibilityIdentifier("cycle.settings.calendar")
+                        }
                     }
 
                     if let error {
@@ -100,6 +113,12 @@ struct CycleAdvancedSettingsSheet: View {
             .hlPageMargins()
             .onAppear(perform: loadProfile)
         }
+    }
+
+    /// The sheet itself opens only while cycle tracking is on.
+    private var calendarPage: URL? {
+        guard let authStore, case let .authenticated(user) = authStore.phase else { return nil }
+        return CycleCalendarPage.url(server: container?.environment.baseURL, access: user.accountAccess)
     }
 
     /// Label left, value right; an empty field reads "Automatisch",

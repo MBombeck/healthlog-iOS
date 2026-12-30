@@ -52,11 +52,13 @@ public extension NutrientCode {
 
     /// SUPP (v1.43) — whether HealthKit may send this code in the nutrient
     /// batch (the catalogue's `syncable`). `dha` and `epa` come only from a
-    /// supplement's composition and appear in responses only; the sentinel is
-    /// never sent at all.
+    /// supplement's composition, alcohol, chloride, folic acid, the trans and
+    /// unsaturated fats and the energy from fat from a Health Connect meal or
+    /// an access token (server 1.51.0, #219): responses only. The sentinel
+    /// is never sent at all.
     var isSyncable: Bool {
         switch self {
-        case .dha, .epa, .unknown: false
+        case .dha, .epa, .alcohol, .chloride, .folicAcid, .transFat, .unsaturatedFat, .energyFromFat, .unknown: false
         default: true
         }
     }

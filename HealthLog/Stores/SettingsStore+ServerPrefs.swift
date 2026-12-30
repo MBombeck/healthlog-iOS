@@ -228,6 +228,7 @@ extension SettingsStore {
     /// zone and the zones it said "No" to belong to the account that is
     /// leaving.
     func clearAccountUnitAndZone() {
+        defaults.removeObject(forKey: Self.profileHeightSettledKey)
         glucoseUnit = .mgdL
         defaults.removeObject(forKey: Self.glucoseUnitDefaultsKey)
         defaults.removeObject(forKey: Self.glucoseUnitMigratedKey)
@@ -260,6 +261,14 @@ extension SettingsStore {
     func glucoseUnitDidChange() {
         defaults.set(glucoseUnit.rawValue, forKey: Self.glucoseUnitDefaultsKey)
         onGlucoseUnitChange?(glucoseUnit)
+    }
+
+    nonisolated static let bloodPressureUnitDefaultsKey = "hl.settings.bpUnit"
+
+    /// Keeps the picked unit, and tells the watch, which enters in it (#365).
+    func bloodPressureUnitDidChange(from previous: BloodPressureUnit) {
+        defaults.set(bloodPressureUnit.rawValue, forKey: Self.bloodPressureUnitDefaultsKey)
+        if bloodPressureUnit != previous { onAccountUnitsChange?(unitPreferences) }
     }
 
     /// Mirror-write helper for the glucose unit (the property's `didSet` writes

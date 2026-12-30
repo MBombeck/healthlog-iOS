@@ -144,6 +144,13 @@ public enum HLDateFormat: String, CaseIterable, Sendable {
         )
     }
 
+    /// The locale of a date with its month and weekday spelled out and its
+    /// time, both in the person's chosen form, for a text that picks its own
+    /// parts (``HLReadingHeroStyle``).
+    func spelledDateTimeLocale(defaults: UserDefaults = .standard) -> Locale {
+        Self.dateTimeLocale(dateOrder: locale(for: .complete), timeFormat: HLTimeFormat.current(defaults: defaults))
+    }
+
     /// Compose the date-order locale with the time pref's hour cycle. `AUTO`
     /// time keeps the date-order locale's own hour cycle (the prior behaviour);
     /// a forced H12/H24 pins the cycle while leaving day/month order untouched.

@@ -119,8 +119,8 @@ struct ChartLabOverlay: View {
         .accessibilityIdentifier("insights.labOverlay.chart")
     }
 
-    /// Every chart with axes has the regular height.
-    static let chartHeight: CGFloat = HLChartStyle.heightRegular
+    /// A chart beside the main chart: the side chart role.
+    static let chartHeight: CGFloat = HLChartStyle.height(.side)
 
     /// One point as drawn: the reading and where on the day axis it sits.
     struct Plotted: Identifiable, Equatable {

@@ -126,7 +126,7 @@ struct CycleHistoryChart: View {
                     )
                     .foregroundStyle(HLText.primary)
                     .symbol(.diamond)
-                    .symbolSize(55)
+                    .symbolSize(HLChartStyle.latestPointSymbolSize)
                 }
             }
             if let average = model.averageLength {
@@ -141,7 +141,7 @@ struct CycleHistoryChart: View {
                 HLScrubCallout(title: cycle.label, value: "\(cycle.lengthDays)", unit: unit)
             }
         }
-        .frame(height: HLChartStyle.heightRegular)
+        .frame(height: HLChartStyle.height(.side))
         // The outer bars stand inside the plot, not half over its edge.
         .chartXScale(range: .plotDimension(padding: Self.barWidth))
         // The axes of every chart, with one addition: the average's label

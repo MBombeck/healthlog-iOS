@@ -64,9 +64,14 @@ struct ScoreSurfaceTests {
         for width: CGFloat in [288, 343, 361, 370, 408, 434, 508, 637] {
             #expect(InsightsScoreRowLayout.row(width: width, count: 6).scrolls, "\(width)")
         }
-        // iPad columns: every tile in one row, nothing scrolls.
-        for width: CGFloat in [712, 802, 1000, 1344] {
+        // iPad columns where six tiles have the ring role's 128 pt: one
+        // still row. Narrower iPad columns scroll with five in view.
+        for width: CGFloat in [968, 1000, 1344] {
             #expect(!InsightsScoreRowLayout.row(width: width, count: 6).scrolls, "\(width)")
+        }
+        for width: CGFloat in [712, 802] {
+            #expect(InsightsScoreRowLayout.row(width: width, count: 6).scrolls, "\(width)")
+            #expect(!InsightsScoreRowLayout.row(width: width, count: 5).scrolls, "\(width)")
         }
     }
 

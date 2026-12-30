@@ -36,11 +36,12 @@ import Foundation
         /// **#189 (6)** — a take from the banner hit a slot already taken
         /// elsewhere. Nothing was recorded; a local confirmation says when the
         /// first dose was taken, since the app is not on screen to say it.
-        func confirmAlreadyTaken(_ already: MedicationAlreadyTaken) async {
+        func confirmAlreadyTaken(_ already: MedicationAlreadyTaken, medicationId: String? = nil) async {
             let content = UNMutableNotificationContent()
             content.title = String(localized: "med.already_taken.title")
             content.body = already.message
             content.interruptionLevel = .passive
+            NotificationGrouping.apply(to: content, eventType: MedicationIntakeRecordedPush.eventType, medicationId: medicationId)
             // Hide content in notifications: no time, no source in the store.
             NotificationContentPrivacy.apply(to: content, kind: .healthData)
             let request = UNNotificationRequest(

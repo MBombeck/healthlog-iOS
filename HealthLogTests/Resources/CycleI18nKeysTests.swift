@@ -132,6 +132,8 @@ struct CycleI18nKeysTests {
         "cycle.cervix.opening.closed",
         "cycle.cervix.opening.open",
         // v1.16.15 — advanced cycle settings (secondary-symptom pref).
+        "cycle.settings.calendar.hint",
+        "cycle.settings.calendar.title",
         "cycle.settings.title",
         "cycle.settings.secondarySymptom.header",
         "cycle.settings.secondarySymptom.label",

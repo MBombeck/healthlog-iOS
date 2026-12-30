@@ -46,6 +46,7 @@ public enum WidgetSurface: String, CaseIterable, Sendable {
     case mood
     case healthScore
     case latestMeasurement
+    case overview
     case watchNextDose
     case watchHealthScore
     case watchLatestMeasurement
@@ -65,15 +66,21 @@ public enum WidgetTintPolicy {
         case .mood: [.headerIcon, .statusSymbol, .actionButton]
         case .healthScore: [.headerIcon, .ringProgress, .statusSymbol]
         case .latestMeasurement: [.headerIcon, .primaryValue, .trendLine]
+        case .overview: [.headerIcon, .ringProgress, .statusSymbol, .actionButton]
         case .watchNextDose: [.ringProgress, .statusSymbol]
         case .watchHealthScore: [.ringProgress, .statusSymbol]
-        case .watchLatestMeasurement: [.statusSymbol, .primaryValue]
+        case .watchLatestMeasurement: [.headerIcon, .statusSymbol, .primaryValue]
         }
     }
 
     public static func isAccented(_ layer: WidgetLayer, in surface: WidgetSurface) -> Bool {
         accentLayers(for: surface).contains(layer)
     }
+
+    /// How much of the text colour a ring's track keeps where the system
+    /// drops colours. It paints everything opaque in one tone there, so an
+    /// opaque track would read as a full ring (#378).
+    public static let tintedTrackOpacity = 0.26
 
     /// The score band as a shape, for renderings that drop the band colour.
     /// `nil` band (the server made no verdict) keeps the neutral heart.

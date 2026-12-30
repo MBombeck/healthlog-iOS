@@ -96,6 +96,30 @@ struct SharingContractCompatibilityTests {
         #expect(selectedAccountID == "fixture-record")
     }
 
+    /// The picker in the visit form reads the address book of the record on
+    /// screen; refused locally, its page offered a retry that could not work.
+    @Test("the address book loads in a shared record, under that record's header")
+    @MainActor
+    func practitionersInSharedRecord() async throws {
+        let (api, _) = try Self.makeSelectedAPI()
+        let entry = try #require(Self.decodeEntries(#"""
+        [{"accountId":"fixture-record","username":"child","access":"write","level":"manage",
+          "recordKind":"managed","sections":null,"canWrite":true}]
+        """#).first)
+        let spy = RequestSpy()
+        MockURLProtocol.install { request in
+            spy.record(request)
+            return Self.response(request, status: 200, body: #"{"data":[{"id":"p1","name":"Dr. Weber"}],"error":null}"#)
+        }
+        await api.selectAccount(entry)
+        #expect(await api.selectedAccountID() == "fixture-record")
+        let store = PractitionersStore(repository: PractitionersRepository(api: api), writesAllowed: { true })
+        await store.load()
+        #expect(store.entries.map(\.id) == ["p1"])
+        #expect(!store.hasFailed)
+        #expect(spy.header(named: "X-HealthLog-Account", path: "/api/practitioners") == "fixture-record")
+    }
+
     @Test("grant loss clears selection and caches, reconciles auth, and never retries mutation as owner")
     @MainActor
     func grantLossRecovery() async throws {

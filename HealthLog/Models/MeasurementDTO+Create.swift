@@ -111,8 +111,6 @@ public extension Measurement {
                 externalId: externalUUID
             )]
         case let (.waistCircumference, .scalar(v)):
-            // Manual-only for now. HK round-trip is blocked on a server
-            // `apple-health-mapping.ts` waist entry (server coord); ship manual.
             [.init(
                 type: .waistCircumference,
                 value: v,

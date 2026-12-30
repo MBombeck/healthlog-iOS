@@ -186,6 +186,9 @@
         /// Told after every live leg which of the types it looked at stayed
         /// locked, so Sync Diagnostics can name them.
         private let partitionLocks: PartitionLockSink
+        /// The app a sample comes from, as the direct connections name it
+        /// (#300).
+        let appKey: @Sendable (HKSample) -> String?
         /// Serialises the live legs of one partition across passes.
         let liveTurns = HealthPartitionTurns()
 
@@ -197,6 +200,8 @@
         private var observedDrain: Task<Void, Never>?
         private var observedCutoff: Date?
         private var observedAdmission: (@Sendable () throws -> HealthSyncAuthenticatedLease)?
+        /// Runs before the drain reads anything (#300).
+        private var observedPrelude: (@Sendable (HealthSyncAuthenticatedLease) async -> Void)?
         private var isObserving = false
 
         init(
@@ -209,7 +214,10 @@
             clock: HealthSampleSplitClock = .live,
             historyOwnedElsewhere: @escaping @Sendable (String) -> Bool = { _ in false },
             deliveryFollowUp: (@Sendable () async -> Void)? = nil,
-            partitionLocks: @escaping PartitionLockSink = AnchoredHealthSampleCollector.diagnosticsLockSink
+            partitionLocks: @escaping PartitionLockSink = AnchoredHealthSampleCollector.diagnosticsLockSink,
+            appKey: @escaping @Sendable (HKSample) -> String? = {
+                HealthKitDirectSource.key($0.sourceRevision.source.bundleIdentifier)
+            }
         ) {
             self.cursors = cursors
             self.query = query
@@ -221,6 +229,7 @@
             self.historyOwnedElsewhere = historyOwnedElsewhere
             self.deliveryFollowUp = deliveryFollowUp
             self.partitionLocks = partitionLocks
+            self.appKey = appKey
         }
 
         /// `(locked, checked)`: the types still locked among those checked, with why.
@@ -449,12 +458,14 @@
         func startObserving(
             _ typeIdentifiers: [String],
             notBefore cutoff: Date,
+            before prelude: (@Sendable (HealthSyncAuthenticatedLease) async -> Void)? = nil,
             admitting admission: @escaping @Sendable () throws -> HealthSyncAuthenticatedLease
         ) async {
             guard let observer, !isObserving else { return }
             isObserving = true
             observedCutoff = cutoff
             observedAdmission = admission
+            observedPrelude = prelude
             await observer.startObserving(typeIdentifiers) { [weak self] typeIdentifier in
                 await self?.deliver(typeIdentifier: typeIdentifier)
             }
@@ -487,6 +498,7 @@
             observedDrain = nil
             pendingObservedTypes.removeAll()
             observedAdmission = nil
+            observedPrelude = nil
             observedCutoff = nil
             isObserving = false
             await observer?.stopObserving()
@@ -500,6 +512,7 @@
                 guard let cutoff = observedCutoff,
                       let admission = observedAdmission,
                       let lease = try? admission() else { return }
+                await observedPrelude?(lease)
                 let batch = pendingObservedTypes.sorted()
                 pendingObservedTypes.removeAll()
                 await collect(

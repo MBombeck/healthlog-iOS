@@ -142,7 +142,7 @@ struct VaccinationsTests {
     @Test("the server's list decodes: vaccine, day, lot, site, practice, series, note; a row without id is left out")
     func decodesServerAnswer() async throws {
         Self.serve()
-        let doses = try await VaccinationsRepository(api: Self.makeAPI()).list()
+        let doses = try await VaccinationsRepository(api: Self.makeAPI()).list().vaccinations
         #expect(doses.map(\.id) == ["vac_flu", "vac_old"])
         let flu = try #require(doses.first)
         #expect(flu.antigenSlug == "influenza")
@@ -158,7 +158,7 @@ struct VaccinationsTests {
         #expect(flu.lotExpiryKey == nil, "a 1.50 server has no batch expiry field")
         let old = try #require(doses.last)
         #expect(old.site == nil, "an unknown site reads as none")
-        #expect(old.customVaccine == Vaccination.CustomVaccineRef(id: "cv1", name: "Mein Reiseimpfstoff"))
+        #expect(old.customVaccine == Vaccination.CustomVaccineRef(id: "cv1", name: "Mein Reiseimpfstoff", components: ["typhoid"]))
         #expect(old.doseNumber == 2)
         #expect(old.seriesDoses == 3)
         #expect(old.dayKey == "1987-05-02")

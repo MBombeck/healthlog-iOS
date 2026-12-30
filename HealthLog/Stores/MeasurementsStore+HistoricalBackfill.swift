@@ -122,6 +122,44 @@ public extension MeasurementsStore {
         }
     }
 
+    private static func lateMirrorMarkerKey(kind: MetricKind, ownerID: String) -> String {
+        historicalBackfillKeyPrefix + "late." + kind.rawValue + "." + backfillPartitionToken(for: ownerID)
+    }
+
+    /// Whether this account's ``runLateMirrorHistoryIfNeeded(kind:healthKit:)``
+    /// has not run yet and no other pass is under way.
+    func lateMirrorHistoryIsDue(kind: MetricKind) -> Bool {
+        guard historicalBackfillTask == nil, let lease = captureAuthenticatedSessionLease() else { return false }
+        return !hasCompletedHistoricalBackfill(
+            markerKey: Self.lateMirrorMarkerKey(kind: kind, ownerID: lease.ownerID),
+            target: 1
+        )
+    }
+
+    /// The history of one kind that became writable after the pass above had
+    /// run (waist, #374). Called once iOS allows writing it: before that
+    /// the mirror skips every row, and the pass would count as done. Its own
+    /// marker per account and kind; a failed walk stays due.
+    func runLateMirrorHistoryIfNeeded(kind: MetricKind, healthKit: AnyHealthKitWriter) {
+        guard lateMirrorHistoryIsDue(kind: kind), let lease = captureAuthenticatedSessionLease() else { return }
+        let markerKey = Self.lateMirrorMarkerKey(kind: kind, ownerID: lease.ownerID)
+        let repo = repo
+        let usesServerFlag = historicalBackfillTarget().usesServerFlag
+        let taskID = UUID()
+        historicalBackfillTaskID = taskID
+        historicalBackfillTask = Task(priority: .utility) { [weak self] in
+            guard let self else { return }
+            let cleanPass = await Self.performHistoricalBackfill(
+                repo: repo,
+                healthKit: healthKit,
+                lease: lease,
+                usesServerFlag: usesServerFlag,
+                kinds: [kind]
+            )
+            finishHistoricalBackfill(taskID: taskID, markerKey: markerKey, version: 1, lease: lease, cleanPass: cleanPass)
+        }
+    }
+
     /// Test seam — the same gate + full-history walk the production trigger
     /// runs, but `await`-able inline so the suite can observe completion. The
     /// production path remains paint-safe; this awaits the exact retained task.
@@ -177,12 +215,13 @@ public extension MeasurementsStore {
         repo: MeasurementsRepository,
         healthKit: AnyHealthKitWriter,
         lease: AuthenticatedSessionLease,
-        usesServerFlag: Bool = false
+        usesServerFlag: Bool = false,
+        kinds: Set<MetricKind> = MetricKind.serverMirrorWritableKinds
     ) async -> Bool {
         var history: [Measurement] = []
         var fetchedKindCount = 0
         do {
-            for kind in MetricKind.serverMirrorWritableKinds.sorted(by: { $0.rawValue < $1.rawValue }) {
+            for kind in kinds.sorted(by: { $0.rawValue < $1.rawValue }) {
                 var kindHadRows = false
                 // MIRROR (1.5) — v3: one flag-filtered walk per kind; v2: one
                 // fetch per eligible source.

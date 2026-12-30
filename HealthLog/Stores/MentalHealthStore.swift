@@ -127,6 +127,12 @@ public final class MentalHealthStore {
     /// Where the remembered server version lives (``KnownServerVersion``);
     /// `englishOriginal` goes only to a server known to read it.
     let serverDefaults: UserDefaults
+    /// Copies PHQ-9 and GAD-7 to Apple Health where the person allows it
+    /// (#323); `nil` where the app has no Apple Health.
+    @ObservationIgnored var appleHealth: AssessmentHealthExport?
+    /// Fired when a completed questionnaire is sent, whatever becomes of the
+    /// upload. Carries neither the instrument nor an answer.
+    @ObservationIgnored var onSubmitted: (@MainActor () -> Void)?
     private var isReloading = false
     private var detailLoadID: UUID?
 
@@ -216,6 +222,7 @@ public final class MentalHealthStore {
     /// Begin an administration: reset the answers to `instrument.itemCount`
     /// unanswered slots and move to the form.
     public func begin(_ instrument: MentalHealthInstrument) {
+        appleHealth?.release()
         activeInstrument = instrument
         answers = Array(repeating: -1, count: instrument.itemCount)
         functionalDifficulty = nil
@@ -240,6 +247,7 @@ public final class MentalHealthStore {
 
     /// Return to the instrument chooser (discards the in-flight answers).
     public func backToChoose() {
+        appleHealth?.release()
         answers = []
         functionalDifficulty = nil
         showsEnglishOriginal = false
@@ -289,6 +297,7 @@ public final class MentalHealthStore {
     /// crisis card from the bundled fallback when item-9 is flagged.
     public func submit() async {
         guard isComplete, !isSubmitting else { return }
+        onSubmitted?()
         isSubmitting = true
         lastError = nil
         defer { isSubmitting = false }
@@ -320,20 +329,28 @@ public final class MentalHealthStore {
         do {
             let response = try await repository.submit(body)
             applyServerResult(response, shownWording: shownWording)
+            let copy = AssessmentHealthCopy(
+                instrument: instrument, items: items, externalID: externalId, assessment: response.assessment
+            )
+            appleHealth?.hold(copy)
             // Drop the in-memory PHI answers — the result is now derived-only.
             answers = []
             functionalDifficulty = nil
             phase = .result
             await load()
+            await appleHealth?.write(copy)
         } catch let err as HLError where err.shouldPersistToOutbox {
             // Durably queued — render a PROVISIONAL offline result. Crucially, if
             // item-9 was flagged locally, STILL surface the crisis card from the
             // bundled fallback (the signpost must not wait on connectivity).
             applyOfflineResult(instrument: instrument, items: items, item9Flagged: localFlag, wording: shownWording)
+            let copy = AssessmentHealthCopy(instrument: instrument, items: items, externalID: externalId, assessment: nil)
+            appleHealth?.hold(copy)
             answers = []
             functionalDifficulty = nil
             phase = .result
             lastError = nil
+            await appleHealth?.write(copy)
         } catch {
             // SAFETY: a positive item-9 MUST surface the crisis card on EVERY
             // terminal outcome — including a NON-retriable failure that bypasses the
@@ -418,6 +435,7 @@ public final class MentalHealthStore {
     /// Drop every in-memory snapshot (history + in-flight PHI answers + result) on
     /// logout so the next user never inherits the predecessor's screener data.
     public func clearOnLogout() {
+        appleHealth?.clearOnLogout()
         history = []
         trends = []
         isOnIntro = false

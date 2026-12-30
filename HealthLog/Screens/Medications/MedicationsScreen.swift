@@ -47,7 +47,9 @@ struct MedicationsScreen: View {
     var body: some View {
         @Bindable var router = router
         return NavigationStack(path: $router.medsPath) {
-            HLPage {
+            // A page of cards: on a wide window they stand two or three
+            // beside each other.
+            HLPage(width: .surface) {
                 // The tab's own header: the title and its actions (layout,
                 // then add), beside the title on a phone and in the system
                 // bar in a regular width.
@@ -161,6 +163,10 @@ struct MedicationsScreen: View {
                         onDeviatingDose: { target in siteCaptureTarget = .deviatingDose(target) },
                         landing: landing
                     )
+
+                    MedicationsDaySection(medications: store.visibleActiveMedications(hiding: hiddenIDs)) { row in
+                        dispatchQuickMark(intakeId: row.intake.id, status: .taken, medication: row.medication)
+                    }
 
                     let hidden = store.hiddenActiveMedications(hiding: hiddenIDs)
                     if !hidden.isEmpty {

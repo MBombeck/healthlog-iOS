@@ -27,43 +27,52 @@ struct InsightsSkeletonContent: View {
                 }
             }
 
-            // BMI / BP-style insight cards — title row + value strip.
-            ForEach(0 ..< 2, id: \.self) { _ in
-                HLCard {
-                    VStack(alignment: .leading, spacing: HLSpace.sm) {
-                        HLSkeleton(.capsule, width: 120, height: 16)
-                        HStack(spacing: HLSpace.md) {
-                            HLSkeleton(.capsule, width: 80, height: 28)
-                            HLSkeleton(.capsule, width: 100, height: 12)
-                            Spacer(minLength: 0)
-                        }
-                        HLSkeleton(.capsule, width: 220, height: 12)
-                    }
-                }
-            }
+            // The columns of the page that comes (``HLPageFlow``).
+            HLPageFlow { cards }
+        }
+    }
 
-            // Trend observation / chart card silhouette — title + tall
-            // rectangle well + small caption.
+    @ViewBuilder
+    private var cards: some View {
+        // BMI / BP-style insight cards — title row + value strip.
+        ForEach(0 ..< 2, id: \.self) { _ in
             HLCard {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    HLSkeleton(.capsule, width: 160, height: 16)
-                    HLSkeleton(.rect, height: HLChartStyle.heightCompact, cornerRadius: 12)
-                    HLSkeleton(.capsule, width: 200, height: 12)
+                    HLSkeleton(.capsule, width: 120, height: 16)
+                    HStack(spacing: HLSpace.md) {
+                        HLSkeleton(.capsule, width: 80, height: 28)
+                        HLSkeleton(.capsule, width: 100, height: 12)
+                        Spacer(minLength: 0)
+                    }
+                    HLSkeleton(.capsule, width: 220, height: 12)
                 }
             }
+            .hlPageColumn(.trailing)
+        }
 
-            // Recommendation row — sparkles icon + body capsules.
-            HLCard {
-                HStack(spacing: HLSpace.md) {
-                    HLSkeleton(.circle, width: 24, height: 24)
-                    VStack(alignment: .leading, spacing: HLSpace.xs) {
-                        HLSkeleton(.capsule, width: 200, height: 14)
-                        HLSkeleton(.capsule, width: 140, height: 12)
-                    }
-                    Spacer(minLength: 0)
-                }
+        // Trend observation / chart card silhouette — title + tall
+        // rectangle well + small caption.
+        HLCard {
+            VStack(alignment: .leading, spacing: HLSpace.sm) {
+                HLSkeleton(.capsule, width: 160, height: 16)
+                HLSkeleton(.rect, height: HLChartStyle.heightCompact, cornerRadius: 12)
+                HLSkeleton(.capsule, width: 200, height: 12)
             }
         }
+        .hlPageColumn(.leading)
+
+        // Recommendation row — sparkles icon + body capsules.
+        HLCard {
+            HStack(spacing: HLSpace.md) {
+                HLSkeleton(.circle, width: 24, height: 24)
+                VStack(alignment: .leading, spacing: HLSpace.xs) {
+                    HLSkeleton(.capsule, width: 200, height: 14)
+                    HLSkeleton(.capsule, width: 140, height: 12)
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .hlPageColumn(.leading)
     }
 }
 

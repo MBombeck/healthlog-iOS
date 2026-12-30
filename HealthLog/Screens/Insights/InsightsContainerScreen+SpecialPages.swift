@@ -7,8 +7,9 @@ extension InsightsContainerScreen {
     /// ECG). Each is a normal vertical page inside the pager with the strip
     /// under its title; the page wrapper in `pager` pins it with `.containerRelativeFrame(.horizontal)` ONLY (the
     /// W44 contract — never the vertical axis). The special stores are warm
-    /// (loaded in the container `.task`s + already injected app-wide), so no lazy
-    /// realization gate is needed here — the views read directly from the store.
+    /// (loaded in the container `.task`s + already injected app-wide); the
+    /// page itself is built once the pager's window reaches it, because it
+    /// sends reads of its own (#204).
     ///
     /// Lifted out of `InsightsContainerScreen` into this extension to
     /// keep the screen body under the `file_length` budget after the Recovery

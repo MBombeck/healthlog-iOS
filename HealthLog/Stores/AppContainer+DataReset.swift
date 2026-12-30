@@ -72,8 +72,7 @@ extension AppContainer {
     /// The UI legitimately paints empty afterwards — that is the truth now.
     func wipeLocalDataAfterServerReset() async {
         // 1. Actor-held caches.
-        await swr.invalidateAll()
-        await serverStatsRepos.invalidateAll()
+        await endReadsAndPurgeCaches()
 
         // 2. On-disk URLCache PHI residue.
         await api.purgeCachedResponses()

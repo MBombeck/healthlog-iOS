@@ -83,6 +83,47 @@ struct MeasurementBatchUploaderSlowServerTests {
         #expect(snapshot.blockedUntil == now.addingTimeInterval(MeasurementBatchUploader.inFlightRetryWait))
     }
 
+    // MARK: - The reason a pause names (#247)
+
+    @Test("the reason of a failed upload", arguments: [
+        (HLError.server(status: 504, code: nil, message: ""), HealthUploadPauseReason.timeout),
+        (.server(status: 502, code: nil, message: ""), .timeout),
+        (.network(.timeout), .timeout),
+        (.rateLimited(retryAfter: 30), .busy),
+        (.idempotencyReplayInFlight, .busy),
+        (.server(status: 503, code: nil, message: ""), .busy),
+        (.offline, .offline),
+        (.network(.connectionLost), .offline),
+        (.server(status: 422, code: "x", message: ""), .rejected),
+        (.server(status: 500, code: nil, message: ""), nil),
+        (.unauthorized, nil)
+    ] as [(HLError, HealthUploadPauseReason?)])
+    func pauseReasonMapping(error: HLError, reason: HealthUploadPauseReason?) {
+        #expect(HealthUploadPauseReason(error) == reason)
+    }
+
+    @Test("the uploader keeps its last reason through the block it caused, until a chunk is accepted")
+    func pauseReasonIsKept() async throws {
+        let api = ScriptedBatchAPI([.fail(.rateLimited(retryAfter: 60))])
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        let clock = TestClock(start)
+        let uploader = Self.uploader(api, sleeps: SleepLog(), clock: { clock.now })
+        #expect(await uploader.pauseReason(since: start) == nil)
+
+        await #expect(throws: HLError.rateLimited(retryAfter: 60)) { try await uploader.upload(Self.entries(3)) }
+        #expect(await uploader.pauseReason(since: start) == .busy)
+
+        // A run started later meets the same block before the wire.
+        clock.advance(by: 30)
+        #expect(await uploader.pauseReason(since: clock.now) == nil, "nothing was held back since then")
+        await #expect(throws: BatchBackoffError.self) { try await uploader.upload(Self.entries(3)) }
+        #expect(await uploader.pauseReason(since: clock.now) == .busy)
+
+        clock.advance(by: 60)
+        _ = try await uploader.upload(Self.entries(3))
+        #expect(await uploader.pauseReason(since: start) == nil)
+    }
+
     // MARK: - Gateway timeout
 
     @Test("504 then 200: no split, the resend keeps the key")

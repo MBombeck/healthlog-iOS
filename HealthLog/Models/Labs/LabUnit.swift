@@ -26,6 +26,19 @@ enum LabUnit {
         unit?.trimmingCharacters(in: .whitespaces) == unity
     }
 
+    /// Two spellings of one unit, as the server reads them: spaces, the micro
+    /// sign and the litre's case aside ("mg/dl" is "mg/dL"). Any other case
+    /// counts: "mIU/L" is not "MIU/L", and "g/L" is not the "G/L" of a blood
+    /// count.
+    static func sameSpelling(_ lhs: String, _ rhs: String) -> Bool {
+        let fold: (String) -> String = { unit in
+            unit.filter { !$0.isWhitespace }
+                .replacing("\u{03BC}", with: "\u{00B5}")
+                .replacing(/\/([dDmMµ]?)[lL]$/) { "/" + $0.output.1.lowercased() + "L" }
+        }
+        return fold(lhs) == fold(rhs)
+    }
+
     /// The unit to print after a number, or `nil` when nothing follows it
     /// (no unit at all, or the unity).
     /// Shown as a reader sees it (``display(_:)``): "10^3/µL" reads "10³/µL".

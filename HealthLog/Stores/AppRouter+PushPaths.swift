@@ -42,12 +42,21 @@ extension AppRouter {
     }
 
     /// The More rows a link opens directly (#193: "About me", where the
-    /// emergency card's Wallet card is).
+    /// emergency card's Wallet card is), and what a widget's slot opens on
+    /// Home (#379).
     private func applyMoreRowRoute(_ route: DeepLinkRoute) {
-        guard route == .aboutMe else { return }
-        selectedTab = .more
-        morePath = .init()
-        morePath.append(MoreRoute.aboutMe)
+        switch route {
+        case .aboutMe:
+            selectedTab = .more
+            morePath = .init()
+            morePath.append(MoreRoute.aboutMe)
+        case let .score(ring):
+            requestScore(ring)
+        case .capture:
+            requestCapture()
+        default:
+            break
+        }
     }
 
     /// Pushes `value` onto the stack the diary just opened on: its own
@@ -95,6 +104,15 @@ extension AppRouter {
     /// no longer booked.
     func focusVisit(_ id: String?) {
         focusedVisitId = id
+    }
+
+    /// Cmd-,: Settings on the More stack, the way its row opens them. More
+    /// is built in every layout (the tab of the bar, the foot of the
+    /// sidebar), so no resolution is needed.
+    func requestSettings() {
+        selectedTab = .more
+        morePath = .init()
+        morePath.append(SettingsRoute.root)
     }
 
     /// Mehr, Einstellungen, then `leaf`.

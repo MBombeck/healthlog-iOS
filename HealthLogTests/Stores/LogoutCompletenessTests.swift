@@ -132,6 +132,7 @@
             "seizuresStore", // seizure diary PHI and the quick-log timer — clearOnLogout in cascade
             "imagingStore", // imaging exams PHI (server 1.50) — clearOnLogout in cascade
             "visitsStore", // visit reason and outcome PHI (HealthLog#2043) — clearOnLogout in cascade
+            "practitionersStore", // the address book, who treats the person (#279) — clearOnLogout in cascade
             "vaccinationsStore", // doses, lot and note PHI (HealthLog#2057) — clearOnLogout in cascade
             "injectionSitePrefsStore", "insightsLayoutStore", "insightsStore",
             "labsStore", // v1.18.6 PHI — clearOnLogout in cascade
@@ -246,6 +247,7 @@
             "doctorReportStore", "documentsStore",
             "fitbitIntegrationStore",
             "healthScoreStore", "hkReadinessStore", "illnessStore", "seizuresStore", "imagingStore", "visitsStore", "vaccinationsStore",
+            "practitionersStore",
             "injectionSitePrefsStore", "insightsLayoutStore", "insightsStore",
             "labsStore", "liveHealthKitTodayStore", "localDoctorReportStore",
             "measurementsStore", "medicationsStore", "mentalHealthStore", "medicationVisibilityStore",

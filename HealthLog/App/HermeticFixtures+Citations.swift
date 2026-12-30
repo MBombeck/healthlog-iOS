@@ -229,7 +229,7 @@ enum CitationFixtures {
     /// A configured server-side provider.
     ///
     /// This is not cosmetic and it is not about the coach. `InsightsStore.load()`
-    /// is gated on `AppContainer.makeAIConsentGate()`, which refuses outright
+    /// is gated on `AppContainer.makeInsightsConsentGates()`, which refuses outright
     /// when `AIProviderStore.config` is `nil` — so with the shared fixture
     /// table's empty answer the comprehensive digest is NEVER fetched, the
     /// blood-pressure status card never mounts, and the ESH 2023 caption that

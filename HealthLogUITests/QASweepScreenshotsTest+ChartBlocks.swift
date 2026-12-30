@@ -36,7 +36,7 @@ extension QASweepScreenshotsTest {
     /// Launches with the chart block page in place of the root.
     func bootChartBlocks(extra: [String]) {
         app = XCUIApplication()
-        var arguments = language.launchArguments + [
+        var arguments = baseArguments + [
             "-uitest-hermetic",
             "-uitest-ack-disclaimer",
             "-uitest-disable-biometric-lock",

@@ -181,7 +181,7 @@ private struct EfficacyTargetChart: View {
     var body: some View {
         VStack(alignment: .leading, spacing: HLSpace.sm) {
             chart
-                .frame(height: HLChartStyle.heightRegular)
+                .frame(height: HLChartStyle.height(.side))
                 .accessibilityLabel(Text("med.wirkung.chart.a11y"))
             legend
         }
@@ -284,14 +284,14 @@ private struct EfficacyTargetChart: View {
             )
             .foregroundStyle(HLChartTints.series)
             .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineJoin: .round))
-            .interpolationMethod(.monotone)
+            .interpolationMethod(HLChartStyle.seriesInterpolation)
 
             PointMark(
                 x: .value(String(localized: "med.wirkung.axis.date"), point.t),
                 y: .value(target.label, point.value)
             )
             .foregroundStyle(HLChartTints.series)
-            .symbolSize(24)
+            .symbolSize(HLChartStyle.pointSymbolSize)
         }
     }
 
@@ -324,62 +324,25 @@ private struct EfficacyTargetChart: View {
     // MARK: Legend
 
     private var legend: some View {
-        HStack(spacing: HLSpace.md) {
-            if markers.start != nil {
-                EfficacyLegendEntry(titleKey: "med.wirkung.startMarker", style: .solid(HLAccent.primary))
-            }
-            if !markers.doseChanges.isEmpty {
-                EfficacyLegendEntry(titleKey: "med.wirkung.legend.doseChange", style: .dashed(HLChartTints.seriesMid))
-            }
-            if !markers.pauses.isEmpty {
-                EfficacyLegendEntry(titleKey: "med.wirkung.legend.pause", style: .solid(HLChartTints.seriesLow))
-            }
-            if target.referenceBand != nil {
-                EfficacyLegendEntry(
-                    titleKey: "med.wirkung.legend.typicalRange",
-                    style: .dashed(HLChartTints.thresholdHigh)
-                )
-            }
-            Spacer(minLength: 0)
-        }
-    }
-}
-
-/// One legend swatch + label. `.solid` (start), `.dashed` (dose change),
-/// `.band` (pause / typical-range fill).
-private struct EfficacyLegendEntry: View {
-    enum Style {
-        case solid(Color)
-        case dashed(Color)
-        case band(Color)
+        HLChartLegend(legendItems)
     }
 
-    let titleKey: LocalizedStringKey
-    let style: Style
-
-    var body: some View {
-        HStack(spacing: HLSpace.xs) {
-            swatch
-            Text(titleKey)
-                .font(.hlCaption2)
-                .foregroundStyle(HLText.secondary)
+    /// What the chart draws right now, each in the stroke it is drawn in.
+    private var legendItems: [HLChartLegend.Item] {
+        var items: [HLChartLegend.Item] = []
+        if markers.start != nil {
+            items.append(.init(.line(HLAccent.primary), "med.wirkung.startMarker"))
         }
-    }
-
-    @ViewBuilder
-    private var swatch: some View {
-        switch style {
-        case let .solid(color):
-            RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 14, height: 2)
-        case let .dashed(color):
-            HStack(spacing: HLSpace.xxs) {
-                RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 4, height: 2)
-                RoundedRectangle(cornerRadius: 1).fill(color).frame(width: 4, height: 2)
-            }
-            .frame(width: 14)
-        case let .band(color):
-            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 14, height: 10)
+        if !markers.doseChanges.isEmpty {
+            items.append(.init(.dashed(HLChartTints.seriesMid), "med.wirkung.legend.doseChange"))
         }
+        if !markers.pauses.isEmpty {
+            items.append(.init(.line(HLChartTints.seriesLow), "med.wirkung.legend.pause"))
+        }
+        if target.referenceBand != nil {
+            items.append(.init(.dashed(HLChartTints.thresholdHigh), "med.wirkung.legend.typicalRange"))
+        }
+        return items
     }
 }
 
@@ -517,15 +480,7 @@ private struct EfficacyRetargetControl: View {
                 }
             }
         } label: {
-            HStack(spacing: HLSpace.xs) {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.hlIcon(HLIconSize.sm))
-                Text("med.wirkung.retarget.label")
-                    .font(.hlFootnote)
-                Image(systemName: "chevron.down")
-                    .font(.hlIcon(HLIconSize.xs))
-            }
-            .foregroundStyle(HLText.secondary)
+            HLMenuLabel("med.wirkung.retarget.label")
         }
     }
 }

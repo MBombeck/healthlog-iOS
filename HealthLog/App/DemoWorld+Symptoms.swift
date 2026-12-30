@@ -29,9 +29,21 @@ extension DemoWorld {
             let episode = query.first { $0.name == "episodeId" }?.value
             let events = shared.symptomEvents().filter { ($0["episodeId"] as? String) == episode }
             return answer(["data": ["events": events, "limit": 500, "hasMore": false], "error": NSNull()])
+        case EmergencyProfileRepository.path:
+            return answer(["data": emergencyProfile, "error": NSNull()])
         default:
             return nil
         }
+    }
+
+    /// The emergency profile of the demo person (#280).
+    private static var emergencyProfile: Object {
+        [
+            "bloodType": "A_POS", "organDonor": "YES", "advanceDirective": "EXISTS",
+            "contacts": "Alex, 0151 0000000", "contactsUnreadable": false,
+            "implants": NSNull(), "implantsUnreadable": false,
+            "note": NSNull(), "noteUnreadable": false
+        ]
     }
 
     // MARK: - Briefing

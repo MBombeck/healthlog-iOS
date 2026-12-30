@@ -94,7 +94,7 @@ extension AppleHealthIntegrationDetailScreen {
                     .fixedSize(horizontal: false, vertical: true)
                 // Nachgeordnete Vollbreiten-Aktion; das `.primary` dieses
                 // Screens ist „Mit Apple Health verbinden".
-                HLButton("settings.cycle.optin.offer.confirm", variant: .secondary) {
+                HLButton("settings.cycle.optin.offer.confirm", variant: .secondary, width: .fitted) {
                     Task {
                         await container.settingsStore.setCycleTrackingOptIn(true)
                         await container.cycleStore.refreshGateLifecycle(requestingAuthorization: true)

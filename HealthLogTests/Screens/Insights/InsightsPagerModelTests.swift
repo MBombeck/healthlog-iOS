@@ -83,6 +83,32 @@ struct InsightsPagerModelTests {
         #expect(model.realizedMetrics.contains(.spo2))
     }
 
+    /// #204: the landed page is built at once, its neighbours only later,
+    /// and a composite page is no exception. Built with the pager, mood sent
+    /// its reads ahead of the overview's own.
+    @Test("a landing builds its own page alone; the neighbours and specials follow through the window")
+    func landingBuildsOnePage() {
+        let model = InsightsPagerModel()
+        model.realizeWindow(around: overview, pages: pages, neighbours: false)
+        #expect(model.realizedMetrics.isEmpty)
+        #expect(model.realizedSpecials.isEmpty)
+
+        model.realizeWindow(around: oxygen, pages: pages, neighbours: false)
+        #expect(model.realizedMetrics == [.spo2])
+        #expect(model.realizedSpecials.isEmpty)
+
+        model.realizeWindow(around: oxygen, pages: pages)
+        #expect(model.realizedMetrics == [.spo2, .activeEnergy])
+        #expect(model.realizedSpecials == [.workouts], "the neighbour on the other side")
+
+        // A tap on a far pill builds the special page in the same turn.
+        let direct = InsightsPagerModel()
+        direct.realizeWindow(around: .special(.workouts), pages: pages, neighbours: false)
+        #expect(direct.realizedSpecials == [.workouts])
+        direct.realizeWindow(around: overview, pages: pages)
+        #expect(direct.realizedSpecials == [.workouts], "a built page stays built")
+    }
+
     // MARK: - availability latches: monotonic union only
 
     @Test("mergeSeenKinds only grows the latched union")

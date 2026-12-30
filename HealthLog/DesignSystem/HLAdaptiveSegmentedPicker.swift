@@ -83,9 +83,7 @@ struct HLAdaptiveSegmentedPicker<Selection: Hashable, Content: View>: View {
                     Text(chosen)
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.hlFootnote.weight(.semibold))
-                        .accessibilityHidden(true)
+                    HLMenuSign(ink: HLText.primary)
                 }
                 .foregroundStyle(HLText.primary)
                 .frame(minHeight: HLHitTarget.minimum)

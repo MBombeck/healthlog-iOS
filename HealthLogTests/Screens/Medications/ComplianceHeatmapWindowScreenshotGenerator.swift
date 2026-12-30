@@ -6,7 +6,7 @@ import Testing
 /// **#13 render-verify generator.** Renders the compliance heatmap at the
 /// 4-week and 26-week window picks plus the new Settings → Erscheinungsbild
 /// picker row with representative fixture data via `ImageRenderer`, and
-/// writes PNGs to `ISSUES1314_OUT` (default `/tmp/issues1314`). Mirrors the
+/// writes PNGs to `ISSUES1314_OUT` (default: ``TestOutput``). Mirrors the
 /// committed `W5bScreenshotGenerator` pattern: both surfaces depend on live
 /// store data in the app, so a deterministic fixture render is the honest
 /// pixel artefact of the shipped layout (gate passed, mixed statuses,
@@ -14,12 +14,7 @@ import Testing
 @MainActor
 @Suite("#13 compliance-heatmap window screenshot generator")
 struct ComplianceHeatmapWindowScreenshotGenerator {
-    private var outDir: URL {
-        if let override = ProcessInfo.processInfo.environment["ISSUES1314_OUT"] {
-            return URL(fileURLWithPath: override, isDirectory: true)
-        }
-        return URL(fileURLWithPath: "/tmp/issues1314", isDirectory: true)
-    }
+    private let outDir = TestOutput.directory("issues1314", override: "ISSUES1314_OUT")
 
     private func write(_ view: some View, name: String) {
         let host = view

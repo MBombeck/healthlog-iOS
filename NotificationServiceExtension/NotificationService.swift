@@ -95,6 +95,7 @@ final class NotificationService: UNNotificationServiceExtension {
         // safe unconditional assign for both the redacted and passthrough case.
         mutable.title = resolved.title
         mutable.body = resolved.body
+        NotificationGrouping.apply(to: mutable)
 
         contentHandler(mutable)
     }
@@ -181,8 +182,8 @@ enum IntakeRecordedHandling {
             deliver.finish()
             return
         }
-        content.threadIdentifier = MedicationIntakeRecordedPush.threadIdentifier(medicationId: dose.medicationId)
         content.interruptionLevel = .passive
+        NotificationGrouping.apply(to: content, eventType: MedicationIntakeRecordedPush.eventType, medicationId: dose.medicationId)
         let recorded = ResolvedDoseLedger().record(dose)
         // Server 1.49.0: the slot is open again, as this push says or as a
         // newer one already said (then this confirmation arrived late). The

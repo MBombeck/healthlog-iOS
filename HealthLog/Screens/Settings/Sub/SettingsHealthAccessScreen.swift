@@ -214,6 +214,14 @@ struct SettingsHealthAccessScreen: View {
         #endif
     }
 
+    /// The check-ins the app may write to Apple Health, asked for by their own
+    /// question under a result (#323), never by the first sheet.
+    private var assessmentTypeIdentifiers: [String] {
+        guard let container, container.moduleGate.isEnabled(.mentalHealth),
+              container.mentalHealthStore.appleHealth != nil else { return [] }
+        return AppleHealthIngestTypes.assessmentIdentifiers
+    }
+
     // **16-03 / decision E2 — the ECG and State-of-Mind types are no longer
     // joined in here, because they are no longer outside the sets this page is
     // generated from.**
@@ -260,7 +268,7 @@ struct SettingsHealthAccessScreen: View {
     private var writeTypeRows: [HealthAccessTypeRow] {
         #if canImport(HealthKit)
             Self.rows(
-                identifiers: Self.writeTypeIdentifiers(cycleIdentifiers: cycleTypeIdentifiers),
+                identifiers: Self.writeTypeIdentifiers(cycleIdentifiers: cycleTypeIdentifiers + assessmentTypeIdentifiers),
                 statuses: readiness.writeAuthorizationStatuses,
                 showsStatus: true
             )
@@ -300,6 +308,7 @@ struct SettingsHealthAccessScreen: View {
                 + HealthKitFirstSheetIdentifiers.laterReads(includingCycle: includingCycle).filter {
                     AppleHealthIngestHKTypes.sampleType(for: $0) != nil
                 }
+                + [ProfileHeight.identifier]
         }
 
         nonisolated static func writeTypeIdentifiers(cycleIdentifiers: [String]) -> [String] {
@@ -384,7 +393,7 @@ enum HealthAccessTypeNaming {
     }
 
     /// The one word a sentence uses for a whole family of types: the symptom
-    /// diary, the dietary types, the reproductive types.
+    /// diary, the dietary types, the reproductive types, the workout distances.
     private static func group(for identifier: String) -> (id: String, name: LocalizedStringResource)? {
         if AppleHealthSymptomCatalog.code(for: identifier) != nil {
             return ("symptoms", "health.permissions.group.symptoms")
@@ -394,6 +403,9 @@ enum HealthAccessTypeNaming {
         }
         if HealthKitFirstSheetIdentifiers.cycleCore.contains(identifier) {
             return ("cycle", "health.permissions.group.cycle")
+        }
+        if HealthKitWorkoutDistanceTypes.identifiers.contains(identifier) {
+            return ("workoutDistance", "health.permissions.group.workoutDistance")
         }
         return nil
     }
@@ -443,6 +455,8 @@ enum HealthAccessTypeNaming {
     /// resolves a display string for the ones present.
     private static let keyByIdentifier: [String: LocalizedStringResource] = [
         "HKQuantityTypeIdentifierBodyMass": "health.permissions.type.bodyMass",
+        // Read for an empty profile height, never sent as a reading.
+        "HKQuantityTypeIdentifierHeight": "health.permissions.type.height",
         "HKQuantityTypeIdentifierBodyFatPercentage": "health.permissions.type.bodyFat",
         "HKQuantityTypeIdentifierBodyTemperature": "health.permissions.type.bodyTemperature",
         "HKQuantityTypeIdentifierBloodPressureSystolic": "health.permissions.type.bloodPressureSystolic",

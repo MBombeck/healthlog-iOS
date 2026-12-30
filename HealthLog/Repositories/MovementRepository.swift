@@ -38,6 +38,13 @@ public actor MovementRepository {
         return DayRead(movement: payload.movement, weather: payload.weather)
     }
 
+    /// The day's weather alone, for a person without Dawarich: a missing
+    /// movement key says nothing about the weather (server 1.51, #246).
+    public func weather(on day: String) async throws -> DayWeather? {
+        let req: APIRequest<DayMovementPayload> = .get("/api/day/\(day)")
+        return try await api.send(req).weather
+    }
+
     /// The `dawarich` entry of `GET /api/integrations/status`, or `nil` when
     /// the server does not list it.
     func integrationEntry() async throws -> DawarichIntegrationPayload.Entry? {

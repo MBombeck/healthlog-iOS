@@ -14,23 +14,26 @@ struct SetupStepScaffold<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        HLPage {
-            VStack(alignment: .leading, spacing: HLLayout.rowGap) {
-                Image(systemName: symbol)
-                    .font(.hlIcon(HLIconSize.display))
-                    .foregroundStyle(HLText.primary)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .hlText(.pageTitle)
-                    .accessibilityAddTraits(.isHeader)
-                Text(message)
-                    .hlText(.pageSubtitle)
-                    .fixedSize(horizontal: false, vertical: true)
+        // The onboarding column with the page's margins and card gap inside
+        // it, so a setup screen stands where the app's own steps stand.
+        HLOnboardingPage {
+            VStack(alignment: .leading, spacing: HLLayout.cardGap) {
+                VStack(alignment: .leading, spacing: HLLayout.rowGap) {
+                    Image(systemName: symbol)
+                        .font(.hlIcon(HLIconSize.display))
+                        .foregroundStyle(HLText.primary)
+                        .accessibilityHidden(true)
+                    Text(title)
+                        .hlOnboardingTitle()
+                    Text(message)
+                        .hlText(.pageSubtitle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                content
             }
-            content
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .hlBottomBar {
+            .hlContainerGap(HLLayout.cardGap)
+            .padding(HLLayout.pageInsets)
+        } bar: {
             VStack(spacing: HLLayout.rowGap) {
                 HLButton("Continue", isLoading: isWorking, action: onContinue)
                     .disabled(!canContinue || isWorking)
@@ -42,5 +45,7 @@ struct SetupStepScaffold<Content: View>: View {
                 }
             }
         }
+        .scrollDismissesKeyboard(.interactively)
+        .background(HLSurface.primary)
     }
 }

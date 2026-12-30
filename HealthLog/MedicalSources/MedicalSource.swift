@@ -51,6 +51,10 @@ public enum MedicalSourceID: String, CaseIterable, Sendable {
     case who2000Bmi = "who-2000-bmi"
     case whoIdf2006Glucose = "who-idf-2006-glucose"
     case escNaspe1996Hrv = "esc-naspe-1996-hrv"
+    /// The home readings position paper behind the blood pressure week (dev
+    /// #308). The server has planned it as `ESH_2021_HBPM_POSITION`; its id is
+    /// not fixed yet and stands here alone.
+    case esh2021HomeBloodPressure = "esh-2021-hbpm-position"
     // iOS additions
     case benjaminiHochberg1995 = "benjamini-hochberg-1995"
     case escEas2019Dyslipidaemia = "esc-eas-2019-dyslipidaemia"
@@ -84,6 +88,7 @@ public enum MedicalSourceID: String, CaseIterable, Sendable {
     case appleIrregularRhythm = "apple-irregular-rhythm"
     case appleWalkingSteadiness = "apple-walking-steadiness"
     case appleSleepApnea = "apple-sleep-apnea"
+    case appleHypertension = "apple-hypertension-notifications"
     case studenski2011GaitSpeed = "studenski-2011-gait-speed"
     case trinka2015StatusEpilepticus = "trinka-2015-status-epilepticus"
     case niceNg217Epilepsies = "nice-ng217-epilepsies"
@@ -100,6 +105,8 @@ public enum MedicalSourceTopic: Hashable, Sendable {
     case aiAssistant
     case pulsePressureMAP
     case bloodPressureClassification
+    /// The value for readings at home beside a blood pressure week (#308).
+    case homeBloodPressure
     case bmi
     case derivedScore(String) // DerivedMetricDTO.metric, e.g. "READINESS"
     case healthStatus
@@ -145,6 +152,7 @@ public enum MedicalSourceTopic: Hashable, Sendable {
         case .aiAssistant: "aiAssistant"
         case .pulsePressureMAP: "pulsePressureMAP"
         case .bloodPressureClassification: "bpClassification"
+        case .homeBloodPressure: "homeBloodPressure"
         case .bmi: "bmi"
         case let .derivedScore(metric): "derived.\(metric)"
         case .healthStatus: "healthStatus"
@@ -174,8 +182,8 @@ public enum MedicalSourceTopic: Hashable, Sendable {
     /// The topics a shipped surface uses — the test asserts each is non-empty.
     /// Keep in lockstep with SPEC.md §4.
     public static let allSurfacedForTest: [MedicalSourceTopic] = [
-        .correlations, .metric(.bloodPressure), .aiAssistant, .pulsePressureMAP,
-        .bloodPressureClassification, .bmi, .derivedScore("READINESS"), .derivedScore("SLEEP_SCORE"),
+        .correlations, .metric(.bloodPressure), .metric(.hypertensionEvent), .aiAssistant, .pulsePressureMAP,
+        .bloodPressureClassification, .homeBloodPressure, .bmi, .derivedScore("READINESS"), .derivedScore("SLEEP_SCORE"),
         .derivedScore("RECOVERY_SCORE"), .derivedScore("STRESS_SCORE"), .derivedScore("STRAIN_SCORE"),
         .derivedScore("FITNESS_AGE"), .derivedScore("VASCULAR_AGE_DELTA"), .derivedScore("HRV_BALANCE"),
         .healthStatus, .breathing, .ecgRhythm, .sleepRhythm, .healthScore, .rangeBands,

@@ -95,25 +95,34 @@ struct LogoutConfirmationState: Equatable, Sendable {
 /// `hlLogoutConfirmation(_:perform:)`, whose name is not a scanned kind. One
 /// dialog, one copy, no new ledger row.
 enum LogoutConfirmation {
+    /// Why the session ends: for good, or to start a new one right away
+    /// (``SessionEndingNoticeCard``). Both run the same sign-out.
+    enum Reason {
+        case signOut
+        case signInAgain
+    }
+
     /// The question. Both catalogue values are shipped; the gate simulator
     /// renders the German one.
     ///
     /// Computed rather than stored, and not by preference: `LocalizedStringKey`
     /// is not `Sendable`, so a `static let` of that type is a concurrency error
     /// under this project's `SWIFT_STRICT_CONCURRENCY: complete`.
-    static var title: LocalizedStringKey {
-        "Sign out?"
+    static func title(_ reason: Reason = .signOut) -> LocalizedStringKey {
+        reason == .signOut ? "Sign out?" : "session.renew.title"
     }
 
     /// The consequence, stated before the destructive answer is offered.
-    static var message: LocalizedStringKey {
-        "You will need to sign in again with your HealthLog account afterwards."
+    static func message(_ reason: Reason = .signOut) -> LocalizedStringKey {
+        reason == .signOut
+            ? "You will need to sign in again with your HealthLog account afterwards."
+            : "session.renew.message"
     }
 
     /// The destructive label. Same source key as the row that opens the dialog,
     /// so the answer and the question cannot drift apart in translation.
-    static var confirmTitle: String {
-        String(localized: "Sign out")
+    static func confirmTitle(_ reason: Reason = .signOut) -> String {
+        reason == .signOut ? String(localized: "Sign out") : String(localized: "session.renew.confirm")
     }
 
     /// The non-destructive answer.
@@ -154,17 +163,18 @@ enum LogoutConfirmation {
 /// the "exactly once" guarantee did not.
 struct LogoutConfirmationModifier: ViewModifier {
     @Binding var state: LogoutConfirmationState
+    var reason: LogoutConfirmation.Reason = .signOut
     let logout: @MainActor () async -> Void
 
     func body(content: Content) -> some View {
         content.hlConfirmDestructive(
-            Text(LogoutConfirmation.title),
+            Text(LogoutConfirmation.title(reason)),
             isPresented: Binding(
                 get: { state.isAsking },
                 set: { if !$0 { state.dialogWasLowered() } }
             ),
-            message: Text(LogoutConfirmation.message),
-            confirm: Text(LogoutConfirmation.confirmTitle),
+            message: Text(LogoutConfirmation.message(reason)),
+            confirm: Text(LogoutConfirmation.confirmTitle(reason)),
             confirmIdentifier: LogoutConfirmation.confirmButtonIdentifier,
             cancel: Text(LogoutConfirmation.cancelTitle),
             cancelIdentifier: LogoutConfirmation.cancelButtonIdentifier,
@@ -182,8 +192,9 @@ extension View {
     /// question and nothing else.
     func hlLogoutConfirmation(
         _ state: Binding<LogoutConfirmationState>,
+        reason: LogoutConfirmation.Reason = .signOut,
         perform logout: @escaping @MainActor () async -> Void
     ) -> some View {
-        modifier(LogoutConfirmationModifier(state: state, logout: logout))
+        modifier(LogoutConfirmationModifier(state: state, reason: reason, logout: logout))
     }
 }

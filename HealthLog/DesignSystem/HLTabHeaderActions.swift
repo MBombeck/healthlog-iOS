@@ -51,6 +51,9 @@ struct HLTabHeaderAction: Identifiable {
     let identifier: String?
     let isSelected: Bool
     let kind: Kind
+    /// What the action opens at its own symbol, where it is a short form or
+    /// choice; `nil` when the page presents it.
+    var anchored: HLAnchoredAction?
 
     var id: Role {
         role
@@ -84,6 +87,24 @@ struct HLTabHeaderAction: Identifiable {
             isSelected: isSelected,
             kind: .button(action)
         )
+    }
+
+    /// The page's setting, opened at the symbol: a popover in a regular
+    /// window, a sheet in a compact one (``HLAnchoredStyle``).
+    static func settings(
+        label: LocalizedStringKey,
+        identifier: String? = nil,
+        isPresented: Binding<Bool>,
+        onDismiss: (() -> Void)? = nil,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> HLTabHeaderAction {
+        var action = settings(label: label, identifier: identifier) { isPresented.wrappedValue = true }
+        action.anchored = HLAnchoredAction(
+            isPresented: isPresented,
+            onDismiss: onDismiss,
+            content: { AnyView(content()) }
+        )
+        return action
     }
 
     /// The page's setting as a menu of choices.
@@ -251,6 +272,30 @@ struct HLTabHeaderAction: Identifiable {
     }
 }
 
+/// What a bar action opens at its own symbol.
+struct HLAnchoredAction {
+    let isPresented: Binding<Bool>
+    let onDismiss: (() -> Void)?
+    let content: () -> AnyView
+}
+
+/// Hangs an action's own presentation on the symbol that opens it.
+struct HLAnchoredActionModifier: ViewModifier {
+    let anchored: HLAnchoredAction?
+
+    func body(content: Content) -> some View {
+        if let anchored {
+            content.hlAnchored(
+                isPresented: anchored.isPresented,
+                onDismiss: anchored.onDismiss,
+                content: anchored.content
+            )
+        } else {
+            content
+        }
+    }
+}
+
 /// The actions of a tab header, in the order the roles fix.
 struct HLTabHeaderActions: ExpressibleByArrayLiteral {
     let items: [HLTabHeaderAction]
@@ -305,9 +350,11 @@ struct HLTabHeaderActionGroup: View {
                 }
             })
             .accessibilityIdentifier("hl.tabHeader.more")
-            .sheet(item: $shownInfo) { content in
+            .hlAnchored(item: $shownInfo) { content in
                 HLInfoSheet(content: content)
             }
+            // A folded action opens at the menu it was chosen from.
+            .modifier(HLAnchoredActionModifier(anchored: folded.lazy.compactMap(\.anchored).first))
         }
         ForEach(actions.items.filter { arrangement.visible.contains($0.role) }) { item in
             symbol(item)
@@ -315,7 +362,9 @@ struct HLTabHeaderActionGroup: View {
     }
 
     private func symbol(_ item: HLTabHeaderAction) -> some View {
-        symbolContent(item).modifier(HLActionZoomSource(role: AnyHashable(item.role)))
+        symbolContent(item)
+            .modifier(HLAnchoredActionModifier(anchored: item.anchored))
+            .modifier(HLActionZoomSource(role: AnyHashable(item.role)))
     }
 
     @ViewBuilder
@@ -410,7 +459,9 @@ struct HLPageActionItem: View {
     let item: HLTabHeaderAction
 
     var body: some View {
-        content.modifier(HLActionZoomSource(role: AnyHashable(item.role)))
+        content
+            .modifier(HLAnchoredActionModifier(anchored: item.anchored))
+            .modifier(HLActionZoomSource(role: AnyHashable(item.role)))
     }
 
     @ViewBuilder

@@ -34,6 +34,10 @@ public struct LabScanCandidate: Sendable, Equatable, Hashable {
     /// `labs.scan.flag.lowConfidence`; it does NOT reject them, because a
     /// unit-less row (e.g. an index or a ratio) is perfectly legitimate.
     public var needsReview: Bool
+    /// The heading this reading stands under, where that heading names a
+    /// sample other than blood ("Urinstatus"). A row under it is often printed
+    /// as plain "pH" or "Glukose".
+    public var section: String?
 
     public init(
         analyte: String,
@@ -43,7 +47,8 @@ public struct LabScanCandidate: Sendable, Equatable, Hashable {
         referenceLow: Double? = nil,
         referenceHigh: Double? = nil,
         rawLine: String = "",
-        needsReview: Bool = false
+        needsReview: Bool = false,
+        section: String? = nil
     ) {
         self.analyte = analyte
         self.value = value
@@ -53,6 +58,16 @@ public struct LabScanCandidate: Sendable, Equatable, Hashable {
         self.referenceHigh = referenceHigh
         self.rawLine = rawLine
         self.needsReview = needsReview
+        self.section = section
+    }
+
+    /// The reading as it stands in this part of the report; under a heading
+    /// that leaves the sample open it asks for a look.
+    func under(_ section: LabSection) -> LabScanCandidate {
+        var reading = self
+        reading.section = section.heading
+        reading.needsReview = needsReview || section.isUnsure
+        return reading
     }
 
     /// `true` when this candidate carries a qualitative result rather than a
@@ -99,9 +114,44 @@ public enum LabReportParser {
 
     /// Parse a whole OCR transcript (lines in reading order) into candidate
     /// readings. Lines that are not readings — headers, page markers, dates,
-    /// addresses — yield nothing.
+    /// addresses — yield nothing. A heading that names a sample goes with the
+    /// readings under it.
     public static func parse(lines: [String]) -> [LabScanCandidate] {
-        lines.compactMap { parseLine($0) }
+        var section = LabSection.blood
+        return lines.compactMap { line in
+            guard let reading = parseLine(line) else {
+                section = section.after(line)
+                return nil
+            }
+            return reading.under(section)
+        }
+    }
+
+    /// The heading each of `names` stands under in `lines`, in order; a name
+    /// printed twice ("Glukose" in blood and in urine) takes its places one
+    /// after the other. For readings that did not come from these lines: a
+    /// table, whose heading often stands above it, or a server read.
+    static func sections(of names: [String], in lines: [String]) -> [LabSection] {
+        let wanted = names.map { fold($0) }
+        var section = LabSection.blood
+        var places: [(line: String, section: LabSection)] = []
+        for line in lines {
+            let folded = fold(line)
+            // A name in a column of its own is no heading.
+            if parseLine(line) == nil, !wanted.contains(folded) {
+                section = section.after(line)
+            } else {
+                places.append((folded, section))
+            }
+        }
+        var used: [String: Int] = [:]
+        return wanted.map { name in
+            let mine = places.filter { !name.isEmpty && $0.line.hasPrefix(name) }
+            guard !mine.isEmpty else { return .blood }
+            let nth = used[name, default: 0]
+            used[name] = nth + 1
+            return mine[min(nth, mine.count - 1)].section
+        }
     }
 
     /// Convenience over the newline-joined transcript `MedicationOCRResult`
@@ -250,7 +300,7 @@ public enum LabReportParser {
     }
 
     /// `"< 0,01"` / `"<0,01"` starting at `index`, or `nil`.
-    private static func comparatorResult(tokens: [String], at index: Int) -> (text: String, nextIndex: Int)? {
+    static func comparatorResult(tokens: [String], at index: Int) -> (text: String, nextIndex: Int)? {
         let token = tokens[index]
         let comparators: Set<Character> = ["<", ">", "≤", "≥"]
         if let first = token.first, comparators.contains(first) {
@@ -321,7 +371,7 @@ public enum LabReportParser {
         return upper.contains(first) ? (nil, bound) : (bound, nil)
     }
 
-    private static func isRangeSeparator(_ token: String) -> Bool {
+    static func isRangeSeparator(_ token: String) -> Bool {
         let folded = token.lowercased()
         return ["-", "–", "—", "‒", "−", "bis", "to", "..."].contains(folded)
     }
@@ -382,7 +432,7 @@ public enum LabReportParser {
 
     /// The qualitative phrase starting at `index` ("negativ", "nicht
     /// nachweisbar", "schwach positiv"), or `nil`.
-    private static func qualitativePhrase(_ tokens: [String], at index: Int) -> String? {
+    static func qualitativePhrase(_ tokens: [String], at index: Int) -> String? {
         guard index < tokens.count else { return nil }
         let head = fold(tokens[index])
         if Self.qualitativeModifiers.contains(head), index + 1 < tokens.count,
@@ -448,14 +498,14 @@ public enum LabReportParser {
     }
 
     /// Strip the trailing column punctuation lab printers add (":", "…", "|").
-    private static func cleanAnalyte(_ raw: String) -> String {
+    static func cleanAnalyte(_ raw: String) -> String {
         raw
             .trimmingCharacters(in: CharacterSet(charactersIn: " \t:|.…-<>≤≥"))
             .trimmingCharacters(in: .whitespaces)
     }
 
     /// Case- and diacritic-folded lookup form.
-    private static func fold(_ raw: String, keepSpaces: Bool = false) -> String {
+    static func fold(_ raw: String, keepSpaces: Bool = false) -> String {
         let folded = raw
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
             .lowercased()

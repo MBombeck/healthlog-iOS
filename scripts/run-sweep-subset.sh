@@ -10,6 +10,8 @@
 # serialized Xcode gate with -only-testing. Run `build-for-testing` through the
 # gate with the same suffix first. --limit N runs only the first N tests (a dry
 # run of the way), --print shows the selectors without running anything.
+# HL_SWEEP_LANG names the language; HL_SWEEP_RECORD=1 writes the accessibility
+# tree and the requests beside each picture (HealthLogUITests/Support/ScreenRecord.swift).
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -64,6 +66,7 @@ export HEALTHLOG_XCODE_GATE_WAIT_SECONDS="${HEALTHLOG_XCODE_GATE_WAIT_SECONDS:-1
 export TEST_RUNNER_HL_SWEEP_OUT="$out"
 export TEST_RUNNER_HL_SWEEP_DISPLAY="$display"
 [[ -z "${HL_SWEEP_LANG:-}" ]] || export TEST_RUNNER_HL_SWEEP_LANG="$HL_SWEEP_LANG"
+[[ -z "${HL_SWEEP_RECORD:-}" ]] || export TEST_RUNNER_HL_SWEEP_RECORD="$HL_SWEEP_RECORD"
 
 log="${SWEEP_LOG:-/tmp/hl-sweep-${suffix}-${display}.log}"
 marker="$(mktemp "${TMPDIR:-/tmp}/hl-sweep-marker.XXXXXX")"

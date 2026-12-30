@@ -70,7 +70,10 @@ public struct WorkoutIngestDTO: Codable, Sendable, Equatable {
     public let samples: [Sample]?
     /// GPS track (``Route``). `nil` (omitted on the wire) unless the route
     /// opt-in is on; an outbox payload from 1.4 without the key decodes to `nil`.
-    public let route: Route?
+    public internal(set) var route: Route?
+    /// Apple's own heart rate zones (#372). Set only while the server lists
+    /// ``WorkoutHeartRateZones/capability``; omitted from the wire otherwise.
+    var heartRateZones: WorkoutHeartRateZones?
 
     /// One point of the per-session series (`workoutHrSamplesSchema`).
     /// `t` encodes through the `.hlBatch` `.iso8601` strategy, `hr` is the

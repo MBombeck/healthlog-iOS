@@ -43,8 +43,7 @@ struct SettingsHealthScoreScreen: View {
         HLPage {
             connectedBody
         }
-        .navigationTitle("Health Score")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Health Score")
         // Saving is the check mark in the bar like every other edit page,
         // not a large grey button under the switches. A refusal keeps the
         // page open with its explanation; a save goes back.

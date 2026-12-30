@@ -51,17 +51,17 @@ struct LogMeasurementIntent: AppIntent {
     }
 
     @MainActor
-    func perform() async throws -> some IntentResult & ProvidesDialog {
+    func perform() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         try await SystemBudget.run { try await performInBudget() }
     }
 
     /// The intent's work. It runs in the system's time budget (``SystemBudget``),
     /// so a write the system cancels stays queued.
     @MainActor
-    private func performInBudget() async throws -> some IntentResult & ProvidesDialog {
+    private func performInBudget() async throws -> some IntentResult & ProvidesDialog & ShowsSnippetView {
         let deps = IntentDependencies.resolve()
         guard IntentDependencies.isSignedIn(deps) else {
-            return .result(dialog: IntentCopy.signInRequired)
+            return .result(dialog: IntentCopy.signInRequired, view: MeasurementIntentSnippet(glance: nil))
         }
 
         // Glucose, weight and temperature are spoken in the
@@ -75,7 +75,7 @@ struct LogMeasurementIntent: AppIntent {
         // sanity bounds (canonical units); outside it we surface a dialog
         // rather than write.
         guard kind.isPlausible(canonical) else {
-            return .result(dialog: IntentDialog(IntentCopy.measurementOutOfRange))
+            return .result(dialog: IntentDialog(IntentCopy.measurementOutOfRange), view: MeasurementIntentSnippet(glance: nil))
         }
 
         let measurement = Measurement(
@@ -85,6 +85,7 @@ struct LogMeasurementIntent: AppIntent {
             value: .scalar(canonical),
             source: .manual
         )
+        let snippet = MeasurementIntentSnippet(glance: LatestValue.savedGlance(measurement, units: units))
 
         do {
             _ = try await deps.measurementsRepo.create(measurement)
@@ -96,15 +97,16 @@ struct LogMeasurementIntent: AppIntent {
                         defaultValue: "Logged \(shaped) \(kind.spokenUnit(units: units)) \(kind.spokenName).",
                         comment: "AppIntents — generic measurement logged confirmation; %1$@ value, %2$@ unit, %3$@ kind"
                     )
-                )
+                ),
+                view: snippet
             )
         } catch let error as HLError where error.shouldPersistToOutbox {
             // Optimistic-write contract: the value is on the Outbox and will
             // sync on the next app foreground (incl. a transient-refresh 401
             // the repo durably enqueued). Tell the user it's saved, not lost.
-            return .result(dialog: IntentCopy.queued(after: error))
+            return .result(dialog: IntentCopy.queued(after: error), view: snippet)
         } catch {
-            return .result(dialog: IntentCopy.writeFailed)
+            return .result(dialog: IntentCopy.writeFailed, view: MeasurementIntentSnippet(glance: nil))
         }
     }
 }

@@ -170,6 +170,46 @@ struct IllnessStoreTests {
         #expect(store.dayLogsByDate.isEmpty)
     }
 
+    @Test("a tap on another row while the first episode still loads shows no error from the first (#349)")
+    func quickRowChangeShowsNoOldError() async throws {
+        MockURLProtocol.install { req in
+            let path = req.url?.path ?? ""
+            if path.hasSuffix("/day-logs") {
+                // Long enough for the first read to end by its cancellation
+                // while the second one still runs.
+                Thread.sleep(forTimeInterval: 0.3)
+                let row = #"{"id":"d1","episodeId":"b","date":"2026-06-02","functionalImpact":1,"feverC":null,"symptoms":[],"note":null,"updatedAt":"2026-06-02T20:00:00.000Z"}"#
+                let body = Data("{\"data\":{\"dayLogs\":[\(row)],\"meta\":{\"total\":1,\"limit\":200,\"offset\":0}},\"error\":null}".utf8)
+                return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
+            }
+            if path.hasSuffix("/correlation") {
+                return (
+                    HTTPURLResponse(url: req.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!,
+                    Data(#"{"data":null,"error":"x"}"#.utf8)
+                )
+            }
+            return (
+                HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                IllnessTestJSON.episodes([IllnessTestJSON.episode(id: "a"), IllnessTestJSON.episode(id: "b")])
+            )
+        }
+        let store = try makeStore()
+        await store.load()
+        let (first, second) = (store.episodes[0], store.episodes[1])
+        let old = Task { await store.select(first) }
+        while store.selectedEpisode?.id != "a" {
+            await Task.yield()
+        }
+        // The page of the first row goes, and with it its task.
+        old.cancel()
+        let new = Task { await store.select(second) }
+        await old.value
+        #expect(store.dayLogTimelineState != .error)
+        await new.value
+        #expect(store.selectedEpisode?.id == "b")
+        #expect(store.dayLogsByDate.count == 1)
+    }
+
     @Test("select clears the previous episode's day-logs (cross-episode isolation)")
     func selectClearsAcrossEpisodes() async throws {
         MockURLProtocol.install { req in

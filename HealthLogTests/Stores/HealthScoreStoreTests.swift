@@ -124,6 +124,41 @@ struct HealthScoreStoreTests {
         #expect(hits == 0, "Network must not be touched while offline with cache")
     }
 
+    /// #379: the widget wiring reads the time together with the score.
+    @Test("A score off the disk keeps yesterday's time in the widget, offline and after a failed read; a fresh one is today's")
+    @MainActor
+    func widgetKeepsTheTimeOfACachedScore() async throws {
+        let written = Date(timeIntervalSince1970: (Date().timeIntervalSince1970 - 26 * 3600).rounded(.down))
+        for (online, status, isToday) in [(false, 200, false), (true, 500, false), (true, 200, true)] {
+            let cache = try SWRCache(modelContainer: SWRCache.makeInMemory())
+            try await cache.write(
+                .healthScore, payload: JSONEncoder.hlDefault.encode(HealthScore(score: 65, band: .yellow, delta: -2)), at: written
+            )
+            let (api, _) = makeAPIClient()
+            MockURLProtocol.install { request in
+                let answer = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!
+                return (answer, Data(Self.snapshotJSON.utf8))
+            }
+            let coord = SWRCoordinator(cache: cache, reachability: StubReach(online: online))
+            let store = HealthScoreStore(repo: AnalyticsRepository(api: api), swr: coord)
+            let widgets = WidgetSnapshotStore(
+                url: FileManager.default.temporaryDirectory.appendingPathComponent("score-age-\(UUID().uuidString).json")
+            )
+            let writer = WidgetSnapshotWriter(store: widgets, reloader: .init(reload: { _ in }, reloadAll: {}))
+            AppContainer.wireHealthScoreWidgetSnapshot(writer: writer, healthScoreStore: store)
+
+            await store.load()
+            await writer.drainPendingWrites()
+
+            let snapshot = try #require(widgets.read())
+            let resolvedAt = try #require(snapshot.healthScore?.resolvedAt)
+            #expect(Calendar.current.isDateInToday(resolvedAt) == isToday)
+            if !isToday { #expect(abs(resolvedAt.timeIntervalSince(written)) < 5) }
+            let item = WidgetRingBoard.item(.health, snapshot: snapshot, words: WidgetRingBoardTests.words, now: .now)
+            #expect((item.tone == .notToday) == !isToday)
+        }
+    }
+
     @Test("clearOnLogout zeroes everything including stale-cache flag")
     @MainActor
     func clearOnLogout() async {

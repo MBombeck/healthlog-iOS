@@ -64,6 +64,12 @@ enum VaccineCatalog {
         nameKeys[slug].map { String(localized: $0) }
     }
 
+    /// The single diseases an own vaccine can protect against, by name.
+    static func antigensByName() -> [(slug: String, name: String)] {
+        VaccineAntigen.slugs.compactMap { slug in name(slug).map { (slug, $0) } }
+            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     /// The picker's entries, by name in the app's language.
     static func sortedByName() -> [(slug: String, name: String)] {
         slugs.compactMap { slug in name(slug).map { (slug, $0) } }
@@ -120,6 +126,41 @@ enum VaccinationsPresentation {
     /// The batch expiry day, only when the server sent one.
     static func lotExpiry(_ dose: Vaccination, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String? {
         dose.lotExpiry.map { HLDateFormat.calendarDate($0, calendar: calendar, defaults: defaults) }
+    }
+
+    /// The planned booster day, a moment on the person's own calendar.
+    static func boosterDay(_ renewal: VaccinationRenewal, calendar: Calendar = .current) -> String? {
+        RelatedRecordFormat.date(renewal.dueAt, calendar: calendar)
+    }
+
+    /// An interval in words: "10 Jahre", "6 Monate"; full years as years.
+    static func interval(months: Int, locale: Locale = .current) -> String {
+        let formatter = DateComponentsFormatter()
+        formatter.unitsStyle = .full
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.locale = locale
+        formatter.calendar = calendar
+        let years = months % 12 == 0
+        formatter.allowedUnits = years ? [.year] : [.month]
+        let parts = years ? DateComponents(year: months / 12) : DateComponents(month: months)
+        return formatter.string(from: parts) ?? String(months)
+    }
+
+    /// The reminder's own name: "Tetanus Auffrischung".
+    static func boosterLabel(_ dose: Vaccination) -> String {
+        String(localized: "vaccinations.booster.label \(title(dose))")
+    }
+
+    /// What an own vaccine protects against, by the catalogue's names.
+    static func protects(_ vaccine: Vaccination.CustomVaccineRef) -> String? {
+        let names = vaccine.components.compactMap(VaccineCatalog.name)
+        return names.isEmpty ? nil : names.formatted(.list(type: .and))
+    }
+
+    /// The filed documents a reader may see; one the grant does not reach
+    /// stays out, as on the web.
+    static func files(_ documents: [ImagingExamDocument]?) -> [ImagingLinkedFile] {
+        (documents ?? []).filter(\.isVisible).map(ImagingLinkedFile.init)
     }
 
     /// The doses by the year of their day, in the order given (newest first).

@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The person's seizure types (web `seizure-type-sheet.tsx`): set up once,
-/// ideally with the care team. The name, the ILAE 2025 type and the usual
-/// duration are edited here; the emergency plan and its rescue drug are shown
-/// and set on the web. A type that seizures name can only be archived.
+/// ideally with the care team: the name, the ILAE 2025 type, the usual
+/// duration and the emergency plan with its rescue medication. A type that
+/// seizures name can only be archived.
 struct SeizureTypesScreen: View {
     let store: SeizuresStore
 
@@ -128,6 +128,7 @@ struct SeizureTypeSheet: View {
     @State private var ilaeType: SeizureIlaeType
     @State private var minutes: String
     @State private var seconds: String
+    @State private var rescue: SeizureRescuePlanDraft
     @State private var saveError: String?
 
     init(store: SeizuresStore, editing: SeizureTypeDTO?) {
@@ -140,6 +141,7 @@ struct SeizureTypeSheet: View {
         let split = SeizurePresentation.split(editing?.usualDurationSec)
         _minutes = State(initialValue: split.minutes)
         _seconds = State(initialValue: split.seconds)
+        _rescue = State(initialValue: SeizureRescuePlanDraft(editing))
     }
 
     private var usualSeconds: Int? {
@@ -149,7 +151,7 @@ struct SeizureTypeSheet: View {
     private var canSave: Bool {
         let name = label.trimmingCharacters(in: .whitespaces)
         let typedDuration = !(minutes.isEmpty && seconds.isEmpty)
-        return !name.isEmpty && name.count <= SeizureTypeWrite.labelMax && (!typedDuration || (usualSeconds ?? 0) > 0)
+        return !name.isEmpty && name.count <= SeizureTypeWrite.labelMax && (!typedDuration || (usualSeconds ?? 0) > 0) && rescue.isValid
     }
 
     var body: some View {
@@ -201,9 +203,7 @@ struct SeizureTypeSheet: View {
                     } footer: {
                         Text("seizures.types.usualHint")
                     }
-                    if let editing {
-                        planSection(editing)
-                    }
+                    SeizureRescuePlanSection(draft: $rescue, editing: editing)
                     if let saveError {
                         Section { HLFormErrorText(saveError) }
                     }
@@ -214,35 +214,15 @@ struct SeizureTypeSheet: View {
         }
     }
 
-    /// The plan and its drug, read-only: both are set on the web.
-    private func planSection(_ type: SeizureTypeDTO) -> some View {
-        Section {
-            if let plan = type.plan {
-                Text(verbatim: plan)
-                    .hlText(.prose)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("seizures.types.plan")
-            } else {
-                Text("seizures.types.noPlan").hlText(.note)
-            }
-            if let name = SeizurePresentation.rescueName(type) {
-                Text("seizures.types.rescueLine \(name)").hlText(.rowSubtitle)
-            }
-        } header: {
-            Text("seizures.types.plan")
-        } footer: {
-            Text("seizures.plan.webHint")
-        }
-    }
-
     private func save() async -> Bool {
         saveError = nil
-        let write = SeizureTypeWrite(
+        var write = SeizureTypeWrite(
             label: label,
             ilaeType: ilaeType,
             usualDurationSec: usualSeconds.map { RecordPatchField<Int>.set($0) }
                 ?? (editing?.usualDurationSec == nil ? RecordPatchField<Int>.unchanged : .clear)
         )
+        rescue.apply(to: &write, from: editing)
         let saved: SeizureTypeDTO? = if let editing {
             await store.updateType(id: editing.id, write)
         } else {

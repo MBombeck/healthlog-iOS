@@ -24,23 +24,9 @@ public extension HealthKitBatchEntryDTO {
     /// returned unchanged (same bytes on the wire).
     func withServerWireName() -> HealthKitBatchEntryDTO {
         guard let wire = Self.serverWireNames[hkIdentifier] else { return self }
-        return HealthKitBatchEntryDTO(
-            hkIdentifier: wire,
-            value: value,
-            valueMin: valueMin,
-            valueMax: valueMax,
-            unit: unit,
-            startDate: startDate,
-            endDate: endDate,
-            sleepStage: sleepStage,
-            categoryValue: categoryValue,
-            externalId: externalId,
-            externalSourceVersion: externalSourceVersion,
-            deviceType: deviceType,
-            assessmentAnswers: assessmentAnswers,
-            timeZone: timeZone,
-            computedAt: computedAt
-        )
+        var row = self
+        row.hkIdentifier = wire
+        return row
     }
 }
 

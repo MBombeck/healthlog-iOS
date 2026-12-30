@@ -8,7 +8,7 @@ import SwiftUI
 /// sex is unknown, then the reference line hides); this view never resolves a
 /// reference itself.
 ///
-/// Laid out like the metric pages: today's figure, the reference as context,
+/// Laid out like the metric pages: the latest day's figure, the reference as context,
 /// the statistic and the chart over the loaded window, then the history of the
 /// days with data. The window is fixed (the server caps it at 90 days), so
 /// its section head names it instead of offering a period control.
@@ -18,11 +18,19 @@ struct NutrientDetailScreen: View {
 
     @State private var selectedDate: Date?
     @State private var showsTargetEditor = false
+    @State private var showsFullscreen = false
 
     var body: some View {
         HLPage {
+            // The head stands in every state, so the title does not jump
+            // when the days arrive.
+            HLTabHeader(
+                LocalizedStringResource(String.LocalizationValue(NutrientDisplay.name(for: code))),
+                titleIdentifier: "insights.page.header.title.nutrient",
+                actions: pageActions
+            )
             if let series = store.dailyByCode[code] {
-                todaySection(series)
+                lastDaySection(series)
                 referenceSection(series)
                 personalTargetSection(series)
                 windowSection(series)
@@ -30,15 +38,14 @@ struct NutrientDetailScreen: View {
             } else if store.loadingDaily.contains(code) {
                 HLCard {
                     ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: HLChartStyle.heightRegular)
+                        .frame(maxWidth: .infinity, minHeight: HLChartStyle.height(.side))
                 }
             } else {
                 HLEmptyState(icon: "leaf", title: "nutrients.detail.empty.title")
             }
             HLSyncStatusFooter(screenLoading: store.loadingDaily.contains(code))
         }
-        .navigationTitle(Text(NutrientDisplay.name(for: code)))
-        .navigationBarTitleDisplayMode(.inline)
+        .hlPushedPageHead(LocalizedStringResource(String.LocalizationValue(NutrientDisplay.name(for: code))))
         .task {
             await store.loadDaily(code)
             await store.loadTargets()
@@ -47,42 +54,68 @@ struct NutrientDetailScreen: View {
             await store.loadDaily(code)
             await store.loadTargets()
         }
-        .sheet(isPresented: $showsTargetEditor) {
-            NutrientTargetEditorSheet(code: code, wireUnit: store.dailyByCode[code]?.unit ?? "", store: store)
+    }
+
+    /// What the reference values are and where they come from behind the (i);
+    /// the person's own target as the page's setting, once the series is
+    /// here and the server keeps targets.
+    private var pageActions: HLTabHeaderActions {
+        var items: [HLTabHeaderAction] = [
+            .info(Self.info(for: code), identifier: "nutrients.detail.info")
+        ]
+        if let series = store.dailyByCode[code],
+           NutrientTargetPresentation.offersTargets(supported: store.targetsSupported, known: store.personalTarget(for: code))
+        {
+            items.append(.settings(
+                label: store.personalTarget(for: code) == nil ? "nutrients.target.set" : "nutrients.target.edit",
+                identifier: "nutrients.detail.personalTarget.edit",
+                isPresented: $showsTargetEditor
+            ) {
+                NutrientTargetEditorSheet(code: code, wireUnit: series.unit, store: store)
+            })
         }
+        if let series = store.dailyByCode[code], NutrientDetailSeries.stats(series.days) != nil {
+            items.append(.fullScreenChart(identifier: "nutrients.detail.fullscreen", isPresented: $showsFullscreen))
+        }
+        return HLTabHeaderActions(items)
+    }
+
+    static func info(for code: NutrientCode) -> HLInfoContent {
+        HLInfoContent(
+            title: NutrientDisplay.name(for: code),
+            identifier: "nutrients.detail.info.sheet",
+            topic: .nutrition,
+            sections: [HLInfoContent.Section.method(topic: .nutrition)].compactMap(\.self)
+        )
     }
 
     private func unit(_ series: NutrientDailySeriesDTO) -> String {
         NutrientDisplay.unitGlyph(series.unit)
     }
 
-    // MARK: - Today
+    // MARK: - Last day
 
+    /// The day the figure stands for, in the hero's one date line, without a
+    /// time: the figure is the day's sum.
+    static func dateText(_ day: String, now: Date = .now, defaults: UserDefaults = .standard) -> String {
+        CalendarDate.localDay(day).map {
+            HLReadingHeroStyle.dateText(for: $0, hasTime: false, now: now, defaults: defaults)
+        } ?? day
+    }
+
+    /// The latest day with data, which need not be today: the date says
+    /// which day it is.
     @ViewBuilder
-    private func todaySection(_ series: NutrientDailySeriesDTO) -> some View {
+    private func lastDaySection(_ series: NutrientDailySeriesDTO) -> some View {
         let latest = series.latestNonEmptyDay
-        HLSectionHeader("nutrients.detail.section.today", rank: .area)
-        HLCard {
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                    HLValueText(
-                        latest?.amount,
-                        unit: HLUnit(symbol: unit(series)),
-                        size: .hero,
-                        fractionDigits: NutrientDetailSeries.fractionDigits(for: latest?.amount ?? 0)
-                    )
-                    .accessibilityIdentifier("nutrients.detail.today")
-                    // The figure is the latest day with data, which need not
-                    // be today; the date says which day it is.
-                    if let day = latest?.day, let date = RelatedRecordFormat.date(day) {
-                        Text(verbatim: date)
-                            .font(.hlSubhead)
-                            .foregroundStyle(HLText.secondary)
-                    }
-                }
-                NutrientSourceBreakdownView(breakdown: store.latestBreakdown(for: code))
-            }
-        }
+        HLSectionHeader("nutrients.detail.section.lastDay", rank: .area)
+        HLReadingHero(
+            number: latest.map { number($0.amount) },
+            unit: unit(series),
+            date: latest.map { Text(verbatim: Self.dateText($0.day)) },
+            identifier: "nutrients.detail.lastDay",
+            details: { NutrientSourceBreakdownView(breakdown: store.latestBreakdown(for: code)) }
+        )
     }
 
     // MARK: - Reference
@@ -128,36 +161,21 @@ struct NutrientDetailScreen: View {
     // MARK: - Personal target (#182 A2)
 
     /// The person's own target or limit for this nutrient, against the latest
-    /// day, and the one way to set or change it. Only offered where the server
-    /// keeps targets (a series that carries `personalTarget`, or a target
-    /// already read); an older server shows nothing here.
+    /// day. Without one there is no card: the head's setting sets it.
     @ViewBuilder
     private func personalTargetSection(_ series: NutrientDailySeriesDTO) -> some View {
-        if NutrientTargetPresentation.offersTargets(supported: store.targetsSupported, known: store.personalTarget(for: code)) {
-            let target = store.personalTarget(for: code)
+        if let target = store.personalTarget(for: code) {
+            let amount = series.latestNonEmptyDay?.amount ?? 0
             HLSectionHeader("nutrients.detail.section.personalTarget", rank: .area)
             HLCard {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    if let target {
-                        let amount = series.latestNonEmptyDay?.amount ?? 0
-                        HLFactRow(
-                            label: Text(NutrientTargetPresentation.label(for: target.direction)),
-                            value: Text(verbatim: NutrientDisplay.formatted(amount: target.value, wireUnit: series.unit))
-                        )
-                        ProgressView(value: min(NutrientDisplay.progressFraction(amount: amount, reference: target.value) ?? 0, 1))
-                            .tint(target.direction == .limit ? HLColor.statusWarn : HLColor.statusOK)
-                            .accessibilityIdentifier("nutrients.detail.personalTarget.progress")
-                    } else {
-                        HLEmptyNote("nutrients.detail.personalTarget.none")
-                    }
-                    HLSettingsActionRow(
-                        icon: "target",
-                        title: target == nil ? "nutrients.target.set" : "nutrients.target.edit",
-                        presents: target == nil ? .create : .sheet
-                    ) {
-                        showsTargetEditor = true
-                    }
-                    .accessibilityIdentifier("nutrients.detail.personalTarget.edit")
+                    HLFactRow(
+                        label: Text(NutrientTargetPresentation.label(for: target.direction)),
+                        value: Text(verbatim: NutrientDisplay.formatted(amount: target.value, wireUnit: series.unit))
+                    )
+                    ProgressView(value: min(NutrientDisplay.progressFraction(amount: amount, reference: target.value) ?? 0, 1))
+                        .tint(target.direction == .limit ? HLColor.statusWarn : HLColor.statusOK)
+                        .accessibilityIdentifier("nutrients.detail.personalTarget.progress")
                 }
             }
         }
@@ -196,16 +214,28 @@ struct NutrientDetailScreen: View {
                 HLStatCell(label: String(localized: "Max"), value: number(stats.max), unit: unit(series)),
                 HLStatCell(label: String(localized: "chart.stat.median"), value: number(stats.median), unit: unit(series))
             ])
+            let chart = NutrientDetailChart(
+                days: days,
+                unit: unit(series),
+                line: NutrientTargetPresentation.chartLine(
+                    personalTarget: store.personalTarget(for: code),
+                    reference: series.reference
+                ),
+                selectedDate: $selectedDate
+            )
             HLCard {
-                NutrientDetailChart(
-                    days: days,
-                    unit: unit(series),
-                    line: NutrientTargetPresentation.chartLine(
-                        personalTarget: store.personalTarget(for: code),
-                        reference: series.reference
-                    ),
-                    selectedDate: $selectedDate
-                )
+                chart
+                    .fullscreenChartTraits()
+                    .frame(height: HLChartStyle.height(.side))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("chart.card")
+            }
+            // The window is the server's, so the chart on the whole screen
+            // has no period to choose either.
+            .opensFullscreenChart(isPresented: $showsFullscreen, isEnabled: true) {
+                FullscreenChartFrame(title: NutrientDisplay.name(for: code), hasCourse: true) {
+                    chart
+                }
             }
         }
     }
@@ -306,7 +336,6 @@ private struct NutrientDetailChart: View {
         .hlChartScrub($selectedDate) { date in
             HLChartScrubber.nearest(to: date, in: days, date: \.midday).map(spoken)
         }
-        .frame(height: HLChartStyle.heightRegular)
         .accessibilityChartDescriptor(HLChartDescriptor(chartDescriptor))
     }
 

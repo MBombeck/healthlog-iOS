@@ -6,6 +6,9 @@ import Observation
 public final class MoodStore {
     public private(set) var entries: [MoodEntry] = []
     public private(set) var isLoading: Bool = false
+    /// The server's entries have arrived in this process. Until then
+    /// ``entries`` holds only what was logged here (#366, F6).
+    @ObservationIgnored public private(set) var hasLoadedEntries = false
     public private(set) var error: HLError?
     /// **#115 R3 (server v1.39.7)** — the tag / rated-factor keys the server
     /// dropped on the most recent `update` / log (unknown or archived keys; the
@@ -58,7 +61,7 @@ public final class MoodStore {
     /// wires it onto the `WidgetSnapshotWriter`. Synchronous + cheap (the
     /// closure reads the latest entry + writes one tiny JSON blob).
     public var onEntriesDidChange: (@MainActor () -> Void)?
-    /// Fired once per mood the user records that landed or was queued.
+    /// Fired once per mood the user records, with how its save ended.
     var onLogged: (@MainActor (Int, MedicationsStore.WriteOutcome) -> Void)?
 
     public init(
@@ -118,6 +121,7 @@ public final class MoodStore {
             // client-side — server is happy (mood entries are small) and
             // the picker stays snappy (no re-fetch on toggle).
             try await publish(repo.recent(days: 365))
+            hasLoadedEntries = true
             onEntriesDidChange?()
             revalidationGate.markLoaded()
         } catch let err as HLError {
@@ -151,6 +155,7 @@ public final class MoodStore {
 
     public func clearOnLogout() {
         publish([])
+        hasLoadedEntries = false
         dailySeries = nil
         error = nil
         lastWriteDroppedKeys = []
@@ -475,11 +480,13 @@ public final class MoodStore {
                 return MoodLogResult(entry: local, outcome: .queued)
             }
             removeEntry(id: local.id)
+            onLogged?(score, .failed(err))
             return MoodLogResult(entry: nil, outcome: .failed(err))
         } catch {
             let wrapped = HLError.unknown(String(describing: error))
             self.error = wrapped
             removeEntry(id: local.id)
+            onLogged?(score, .failed(wrapped))
             return MoodLogResult(entry: nil, outcome: .failed(wrapped))
         }
     }

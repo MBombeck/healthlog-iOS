@@ -54,7 +54,7 @@ struct HLSourcesLink: View {
                     label
                 }
                 .modifier(SourcesLinkTraits(topic: topic))
-                .sheet(isPresented: $isPresented) {
+                .hlAnchored(isPresented: $isPresented) {
                     HLInfoSheet(content: .sources(topic))
                 }
             }

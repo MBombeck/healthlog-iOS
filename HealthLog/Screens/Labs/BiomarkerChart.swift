@@ -15,6 +15,9 @@ import SwiftUI
 /// render matches every other chart in the app. Under two points it self-
 /// suppresses to a calm "need more data" card, exactly like the Insights chart.
 struct BiomarkerChart: View {
+    /// The name of the marker or metric, the title of the chart on the
+    /// whole screen.
+    let title: String
     let unit: String
     let referenceLow: Double?
     let referenceHigh: Double?
@@ -26,7 +29,18 @@ struct BiomarkerChart: View {
     /// Lab-result entry point (the original). Rows without a numeric `value` —
     /// absent readings AND qualitative ones (item 1.5) — are dropped; plotting
     /// them would draw a phantom dip-to-zero that corrupts the trend.
-    init(rows: [LabResultDTO], unit: String, referenceLow: Double?, referenceHigh: Double?) {
+    init(
+        title: String,
+        rows: [LabResultDTO],
+        unit: String,
+        referenceLow: Double?,
+        referenceHigh: Double?,
+        period: Binding<HLTimeRange>,
+        isFullscreen: Binding<Bool>
+    ) {
+        self.title = title
+        self.period = period
+        _isFullscreen = isFullscreen
         self.unit = unit
         self.referenceLow = referenceLow
         self.referenceHigh = referenceHigh
@@ -45,12 +59,18 @@ struct BiomarkerChart: View {
     /// `referenceHigh` carry the custom metric's TARGET band there; the render
     /// contract is unchanged — a calm graphite rail, never a red/green verdict.
     init(
+        title: String,
         points: [DatedValue],
         unit: String,
         referenceLow: Double?,
         referenceHigh: Double?,
-        caption: String? = nil
+        caption: String? = nil,
+        period: Binding<HLTimeRange>,
+        isFullscreen: Binding<Bool>
     ) {
+        self.title = title
+        self.period = period
+        _isFullscreen = isFullscreen
         self.unit = unit
         self.referenceLow = referenceLow
         self.referenceHigh = referenceHigh
@@ -62,23 +82,47 @@ struct BiomarkerChart: View {
     /// "N of M in your target range"). `nil` for none.
     private var caption: String?
 
+    /// The page's own period, shown again under the chart on the whole
+    /// screen.
+    private let period: Binding<HLTimeRange>
+    /// The chart on the whole screen, opened here or from the page's bar.
+    @Binding private var isFullscreen: Bool
+
     /// The point under the finger while the chart is scrubbed.
     @State private var selectedDate: Date?
 
+    private var hasCourse: Bool {
+        points.count >= 2
+    }
+
     var body: some View {
-        if points.count >= 2 {
-            HLCard {
+        card
+            // A tap opens the course on the whole screen, as on every metric
+            // page; there the phone may turn.
+            .opensFullscreenChart(isPresented: $isFullscreen, isEnabled: hasCourse) {
+                FullscreenChartFrame(title: title, period: period, hasCourse: hasCourse) {
+                    chart
+                }
+            }
+    }
+
+    private var card: some View {
+        HLCard {
+            if hasCourse {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
                     chart
-                        .frame(height: HLChartStyle.heightRegular)
+                        .fullscreenChartTraits()
+                        .frame(height: HLChartStyle.height(.side))
                     if let caption {
                         Text(verbatim: caption)
                             .hlText(.factLabel)
                     }
                 }
-            }
-        } else {
-            HLCard {
+                // One container with a name, so a UI test finds the card
+                // that opens full screen.
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier("chart.card")
+            } else {
                 HLEmptyNote("biomarker.detail.chart.needMore")
             }
         }
@@ -95,14 +139,14 @@ struct BiomarkerChart: View {
                 )
                 .foregroundStyle(HLChartTints.series)
                 .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineJoin: .round))
-                .interpolationMethod(.monotone)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
 
                 PointMark(
                     x: .value("biomarker.detail.chart.date", point.date),
                     y: .value("biomarker.detail.chart.value", point.value)
                 )
                 .foregroundStyle(HLChartTints.series)
-                .symbolSize(40)
+                .symbolSize(HLChartStyle.pointSymbolSize)
             }
 
             // After the series, so the range's label lies over the curve.

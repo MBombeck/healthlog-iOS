@@ -98,6 +98,10 @@ public enum MeasurementBatchAcceptance {
         /// A `stats:HKQuantityTypeIdentifierHeartRate:` bucket id with a
         /// malformed suffix.
         public static let malformedHeartRateBucketID = "malformed_hr_bucket_id"
+        /// Server 1.51.0: a `stats:<type>:<YYYY-MM-DD>` day total whose id
+        /// names a date that is not on the calendar. The rest of the batch is
+        /// stored.
+        public static let malformedDayTotalID = "malformed_day_total_id"
     }
 
     /// Skips the server calls final and that say nothing is wrong with the
@@ -166,7 +170,8 @@ public enum MeasurementBatchAcceptance {
             // outbox for good; terminal, it goes to the skip register with its
             // reason and is offered again later (a late server clock heals).
             Reason.implausibleTimestamp,
-            Reason.malformedHeartRateBucketID
+            Reason.malformedHeartRateBucketID,
+            Reason.malformedDayTotalID
         ])
     }
 

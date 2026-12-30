@@ -71,7 +71,7 @@ extension QASweepScreenshotsTest {
     /// The password sign-in of an account pending deletion (403 with a date).
     private func signInRefusal() {
         app = XCUIApplication()
-        app.launchArguments += language.launchArguments + [
+        app.launchArguments += baseArguments + [
             "-uitest-auth-journey",
             "-uitest-disable-biometric-lock",
             "-uitest-konto-deletion-pending"

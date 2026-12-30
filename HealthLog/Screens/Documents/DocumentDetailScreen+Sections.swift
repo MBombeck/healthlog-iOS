@@ -1,7 +1,7 @@
 import SwiftUI
 
 // The metadata + conditions cards for `DocumentDetailScreen`, plus the
-// condition-link editor sheet and the file share sheet. Split out to keep the
+// condition-link editor sheet. Split out to keep the
 // screen file within the length budget.
 
 extension DocumentDetailScreen {
@@ -260,7 +260,7 @@ extension DocumentDetailScreen {
                         }
                     }
                     HLSettingsActionRow(icon: "link", title: "documents.detail.linkCondition", presents: .sheet) {
-                        showConditionEditor = true
+                        pageSheet.wrappedValue = .conditions(of: document)
                     }
                     .disabled(availableEpisodes.isEmpty)
                     .accessibilityIdentifier("documents.detail.linkCondition")
@@ -371,30 +371,6 @@ struct DocumentConditionLinkEditor: View {
         }
     }
 }
-
-// MARK: - DocumentShareSheet
-
-#if canImport(UIKit)
-    import UIKit
-
-    /// System share sheet for a prepared file URL (download / share of the
-    /// decrypted original). The temp file is cleaned up on completion.
-    struct DocumentShareSheet: UIViewControllerRepresentable {
-        let url: URL
-        let onComplete: () -> Void
-
-        func makeUIViewController(context _: Context) -> UIActivityViewController {
-            let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
-            controller.completionWithItemsHandler = { _, _, _, _ in
-                try? FileManager.default.removeItem(at: url)
-                onComplete()
-            }
-            return controller
-        }
-
-        func updateUIViewController(_: UIActivityViewController, context _: Context) {}
-    }
-#endif
 
 /// The filing date row of the metadata card. A11Y (1.5): at the
 /// accessibility sizes the label stands over the date button instead of

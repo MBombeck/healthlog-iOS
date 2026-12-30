@@ -54,16 +54,21 @@ struct TodayAsksHost: View {
     @Environment(\.openURL) private var openURL
     /// The `sleep_rating` ask whose faces are open (#236).
     @State private var ratingAsk: DailyAsk?
+    /// The `bp_week_offer` ask whose start sheet is open (#308).
+    @State private var weekAsk: DailyAsk?
 
     var body: some View {
         TodayAsksCard(asks: store.shownAsks, onAction: perform)
             .sheet(item: $ratingAsk) { ask in
                 SleepRatingAskSheet { level in await rateSleep(ask, level) }
             }
+            .sheet(item: $weekAsk) { ask in
+                BloodPressureWeekStartSheet { start, key in await startWeek(ask, start, key) }
+            }
     }
 
     private func perform(_ ask: DailyAsk, _ action: DailyPriorityItem.Action) {
-        let route = TodayAskRoute.resolve(action, kind: ask.kind)
+        let route = TodayAskRoute.resolve(action, of: ask)
         switch route {
         case .takeDose:
             // The intake sheet is the app's one way to take a dose; the
@@ -95,6 +100,8 @@ struct TodayAsksHost: View {
             Task { await addEmergencyCardToWallet() }
         case .rateSleep:
             ratingAsk = ask
+        case .startBloodPressureWeek:
+            weekAsk = ask
         case .none:
             break
         }
@@ -113,6 +120,18 @@ struct TodayAsksHost: View {
             save: { try await repository.rate(dayKey: $0, rating: $1) },
             settled: { Task { await store.settleAsk(itemKey: ask.itemKey) { true } } }
         )
+    }
+
+    /// The week from the offer's sheet: once it runs the row leaves and the
+    /// blood pressure page opens, where the week now stands.
+    private func startWeek(_ ask: DailyAsk, _ start: BloodPressureWeekStart, _ key: IdempotencyKey) async -> Bool {
+        guard let api = container?.api else { return false }
+        let runs = await BloodPressureWeekModel()
+            .start(start, idempotencyKey: key, with: BloodPressureWeekRepository(api: api))
+        guard runs else { return false }
+        Task { await store.settleAsk(itemKey: ask.itemKey) { true } }
+        router.selectInsightsMetric(.bloodPressure)
+        return true
     }
 
     /// The emergency card's "Add", as the "ready for Wallet" push does it

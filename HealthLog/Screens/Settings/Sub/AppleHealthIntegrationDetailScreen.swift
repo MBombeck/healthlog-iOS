@@ -13,12 +13,8 @@ import SwiftUI
 ///    "Quellen"-Hub (`SettingsSourcesScreen`) gebündelt waren. Reiner Re-Host:
 ///    `SettingsStore.toggle(syncEntryID:)` + der First-Enable-HK-Auth-
 ///    Seiteneffekt sind store/readiness-getrieben und damit portabel.
-/// 3. **Spezial-Syncs** — Cycle-Opt-in + Mood-Sync (v0.14.8 W2 Settings-IA:
-///    von `SettingsHealthAccessScreen` hierher gezogen — sie sind
-///    Sync-VERHALTEN wie die Datentyp-Toggles, keine Transparenz-Info).
-/// 4. **Transparenz & Diagnose** — Read/Write-Transparenz →
-///    `SettingsHealthAccessScreen` (jetzt toggle-frei, reine 5.1.3(i)-Seite)
-///    + Sync-Diagnose → `SettingsHKSyncDiagnosticsScreen`.
+/// 3. **Spezial-Syncs** — Zyklus, Stimmung, Medikamente, EKG.
+/// 4. **Transparenz & Diagnose**.
 ///
 /// Die Cross-Source-Priority-Leiter bleibt bewusst NICHT hier — sie ist ein
 /// eigener Top-Level-Settings-Eintrag (`SettingsSourcesScreen`, jetzt
@@ -31,6 +27,8 @@ struct AppleHealthIntegrationDetailScreen: View {
     /// `internal` (not `private`) so the `+Cycle` extension file can read it.
     @Environment(\.appContainer) var container
     @State private var refreshTick: Int = 0
+    /// Apple Health types this person was not asked for yet.
+    @State private var newHealthTypes: [String] = []
     /// Whether the HealthKit sheet is answered (`nil`: unknown yet).
     @State private var sheetAnswered: Bool?
     /// Spinner while the State-of-Mind opt-in auth runs.
@@ -41,6 +39,9 @@ struct AppleHealthIntegrationDetailScreen: View {
     /// Whether the neutral cycle-tracking OFFER row is expanded to reveal the
     /// explainer + the actual opt-in action.
     @State var showCycleOfferExplainer = false
+    /// Which apps write to Apple Health (`+Sources`).
+    @State var sourceLog = HealthKitSourceLog()
+    @State var backgroundHold: HealthSyncBackgroundHold?
 
     enum CyclePurgeState: Equatable {
         case idle
@@ -62,29 +63,26 @@ struct AppleHealthIntegrationDetailScreen: View {
     private var phoneBody: some View {
         HLPage {
             connectionCard
-            // How far the older history has got, and
-            // "Sync everything now". Server-only: it is the server it fills.
+            // How far the older history has got, and "Sync everything now".
             if Self.showsHistory(status: shownStatus) {
                 historyCard
             }
-            // A loaded list without a single type rendered a
-            // titled card with nothing in it.
+            // A loaded list without a type would be a card with nothing in it.
             if store.hkConfig?.entries.isEmpty != true {
                 dataTypesCard
             }
             specialSyncsCard
-            // 1.5 ROUTES — "Send routes" under the centred „Erweitert" link.
-            workoutRoutesAdvanced
+            // „Erweitert": the apps that write to Apple Health, "Send routes".
+            advancedSection
             // W-B187 (Settings consolidation §A.3) — the one-shot export.zip
-            // bulk import folded IN here as a card, so the Integrations list
-            // shows ONE "Apple Health" row instead of two confusing peers
-            // ("Apple Health" + "Apple Health Import").
+            // bulk import, so the Integrations list shows one row, not two.
             importCard
             transparencyCard
         }
         .navigationTitle("Apple Health")
         .navigationBarTitleDisplayMode(.inline)
         .task {
+            loadSourceLog()
             await hkReadiness.refresh()
             await refreshSheetAnswered()
         }
@@ -94,9 +92,11 @@ struct AppleHealthIntegrationDetailScreen: View {
         .hlRefresh(in: .scrollView) {
             await hkReadiness.refresh()
             await refreshSheetAnswered()
+            loadSourceLog()
             refreshTick &+= 1
         }
         .sensoryFeedback(.success, trigger: refreshTick)
+        .tracksBackgroundHold($backgroundHold)
     }
 
     // MARK: - Connection (status + connect + sync-now + transparency rows)
@@ -164,6 +164,8 @@ struct AppleHealthIntegrationDetailScreen: View {
                 AppleHealthConnectActions(action: .reviewWriteAccess, connect: {})
             }
             limitedHistoryRow
+            quietSourcesRow
+            backgroundHoldRow
             serverHealthLine
             if connectionAction != .reviewWriteAccess {
                 AppleHealthConnectActions(
@@ -182,6 +184,7 @@ struct AppleHealthIntegrationDetailScreen: View {
                     "Sync now",
                     systemImage: "arrow.triangle.2.circlepath",
                     variant: .secondary,
+                    width: .fitted,
                     isLoading: hkReadiness.isSyncing
                 ) {
                     Task { await hkReadiness.triggerManualSync() }
@@ -193,7 +196,7 @@ struct AppleHealthIntegrationDetailScreen: View {
     }
 
     /// The card's one action for the current state.
-    private var connectionAction: HKReadinessStore.ConnectionAction {
+    var connectionAction: HKReadinessStore.ConnectionAction {
         hkReadiness.connectionAction(sheetAnswered: sheetAnswered)
     }
 
@@ -258,8 +261,9 @@ struct AppleHealthIntegrationDetailScreen: View {
                         dataTypeRow(entry: entry)
                     }
                     // The way back to the new read types.
-                    AppleHealthNewReadTypesLink()
+                    AppleHealthNewReadTypesLink(pending: $newHealthTypes)
                 }
+                .modifier(NewHealthTypesRead(pending: $newHealthTypes, ignoringFlags: true))
             } else {
                 HStack {
                     Spacer()
@@ -333,6 +337,11 @@ struct AppleHealthIntegrationDetailScreen: View {
                         cycleOfferRow(container: container)
                     }
                     moodSyncToggle(store: container.moodHealthSyncStore)
+                    if container.moduleGate.isEnabled(.mentalHealth),
+                       let export = container.mentalHealthStore.appleHealth, export.isAvailable
+                    {
+                        AssessmentHealthToggleRow(export: export)
+                    }
                     // Apple Health medications mirror. Hidden entirely when
                     // HealthKit is unavailable so the row never claims a sync
                     // that can't run.

@@ -44,7 +44,9 @@ public struct SideEffectsLogbookSection: View {
 
     private var content: some View {
         VStack(alignment: .leading, spacing: HLSpace.md) {
-            summaryChips
+            if !store.entries.isEmpty {
+                summaryChips
+            }
             // Logging comes first in the logbook, as a row with the plus in
             // front (Z18); the days follow.
             HLCard(layout: .rows) {
@@ -210,6 +212,8 @@ private struct LogRow: View {
 // MARK: - Log sheet
 
 struct SideEffectLogSheet: View {
+    /// The groups the picker offers (``SideEffectKind/Category/offered(for:)``).
+    let categories: [SideEffectKind.Category]
     /// Saves the entry; `nil` means saved, otherwise the sheet stays open and
     /// shows the failure.
     let onSave: (Date, SideEffectKind, Int, String?) async -> HLError?
@@ -229,7 +233,11 @@ struct SideEffectLogSheet: View {
 
     private let openedAt: Date
 
-    init(onSave: @escaping (Date, SideEffectKind, Int, String?) async -> HLError?) {
+    init(
+        categories: [SideEffectKind.Category] = SideEffectKind.Category.allCases,
+        onSave: @escaping (Date, SideEffectKind, Int, String?) async -> HLError?
+    ) {
+        self.categories = categories
         self.onSave = onSave
         let now = Date.now
         openedAt = now
@@ -265,7 +273,7 @@ struct SideEffectLogSheet: View {
                 Section {
                     Picker(selection: $kind) {
                         // The web's five groups, each with its entries.
-                        ForEach(SideEffectKind.Category.allCases, id: \.self) { category in
+                        ForEach(categories, id: \.self) { category in
                             Section(SideEffectsLogbookSection.categoryLabel(category)) {
                                 ForEach(
                                     category.pickerKinds(

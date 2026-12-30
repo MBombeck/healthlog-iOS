@@ -1,12 +1,14 @@
 import SwiftUI
 
-/// Pick the report and pictures of an exam from the vault, pushed inside the
-/// exam sheet. A tap marks or unmarks a document; nothing is written until
-/// the sheet saves (the links ride `documentIds`). Imaging documents come
-/// first, then the rest, newest first; the search asks the server.
+/// Pick the documents of an exam or a vaccination from the vault, pushed
+/// inside its sheet. A tap marks or unmarks a document; nothing is written
+/// until the sheet saves (the links ride `documentIds`). Documents of the
+/// `preferred` kind come first, then the rest, newest first; the search asks
+/// the server.
 struct ImagingDocumentPickerScreen: View {
     @Environment(\.appContainer) private var container
 
+    let preferred: DocumentKind
     let onToggle: (ImagingLinkedFile, Bool) -> Void
 
     @State private var selected: Set<String>
@@ -16,8 +18,9 @@ struct ImagingDocumentPickerScreen: View {
     @State private var failed = false
     @State private var searchDebounce: Task<Void, Never>?
 
-    init(selected: [String], onToggle: @escaping (ImagingLinkedFile, Bool) -> Void) {
+    init(selected: [String], preferred: DocumentKind = .imaging, onToggle: @escaping (ImagingLinkedFile, Bool) -> Void) {
         _selected = State(initialValue: Set(selected))
+        self.preferred = preferred
         self.onToggle = onToggle
     }
 
@@ -34,7 +37,7 @@ struct ImagingDocumentPickerScreen: View {
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
                     } else {
-                        ForEach(Self.ordered(documents)) { document in
+                        ForEach(Self.ordered(documents, preferred: preferred)) { document in
                             row(document)
                         }
                     }
@@ -78,9 +81,9 @@ struct ImagingDocumentPickerScreen: View {
         onToggle(file, isOn)
     }
 
-    /// Imaging documents first; the server's order (newest first) within.
-    nonisolated static func ordered(_ documents: [InboundDocument]) -> [InboundDocument] {
-        documents.filter { $0.kind == .imaging } + documents.filter { $0.kind != .imaging }
+    /// The preferred kind first; the server's order (newest first) within.
+    nonisolated static func ordered(_ documents: [InboundDocument], preferred: DocumentKind = .imaging) -> [InboundDocument] {
+        documents.filter { $0.kind == preferred } + documents.filter { $0.kind != preferred }
     }
 
     private func debounce() {

@@ -73,6 +73,9 @@ struct GuardianDocumentRoutesTests {
         #expect(APIClient.recordRoute(for: "/api/seizures/types", method: .get) == .section(.illness))
         #expect(APIClient.recordRoute(for: "/api/seizures/types", method: .post) == .manage(.illness))
         #expect(APIClient.recordRoute(for: "/api/settings/module-list-layout", method: .get) == .actor)
+        for path in ["/api/practitioners", "/api/practitioners/p1", "/api/practitioners/suggestions"] {
+            #expect(APIClient.recordRoute(for: path, method: .get) == .section(.profile), "\(path)")
+        }
     }
 
     @Test("Only MANAGE on a managed profile is a guardian; an adult's MANAGE delegate is not")

@@ -6,38 +6,81 @@ import SwiftUI
 // device's pushes. Each renders nothing when it has nothing to say.
 
 /// Home: the consent text changed since the person accepted it. The relay
-/// stays on until they decline (contract 1.2).
+/// stays on until they decline (contract 1.2). A consent is answered, never
+/// swiped away: the notice opens the sheet with the two answers.
 struct PushRelayConsentChangedCard: View {
-    @Environment(\.openURL) private var openURL
     let relay: PushRelayStore
+    @State private var showsConsent = false
+
+    static var ask: DailyAsk {
+        .notice(
+            "relay_consent",
+            title: String(localized: "pushRelay.consentChanged.title"),
+            line: String(localized: "pushRelay.consentChanged.line"),
+            actionKey: "daily.action.viewMilestone",
+            stays: true
+        )
+    }
 
     var body: some View {
-        HLCard(style: .elevated) {
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                Text("Notifications from your server")
-                    .hlText(.cardTitle)
-                Text("pushRelay.consentChanged.body")
-                    .hlText(.rowSubtitle)
-                    .fixedSize(horizontal: false, vertical: true)
-                if let privacy = relay.privacyURL {
-                    HLLinkButton("Privacy notice", alignment: .leading) { openURL(privacy) }
-                        .accessibilityIdentifier("pushRelay.consentChanged.privacy")
-                }
-                HLButtonPair {
-                    HLButton("pushRelay.consentChanged.keep", variant: .primary, isLoading: relay.isWorking) {
-                        Task { await relay.acceptConsentText() }
-                    }
-                    .accessibilityIdentifier("pushRelay.consentChanged.keep")
-                } secondary: {
-                    HLButton("pushRelay.consentChanged.turnOff", variant: .secondary) {
-                        Task { await relay.turnOff(reason: .person) }
-                    }
-                    .accessibilityIdentifier("pushRelay.consentChanged.turnOff")
-                    .disabled(relay.isWorking)
-                }
-                .padding(.top, HLSpace.xs)
+        HomeNoticeCard(ask: Self.ask, isPending: relay.isWorking, onAction: { showsConsent = true })
+            .sheet(isPresented: $showsConsent) {
+                PushRelayConsentChangedSheet(relay: relay) { showsConsent = false }
             }
+    }
+}
+
+/// The changed consent text with its privacy notice and the two answers.
+struct PushRelayConsentChangedSheet: View {
+    @Environment(\.openURL) private var openURL
+    let relay: PushRelayStore
+    let onClose: () -> Void
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        HLSheetScaffold(
+            "Notifications",
+            size: .content(measuredHeight: contentHeight),
+            isBusy: relay.isWorking,
+            closeIdentifier: "pushRelay.consentChanged.close",
+            onClose: close
+        ) {
+            HLPage {
+                VStack(alignment: .leading, spacing: HLSpace.sm) {
+                    Text("pushRelay.consentChanged.body")
+                        .hlText(.rowSubtitle)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let privacy = relay.privacyURL {
+                        HLLinkButton("Privacy notice", alignment: .leading) { openURL(privacy) }
+                            .accessibilityIdentifier("pushRelay.consentChanged.privacy")
+                    }
+                    HLButtonPair {
+                        HLButton("pushRelay.consentChanged.keep", variant: .primary, isLoading: relay.isWorking) {
+                            Task {
+                                await relay.acceptConsentText()
+                                onClose()
+                            }
+                        }
+                        .accessibilityIdentifier("pushRelay.consentChanged.keep")
+                    } secondary: {
+                        HLButton("pushRelay.consentChanged.turnOff", variant: .secondary) {
+                            Task {
+                                await relay.turnOff(reason: .person)
+                                onClose()
+                            }
+                        }
+                        .accessibilityIdentifier("pushRelay.consentChanged.turnOff")
+                        .disabled(relay.isWorking)
+                    }
+                    .padding(.top, HLSpace.xs)
+                }
+            }
+            .hlSheetContentHeight($contentHeight)
         }
+    }
+
+    private func close() {
+        onClose()
     }
 }
 
@@ -48,27 +91,24 @@ struct PushRelayOperatorCard: View {
     @Environment(\.openURL) private var openURL
     let relay: PushRelayStore
 
+    static var ask: DailyAsk {
+        .notice(
+            "relay_operator",
+            title: String(localized: "pushRelay.question.title"),
+            line: String(localized: "pushRelay.operator.line"),
+            actionKey: "daily.action.open"
+        )
+    }
+
     var body: some View {
-        HLCard(style: .elevated) {
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                Text("Notifications from your server")
-                    .hlText(.cardTitle)
-                Text("pushRelay.operator.body")
-                    .hlText(.rowSubtitle)
-                    .fixedSize(horizontal: false, vertical: true)
-                HLButtonPair {
-                    HLButton("pushRelay.operator.open", variant: .primary) {
-                        relay.answerOperatorQuestion()
-                        if let url = PushRelayAdminPage.url(server: container?.environment.baseURL) { openURL(url) }
-                    }
-                    .accessibilityIdentifier("pushRelay.operator.open")
-                } secondary: {
-                    HLButton("Not now", variant: .secondary) { relay.answerOperatorQuestion() }
-                        .accessibilityIdentifier("pushRelay.operator.notNow")
-                }
-                .padding(.top, HLSpace.xs)
-            }
-        }
+        HomeNoticeCard(
+            ask: Self.ask,
+            onAction: {
+                relay.answerOperatorQuestion()
+                if let url = PushRelayAdminPage.url(server: container?.environment.baseURL) { openURL(url) }
+            },
+            onHide: { relay.answerOperatorQuestion() }
+        )
     }
 }
 
@@ -100,17 +140,70 @@ struct PushRelayOperatorRow: View {
 struct PushDeviceSignedInElsewhereNotice: View {
     @Environment(\.appContainer) private var container
 
+    static var ask: DailyAsk {
+        .notice(
+            "signed_in_elsewhere",
+            title: String(localized: "push.signedInElsewhere.title"),
+            line: String(localized: "push.signedInElsewhere"),
+            actionKey: nil,
+            stays: true
+        )
+    }
+
     var body: some View {
         if container?.pushRelay.signedInElsewhere == true {
-            PushRelayNoticeLine(text: "push.signedInElsewhere", systemImage: "person.2.slash")
+            HomeNoticeCard(ask: Self.ask)
         }
     }
 }
 
 /// Advanced diagnostics: what the server says about this device's pushes.
-/// One request when the screen opens; nothing while the server does not
-/// report the key or does not answer.
+/// Nothing while the server does not report the key or does not answer.
 struct PushServerDiagnosticsCard: View {
+    /// Read by the screen (``PushServerDiagnosticsRead``).
+    let diagnostics: PushServerDiagnostics?
+
+    var body: some View {
+        if let diagnostics {
+            HLCard("push.serverdiag.title", layout: .rows) {
+                if let reminder = diagnostics.medicationReminder {
+                    HLSettingsRow(
+                        icon: "bell",
+                        title: "push.serverdiag.reminders",
+                        value: PushServerDiagnosticsCopy.reminder(reminder)
+                    )
+                }
+                if let used = diagnostics.budget?.usedInWindow {
+                    HLSettingsRow(
+                        icon: "moon.zzz",
+                        title: "push.serverdiag.silent",
+                        value: PushServerDiagnosticsCopy.budget(used: used, limit: diagnostics.budget?.limit)
+                    )
+                }
+                if let alert = diagnostics.lastDelivery?.alert {
+                    HLSettingsRow(
+                        icon: "paperplane",
+                        title: "push.serverdiag.last",
+                        value: PushServerDiagnosticsCopy.verdict(alert.verdict)
+                    )
+                }
+                if let problem = diagnostics.relayProblem {
+                    HLSettingsRow(
+                        icon: "exclamationmark.triangle",
+                        title: "Relay",
+                        value: PushServerDiagnosticsCopy.problem(problem)
+                    )
+                }
+            }
+        }
+    }
+}
+
+/// The one request behind ``PushServerDiagnosticsCard``, when the screen
+/// opens. It hangs on the screen: the card draws nothing until the answer is
+/// in, and a `.task` on an empty view never runs.
+struct PushServerDiagnosticsRead: ViewModifier {
+    @Binding var diagnostics: PushServerDiagnostics?
     @Environment(\.appContainer) private var container
     /// Observed through ``ObservedDefaultsString``, not `@AppStorage`: the
     /// dotted key ran the card on every write to the user defaults.
@@ -118,44 +211,8 @@ struct PushServerDiagnosticsCard: View {
         ServerFeatureKeys.observed.value
     }
 
-    @State private var diagnostics: PushServerDiagnostics?
-
-    var body: some View {
-        Group {
-            if let diagnostics {
-                HLCard("push.serverdiag.title", layout: .rows) {
-                    if let reminder = diagnostics.medicationReminder {
-                        HLSettingsRow(
-                            icon: "bell",
-                            title: "push.serverdiag.reminders",
-                            value: PushServerDiagnosticsCopy.reminder(reminder)
-                        )
-                    }
-                    if let used = diagnostics.budget?.usedInWindow {
-                        HLSettingsRow(
-                            icon: "moon.zzz",
-                            title: "push.serverdiag.silent",
-                            value: PushServerDiagnosticsCopy.budget(used: used, limit: diagnostics.budget?.limit)
-                        )
-                    }
-                    if let alert = diagnostics.lastDelivery?.alert {
-                        HLSettingsRow(
-                            icon: "paperplane",
-                            title: "push.serverdiag.last",
-                            value: PushServerDiagnosticsCopy.verdict(alert.verdict)
-                        )
-                    }
-                    if let problem = diagnostics.relayProblem {
-                        HLSettingsRow(
-                            icon: "exclamationmark.triangle",
-                            title: "Relay",
-                            value: PushServerDiagnosticsCopy.problem(problem)
-                        )
-                    }
-                }
-            }
-        }
-        .task { await load() }
+    func body(content: Content) -> some View {
+        content.task { await load() }
     }
 
     private func load() async {

@@ -98,6 +98,10 @@ public extension AppContainer {
             try await HealthKitAcceptedTypes.recording(settingsRepo.healthKitConfig())
         }
         await hkReadinessStore.requestLateReadAuthorizationIfNeeded()
+        #if canImport(HealthKit)
+            await fillEmptyProfileHeight()
+            await mirrorWaistHistory()
+        #endif
         return info.features
     }
 

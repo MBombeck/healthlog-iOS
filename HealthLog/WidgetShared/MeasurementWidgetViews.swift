@@ -9,6 +9,8 @@ struct LatestMeasurementEntry: TimelineEntry {
     let resolved: WidgetMetricSelection.Resolved
     /// The title of a picked metric that has no reading yet, for the empty line.
     let pickedTitle: String?
+    /// The clock the app writes times with (``HLTimeFormat``).
+    let timeFormatRaw: String
 
     var latest: WidgetSnapshot.LatestMeasurement? {
         resolved.reading
@@ -22,10 +24,24 @@ struct LatestMeasurementEntry: TimelineEntry {
         )
     }
 
-    init(date: Date, resolved: WidgetMetricSelection.Resolved, pickedTitle: String?) {
+    init(date: Date, resolved: WidgetMetricSelection.Resolved, pickedTitle: String?, timeFormatRaw: String = "AUTO") {
+        self.timeFormatRaw = timeFormatRaw
         self.date = date
         self.resolved = resolved
         self.pickedTitle = pickedTitle
+    }
+}
+
+extension LatestMeasurementEntry {
+    /// The reading as the Lock Screen blocks show it, at the entry's time.
+    var accessoryContent: WidgetReadingContent? {
+        latest.map {
+            let format = HLTimeFormat(rawValue: timeFormatRaw) ?? .auto
+            return WidgetReadingContent(
+                kindRaw: $0.kindRaw, title: $0.title, symbol: $0.symbol, value: $0.formattedValue, unit: $0.unit,
+                taken: WidgetReadingAge.text(for: $0.recordedAt, now: date) { format.formatTime($0) }
+            )
+        }
     }
 }
 
@@ -106,11 +122,11 @@ struct LatestMeasurementWidgetView: View {
     var body: some View {
         switch family {
         case .accessoryInline:
-            accessoryInline
+            accessory(.inline)
         case .accessoryRectangular:
-            accessoryRectangular
+            accessory(.rectangular)
         case .accessoryCircular:
-            accessoryCircular
+            accessory(.circular)
         case .systemMedium:
             homeWide(large: false)
         case .systemExtraLarge:
@@ -306,109 +322,22 @@ struct LatestMeasurementWidgetView: View {
 
     // MARK: Lock-Screen accessories
 
-    private var accessoryRectangular: some View {
-        HStack(spacing: WidgetMetrics.stackSpacing) {
-            accessoryRectangularText
+    /// The shared reading block, the one the Watch draws too.
+    private func accessory(_ form: WidgetReadingForm) -> some View {
+        WidgetReadingBlock(
+            content: entry.accessoryContent,
+            emptyText: String(localized: "widget.latest_measurement.empty"),
+            form: form,
+            surface: .latestMeasurement
+        ) {
             if drawsTrend(in: .accessoryRectangular) {
                 WidgetSparkline(trend: entry.resolved.trend, tint: tint, lineWidth: 1.5)
-                    .frame(width: 46)
-                    .privacySensitive()
+                    .frame(width: WidgetMetrics.accessoryTrendWidth)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetAccessibilityLabel(accessoryLabel)
-    }
-
-    private var accessoryRectangularText: some View {
-        VStack(alignment: .leading, spacing: WidgetMetrics.lineSpacing) {
-            if let latest = entry.latest {
-                Label {
-                    Text(latest.title).lineLimit(1)
-                } icon: {
-                    Image(systemName: latest.symbol)
-                        .widgetLayer(.headerIcon, in: .latestMeasurement)
-                }
-                .font(.caption.weight(.semibold))
-                Text(valueWithUnit(latest))
-                    .font(.headline)
-                    .lineLimit(1)
-                    .widgetLayer(.primaryValue, in: .latestMeasurement)
-                    // Lock-screen accessory: redact the measurement value when
-                    // the device is locked (QA-b198 Sec-L-3 — PHI on lock).
-                    .privacySensitive()
-                Text(relativeLine(latest))
-                    .font(.caption2)
-                    .lineLimit(1)
-            } else {
-                Label {
-                    Text("widget.latest_measurement.empty")
-                } icon: {
-                    Image(systemName: "waveform.path.ecg")
-                }
-                .font(.headline)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private var accessoryCircular: some View {
-        ZStack {
-            AccessoryWidgetBackground()
-            if let latest = entry.latest {
-                VStack(spacing: 0) {
-                    Image(systemName: latest.symbol)
-                        .font(.caption2)
-                        .widgetLayer(.headerIcon, in: .latestMeasurement)
-                    Text(latest.formattedValue)
-                        .font(.system(.callout, design: .rounded, weight: .semibold))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                        .widgetLayer(.primaryValue, in: .latestMeasurement)
-                        // Redacted on the locked device like the other lock-screen accessories.
-                        .privacySensitive()
-                }
-                .padding(4)
-            } else {
-                Image(systemName: "waveform.path.ecg")
-            }
-        }
-        .widgetAccessibilityLabel(accessoryLabel)
-    }
-
-    private var accessoryInline: some View {
-        Label {
-            inlineText
-        } icon: {
-            Image(systemName: entry.latest?.symbol ?? "waveform.path.ecg")
-        }
-        // The inline string carries the measurement value — redact on lock
-        // (QA-b198 Sec-L-3).
-        .privacySensitive()
-        .widgetAccessibilityLabel(accessoryLabel)
-    }
-
-    private var inlineText: Text {
-        if let latest = entry.latest {
-            Text("\(Text(latest.title)) \(Text(valueWithUnit(latest)))")
-        } else {
-            Text("widget.latest_measurement.empty")
-        }
-    }
-
-    private var accessoryLabel: Text {
-        if let latest = entry.latest {
-            Text("\(Text(latest.title)): \(Text(valueWithUnit(latest)))")
-        } else {
-            Text("widget.latest_measurement.empty")
         }
     }
 
     // MARK: Copy helpers
-
-    /// "72.4 kg" — value + unit, eliding an empty unit.
-    private func valueWithUnit(_ latest: WidgetSnapshot.LatestMeasurement) -> String {
-        latest.unit.isEmpty ? latest.formattedValue : "\(latest.formattedValue) \(latest.unit)"
-    }
 
     /// "vor 2 Std." — relative time since the reading. Uses the system relative
     /// formatter so it localizes + abbreviates honestly. A stamp after now
@@ -428,19 +357,18 @@ struct LatestMeasurementWidgetView: View {
     }
 }
 
-private extension View {
-    func widgetAccessibilityLabel(_ label: Text) -> some View {
-        accessibilityElement().accessibilityLabel(label)
-    }
-}
-
 /// The small daily trend of a measurement widget: a soft line through the
 /// points and a dot on the newest one. Only the shape is drawn, never a number, so a
 /// reading is always stated by the value text next to it.
+///
+/// Its ink is ``LAColor``, never a chart token: those come out of the app's
+/// asset catalog, which the widget extension does not carry, and the line was
+/// drawn in no colour at all (#378).
 struct WidgetSparkline: View {
     let trend: [WidgetSnapshot.MetricGlance.TrendPoint]
     let tint: WidgetTint
     var lineWidth: CGFloat = 2
+    var surface: WidgetSurface = .latestMeasurement
 
     var body: some View {
         let points = WidgetMetricSelection.normalized(trend)
@@ -454,16 +382,16 @@ struct WidgetSparkline: View {
             }
             ZStack {
                 Self.line(mapped)
-                    .stroke(HLChartTints.seriesMid, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
+                    .stroke(LAColor.text.opacity(0.7), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round, lineJoin: .round))
                 if let last = mapped.last {
                     Circle()
-                        .fill(HLChartTints.series)
+                        .fill(LAColor.text)
                         .frame(width: lineWidth * 3, height: lineWidth * 3)
                         .position(last)
                 }
             }
         }
-        .widgetLayer(.trendLine, in: .latestMeasurement)
+        .widgetLayer(.trendLine, in: surface)
         .privacySensitive()
         .accessibilityElement()
         .accessibilityLabel(Text("widget.metric.trend.a11y \(trend.count)"))

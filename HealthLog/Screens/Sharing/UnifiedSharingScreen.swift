@@ -55,7 +55,7 @@ struct UnifiedSharingScreen: View {
                 // on the surface that hands the document over.
                 HealthExportDisclaimerCard()
             } else {
-                ProgressView().frame(maxWidth: .infinity)
+                HLCard { HLBlockLoading(rows: 4) }
             }
         }
         .navigationTitle("sharing.unified.title")

@@ -105,8 +105,13 @@ import Foundation
         var relaySilentGate: (@MainActor (_ userInfo: [AnyHashable: Any]) async -> RelaySilentDecision)?
 
         /// #190 5.3 — in envelope mode a tap or an action on a remote
-        /// notification acts only when the extension opened it.
-        var relayTapGate: (@MainActor (_ requestIdentifier: String, _ isRemote: Bool, _ userInfo: [AnyHashable: Any]) -> Bool)?
+        /// notification acts only when the extension opened it. `action` is
+        /// `nil` for a tap on the notification itself or its dismissal.
+        var relayTapGate: (@MainActor (
+            _ request: UNNotificationRequest,
+            _ action: RefusedNotificationAction?,
+            _ isDismissal: Bool
+        ) -> Bool)?
 
         /// #190 / #191 — `pushKey`, `relayConsent` and `relayBinding`, from
         /// ``PushRelayStore``. Called once per registration attempt.
@@ -224,6 +229,11 @@ import Foundation
         /// medications on a difference. Wired from `AppContainer`; `nil` in
         /// headless tests.
         var medicationFreshnessCheck: (@MainActor () async -> Void)?
+
+        /// Hands a badge count to iOS. Replaced in tests.
+        var sendBadgeCount: @MainActor (Int, @escaping @Sendable (Error?) -> Void) -> Void = { count, answer in
+            UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: answer)
+        }
 
         /// Operator-facing diagnostic of the last
         /// `POST /api/devices` attempt. Mirrored to UserDefaults so a

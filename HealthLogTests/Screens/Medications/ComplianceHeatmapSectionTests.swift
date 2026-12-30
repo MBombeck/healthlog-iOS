@@ -12,9 +12,9 @@ import Testing
 /// heatmap until the data is dense enough to feel honest.
 ///
 /// These tests lock the gate contract (≥ 90 d window-span before render)
-/// + the grid arity (12 × 7) so a regression on either side trips the
-/// suite before TestFlight.
-@Suite("ComplianceHeatmapSection — REG-4 gate + 12×7 arity")
+/// so a regression trips the suite before TestFlight. The grid's arity is
+/// `ComplianceHeatmapWeeks` times seven (`HLHeatmapGridTests`).
+@Suite("ComplianceHeatmapSection — REG-4 gate")
 struct ComplianceHeatmapSectionTests {
     private let now = Date(timeIntervalSince1970: 1_715_990_400) // 2024-05-18T00:00:00Z
 
@@ -154,18 +154,6 @@ struct ComplianceHeatmapSectionTests {
         }
         #expect(
             ComplianceHeatmapSection.hasEnoughHistory(in: days, now: now) == true
-        )
-    }
-
-    // MARK: - Grid arity (REG-4 spec; #13 default)
-
-    @Test("Default grid arity is 12 weeks × 7 days = 84 cells")
-    func gridArityDefaultsTo12x7() {
-        #expect(ComplianceHeatmapSection.defaultWeeksCount == 12)
-        #expect(ComplianceHeatmapSection.daysPerWeekCount == 7)
-        #expect(
-            ComplianceHeatmapSection.defaultWeeksCount
-                * ComplianceHeatmapSection.daysPerWeekCount == 84
         )
     }
 

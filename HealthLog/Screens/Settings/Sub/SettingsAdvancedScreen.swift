@@ -49,8 +49,7 @@ struct SettingsAdvancedScreen: View {
         HLPage {
             sicherheitCard
         }
-        .navigationTitle("Privacy & Security")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Privacy & Security")
     }
 
     // The glucose-targets card and the

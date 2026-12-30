@@ -11,6 +11,7 @@ struct F10bRowLineLimitsTests {
     @Test("title one line, detail two, nothing cut at accessibility sizes")
     func limits() {
         #expect(HLRowLineLimits.title(limitsLines: true, dynamicTypeSize: .large) == 1)
+        #expect(HLRowLineLimits.title(limitsLines: true, dynamicTypeSize: .large, lines: 2) == 2)
         #expect(HLRowLineLimits.subtitle(limitsLines: true, dynamicTypeSize: .large) == 2)
         #expect(HLRowLineLimits.subtitle(limitsLines: true, dynamicTypeSize: .xxxLarge) == 2)
         #expect(HLRowLineLimits.title(limitsLines: true, dynamicTypeSize: .accessibility1) == nil)
@@ -101,6 +102,14 @@ struct F10bChoiceAndConfirmTests {
         #expect(HLConfirmBarModifier.showsConfirm(isEnabled: true, isRunning: false, hidesUntilChanged: true))
         #expect(HLConfirmBarModifier.showsConfirm(isEnabled: false, isRunning: true, hidesUntilChanged: true))
         #expect(HLConfirmBarModifier.showsConfirm(isEnabled: false, isRunning: false, hidesUntilChanged: false))
+    }
+
+    @Test("a settings page reports unsaved changes to the list beside it, a form never does")
+    func unsavedChangesBesideTheList() {
+        #expect(HLConfirmBarModifier.hasUnsavedChanges(isEnabled: true, isRunning: false, hidesUntilChanged: true))
+        #expect(HLConfirmBarModifier.hasUnsavedChanges(isEnabled: false, isRunning: true, hidesUntilChanged: true))
+        #expect(!HLConfirmBarModifier.hasUnsavedChanges(isEnabled: false, isRunning: false, hidesUntilChanged: true))
+        #expect(!HLConfirmBarModifier.hasUnsavedChanges(isEnabled: true, isRunning: false, hidesUntilChanged: false))
     }
 
     @Test("a lone note can stand centred")

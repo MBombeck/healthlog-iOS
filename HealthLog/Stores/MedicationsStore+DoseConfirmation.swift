@@ -146,19 +146,22 @@ extension MedicationsStore {
     /// `asOf`, the ledger and its `listAsOf` stay as they were. It used to
     /// count as confirmed for the window and prune the ledger, which lost a
     /// dose taken elsewhere that only this answer carried. Returns whether it
-    /// was applied; the caller then runs `onIntakesDidChange`.
+    /// was applied; the caller then runs `onIntakesDidChange`. `asked` is
+    /// the day the load asked for, and when it began.
     @discardableResult
     func applyFreshTodayIntakes(
         _ value: [MedicationIntake],
+        asked: (day: String, at: Date)? = nil,
         loadGeneration: UInt64,
         freshAt: Date,
         listAsOf: Date?
     ) -> Bool {
         let applied = applyTodayIntakes(
-            value, loadGeneration: loadGeneration, asOf: Self.ledgerCutoff(freshAt: freshAt),
+            value, day: asked?.day, loadGeneration: loadGeneration, asOf: Self.ledgerCutoff(freshAt: freshAt),
             listAsOf: listAsOf, notify: false
         )
         guard applied else { return false }
+        settleBeyondToday(byListAskedAt: asked?.at ?? freshAt)
         noteFreshTodayIntakes(now: freshAt, listAsOf: listAsOf)
         return true
     }
@@ -183,16 +186,23 @@ extension MedicationsStore {
     /// App Group ledger recorded after `asOf`, and `onIntakesDidChange` unless
     /// a hold keeps it back. Returns `true` when applied. `listAsOf` is the
     /// payload's `HealthLog-As-Of` when it is known; it becomes the instant
-    /// the rows on screen are held against.
+    /// the rows on screen are held against. `day` is the account day the
+    /// payload was asked for, today when the caller does not say.
     @discardableResult
     func applyTodayIntakes(
         _ value: [MedicationIntake],
+        day: String? = nil,
         loadGeneration: UInt64,
         asOf: Date?,
         listAsOf: Date? = nil,
         notify: Bool
     ) -> Bool {
         guard mutationGeneration == loadGeneration else { return false }
+        let day = day ?? accountDayKey
+        keepDayBefore(newList: day)
+        foldDayBefore()
+        contract.todayListDay = day
+        contract.droppedTodayAnswer = false
         contract.todayListAsOf = listAsOf
         todayIntakes = Self.foldingResolvedDoses(
             resolvedDoseLedger.read(), into: value, asOf: asOf,
@@ -211,6 +221,10 @@ extension MedicationsStore {
         contract.doseHold?.cancel()
         contract.doseHold = nil
         contract.todayListAsOf = nil
+        contract.todayListDay = nil
+        contract.droppedTodayAnswer = false
+        contract.dayBefore = nil
+        contract.doseDays?.clear()
         doseConfirmation = DoseStateConfirmation()
         forgetTodayRead()
     }
@@ -246,12 +260,14 @@ extension MedicationsStore {
     /// **1.7 — what the Live Activity reconciles from.** Today's rows with
     /// the ledger the notification extension filled folded in: a background
     /// wake or a scheduled local change must not render a dose as due that a
-    /// confirmation push already resolved.
+    /// confirmation push already resolved. #366: past midnight the
+    /// doses of the day before go along, or the one taken at 23:30 would be
+    /// counted as due again until its time is over.
     func liveActivityIntakes() -> [MedicationIntake] {
         foldResolvedDoseLedger()
         // A ledger entry without a today row (a cold wake) still resolves
         // its slot for the Live Activity.
-        return todayIntakes + ledgerOnlyResolvedDoses.map { dose in
+        return todayIntakes + resolvedDosesOfOtherDays() + ledgerOnlyResolvedDoses.map { dose in
             MedicationIntake(
                 id: "ledger:\(dose.medicationId):\(Int(dose.slotAt.timeIntervalSince1970))",
                 medicationId: dose.medicationId,
@@ -328,7 +344,7 @@ extension MedicationsStore {
         }
     }
 
-    private nonisolated static func resolved(_ intake: MedicationIntake, by dose: ResolvedDose) -> MedicationIntake {
+    nonisolated static func resolved(_ intake: MedicationIntake, by dose: ResolvedDose) -> MedicationIntake {
         let state = dose.wasTaken ? "taken" : "skipped"
         return MedicationIntake(
             id: intake.id,
@@ -348,7 +364,7 @@ extension MedicationsStore {
     /// The row of a slot that is open again: no take, no source, and the
     /// state the server's own instants give at `now`. The row's version and
     /// key are dropped: the take they named is gone.
-    private nonisolated static func reopenedRow(_ intake: MedicationIntake, now: Date) -> MedicationIntake {
+    nonisolated static func reopenedRow(_ intake: MedicationIntake, now: Date) -> MedicationIntake {
         MedicationIntake(
             id: intake.id,
             medicationId: intake.medicationId,
@@ -404,9 +420,10 @@ extension MedicationsStore {
 }
 
 extension MedicationsStore {
-    /// `/api/sync/state` named the stamp of the loaded data: it is current.
+    /// `/api/sync/state` named the stamp of the loaded data: it is current,
+    /// unless it is another day's list. That one says nothing about today.
     func noteDoseStateConfirmedBySync(now: Date = .now) {
-        guard captureAuthenticatedSessionLease() != nil else { return }
+        guard captureAuthenticatedSessionLease() != nil, !hasListOfAnotherDay else { return }
         doseConfirmation.asOf = now
         doseConfirmation.isStale = false
         if doseConfirmation.isPending { settleDoseHold(reason: "sync-state", now: now) }

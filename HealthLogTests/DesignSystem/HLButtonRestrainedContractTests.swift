@@ -143,8 +143,8 @@ struct HLButtonRestrainedContractTests {
             "\(drift)\n\nFehlt: das Schrift-Token `.hlSubhead` — die Kachel-Aktion darf nie über der Kartenüberschrift liegen."
         )
 
-        // Tinte: monochrom, HLText.secondary.
-        let saysMonochrome = section.contains("`HLText.secondary`") && section.contains("monochrom")
+        // Tinte: monochrom, HLText.primary (#380).
+        let saysMonochrome = section.contains("**`HLText.primary`**") && section.contains("monochrom")
         #expect(
             saysMonochrome == contract.monochromeLabel,
             "\(drift)\n\nTinte: Standard schreibt monochrom=\(saysMonochrome), Designsystem rendert monochromeLabel=\(contract.monochromeLabel)."

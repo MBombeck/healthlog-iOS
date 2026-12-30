@@ -22,17 +22,46 @@ public struct ChartContext: Decodable, Sendable, Equatable {
     public let illnesses: [ChartContextIllnessSpan]
     /// The observed cycles, the open one up to `today`, no forecast.
     public let cyclePhases: [ChartContextCyclePhase]
+    /// The days the person's watch sent a hypertension notification. Not part
+    /// of the server's answer: the blood pressure page adds them from the
+    /// device notifications (``adding(hypertensionNoticesFrom:to:today:timeZone:)``).
+    public let hypertensionNotices: [ChartContextHypertensionNotice]
 
     public init(
         today: String,
         medications: [ChartContextMedicationMark] = [],
         illnesses: [ChartContextIllnessSpan] = [],
-        cyclePhases: [ChartContextCyclePhase] = []
+        cyclePhases: [ChartContextCyclePhase] = [],
+        hypertensionNotices: [ChartContextHypertensionNotice] = []
     ) {
         self.today = today
         self.medications = medications
         self.illnesses = illnesses
         self.cyclePhases = cyclePhases
+        self.hypertensionNotices = hypertensionNotices
+    }
+
+    /// `context` with the hypertension notifications among `events`, each on
+    /// its day in the profile zone. Without any the context stays as it is; a
+    /// server without the context route still gets the marks.
+    public static func adding(
+        hypertensionNoticesFrom events: [RhythmEventsDTO.Event],
+        to context: ChartContext?,
+        today: Date = .now,
+        timeZone: TimeZone = ProfileDay.timeZone
+    ) -> ChartContext? {
+        let notices = events
+            .filter { $0.type == "HYPERTENSION_EVENT" }
+            .sorted { $0.occurredAt < $1.occurredAt }
+            .map { ChartContextHypertensionNotice(id: $0.id, date: ProfileDay.key(for: $0.occurredAt, timeZone: timeZone)) }
+        guard !notices.isEmpty else { return context }
+        return ChartContext(
+            today: context?.today ?? ProfileDay.key(for: today, timeZone: timeZone),
+            medications: context?.medications ?? [],
+            illnesses: context?.illnesses ?? [],
+            cyclePhases: context?.cyclePhases ?? [],
+            hypertensionNotices: notices
+        )
     }
 
     private enum CodingKeys: String, CodingKey { case today, medications, illnesses, cyclePhases }
@@ -48,6 +77,7 @@ public struct ChartContext: Decodable, Sendable, Equatable {
             .compactMap(\.value)
         cyclePhases = try (c.decodeIfPresent([Lossy<ChartContextCyclePhase>].self, forKey: .cyclePhases) ?? [])
             .compactMap(\.value)
+        hypertensionNotices = []
     }
 
     private struct Lossy<Value: Decodable>: Decodable {
@@ -117,6 +147,18 @@ public struct ChartContextIllnessSpan: Codable, Sendable, Equatable, Identifiabl
         self.end = end
         self.label = label
         self.href = href
+    }
+}
+
+/// A hypertension notification of the person's watch, on its day.
+public struct ChartContextHypertensionNotice: Sendable, Equatable, Identifiable {
+    public let id: String
+    /// `YYYY-MM-DD` in the profile zone.
+    public let date: String
+
+    public init(id: String, date: String) {
+        self.id = id
+        self.date = date
     }
 }
 

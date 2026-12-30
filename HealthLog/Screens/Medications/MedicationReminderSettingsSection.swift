@@ -65,7 +65,7 @@ struct MedicationReminderSettingsSection: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("med.reminders.words")
                 if summary.offersPhaseConfig, canAdjust, let model {
-                    HLButton("med.reminders.adjust", variant: .secondary) {
+                    HLButton("med.reminders.adjust", variant: .secondary, width: .fitted) {
                         model.beginEditing()
                         isEditing = true
                     }

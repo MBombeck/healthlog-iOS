@@ -222,6 +222,7 @@ struct MedicationsStoreIntakeRetroMutateTests {
             eventId: "intake-1",
             status: .skipped,
             scheduledAt: scheduled,
+            wasTaken: true,
             now: scheduled.addingTimeInterval(3600)
         )
         #expect(outcome == .success)

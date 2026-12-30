@@ -86,3 +86,15 @@ extension View {
         ))
     }
 }
+
+/// Whether the page in a detail column holds changes its save has not kept.
+/// A page with ``SwiftUI/View/hlConfirmBar(_:identifier:hidesUntilChanged:)``
+/// reports it on its own; the list beside it asks before another row takes
+/// the page's place.
+struct HLUnsavedChangesKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}

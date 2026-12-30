@@ -27,8 +27,8 @@ import Foundation
         /// - Andere Category-Types werden übersprungen (Server kennt sie nicht;
         ///   der Cursor-Advance kümmert sich darum, dass wir nicht endlos retryen).
         public static func entries(from sample: HKSample) -> [HealthKitBatchEntryDTO] {
-            // The reading's own zone, while the server takes it (#181).
-            HealthKitReadingTimeZone.stamp(unstampedEntries(from: sample), from: sample)
+            // Zone, origin and meal time, each while the server takes it.
+            HealthKitSampleDetails.stamp(unstampedEntries(from: sample), from: sample)
         }
 
         static func unstampedEntries(from sample: HKSample) -> [HealthKitBatchEntryDTO] {

@@ -71,6 +71,11 @@ public protocol APIClientProtocol: Sendable, WebLoginRouteProbing {
     /// not implement it.
     func purgeCachedResponses() async
 
+    /// Ends the reads several callers share (``SharedReadFlights``). They
+    /// belong to no caller, so none of the cancelled ones ends them; only the
+    /// end of the account does. A no-op for a client that shares none.
+    func cancelSharedReads() async
+
     /// Send an app-owned file as the whole request
     /// body, in exactly one authenticated attempt.
     ///
@@ -162,6 +167,8 @@ public extension APIClientProtocol {
     /// `URLCache.shared`; stub conformers hold no real `URLSession`, so there
     /// is nothing to purge.
     func purgeCachedResponses() async {}
+
+    func cancelSharedReads() async {}
 
     /// See the requirement's documentation for why this throws instead of
     /// reading the file. A conformer that needs the behaviour implements it;
@@ -390,6 +397,8 @@ public actor APIClient: APIClientProtocol {
     nonisolated let moduleRoutes: ModuleRouteGate
     /// Server 1.50 — the second-factor hold (`APIClient+MfaEnrollmentHold.swift`).
     var mfaEnrollmentHold = MfaEnrollmentHoldState()
+    /// #301: compressed batch bodies (`BatchBodyGzip.swift`).
+    var batchGzip = BatchBodyGzip.HostState()
     /// Optional refresh-attempt closure (siehe `05-auth-flows.md §3.1`). Wenn
     /// gesetzt, versucht APIClient bei jedem 401 genau **einen** Refresh und
     /// gated `onUnauthorized` am dreiwertigen ``RefreshOutcome``:
@@ -412,6 +421,7 @@ public actor APIClient: APIClientProtocol {
     /// T1 (1.4), test seam: the clock `execute` reads a rate-limit reset
     /// against and sleeps its retry delays on. Production is `.live`.
     private let retryClock: APIRetryClock
+    private let timing: APITransportTiming
 
     public init(
         environment: AppEnvironment,
@@ -429,6 +439,36 @@ public actor APIClient: APIClientProtocol {
         retryClock: APIRetryClock = .live,
         moduleRoutes: ModuleRouteGate = ModuleRouteGate()
     ) {
+        self.init(
+            environment: environment,
+            keychain: keychain,
+            pinner: pinner,
+            sessionConfiguration: sessionConfiguration,
+            coachStreamPolicy: coachStreamPolicy,
+            onUnauthorized: onUnauthorized,
+            refreshHandler: refreshHandler,
+            failureLog: failureLog,
+            retryClock: retryClock,
+            moduleRoutes: moduleRoutes,
+            timing: .live
+        )
+    }
+
+    /// The designated form; `timing` is a test seam (``APITransportTiming``).
+    init(
+        environment: AppEnvironment,
+        keychain: KeychainStoring,
+        pinner: CertificatePinner = CertificatePinner(),
+        sessionConfiguration: URLSessionConfiguration = .default,
+        coachStreamPolicy: CoachStreamTimeoutPolicy = .coachStream,
+        onUnauthorized: (@Sendable () async -> Void)? = nil,
+        refreshHandler: (@Sendable () async -> RefreshOutcome)? = nil,
+        failureLog: RecentFailureLog = .shared,
+        retryClock: APIRetryClock = .live,
+        moduleRoutes: ModuleRouteGate = ModuleRouteGate(),
+        timing: APITransportTiming
+    ) {
+        self.timing = timing
         self.moduleRoutes = moduleRoutes
         self.failureLog = failureLog
         self.retryClock = retryClock
@@ -441,8 +481,8 @@ public actor APIClient: APIClientProtocol {
         // No request reaches the network while the demonstration runs.
         let config = DemoMode.guarded(sessionConfiguration)
         Self.disableCookies(config)
-        config.timeoutIntervalForRequest = 20
-        config.timeoutIntervalForResource = 60
+        config.timeoutIntervalForRequest = timing.request
+        config.timeoutIntervalForResource = timing.resource
         config.waitsForConnectivity = true
         config.httpAdditionalHeaders = [
             "User-Agent": "HealthLog-iOS/\(environment.appVersion) (\(environment.bundleID))",
@@ -527,10 +567,7 @@ public actor APIClient: APIClientProtocol {
         let started = ContinuousClock.now
         do {
             let (data, response) = try await executeSharingAuthMe(request)
-            return try recordingFailure(method: request.method, path: request.path, response: response, data: data) {
-                try ensureSuccess(response: response, data: data)
-                return try decodePayload(T.self, data: data, status: response.statusCode)
-            }
+            return try await readAnswer(to: request, data: data, response: response)
         } catch {
             EndpointFailureDiagnostics.record(error, method: request.method, path: request.path, since: started)
             throw error
@@ -555,10 +592,39 @@ public actor APIClient: APIClientProtocol {
         }
     }
 
+    /// Status check, decode and failure record of one answer, with the decode
+    /// off the actor.
+    func readAnswer<T: Decodable & Sendable>(
+        to request: APIRequest<T>,
+        data: Data,
+        response: HTTPURLResponse
+    ) async throws -> T {
+        do {
+            try ensureSuccess(response: response, data: data)
+            return try await decodeOffActor(T.self, data: data, status: response.statusCode)
+        } catch {
+            failureLog.record(error, method: request.method, path: request.path, response: response, body: data)
+            throw error
+        }
+    }
+
+    /// ``decodePayload(_:data:status:)`` beside the actor, not on it: every
+    /// answer of an opening screen used to be read one after the other, and a
+    /// small one waited for the long list in front of it (#204).
+    /// `@concurrent` for the reason given at `SWRCoordinator.decodeOffActor`.
+    @concurrent
+    private nonisolated func decodeOffActor<T: Decodable & Sendable>(
+        _ type: T.Type,
+        data: Data,
+        status: Int
+    ) async throws -> T {
+        try decodePayload(type, data: data, status: status)
+    }
+
     /// `internal`, not `private`, so `APIClient+FileUpload.swift` decodes the
     /// one-shot upload's response through this exact envelope logic instead of
     /// growing a second one (Swift's `private` is file-scoped).
-    func decodePayload<T: Decodable & Sendable>(_ type: T.Type, data: Data, status: Int) throws -> T {
+    nonisolated func decodePayload<T: Decodable & Sendable>(_ type: T.Type, data: Data, status: Int) throws -> T {
         // Server-Envelope ist Pflicht (`{ data, error }`); Fallback nur für Endpoints ohne Envelope.
         if let envelope = try? decoder.decode(APIEnvelope<T>.self, from: data) {
             if let err = envelope.error {
@@ -833,6 +899,7 @@ public actor APIClient: APIClientProtocol {
             return
         }
         environment = newEnvironment
+        batchGzip.isRefused = false
     }
 
     // Ordered transport state machine: session choice, one-shot auth recovery,
@@ -868,10 +935,18 @@ public actor APIClient: APIClientProtocol {
         // here instead of in the server's line (`BulkUploadGate`).
         let gatesBulk = BulkUploadGate.covers(method: request.method, path: request.path)
 
+        // Whether any attempt may have reached the server. Once one did, a
+        // later attempt without a connection must not call the write unsent.
+        var leftTheDevice = false
+
         while true {
             attempt += 1
+            let trace = AttemptTrace(writeGrace: isQueueableWrite(request) && request.body != nil ? timing.writeGrace : nil)
             do {
-                let (data, response) = try await bulkGated(gatesBulk) { try await transport.data(for: urlRequest) }
+                let (data, response) = try await bulkGated(gatesBulk) {
+                    try await transport.data(for: urlRequest, delegate: trace)
+                }
+                leftTheDevice = true
                 guard let http = response as? HTTPURLResponse else {
                     throw HLError.network(.other("non-HTTP response"))
                 }
@@ -904,6 +979,13 @@ public actor APIClient: APIClientProtocol {
                         // factor; the request says so instead of a bare 401.
                         throw isMfaEnrollmentHeld ? HLError.mfaEnrollmentRequired : HLError.unauthorized
                     }
+                    attempt = 0
+                    continue
+                }
+
+                // #301: an encoding this host cannot read goes out plain.
+                if dropsBatchGzip(after: http, data, sent: urlRequest) {
+                    urlRequest = try buildURLRequest(request)
                     attempt = 0
                     continue
                 }
@@ -973,8 +1055,12 @@ public actor APIClient: APIClientProtocol {
 
                 return (data, http)
             } catch let urlError as URLError {
-                let mapped = mapURLError(urlError, sending: request)
-                if mapped.isRetriable, attempt <= maxRetries {
+                let mapped = mapURLError(urlError, sending: request, trace: trace, sentBefore: leftTheDevice)
+                leftTheDevice = leftTheDevice || trace.mayHaveLeftTheDevice
+                // The session has already waited for a connection. Asking again
+                // three times only keeps the person in front of a spinner.
+                let waitedInVain = transport.configuration.waitsForConnectivity && !trace.mayHaveLeftTheDevice
+                if mapped.isRetriable, attempt <= maxRetries, !waitedInVain {
                     try await retryClock.sleep(backoffDelay(attempt: attempt))
                     continue
                 }
@@ -1014,7 +1100,7 @@ public actor APIClient: APIClientProtocol {
         http.statusCode == 503 && sharingErrorCode(in: data) == HLError.encryptionKeyMismatchCode
     }
 
-    private func sharingErrorCode(in data: Data) -> String? {
+    func sharingErrorCode(in data: Data) -> String? {
         let envelope = try? decoder.decode(APIEnvelope<EmptyPayload>.self, from: data)
         return envelope?.meta?.errorCode ?? envelope?.errorCode
     }
@@ -1327,6 +1413,7 @@ public actor APIClient: APIClientProtocol {
         if let body = request.body {
             req.httpBody = body
             req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            compressBatchBody(of: &req, path: request.path, method: request.method)
         }
 
         // #2 — a request bound to an account (the outbox replay binds each
@@ -1464,6 +1551,9 @@ public actor APIClient: APIClientProtocol {
             ("/api/allergies", .profile), ("/api/family-history", .profile),
             ("/api/anamnesis", .profile), ("/api/encounters", .profile),
             ("/api/vaccinations", .profile),
+            // The address book of the doctors a visit names (server
+            // `requireRecordAuth(…, "profile")`).
+            ("/api/practitioners", .profile),
             ("/api/illness", .illness),
             ("/api/symptoms", .illness),
             ("/api/mood", .mind), ("/api/mental-health", .mind),
@@ -1495,8 +1585,10 @@ public actor APIClient: APIClientProtocol {
     /// the seizure diary. `nil` for every other path.
     private nonisolated static func guardedRecordRoute(for path: String, method: HTTPMethod) -> RecordRoute? {
         // The emergency card's Wallet routes take `requireGuardianAuth()`
-        // like `record-settings` (server 1.50, #193).
-        let guardianPrefixes = ["/api/record-settings", "/api/emergency-card"]
+        // like `record-settings` (server 1.50, #193). The profile behind
+        // the card takes the owner rule of `requireAuth()`, which admits the
+        // same guardian and nobody else (#280).
+        let guardianPrefixes = ["/api/record-settings", "/api/emergency-card", "/api/anamnesis/emergency"]
         if guardianPrefixes.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
             return .guardianRecord
         }
@@ -1515,6 +1607,12 @@ public actor APIClient: APIClientProtocol {
         // and a new exam on WRITE, an edit and a delete on MANAGE.
         if ImagingRoutePaths.isImaging(path) {
             return ImagingRoutePaths.isSectionLevel(path, method: method) ? .section(.labs) : .manage(.labs)
+        }
+        // The symptom list belongs to the record's owner: a delegate picks from
+        // it, defining takes MANAGE (#285).
+        let definitions = SymptomEventsRepository.definitionsPath
+        if method != .get, path == definitions || path.hasPrefix(definitions + "/") {
+            return .manage(.illness)
         }
         guard path == "/api/seizures" || path.hasPrefix("/api/seizures/") else { return nil }
         if method == .get || (method == .post && SeizureRoutePaths.isWriteLevelPost(path)) {
@@ -1708,9 +1806,30 @@ public actor APIClient: APIClientProtocol {
     /// cancelled task, a read, a login and a coach stream keep `.canceled`.
     func mapURLError(_ err: URLError, sending request: APIRequest<some Any>) -> HLError {
         let mapped = mapURLError(err)
-        guard mapped == .canceled, !Task.isCancelled, request.method != .get,
-              !request.failFast, !request.streaming else { return mapped }
+        guard mapped == .canceled, !Task.isCancelled, isQueueableWrite(request) else { return mapped }
         return .network(.writeCancelled)
+    }
+
+    /// ``mapURLError(_:sending:)`` with what the attempt showed. A write that
+    /// found no connection was never sent (`.offline`): the outbox keeps it as an
+    /// ordinary queued row, at any age. When an earlier attempt of the same
+    /// request may have landed, the answer is the one that says so (`.timeout`).
+    /// Reads and sign-in keep their wording, nothing about them is queued.
+    private func mapURLError(
+        _ err: URLError,
+        sending request: APIRequest<some Any>,
+        trace: AttemptTrace,
+        sentBefore: Bool
+    ) -> HLError {
+        let mapped = mapURLError(err, sending: request)
+        guard isQueueableWrite(request), !trace.mayHaveLeftTheDevice,
+              AttemptTrace.isConnectionFailure(err.code) || (trace.stoppedWaiting && !Task.isCancelled) else { return mapped }
+        return sentBefore ? .network(.timeout) : .offline
+    }
+
+    /// Any write that is neither an interactive auth leg nor a stream.
+    private func isQueueableWrite(_ request: APIRequest<some Any>) -> Bool {
+        request.method != .get && !request.failFast && !request.streaming
     }
 
     /// Swaps only the access headers, signed in or not.

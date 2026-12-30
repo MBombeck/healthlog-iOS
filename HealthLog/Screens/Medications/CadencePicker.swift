@@ -14,13 +14,15 @@ import SwiftUI
 struct CadencePicker: View {
     @Binding var kind: CadenceKind
     @Binding var sub: CadenceSubControls
+    /// What can be picked; one row of several offers fewer than a medication.
+    var kinds: [CadenceKind] = CadenceKind.allCases
 
     var body: some View {
         // The weekday chips belong to "How often" and share its row, so no
         // row gap opens between the question and its answer.
         VStack(alignment: .leading, spacing: HLSpace.sm) {
             Picker(selection: $kind) {
-                ForEach(CadenceKind.allCases) { kind in
+                ForEach(kinds) { kind in
                     Text(Self.kindLabelKey(kind)).tag(kind)
                 }
             } label: {

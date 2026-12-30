@@ -123,6 +123,9 @@ struct MedicationCard: View {
     /// a test; with an injected instant the suite pins 23:55 and 00:35
     /// explicitly and gives the same answer at any time of day.
     var now: Date = .now
+    /// Fills the height it is offered, its buttons at the foot: in a grid
+    /// every card of a row is as tall as the tallest one.
+    var fillsHeight: Bool = false
     /// Whether the action buttons should render. Web parity: the
     /// card only shows the Genommen / Übersprungen pair when the
     /// medication is `active`. Inactive (archived / paused) cards
@@ -181,37 +184,11 @@ struct MedicationCard: View {
                     marks
                     categoryStatusRow(windowStatus: status)
                     scheduleBlock(windowStatus: status, nextDose: nextDose)
-                    // The compliance slot keeps the card's anatomy:
-                    //  • snapshot pending → redacted skeleton (2 reserved bars)
-                    //  • scheduled / rolling med (rate present) → the 2 bars
-                    //  • PRN / as-needed (no schedule → rate nil) → a quiet
-                    //    "as needed" note in the SAME slot, so a PRN card and a
-                    //    scheduled card do not differ structurally.
-                    // A medication kept as a record shows no slot: its
-                    // "Nur dokumentiert" mark and the "Nicht erfasst" schedule
-                    // value already say there is no adherence. Without a server
-                    // answer the slot is empty too; one line per card saying so
-                    // repeated the same state down the whole list.
-                    if !medication.tracksIntake || compliance?.notApplicableReason == .intakeNotTracked {
-                        EmptyView()
-                    } else if medication.needsScheduleFromAppleHealth {
-                        // #1865: no plan came with it from Apple Health; the
-                        // slot says so instead of "As needed".
-                        AppleHealthScheduleHint(medicationId: medication.id)
-                    } else if let compliance {
-                        if compliance.rate30 != nil {
-                            complianceBlock(compliance)
-                        } else if !compliance.serverUnavailable {
-                            complianceNote
-                        }
-                    } else {
-                        // Server fetch pending → skeleton.
-                        complianceSkeleton
-                    }
-                    if isActionable {
-                        actionButtons
-                            .padding(.top, HLSpace.xs)
-                    }
+                    complianceSlot
+                }
+                .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
+                if isActionable {
+                    actionButtons
                 }
             }
             .contentShape(Rectangle())
@@ -228,7 +205,7 @@ struct MedicationCard: View {
             .hlBorderBeam(trigger: skipBeamTrigger, cornerRadius: HLRadius.card, tint: HLColor.skipBeam)
             .opacity(cardOpacity)
         }
-        .hlPressable() // Press feedback
+        .hlPressable(hover: .lift) // Press feedback, the card rises under the pointer
         .onChange(of: takenToday) { wasTaken, isTaken in
             // Arm the beam on a fresh pending→taken flip (e.g. the dose was
             // marked from another surface and the list revalidated). The local
@@ -296,7 +273,7 @@ struct MedicationCard: View {
     /// `{name} {dose}` rendered as one bold title. When the dose string
     /// is empty (mocks) we render the name on its own.
     private var titleLine: String {
-        let dose = medication.dose.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dose = medication.shownDose.trimmingCharacters(in: .whitespacesAndNewlines)
         return dose.isEmpty ? medication.name : "\(medication.name) \(dose)"
     }
 
@@ -474,6 +451,37 @@ struct MedicationCard: View {
     }
 
     // MARK: - Compliance block
+
+    @ViewBuilder
+    private var complianceSlot: some View {
+        // The compliance slot keeps the card's anatomy:
+        //  • snapshot pending → redacted skeleton (2 reserved bars)
+        //  • scheduled / rolling med (rate present) → the 2 bars
+        //  • PRN / as-needed (no schedule → rate nil) → a quiet
+        //    "as needed" note in the SAME slot, so a PRN card and a
+        //    scheduled card do not differ structurally.
+        // A medication kept as a record shows no slot: its
+        // "Nur dokumentiert" mark and the "Nicht erfasst" schedule
+        // value already say there is no adherence. Without a server
+        // answer the slot is empty too; one line per card saying so
+        // repeated the same state down the whole list.
+        if !medication.tracksIntake || compliance?.notApplicableReason == .intakeNotTracked {
+            EmptyView()
+        } else if medication.needsScheduleFromAppleHealth {
+            // #1865: no plan came with it from Apple Health; the
+            // slot says so instead of "As needed".
+            AppleHealthScheduleHint(medicationId: medication.id)
+        } else if let compliance {
+            if compliance.rate30 != nil {
+                complianceBlock(compliance)
+            } else if !compliance.serverUnavailable {
+                complianceNote
+            }
+        } else {
+            // Server fetch pending → skeleton.
+            complianceSkeleton
+        }
+    }
 
     /// The compliance bars are wrapped in a single
     /// `Button` that pushes the detail screen's 90-day adherence track.

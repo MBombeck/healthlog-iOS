@@ -494,7 +494,7 @@ extension DoctorReportToFHIRBundle {
     /// Parse an ISO-8601 wire instant (with or without fractional seconds).
     /// Reuses the app's shared formatter pair so there is one parsing path.
     static func parseISO(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw)
+        WireDate.instant(raw)
     }
 
     /// Parse a `YYYY-MM-DD` day key into the local-noon `Date` (avoids the

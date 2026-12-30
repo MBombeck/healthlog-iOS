@@ -70,7 +70,7 @@ public extension HKReadinessStore {
     }
 
     /// Reine Ableitung, damit jeder Zustand ohne HealthKit testbar ist.
-    /// `sheetAnswered` ist ``authorizationSheetAnswered(shareIdentifiers:readIdentifiers:)``:
+    /// `sheetAnswered` ist ``authorizationSheetAnswered()``:
     /// `false` heißt, iOS würde den Dialog zeigen; `nil` heißt, die Plattform
     /// kann es nicht sagen, dann gilt ohne Beleg für Empfang die Regel von 1.4.
     static func connectionAction(

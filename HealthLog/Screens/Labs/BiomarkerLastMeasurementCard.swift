@@ -23,7 +23,9 @@ struct BiomarkerLastMeasurementCard: View {
         )
     }
 
-    /// "When taken": relative phrasing paired with the absolute medium date
+    /// "When taken", on purpose not the plain date line of the other heroes
+    /// (``HLReadingHeroStyle/dateText(for:hasTime:now:calendar:defaults:)``): a
+    /// lab value can be months old, so its age comes first. Relative phrasing paired with the absolute medium date
     /// ("Erhoben vor 5 Monaten, 12. Jan. 2026"). Falls back to the bare
     /// medium date when the wire timestamp can't be parsed.
     static func takenCaption(_ takenAt: String) -> String {
@@ -37,11 +39,9 @@ struct BiomarkerLastMeasurementCard: View {
     }
 }
 
-/// One lab reading as the page's one large figure, built like the hero of
-/// the reference metric page (Ruhepuls, Blutdruck): the number in the hero
-/// role with its unit small and quiet beside it, the range verdict as quiet
-/// text at the top right, the date under it, and the value on its reference
-/// range. The biomarker page and the single reading's page use this one form;
+/// One lab reading as the page's one large figure: the hero card of every
+/// series page (``HLReadingHero``) with the range verdict at the top right
+/// and the value on its reference range below the date. The biomarker page and the single reading's page use this one form;
 /// the name of the marker is the page's or the column's head, never the card's.
 struct LabReadingHero: View {
     /// What the reading says, as the server delivered it.
@@ -84,65 +84,31 @@ struct LabReadingHero: View {
     let conversion: LabConversion
     var range = Range()
 
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
     var body: some View {
-        HLCard {
-            VStack(alignment: .leading, spacing: HLSpace.sm) {
-                // From the accessibility sizes on, the verdict moves under the
-                // value; beside it one of them broke into single letters.
-                let stacked = dynamicTypeSize.isAccessibilitySize
-                let row = stacked
-                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: HLSpace.xs))
-                    : AnyLayout(HStackLayout(alignment: .top, spacing: HLSpace.xs))
-                row {
-                    figure
-                    if !stacked {
-                        Spacer(minLength: HLSpace.xs)
-                    }
-                    if let verdict = status.rowStatus {
-                        verdict.badge
-                            .fixedSize()
-                    }
-                }
-                Text(verbatim: caption)
-                    .hlText(.rowSubtitle)
-                // A single value is read against its range at once, before any
-                // course exists.
-                if let bar = LabRangeBar(
-                    value: reading.value,
-                    previous: range.previous,
-                    low: range.low,
-                    high: range.high,
-                    accessibilityText: ""
-                ) {
-                    bar
-                        .padding(.top, HLSpace.xs)
-                        .accessibilityHidden(true)
-                }
-                // A reading the server converted names what was printed.
-                LabConversionNote(conversion: conversion)
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(Text(verbatim: accessibilityText))
-        }
-    }
-
-    private var figure: some View {
         let parts = reading.parts
-        return HStack(alignment: .firstTextBaseline, spacing: HLSpace.xs) {
-            Text(verbatim: parts.number)
-                .hlText(.heroValue)
-                .lineLimit(1)
-                .minimumScaleFactor(HeroStrip.valueMinimumScaleFactor)
-                .layoutPriority(1)
-            if let unit = parts.unit {
-                Text(verbatim: unit)
-                    .hlText(.valueUnit)
-                    .lineLimit(1)
-                    .fixedSize()
+        HLReadingHero(number: parts.number, unit: parts.unit, date: Text(verbatim: caption)) {
+            if let verdict = status.rowStatus {
+                verdict.badge
             }
+        } details: {
+            // A single value is read against its range at once, before any
+            // course exists.
+            if let bar = LabRangeBar(
+                value: reading.value,
+                previous: range.previous,
+                low: range.low,
+                high: range.high,
+                accessibilityText: ""
+            ) {
+                bar
+                    .padding(.top, HLSpace.xs)
+                    .accessibilityHidden(true)
+            }
+            // A reading the server converted names what was printed.
+            LabConversionNote(conversion: conversion)
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: accessibilityText))
     }
 
     /// One spoken element: value, range status, date and the range, so

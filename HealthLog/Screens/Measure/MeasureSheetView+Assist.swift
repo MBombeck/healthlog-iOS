@@ -78,7 +78,7 @@ extension MeasureSheetView {
             ) {
                 Task { _ = await save(goOn: true) }
             }
-            .disabled(!canSave || saveGate.isSaving)
+            .disabled(!canSave || saveGate.isSaving || isSaved || isAskingForStep)
             .accessibilityIdentifier("measure-sheet.save-and-next")
         }
         .hlFormRowSurface()
@@ -120,7 +120,7 @@ extension MeasureSheetView {
                 note: note.isEmpty ? nil : note,
                 glucoseContext: contextForCapture,
                 // Item 1.4b — the operator-chosen instant, not an implicit `.now`.
-                recordedAt: recordedAt
+                recordedAt: fixReadingTime()
             )
             if saved != nil { return nil }
             captureError = store.error
@@ -132,8 +132,11 @@ extension MeasureSheetView {
             saveErr &+= 1
             // Surface the store's error in the banner. Fall back to a
             // generic `.unknown` if the store didn't record one.
-            saveError = captureError ?? .unknown(
-                String(localized: "Save failed. Please try again.")
+            let failure = captureError ?? .unknown(String(localized: "Save failed. Please try again."))
+            saveError = failure
+            ReviewPromptCoordinator.live.noteMeasurement(
+                kind: savedKind, value: value, glucoseContext: contextForCapture,
+                outcome: failure.shouldPersistToOutbox ? .queued : .failed(failure)
             )
             return false
         }
@@ -153,15 +156,30 @@ extension MeasureSheetView {
             _ = await store.delete(saved)
         }
         if goOn {
+            // The saved values stand until it is clear where the form goes,
+            // so nobody types into a field that is about to change.
+            let step = await secondReadingStep(after: savedKind)
             showsReceiptInSheet = true
-            clearForNext()
+            clearFields()
+            if let step {
+                stayForSecondReading(step)
+            } else {
+                moveToNextKind()
+            }
             return true
         }
         // Let the check draw before the sheet goes; without motion it
         // stands drawn and the pause is shorter.
         isSaved = true
+        async let step = secondReadingStep(after: savedKind)
         try? await Task.sleep(for: .milliseconds(reduceMotion ? 300 : 600))
-        return true
+        guard let step = await step else { return true }
+        // The blood pressure week waits for the pair: the sheet stays.
+        isSaved = false
+        showsReceiptInSheet = true
+        clearFields()
+        stayForSecondReading(step)
+        return false
     }
 
     /// The typed reading in canonical units, or `nil` when nothing usable is
@@ -184,18 +202,23 @@ extension MeasureSheetView {
         }
     }
 
-    /// After "Save and next": the reading's fields clear, the time stays (one
-    /// sitting, one moment), the context goes back to its default, and the
-    /// form moves to the next usual kind with the keyboard on its field.
-    private func clearForNext() {
-        let next = nextKind
+    /// After a save that keeps the sheet open: the reading's fields clear, the
+    /// time stays (one sitting, one moment) and the context goes back to its
+    /// default.
+    private func clearFields() {
         systolic = ""
         diastolic = ""
         scalar = ""
         painScore = 0
         note = ""
         pickedGlucoseContext = nil
-        if let next { kind = next }
+    }
+
+    /// After "Save and next": the form moves to the next usual kind with the
+    /// keyboard on its field.
+    private func moveToNextKind() {
+        secondReading = nil
+        if let nextKind { kind = nextKind }
         primaryFocused = true
     }
 }

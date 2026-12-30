@@ -110,11 +110,19 @@ struct InsightsPagedScroll<Page: View>: View {
         // indicator: it travels with the finger. Written into a model only
         // the indicator observes, so a frame of a swipe runs nothing else.
         .onScrollGeometryChange(for: Double.self) { geometry in
-            Self.pageProgress(offset: geometry.contentOffset.x, pageWidth: geometry.containerSize.width)
+            // Beside the sidebar the pager reaches under it: a page at rest
+            // then stands one inset before its own offset.
+            Self.pageProgress(
+                offset: geometry.contentOffset.x + geometry.contentInsets.leading,
+                pageWidth: geometry.containerSize.width
+            )
         } action: { _, progress in
             pager.stripIndicator.report(progress)
         }
         .scrollIndicators(.hidden)
+        // It scrolls sideways only; an edge effect at its top would lay a
+        // band over the pages' heads.
+        .scrollEdgeEffectHidden(true, for: .top)
         // Each page is as wide as the pager's frame, but a scroll view draws
         // on into the side safe areas (the folded Duo's upright bar and clock,
         // an iPad sidebar), where the neighbouring page showed. Clipped at

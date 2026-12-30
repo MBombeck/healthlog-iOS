@@ -13,7 +13,7 @@ public extension OutboxQueue.Operation {
     /// compatible with new kinds without a SwiftData migration. Each kind carries
     /// a dedicated `Codable` payload (the domain model itself for the original
     /// three, otherwise a `Payloads.*` struct).
-    enum Kind: String, Codable, Sendable {
+    enum Kind: String, Codable, Sendable, CaseIterable {
         case createMeasurement
         case takeMedication
         case logMood

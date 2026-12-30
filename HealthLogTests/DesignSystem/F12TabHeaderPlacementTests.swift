@@ -20,6 +20,34 @@ struct F12TabHeaderPlacementTests {
         #expect(requested.resolved(sizeClass: .regular) == requested)
     }
 
+    @Test("a pushed page keeps its actions in the bar beside its back button, on a phone too")
+    func pushedPageUsesTheBar() {
+        for sizeClass in [UserInterfaceSizeClass.compact, .regular] {
+            #expect(HLTabHeaderActionPlacement.pushedBar.resolved(sizeClass: sizeClass) == .bar)
+        }
+    }
+
+    @Test("the bar names a pushed page once its large title has scrolled under it")
+    func barTakesTheName() {
+        #expect(!HLPushedPageHead.barNamesPage(scrolled: 0))
+        #expect(!HLPushedPageHead.barNamesPage(scrolled: -80))
+        #expect(!HLPushedPageHead.barNamesPage(scrolled: HLLayout.pageTop + 20))
+        #expect(HLPushedPageHead.barNamesPage(scrolled: HLLayout.pageTop + HLTabHeaderMetrics.titleLineHeight))
+    }
+
+    @Test("a pushed page's head is one title line, its actions left to the bar")
+    func pushedHeadIsTheTitleAlone() throws {
+        let pushed = try DesignContractMeasure.size(
+            of: header("Magnesium").environment(\.hlTabHeaderActionPlacement, .pushedBar).environment(\.horizontalSizeClass, .compact),
+            width: 370, typeSize: .accessibility1
+        )
+        let bare = try DesignContractMeasure.size(
+            of: HLTabHeader("Magnesium").environment(\.horizontalSizeClass, .compact),
+            width: 370, typeSize: .accessibility1
+        )
+        #expect(pushed.height == bare.height)
+    }
+
     @Test("every Insights page, on screen or not, shows its actions beside the title on a phone")
     func pagerOnPhone() {
         for isActive in [true, false] {

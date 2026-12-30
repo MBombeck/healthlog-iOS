@@ -19,6 +19,18 @@ enum MedicationReminderCompletion {
     struct ResolvedSlot: Hashable, Codable {
         let medicationId: String
         let scheduledAt: Date
+        /// Taken or skipped, `nil` when the source did not say. Not part of
+        /// the identity: one slot is one slot, however it was resolved.
+        var wasTaken: Bool?
+
+        static func == (lhs: ResolvedSlot, rhs: ResolvedSlot) -> Bool {
+            lhs.medicationId == rhs.medicationId && lhs.scheduledAt == rhs.scheduledAt
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(medicationId)
+            hasher.combine(scheduledAt)
+        }
     }
 
     /// An open reminder occurrence, reduced to what matching reads.
@@ -39,7 +51,11 @@ enum MedicationReminderCompletion {
     static func resolvedSlots(in intakes: [MedicationIntake]) -> [ResolvedSlot] {
         intakes
             .filter { $0.status == .taken || $0.status == .skipped }
-            .map { ResolvedSlot(medicationId: $0.medicationId, scheduledAt: $0.doseState?.slotInstant ?? $0.scheduledAt) }
+            .map {
+                ResolvedSlot(
+                    medicationId: $0.medicationId, scheduledAt: $0.doseState?.slotInstant ?? $0.scheduledAt, wasTaken: $0.status == .taken
+                )
+            }
     }
 
     /// The slot a banner action (Taken / Skipped) settled: the dose it

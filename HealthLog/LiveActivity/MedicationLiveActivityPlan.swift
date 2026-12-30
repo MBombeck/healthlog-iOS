@@ -97,7 +97,7 @@ enum MedicationLiveActivityPlan {
             let activity = DoseActivity(
                 medicationId: medication.id,
                 medicationName: medication.name,
-                doseText: medication.dose,
+                doseText: medication.shownDose,
                 scheduledFireDate: fire,
                 // #191: the server's verdict for this slot when it sent one,
                 // the local window grading otherwise.

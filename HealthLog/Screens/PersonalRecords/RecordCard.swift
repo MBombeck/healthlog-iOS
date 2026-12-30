@@ -138,7 +138,7 @@ struct RecordCard: View {
                     x: .value("Index", idx),
                     y: .value("Value", value)
                 )
-                .interpolationMethod(.catmullRom)
+                .interpolationMethod(HLChartStyle.seriesInterpolation)
                 .foregroundStyle(tint)
                 .lineStyle(StrokeStyle(lineWidth: HLChartStyle.lineWidth, lineCap: .round, lineJoin: .round))
                 if idx == (record.peakIndex ?? -1) {
@@ -147,7 +147,7 @@ struct RecordCard: View {
                         y: .value("Value", value)
                     )
                     .symbol(.circle)
-                    .symbolSize(60)
+                    .symbolSize(HLChartStyle.latestPointSymbolSize)
                     .foregroundStyle(tint)
                 }
             }

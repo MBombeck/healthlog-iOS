@@ -240,7 +240,7 @@ public struct DashboardSnapshotBriefing: Codable, Sendable, Hashable {
     private static func decodeScheduledTodayAt(from c: KeyedDecodingContainer<CodingKeys>) -> [Date]? {
         guard let meds = try? c.nestedContainer(keyedBy: MedsTodayKeys.self, forKey: .medsToday),
               let raw = try? meds.decodeIfPresent([String].self, forKey: .scheduledTodayAt) else { return nil }
-        return raw.compactMap { ISO8601DateFormatter.fractional.date(from: $0) ?? ISO8601DateFormatter.plain.date(from: $0) }
+        return raw.compactMap { WireDate.instant($0) }
     }
 
     /// `tiles.directions`, row by row: an absent block (a server before v1.43)

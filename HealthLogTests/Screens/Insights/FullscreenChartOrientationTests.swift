@@ -46,6 +46,34 @@
             #expect(after == .portrait)
         }
 
+        @Test("the course of a lab marker, an own metric or a nutrient turns the phone the same way (#267)")
+        func frameTurnsForEveryChart() async throws {
+            let recorder = OrientationRecorder()
+            let host = UIHostingController(rootView: AnyView(
+                FullscreenChartFrame(
+                    title: "Ferritin",
+                    period: .constant(HLTimeRange.month),
+                    hasCourse: false,
+                    allowsLandscape: { recorder.calls.append($0) },
+                    plot: { Color.clear }
+                )
+            ))
+            let scene = try #require(
+                UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first,
+                "the test host has no window scene"
+            )
+            let window = UIWindow(windowScene: scene)
+            window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+            window.rootViewController = host
+            window.isHidden = false
+            defer { window.isHidden = true }
+            try await Self.settle(host)
+            #expect(recorder.calls == [true])
+            host.rootView = AnyView(Color.clear)
+            try await Self.settle(host)
+            #expect(recorder.calls == [true, false])
+        }
+
         @Test("the cover stays a full screen cover in every size class")
         func coverHasNoSizing() {
             #expect(HLSheetSizing.resolve(.cover, sizeClass: .compact) == .unset)
@@ -65,8 +93,7 @@
             return try ChartDetailStore(
                 kind: .weight,
                 measurementsRepo: MeasurementsRepository(api: api, outbox: OutboxQueue(inMemory: true)),
-                insightsRepo: MetricInsightsRepository(api: api),
-                resolveLocale: { "de" }
+                insightsRepo: MetricInsightsRepository(api: api)
             )
         }
 

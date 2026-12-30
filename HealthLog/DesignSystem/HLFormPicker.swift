@@ -59,18 +59,8 @@ struct HLFormPicker<Value: Hashable>: View {
                     Menu {
                         picker
                     } label: {
-                        HStack(alignment: .firstTextBaseline, spacing: HLSpace.xs) {
-                            label(selection)
-                                .font(HLRowValue.Emphasis.setting.font)
-                                .foregroundStyle(HLRowValue.Emphasis.setting.tint)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .font(.hlFootnote.weight(.semibold))
-                                .foregroundStyle(HLText.secondary)
-                                .accessibilityHidden(true)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        HLMenuLabel(label(selection))
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .sensoryFeedback(.selection, trigger: selection)
                     .accessibilityLabel(title)

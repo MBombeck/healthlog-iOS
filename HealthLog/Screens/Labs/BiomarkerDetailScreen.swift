@@ -5,11 +5,11 @@ import SwiftUI
 /// Reached from the ``LabsScreen`` "by type" index (one row per analyte /
 /// biomarker). It keeps the section order of the reference metric pages
 /// (Ruhepuls, Blutdruck): last measurement on its reference range,
-/// assessment, statistics, chart, then the row to all readings. Pushed, the
-/// title is the system's, large at the top and moving into the bar on
-/// scroll; beside the labs table the page is a column of that screen, headed
-/// by ``HLColumnHeader``, its section headers one rank down. The (i) and the
-/// gear stand in the bar in both forms. The period bar at the bottom (the app's
+/// assessment, statistics, chart, then the row to all readings. Pushed, it
+/// heads itself like them (``HLTabHeader`` with the (i) and "More"); beside
+/// the labs table the page is a column of that screen, headed by
+/// ``HLColumnHeader``, its section headers one rank down, its actions in the
+/// screen's bar. The period bar at the bottom (the app's
 /// one period set) filters the series client-side from `LabsStore.labs`.
 ///
 /// **PHI / data.** Every reading is a pure filter of `store.labs`; the page never
@@ -35,10 +35,15 @@ struct BiomarkerDetailScreen: View {
     /// pushed: it heads itself with the column header, and its actions stand
     /// in the labs screen's bar. Everything below the head is the pushed page.
     var isEmbedded = false
+    /// The course before everything else: under the table there is room for
+    /// one block without scrolling, and the table has said the value already.
+    var leadsWithCourse = false
     /// Where the editor, the spellings and the merge are presented. Beside the
     /// table the screen owns them (a sheet on the pane would close with the
     /// pane when the window narrows); pushed, the page keeps its own.
     var externalSheet: Binding<BiomarkerSheet?>?
+    /// The course on the whole screen, for the screen's bar beside the table.
+    var externalFullscreen: Binding<Bool>?
 
     @Environment(\.dismiss) private var dismiss
 
@@ -48,6 +53,7 @@ struct BiomarkerDetailScreen: View {
     /// One sheet slot for the marker's editor, its spellings and the merge
     /// (#130), so the page keeps a single presentation for all three.
     @State private var markerSheet: BiomarkerSheet?
+    @State private var showsFullscreen = false
     /// The marker's whole history when the page may end before it.
     @State private var history: [LabResultDTO]?
 
@@ -118,7 +124,7 @@ struct BiomarkerDetailScreen: View {
 
     var body: some View {
         page
-            .modifier(BiomarkerPageChrome(isEmbedded: isEmbedded, title: displayName, actions: pageActions))
+            .modifier(BiomarkerPageChrome(isEmbedded: isEmbedded, title: displayName))
             // Asks before the marker's delete in the more menu.
             .hlDeleteConfirmation()
             // The period bar of every chart page, floating at the bottom
@@ -155,11 +161,18 @@ struct BiomarkerDetailScreen: View {
         HLPage {
             if isEmbedded {
                 HLColumnHeader(verbatim: displayName, subtitle: columnSubtitle, titleIdentifier: "biomarker.detail.columnHeader")
+            } else {
+                HLTabHeader(
+                    LocalizedStringResource(String.LocalizationValue(displayName)),
+                    titleIdentifier: "insights.page.header.title.biomarker",
+                    actions: pageActions
+                )
             }
+            if leadsWithCourse { chartSection }
             lastMeasurementSection
             assessmentSection
             statsSection
-            chartSection
+            if !leadsWithCourse { chartSection }
             // #191 QoL — the newest readings under the chart, with the row
             // to all of them as the card's last row.
             BiomarkerLatestValuesSection(store: store, rows: allRows, windowedRows: windowedRows, title: displayName)
@@ -189,6 +202,14 @@ struct BiomarkerDetailScreen: View {
         BiomarkerSeries.valueBearing(rows).count >= 2
     }
 
+    /// The same for a marker of the table, before its page has read the whole
+    /// history: from the overview's newest values, else from the loaded page.
+    nonisolated static func hasCourse(_ entry: LabsStore.MarkerIndexEntry, in labs: [LabResultDTO]) -> Bool {
+        if entry.trend.compactMap(\.self).count >= 2 { return true }
+        let linked = entry.biomarkerId.map { BiomarkerSeries.rows(forBiomarkerId: $0, in: labs) } ?? []
+        return hasCourse(linked.isEmpty ? BiomarkerSeries.rows(forAnalyte: entry.analyte, in: labs) : linked)
+    }
+
     /// Whether the course card stands: with a course, and also for a single
     /// value that has no place on a range (no range, or a qualitative
     /// result), where its note says why no line is drawn. Only a value the
@@ -206,11 +227,16 @@ struct BiomarkerDetailScreen: View {
         ])
     }
 
-    /// This page is pushed, so its (i) and its edit stand in the system bar
-    /// as one group. Beside the labs table the screen's bar carries the same
-    /// actions for the selected marker (``markerActions(marker:analyte:sheet:)``).
+    /// The pushed page's (i) and "More", in the head's one group. Beside the
+    /// labs table the screen's bar carries the same actions for the selected
+    /// marker (``markerActions(marker:analyte:sheet:)``).
     private var pageActions: HLTabHeaderActions {
-        HLTabHeaderActions(Self.markerActions(marker: marker, analyte: analyte, sheet: sheetBinding) { id in
+        HLTabHeaderActions(Self.markerActions(
+            marker: marker,
+            analyte: analyte,
+            sheet: sheetBinding,
+            fullscreen: Self.hasCourse(allRows) ? $showsFullscreen : nil
+        ) { id in
             if await store.deleteBiomarker(id: id) { dismiss() }
         })
     }
@@ -295,30 +321,29 @@ struct BiomarkerDetailScreen: View {
     private var chartSection: some View {
         if Self.showsCourseCard(allRows, low: referenceLow, high: referenceHigh) {
             BiomarkerChart(
+                title: displayName,
                 rows: windowedRows,
                 unit: unit,
                 referenceLow: referenceLow,
-                referenceHigh: referenceHigh
+                referenceHigh: referenceHigh,
+                period: rangeSelection,
+                isFullscreen: externalFullscreen ?? $showsFullscreen
             )
         }
     }
 }
 
-/// The navigation chrome of the marker page: the system title and the bar
-/// actions when it is pushed, nothing when it stands beside the labs table.
+/// The bar of the pushed marker page holds its actions, the head in the
+/// content carries the title; beside the labs table the bar is the screen's.
 private struct BiomarkerPageChrome: ViewModifier {
     let isEmbedded: Bool
     let title: String
-    let actions: HLTabHeaderActions
 
     func body(content: Content) -> some View {
         if isEmbedded {
             content
         } else {
-            content
-                .navigationTitle(Text(verbatim: title))
-                .toolbarTitleDisplayMode(.inlineLarge)
-                .hlPageActions(actions)
+            content.hlPushedPageHead(LocalizedStringResource(String.LocalizationValue(title)))
         }
     }
 }
@@ -382,7 +407,7 @@ enum BiomarkerSheet: String, Identifiable {
 // MARK: - A marker's actions
 
 extension BiomarkerDetailScreen {
-    /// The (i) and the edit of a marker, for the pushed page's bar and for
+    /// The (i) and the edit of a marker, for the pushed page's head and for
     /// the labs screen's bar beside the table. Where the server can also edit
     /// spellings and merge markers, the three edits share the more menu;
     /// otherwise the range editor is the pencil.
@@ -393,14 +418,19 @@ extension BiomarkerDetailScreen {
         marker: BiomarkerDTO?,
         analyte: String,
         sheet: Binding<BiomarkerSheet?>,
+        fullscreen: Binding<Bool>? = nil,
+        listMenu: AnyView? = nil,
         onDelete: (@MainActor (String) async -> Void)? = nil
     ) -> [HLTabHeaderAction] {
         var items: [HLTabHeaderAction] = [.info(info(marker: marker, analyte: analyte), identifier: "biomarker.detail.info")]
+        if let fullscreen {
+            items.append(.fullScreenChart(identifier: "biomarker.detail.fullscreen", isPresented: fullscreen))
+        }
         guard let marker else { return items }
         let merges = ServerFeatureMirror.shared.current?.biomarkerMerge == true
         // Server 1.51 (#221): only where the server sends `units`.
         let editsUnits = BiomarkerUnitFactor.editable(on: marker)
-        if merges || editsUnits || onDelete != nil {
+        if merges || editsUnits || onDelete != nil || listMenu != nil {
             items.append(.more(identifier: "biomarker.detail.gear") {
                 Button("biomarker.detail.editRange") { sheet.wrappedValue = .editor }
                 if merges {
@@ -422,6 +452,12 @@ extension BiomarkerDetailScreen {
                         await onDelete(marker.id)
                     })
                     .accessibilityIdentifier("biomarker.detail.delete")
+                }
+                // Beside the table the bar holds one menu: the list's own
+                // entries join the marker's.
+                if let listMenu {
+                    Divider()
+                    listMenu
                 }
             })
         } else {

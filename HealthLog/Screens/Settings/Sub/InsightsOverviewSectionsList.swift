@@ -58,20 +58,49 @@ struct InsightsOverviewSectionsList: View {
         InsightsLayoutSectionId.ecg: "ECG recordings"
     ]
 
+    /// The class of the window, not of the sheet this list may stand in: the
+    /// overview has its two columns in a regular window only.
+    @Environment(\.hlPresentingSizeClass) private var windowSizeClass
+
     var body: some View {
-        Section {
-            ForEach(shownSections) { section in
-                row(for: section)
+        // In a regular window the overview stands in two columns, so each has
+        // its own group here and a row moves within its column. A compact
+        // window shows one column and one list.
+        if windowSizeClass == .regular {
+            group("settings.insights.sections.leading", side: .leading)
+            group("settings.insights.sections.trailing", side: .trailing)
+        } else {
+            Section {
+                ForEach(shownSections) { section in
+                    row(for: section)
+                }
+                .onMove(perform: move)
+            } header: {
+                HLSectionHeader("Overview sections")
             }
-            .onMove(perform: move)
-        } header: {
-            HLSectionHeader("Overview sections")
         }
         // UI-Standard R3 — der Abschnitts-Footer ist gefallen. Er sagte
         // dasselbe wie der Tabs-Footer eine Sektion darüber („zum Verschieben
         // gedrückt halten", „ohne Daten bleibt es ausgeblendet") und begann mit
         // einer Umformulierung seines eigenen Headers. Die Aussage hat ihre
         // Heimat im ersten Abschnitt dieses Screens.
+    }
+
+    private func group(_ title: LocalizedStringKey, side: HLPageColumnSide) -> some View {
+        let sections = shownSections.filter { InsightsOverviewColumns.side(of: $0.id) == side }
+        return Section {
+            ForEach(sections) { section in
+                row(for: section)
+            }
+            .onMove { source, destination in
+                var ids = sections.map(\.id)
+                ids.move(fromOffsets: source, toOffset: destination)
+                let shown = InsightsOverviewColumns.reordering(shownSections.map(\.id), side: side, to: ids)
+                write(shown: shown)
+            }
+        } header: {
+            HLSectionHeader(title)
+        }
     }
 
     private func row(for section: InsightsLayoutSection) -> some View {
@@ -98,6 +127,10 @@ struct InsightsOverviewSectionsList: View {
     private func move(from source: IndexSet, to destination: Int) {
         var shown = shownSections.map(\.id)
         shown.move(fromOffsets: source, toOffset: destination)
+        write(shown: shown)
+    }
+
+    private func write(shown: [String]) {
         Task { await layoutStore.reorderSections(Self.merge(shown: shown, into: layoutStore.sections.map(\.id))) }
     }
 

@@ -109,7 +109,7 @@ struct AnstehendeEinnahmenSheet: View {
                 Text(verbatim: String(localized: "dashboard.compliance.dosesToday \(snapshot.rows.count)"))
             } else if let asOf = store.doseStateAsOfLabel {
                 // F2: the hold ran out without an answer; the state's age.
-                Text(verbatim: asOf)
+                DoseStateAgeLine(asOf: asOf)
             } else {
                 Text(snapshot.subtitleKey)
             }
@@ -136,13 +136,7 @@ struct AnstehendeEinnahmenSheet: View {
 
     /// All of today's intakes in one row card, like every other list.
     private func rows(for snapshot: Snapshot) -> some View {
-        HLCard(layout: .rows) {
-            ForEach(snapshot.rows) { row in
-                IntakeRow(row: row, unconfirmed: store.isDoseStateUnconfirmed, stale: store.doseStateAsOfLabel != nil) {
-                    handleMarkTaken(row: row)
-                }
-            }
-        }
+        TodayDosesCard(rows: snapshot.rows, onMark: handleMarkTaken)
     }
 
     /// For an injection-tracked med, capture a site before
@@ -168,6 +162,24 @@ struct AnstehendeEinnahmenSheet: View {
 }
 
 // MARK: - Row
+
+/// Today's doses in one row card: what, how much, when, and the mark to take
+/// it. The intakes sheet and the medications page on a wide window draw it.
+struct TodayDosesCard: View {
+    let rows: [AnstehendeEinnahmenSheet.SheetRow]
+    let onMark: (AnstehendeEinnahmenSheet.SheetRow) -> Void
+    @Environment(MedicationsStore.self) private var store
+
+    var body: some View {
+        HLCard(layout: .rows) {
+            ForEach(rows) { row in
+                IntakeRow(row: row, unconfirmed: store.isDoseStateUnconfirmed, stale: store.doseStateAsOfLabel != nil) {
+                    onMark(row)
+                }
+            }
+        }
+    }
+}
 
 private struct IntakeRow: View {
     let row: AnstehendeEinnahmenSheet.SheetRow
@@ -205,7 +217,7 @@ private struct IntakeRow: View {
     private var detail: Text {
         let time = Text(row.scheduledLabel)
             .foregroundStyle(row.isOverdue && !unconfirmed && !stale ? HLColor.statusWarn : HLText.secondary)
-        let dose = row.medication.dose.trimmingCharacters(in: .whitespacesAndNewlines)
+        let dose = row.medication.shownDose.trimmingCharacters(in: .whitespacesAndNewlines)
         let base = dose.isEmpty ? time : Text("\(Text(verbatim: dose)), \(time)")
         // #191: the snooze holding this dose, from the today row.
         if row.intake.status == .snoozed, let until = row.intake.snoozedUntil {

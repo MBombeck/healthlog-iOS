@@ -14,7 +14,9 @@ struct WelcomeStep: View {
         // underneath. Replaces the v0.7.0 layout where four feature rows +
         // hero + paragraph pushed the "Get started" button below the fold,
         // forcing a hunt-and-scroll (HIG: primary action must be reachable).
-        ScrollView {
+        // On an iPad or an open Duo the step stands in the onboarding
+        // column, one centred column like the system's own setup.
+        HLOnboardingPage {
             VStack(spacing: HLSpace.lg) {
                 Spacer(minLength: HLSpace.lg)
 
@@ -39,8 +41,7 @@ struct WelcomeStep: View {
                     // Headline lifted out of a hardcoded literal
                     // into `onboarding.welcome.headline` (EN+DE).
                     Text("onboarding.welcome.headline")
-                        .font(.hlLargeTitle)
-                        .foregroundStyle(HLText.primary)
+                        .hlOnboardingTitle()
                         .multilineTextAlignment(.center)
 
                     // Existing string-literal catalog key (full EN+DE).
@@ -102,10 +103,9 @@ struct WelcomeStep: View {
                 Spacer(minLength: HLSpace.md)
             }
             .frame(maxWidth: .infinity)
-        }
-        // The pinned call to action rides the system's bottom bar; the hero
-        // scrolls under it behind the system's scroll edge.
-        .hlBottomBar {
+        } bar: {
+            // The pinned call to action rides the system's bottom bar; the
+            // hero scrolls under it behind the system's scroll edge.
             HLButton("Get started", icon: "arrow.right", variant: .primary, size: .large, action: onNext)
                 // Stable, locale-independent hook for the welcome-CTA UI
                 // test — the visible label localises (EN "Get started" /

@@ -56,8 +56,7 @@ struct SettingsDevicesScreen: View {
                 vendorAppCard
             }
         }
-        .navigationTitle("Devices")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Devices")
         .task { resolveOnAppear() }
         .onAppear { manager.refreshPairedDevices() }
         #if canImport(SpeziDevices) && canImport(SpeziDevicesUI)
@@ -110,7 +109,8 @@ struct SettingsDevicesScreen: View {
         // instead of a lockup inside it.
         HLCard(
             "Paired devices",
-            footer: "devices.dualwrite.footnote"
+            footer: "devices.dualwrite.footnote",
+            layout: .rows
         ) {
             if manager.pairedDevices.isEmpty {
                 emptyState
@@ -141,6 +141,7 @@ struct SettingsDevicesScreen: View {
 
     private var emptyState: some View {
         HLEmptyNote("No devices paired yet")
+            .frame(maxWidth: .infinity, minHeight: HLLayout.rowMinHeight, alignment: .leading)
             .accessibilityIdentifier("settings.devices.emptyState")
     }
 
@@ -151,11 +152,9 @@ struct SettingsDevicesScreen: View {
     @ViewBuilder
     private var pairedList: some View {
         #if canImport(SpeziDevices) && canImport(SpeziDevicesUI)
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(manager.pairedDevices, id: \.id) { info in
-                    HLRow(title: Text(verbatim: info.name)) {
-                        HLRowGlyph(symbol: "dot.radiowaves.left.and.right")
-                    }
+            ForEach(manager.pairedDevices, id: \.id) { info in
+                HLRow(title: Text(verbatim: info.name)) {
+                    HLRowGlyph(symbol: "dot.radiowaves.left.and.right")
                 }
             }
             .accessibilityIdentifier("settings.devices.pairedList")

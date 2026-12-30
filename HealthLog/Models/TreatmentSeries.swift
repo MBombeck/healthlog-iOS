@@ -240,7 +240,7 @@ public struct SeriesLinkedCondition: Decodable, Sendable, Equatable, Hashable {
 
 /// `Encounter.series` (`EncounterSeriesRef`): the series a visit is one
 /// session of, resolved so the app says "session 3 of 6" without counting.
-public struct EncounterSeriesRef: Decodable, Sendable, Equatable, Hashable {
+public struct EncounterSeriesRef: Codable, Sendable, Equatable, Hashable {
     public let id: String
     public let title: String?
     /// 1-based in time order over the sessions that took place or are booked;
@@ -337,65 +337,6 @@ public struct TreatmentSeriesWrite: Encodable, Sendable, Equatable {
         try episodeId.encode(into: &c, forKey: .episodeId)
         try episodeIds.encode(into: &c, forKey: .episodeIds)
         try note.encode(into: &c, forKey: .note)
-    }
-}
-
-/// A visit filed or booked from a series (`POST /api/encounters`). Only the
-/// fields this surface asks for; `seriesId` is sent only to a server that
-/// knows series, because 1.49 refuses an unknown key.
-public struct SeriesVisitCreate: Encodable, Sendable, Equatable {
-    public let occurredAt: Date
-    public let status: String
-    public let kind: String?
-    public let seriesId: String?
-
-    public init(occurredAt: Date, status: String, kind: String?, seriesId: String?) {
-        self.occurredAt = occurredAt
-        self.status = status
-        self.kind = kind
-        self.seriesId = seriesId
-    }
-
-    private enum CodingKeys: String, CodingKey { case occurredAt, status, kind, seriesId }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(occurredAt, forKey: .occurredAt)
-        try c.encode(status, forKey: .status)
-        try c.encodeIfPresent(kind, forKey: .kind)
-        try c.encodeIfPresent(seriesId, forKey: .seriesId)
-    }
-}
-
-/// An edit of a visit from this surface (`PATCH /api/encounters/{id}`): its
-/// time, its status and its series. `seriesId: null` takes the visit out of
-/// its series.
-public struct SeriesVisitUpdate: Encodable, Sendable, Equatable {
-    public var occurredAt: RecordPatchField<Date> = .unchanged
-    public var status: RecordPatchField<String> = .unchanged
-    public var seriesId: RecordPatchField<String> = .unchanged
-
-    public init(
-        occurredAt: RecordPatchField<Date> = .unchanged,
-        status: RecordPatchField<String> = .unchanged,
-        seriesId: RecordPatchField<String> = .unchanged
-    ) {
-        self.occurredAt = occurredAt
-        self.status = status
-        self.seriesId = seriesId
-    }
-
-    public var isEmpty: Bool {
-        self == SeriesVisitUpdate()
-    }
-
-    private enum CodingKeys: String, CodingKey { case occurredAt, status, seriesId }
-
-    public func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try occurredAt.encode(into: &c, forKey: .occurredAt)
-        try status.encode(into: &c, forKey: .status)
-        try seriesId.encode(into: &c, forKey: .seriesId)
     }
 }
 

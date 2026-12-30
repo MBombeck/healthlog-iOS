@@ -36,11 +36,16 @@ public extension WidgetSnapshot {
     ///   percent from the store's `complianceCardSnapshots`; `nil` when that
     ///   value hasn't loaded (cold/offline) → the ring falls back to the
     ///   today-count fraction.
+    /// - `resolvedElsewhere` are doses of other days that are done (a weekly
+    ///   dose taken a day early, last night's late dose). They are not in
+    ///   today's rows and not counted; without them the widget named them as
+    ///   open (#366).
     /// - `timeFormatRaw` is the app's resolved `HLTimeFormat` raw value so the
     ///   widget renders dose times with the SAME clock the app does.
     static func make(
         medications: [Medication],
         derivedIntakes: [MedicationIntake],
+        resolvedElsewhere: [MedicationIntake] = [],
         serverCompliancePercent: Int? = nil,
         recentMood: RecentMood? = nil,
         timeFormatRaw: String = "AUTO",
@@ -54,7 +59,7 @@ public extension WidgetSnapshot {
 
         let dose = MedicationLiveActivityPlan.doseToSurface(
             medications: medications,
-            intakes: derivedIntakes,
+            intakes: derivedIntakes + resolvedElsewhere,
             now: now,
             calendar: calendar
         )
@@ -78,7 +83,7 @@ public extension WidgetSnapshot {
             timeFormatRaw: timeFormatRaw,
             upcomingDoses: upcomingOpenDoses(
                 medications: medications,
-                intakes: derivedIntakes,
+                intakes: derivedIntakes + resolvedElsewhere,
                 excluding: next,
                 now: now,
                 calendar: calendar
@@ -129,7 +134,7 @@ public extension WidgetSnapshot {
                     doses.append(NextDose(
                         medicationId: medication.id,
                         medicationName: medication.name,
-                        doseText: medication.dose,
+                        doseText: medication.shownDose,
                         scheduledAt: occurrence.at
                     ))
                 }
@@ -258,12 +263,13 @@ public extension WidgetSnapshot.HealthScoreGlance {
     /// the server-authoritative `displayBand` (the same band the in-app Dashboard
     /// tile + Insights surfaces colour the score by) verbatim — never recomputes
     /// the number. `nil` in → `nil` glance (no score loaded yet).
-    static func make(from score: HealthScore?, now: Date = .now) -> WidgetSnapshot.HealthScoreGlance? {
+    /// `asOf` is when the server gave it, not when it was drawn from the disk.
+    static func make(from score: HealthScore?, asOf: Date = .now) -> WidgetSnapshot.HealthScoreGlance? {
         guard let score else { return nil }
         return WidgetSnapshot.HealthScoreGlance(
             score: score.score,
             band: score.displayBand?.rawValue,
-            resolvedAt: now,
+            resolvedAt: asOf,
             // v1.35.0 — mirrored, never derived. A missing flag on the
             // wire means the server did not say, and an untold flag must not
             // travel into the widget as a claim about the account.

@@ -5,6 +5,7 @@ import Foundation
 enum VisitsPresentation {
     /// The symbol of the visit destination: a booked time.
     static let symbol = "calendar.badge.clock"
+    static let procedureSymbol = "bandage"
 
     /// Who the visit is with: the practice, else the doctor's name, else the
     /// kind ("Routinetermin"), so a row always has a title.
@@ -55,6 +56,52 @@ enum VisitsPresentation {
         case "PROCEDURE": String(localized: "visit.kind.procedure")
         default: String(localized: "visit.kind.other")
         }
+    }
+
+    static func sideName(_ side: VisitSide) -> String {
+        switch side {
+        case .left: String(localized: "imaging.side.LEFT")
+        case .right: String(localized: "imaging.side.RIGHT")
+        case .both: String(localized: "imaging.side.BOTH")
+        }
+    }
+
+    /// "Knie, links": where on the body, with its side; `nil` for neither.
+    static func bodySite(_ visit: Visit) -> String? {
+        HLRowDetail.joined([trimmed(visit.bodySite), visit.laterality.map(sideName)])
+    }
+
+    /// A procedure in its history: the site, else who the visit was with.
+    static func procedureTitle(_ visit: Visit) -> String {
+        trimmed(visit.bodySite) == nil ? title(visit) : bodySite(visit) ?? title(visit)
+    }
+
+    /// The day of a procedure and, beside its site, who it was with.
+    static func procedureDetail(_ visit: Visit) -> String? {
+        HLRowDetail.joined([
+            HLDateFormat.date(visit.occurredAt, style: .abbreviated),
+            trimmed(visit.bodySite) == nil ? nil : trimmed(visit.practitioner?.practice) ?? trimmed(visit.practitioner?.name)
+        ])
+    }
+
+    /// Everything filed against the visit: the server's resolved list, else
+    /// (before 1.43) what the visit's own links name.
+    static func related(_ visit: Visit) -> [RelatedLink] {
+        visit.related?.items ?? visit.links?.rows ?? []
+    }
+
+    /// The times the server takes: from 1900 to ten years ahead, an older or
+    /// later one of the visit itself kept.
+    static func pickerRange(keeping current: Date, now: Date = .now, calendar: Calendar = .current) -> ClosedRange<Date> {
+        let first = calendar.date(from: DateComponents(year: 1900, month: 1, day: 2)) ?? .distantPast
+        let last = calendar.date(byAdding: DateComponents(year: 10, day: -3), to: now) ?? now
+        return min(first, current) ... max(last, current)
+    }
+
+    /// One visit in a choice: who, and the day.
+    static func choice(_ candidate: VisitSuggestions.Candidate) -> String {
+        let who = trimmed(candidate.practitionerName) ?? kindName(candidate.kind)
+        return HLRowDetail.joined([who, HLDateFormat.date(candidate.occurredAt, style: .abbreviated)]) ?? who
     }
 
     /// Reason or outcome as it is shown: the person's text with every line

@@ -29,6 +29,8 @@ enum TodayAskRoute: Equatable {
     /// `sleep.rate` (`sleep_rating`, server 1.51, #236): the sheet with
     /// the five faces; one tap saves last night's rating and closes it.
     case rateSleep
+    /// `bp_week_offer` (#308): the sheet that starts the week.
+    case startBloodPressureWeek
     /// An intent this build does not know and that names no page.
     case none
 
@@ -59,13 +61,24 @@ enum TodayAskRoute: Equatable {
         }
     }
 
+    /// The way of an action of `ask`. The offer of a blood pressure week
+    /// opens its sheet from its first action alone: its "No" goes by its own
+    /// intent and can never start one.
+    static func resolve(_ action: DailyPriorityItem.Action, of ask: DailyAsk) -> TodayAskRoute {
+        if ask.kindToken == .bloodPressureWeekOffer {
+            return action == ask.primaryAction ? .startBloodPressureWeek : resolve(action)
+        }
+        return resolve(action, kind: ask.kind)
+    }
+
     /// Whether the row leaves the card the moment the action is tapped. An
     /// action that only opens something leaves the row where it is: nothing
     /// was answered yet.
     var takesRowAway: Bool {
         switch self {
         case .snoozeDose, .later: true
-        case .takeDose, .relayYes, .relayNo, .noticeLater, .web, .navigate, .emergencyWallet, .rateSleep, .none: false
+        case .takeDose, .relayYes, .relayNo, .noticeLater, .web, .navigate, .emergencyWallet, .rateSleep, .startBloodPressureWeek,
+             .none: false
         }
     }
 
@@ -75,10 +88,12 @@ enum TodayAskRoute: Equatable {
     /// The action that sets an ask aside on the server, the one a swipe on
     /// its row runs: the dose's snooze, else the later of the day. `nil` for
     /// a consent (the relay question is answered Yes or No, never put off),
-    /// for the setup notice (its "later" is the admin page's) and for a row
-    /// the server gave no later.
+    /// for the setup notice (its "later" is the admin page's), for the offer
+    /// of a blood pressure week (also a Yes or No) and for a row the server
+    /// gave no later.
     static func laterAction(of ask: DailyAsk) -> DailyPriorityItem.Action? {
-        ask.actions.first { action in
+        guard ask.kindToken != .bloodPressureWeekOffer else { return nil }
+        return ask.actions.first { action in
             switch resolve(action) {
             case .later, .snoozeDose: true
             default: false

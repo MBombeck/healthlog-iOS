@@ -117,7 +117,7 @@ final class InsightsScoreShotsTest: XCTestCase {
         } else {
             XCTFail("no day picker on the score page")
         }
-        let window = element("insights.scoreTimeline.window")
+        let window = element("hl.periodBar")
         if window.exists {
             let week = window.buttons.element(boundBy: 0)
             if week.exists, week.isHittable { week.tap() }

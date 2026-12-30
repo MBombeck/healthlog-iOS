@@ -140,7 +140,7 @@ public struct ErrorBanner: View {
                     .accessibilityHidden(true)
             }
             .opacity(0.9)
-            .frame(minHeight: 44, alignment: .leading)
+            .frame(minHeight: HLHitTarget.minimum, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

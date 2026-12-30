@@ -17,9 +17,10 @@ import SwiftUI
 ///     (`labs.scan.flag.duplicate`) are flagged — as *hints*, never as
 ///     automatic rejections, because both are legitimate often enough.
 ///
-/// A linked row (its analyte matched a catalog biomarker) shows unit + range
-/// read-only: the server resolves those from the catalog and the client must
-/// never send a competing copy.
+/// A linked row (its analyte matched a catalog biomarker, or the person chose
+/// one) leaves unit + range to the marker: the server resolves those from the
+/// catalog. The match is a suggestion; every marker can be chosen instead, or
+/// none (``LabScanMarkerPicker``, #362).
 struct LabScanReviewList: View {
     @Bindable var scan: LabScanStore
     /// The "No unit" switch per row, from server 1.46.6 on.
@@ -98,9 +99,13 @@ struct LabScanReviewList: View {
 
             if row.wrappedValue.isIncluded {
                 analyteField(row: row)
+                markerLink(row: row)
                 LabResultTypePicker(resultType: row.resultType)
                 resultField(row: row)
                 unitReading(row: row.wrappedValue)
+                if row.wrappedValue.showsPrintedUnit, row.wrappedValue.takesUnit {
+                    unitField(row: row)
+                }
                 if !row.wrappedValue.isLinked {
                     unitField(row: row)
                     referenceFields(row: row)
@@ -116,19 +121,31 @@ struct LabScanReviewList: View {
 
     @ViewBuilder
     private func analyteField(row: Binding<LabScanRow>) -> some View {
-        if row.wrappedValue.isLinked {
-            LabeledContent {
-                Text(verbatim: row.wrappedValue.analyte)
-                    .foregroundStyle(HLText.secondary)
-            } label: {
-                HLRowTitle("labs.scan.review.analyte")
-            }
-        } else {
+        if !row.wrappedValue.isLinked {
             LabFormField("labs.scan.review.analyte") {
                 TextField("labs.scan.review.analyte", text: row.analyte)
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
             }
+        }
+    }
+
+    /// The marker the value goes to, and the way to every other one.
+    @ViewBuilder
+    private func markerLink(row: Binding<LabScanRow>) -> some View {
+        let linked = row.wrappedValue.biomarkerId.flatMap(scan.marker(id:))
+        if row.wrappedValue.isLinked || !scan.markers(matching: "").isEmpty {
+            NavigationLink {
+                LabScanMarkerPicker(scan: scan, row: row)
+            } label: {
+                LabeledContent {
+                    Text(verbatim: linked?.name ?? (row.wrappedValue.isLinked ? row.wrappedValue.analyte : LabScanMarkerPicker.noneTitle))
+                        .foregroundStyle(HLText.secondary)
+                } label: {
+                    HLRowTitle("labs.add.biomarker.section")
+                }
+            }
+            .accessibilityIdentifier("labs.scan.review.marker")
         }
     }
 
@@ -158,7 +175,7 @@ struct LabScanReviewList: View {
                 .textInputAutocapitalization(.never)
                 .disabled(row.wrappedValue.noUnit)
         }
-        if offersNoUnit {
+        if offersNoUnit, !row.wrappedValue.isLinked {
             LabNoUnitToggle(isOn: row.noUnit)
         }
     }
@@ -234,8 +251,25 @@ struct LabScanReviewList: View {
     /// "linked to a catalog marker" note is gone (no badge in its place).
     private func footer(row: LabScanRow) -> some View {
         VStack(alignment: .leading, spacing: HLSpace.xxs) {
+            if let refusal = row.refusal {
+                HLFormErrorText(refusal)
+                    .accessibilityIdentifier("labs.scan.review.refusal")
+            }
+            // "None" chosen, but the name alone puts the value under a marker.
+            if row.isIncluded, let marker = scan.landing(of: row) {
+                Text("labs.scan.review.landsAt \(marker.name)")
+                    .hlText(.note)
+                    .accessibilityIdentifier("labs.scan.review.landsAt")
+            }
             if !row.rawLine.isEmpty {
                 Text(verbatim: row.rawLine)
+                    .hlText(.footnote)
+            }
+            // The name as printed, where only the marker's stands above.
+            if row.isLinked, !row.rawLine.contains(row.analyte),
+               let name = row.biomarkerId.flatMap(scan.marker(id:))?.name, name != row.analyte
+            {
+                Text(verbatim: row.analyte)
                     .hlText(.footnote)
             }
         }

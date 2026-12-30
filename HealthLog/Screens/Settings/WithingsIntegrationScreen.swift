@@ -90,7 +90,13 @@ struct WithingsIntegrationScreen: View {
                 }
                 // „Jetzt synchronisieren" ist eine wiederholbare
                 // Verwaltungsaktion, nicht das Commit des Flows.
-                HLButton("Sync now", systemImage: "arrow.triangle.2.circlepath", variant: .secondary, isLoading: store.isWorking) {
+                HLButton(
+                    "Sync now",
+                    systemImage: "arrow.triangle.2.circlepath",
+                    variant: .secondary,
+                    width: .fitted,
+                    isLoading: store.isWorking
+                ) {
                     Task { await store.syncNow() }
                 }
                 IntegrationDisconnectButton(providerName: "Withings") {
@@ -100,7 +106,7 @@ struct WithingsIntegrationScreen: View {
                 // Audit-Gruppe 3 — die Caption „Tippe unten, um zu verbinden."
                 // ist ersatzlos gefallen: der Knopf beschriftet sich selbst.
                 // „Verbinden" ist das eine `.primary` dieses Screens.
-                HLButton("Connect Withings", systemImage: "link", variant: .primary, isLoading: store.isWorking) {
+                HLButton("Connect Withings", systemImage: "link", variant: .primary, width: .fitted, isLoading: store.isWorking) {
                     Task { await beginConnect() }
                 }
             }

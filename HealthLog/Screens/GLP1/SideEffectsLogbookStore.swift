@@ -54,7 +54,7 @@ public final class SideEffectsLogbookStore {
                 let remote = try await serverRepo.sideEffects(
                     medicationID: medicationID, sinceDays: windowDays
                 )
-                entries = reconcile(local: entries, remote: remote)
+                entries = await reconcile(local: entries, remote: remote)
             }
         } catch let err as HLError {
             error = err
@@ -122,9 +122,9 @@ public final class SideEffectsLogbookStore {
     public func delete(id: String) async -> Bool {
         error = nil
         do {
-            // Resolve the server id (if this row was mirrored) before the local
-            // delete drops the mapping.
-            let serverID = try? await repo.sideEffectServerID(localID: id)
+            // Resolve the server id before the local delete drops the mapping.
+            let removed = entries.first { $0.id == id }
+            let serverID = await serverID(ofEntry: id, loaded: removed)
             try await repo.deleteSideEffect(id: id)
             entries.removeAll { $0.id == id }
             if let serverRepo, let serverID {
@@ -132,6 +132,13 @@ public final class SideEffectsLogbookStore {
                     try await serverRepo.deleteSideEffect(medicationID: medicationID, logID: serverID)
                 } catch let err as HLError where err.shouldPersistToOutbox {
                     // Queued for replay (incl. a transient-refresh 401) — no banner.
+                } catch HLError.server(status: 404, code: _, message: _) {
+                    // Another device was first: what was asked for is done.
+                } catch {
+                    // The server still has it: gone from the list it would
+                    // only come back with the next load.
+                    if let removed { entries = mergeSortedDescending(existing: entries, inserted: removed) }
+                    throw error
                 }
             }
             return true
@@ -141,15 +148,51 @@ public final class SideEffectsLogbookStore {
         }
     }
 
+    /// The server's id of an entry about to be deleted: the one kept with the
+    /// device's row, else the loaded row's own (an entry from the web or
+    /// another device is only in memory). An entry logged offline has neither:
+    /// while it waits to be sent it is taken back, afterwards the server is
+    /// asked for it.
+    private func serverID(ofEntry id: String, loaded: SideEffectEntrySnapshot?) async -> String? {
+        if let stored = try? await repo.sideEffectServerID(localID: id) { return stored }
+        if let known = loaded?.serverID { return known }
+        guard let serverRepo, let loaded, let entry = loaded.kind?.serverEntry else { return nil }
+        let withdrawn = await serverRepo.withdrawSideEffect(
+            medicationID: medicationID,
+            entry: entry,
+            severity: loaded.likertSeverity,
+            occurredAt: loaded.loggedAt
+        )
+        if withdrawn { return nil }
+        let known = Set(entries.compactMap(\.serverID))
+        let remote = try? await serverRepo.sideEffects(medicationID: medicationID, sinceDays: windowDays)
+        return remote?.first { !known.contains($0.id) && Self.isSame($0, as: loaded) }?.id
+    }
+
+    /// The server's copy of an entry this device logged: same symptom, same
+    /// severity, same time (the wire keeps whole seconds).
+    private static func isSame(_ row: MedicationSideEffectDTO, as entry: SideEffectEntrySnapshot) -> Bool {
+        row.entry == entry.kind?.serverEntry && max(1, min(5, row.severity)) == entry.likertSeverity
+            && abs(row.occurredAt.timeIntervalSince(entry.loggedAt)) < 1
+    }
+
     /// Reconcile the local cache with the server truth. Server rows the local
     /// store hasn't mirrored yet (e.g. created on web/another device) are merged
     /// in; rows already mirrored (same server id) are deduped on the local copy.
+    /// An entry logged offline learns its server id here, once the outbox has
+    /// sent it; until then it stood beside its own copy.
     private func reconcile(
         local: [SideEffectEntrySnapshot],
         remote: [MedicationSideEffectDTO]
-    ) -> [SideEffectEntrySnapshot] {
-        let knownServerIDs = Set(local.compactMap(\.serverID))
+    ) async -> [SideEffectEntrySnapshot] {
+        var knownServerIDs = Set(local.compactMap(\.serverID))
         var merged = local
+        for (index, entry) in local.enumerated() where entry.serverID == nil {
+            guard let row = remote.first(where: { !knownServerIDs.contains($0.id) && Self.isSame($0, as: entry) }) else { continue }
+            knownServerIDs.insert(row.id)
+            merged[index] = entry.mirrored(as: row.id)
+            try? await repo.setSideEffectServerID(localID: entry.id, serverID: row.id)
+        }
         for row in remote where !knownServerIDs.contains(row.id) {
             merged.append(
                 SideEffectEntrySnapshot(

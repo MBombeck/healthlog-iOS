@@ -256,7 +256,7 @@ import Foundation
         /// externalUUID now flows in instead of being silently dropped.
         nonisolated static func entry(from sample: HKCategorySample) -> HealthKitBatchEntryDTO? {
             if HealthKitSampleOwnership.isOwnEcho(sample) { return nil }
-            return HealthKitReadingTimeZone.stamp(unstampedEntry(from: sample), from: sample)
+            return HealthKitSampleDetails.stamp(unstampedEntry(from: sample), from: sample)
         }
 
         nonisolated static func unstampedEntry(from sample: HKCategorySample) -> HealthKitBatchEntryDTO? {

@@ -139,6 +139,7 @@ public enum RelayNotificationRebuilder {
                 content.categoryIdentifier = RelayTemplate.emergencyWalletReady
             }
             content.userInfo = userInfo(from: plaintext)
+            NotificationGrouping.apply(to: content)
             return content
         }
 

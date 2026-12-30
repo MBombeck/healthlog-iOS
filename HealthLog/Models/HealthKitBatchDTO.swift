@@ -14,7 +14,7 @@ import Foundation
 /// - `externalSourceVersion`: Optional `HKSourceRevision.productType` o. ae. für Provenance.
 /// - `deviceType`: Mapping von `HKDevice.model` (`watch|band|ring|phone|scale|other|unknown`).
 public struct HealthKitBatchEntryDTO: Codable, Sendable, Equatable {
-    public let hkIdentifier: String
+    public internal(set) var hkIdentifier: String
     public let value: Double
     /// v1.19.2 (iOS #34 extension) — per-bucket MINIMUM bpm. Persisted server-side
     /// ONLY on a well-formed `stats:HKQuantityTypeIdentifierHeartRate:<bucket>` row
@@ -47,13 +47,24 @@ public struct HealthKitBatchEntryDTO: Codable, Sendable, Equatable {
     /// the device's zone at read time), so the server cuts its local day there
     /// (#181). Set only while the server reports
     /// `features.measurementTimeZone`; omitted from the wire otherwise.
-    public let timeZone: String?
+    public private(set) var timeZone: String?
     /// When this device summed the day (server 1.49.0), on a `stats:` row
     /// only. The server keeps the row with the later `computedAt` and answers
     /// an older one `skipped` with `stale`, so with two devices on one account
     /// the newer total wins instead of the last post. Omitted from every
     /// other row and while the server does not take the field.
-    public let computedAt: Date?
+    public private(set) var computedAt: Date?
+    /// Who wrote the sample, on which device and how (#295). Set only
+    /// while the server lists ``HealthKitSampleDetails/originCapability``;
+    /// omitted from the wire otherwise. The names stand here and nowhere else.
+    public var sourceBundleId: String?
+    public var deviceManufacturer: String?
+    public var deviceModel: String?
+    public var recordingMethod: HealthKitRecordingMethod?
+    /// When a glucose reading was taken, as Apple Health says it (#296).
+    /// Absent means unknown, never a guess. Set only while the server lists
+    /// ``HealthKitSampleDetails/mealTimeCapability``.
+    public var glucoseMealTime: HealthKitGlucoseMealTime?
 
     public init(
         hkIdentifier: String,
@@ -91,44 +102,16 @@ public struct HealthKitBatchEntryDTO: Codable, Sendable, Equatable {
 
     /// The same row with `timeZone` set (or cleared with `nil`).
     public func withTimeZone(_ timeZone: String?) -> HealthKitBatchEntryDTO {
-        HealthKitBatchEntryDTO(
-            hkIdentifier: hkIdentifier,
-            value: value,
-            valueMin: valueMin,
-            valueMax: valueMax,
-            unit: unit,
-            startDate: startDate,
-            endDate: endDate,
-            sleepStage: sleepStage,
-            categoryValue: categoryValue,
-            externalId: externalId,
-            externalSourceVersion: externalSourceVersion,
-            deviceType: deviceType,
-            assessmentAnswers: assessmentAnswers,
-            timeZone: timeZone,
-            computedAt: computedAt
-        )
+        var row = self
+        row.timeZone = timeZone
+        return row
     }
 
     /// The same row with `computedAt` set (or cleared with `nil`).
     public func withComputedAt(_ computedAt: Date?) -> HealthKitBatchEntryDTO {
-        HealthKitBatchEntryDTO(
-            hkIdentifier: hkIdentifier,
-            value: value,
-            valueMin: valueMin,
-            valueMax: valueMax,
-            unit: unit,
-            startDate: startDate,
-            endDate: endDate,
-            sleepStage: sleepStage,
-            categoryValue: categoryValue,
-            externalId: externalId,
-            externalSourceVersion: externalSourceVersion,
-            deviceType: deviceType,
-            assessmentAnswers: assessmentAnswers,
-            timeZone: timeZone,
-            computedAt: computedAt
-        )
+        var row = self
+        row.computedAt = computedAt
+        return row
     }
 }
 

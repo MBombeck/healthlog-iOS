@@ -51,6 +51,14 @@ enum FixtureSwitches {
         #endif
     }
 
+    /// `-uitest-fail <part>`: every route whose path holds `<part>` answers
+    /// 500, so the failed state of a block can be photographed.
+    static func fails(_ path: String) -> Bool {
+        let arguments = arguments
+        guard let index = arguments.firstIndex(of: "-uitest-fail"), arguments.indices.contains(index + 1) else { return false }
+        return path.contains(arguments[index + 1])
+    }
+
     /// The scenario vocabulary of the Phase-8 fixtures, passed as
     /// `-uitest-phase8 <rawValue>`. A scenario only ever changes what the
     /// *fixtures* answer.

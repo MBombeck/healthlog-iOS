@@ -187,6 +187,44 @@
             #expect(tiles[4].value == "58")
         }
 
+        @Test("the ring widgets get the row's rings in its order, then the chosen ones without a value (#379)")
+        func ringWidgets() throws {
+            let digest = try Fx.digest(asks: nil)
+            let rings = try WidgetRingGlance.home(digest: digest, morning: Self.morning(), shortLabels: true, heroRings: true)
+            #expect(rings.map(\.kindRaw) == [
+                "CYCLE", "HEALTH_SCORE", "MED_COMPLIANCE", "READINESS", "RECOVERY_SCORE", "SLEEP_SCORE"
+            ])
+            #expect(rings.map(\.isOnHome) == [true, true, true, true, true, false])
+            let doses = rings[2]
+            #expect(doses.value == "2/3" && doses.bandRaw == "yellow" && doses.shortName == "Medications")
+            #expect(rings[0].value == "12" && rings[0].spokenValue == "Day 12" && rings[0].bandRaw == nil)
+            #expect(rings[4].line == "WHOOP" && rings[4].value == "58")
+            #expect(try WidgetRingGlance.home(digest: digest, morning: Self.morning(), heroRings: false).isEmpty)
+            #expect(try WidgetRingGlance.home(digest: digest, morning: Fx.morning(), heroRings: true).isEmpty)
+        }
+
+        @Test("a ring's link opens that score, an unknown one goes nowhere (#379)")
+        func ringLinks() throws {
+            for kind in WidgetRingKind.allCases {
+                let route = try DeepLinkRoute(url: #require(kind.link))
+                switch kind {
+                case .health, .sleep, .readiness, .recovery:
+                    #expect(route == HeroRingID(rawValue: kind.rawValue).map(DeepLinkRoute.score))
+                case .medications: #expect(route == .medications)
+                case .cycle: #expect(route == .cycle)
+                case .steps: #expect(route == .insights(metric: InsightsLayoutTileId.steps))
+                }
+            }
+            let unknown = try #require(URL(string: "healthlog://score/NOPE"))
+            #expect(DeepLinkRoute(url: unknown) == .unknown(unknown))
+            #expect(try DeepLinkRoute(url: #require(WidgetOverviewPlan.captureLink)) == .capture)
+            let router = AppRouter()
+            router.apply(.score(.sleepScore), isAuthenticated: true)
+            #expect(router.selectedTab == .home)
+            #expect(router.consumePendingScore() == .sleepScore)
+            #expect(router.consumePendingScore() == nil)
+        }
+
         @Test("without the key (an older server) the row is the Health score, sleep and readiness, whatever the morning says")
         func updatePathWithoutKey() throws {
             let tiles = try TodayScoreRowPresentation.tiles(
@@ -261,17 +299,38 @@
 
         @Test("iPad and Duo keep one still line where every ring fits and scroll where it does not")
         func widerRows() {
-            for width: CGFloat in [712, 802, 1000, 1344] {
+            // Every ring at the ring role's minimum (128) or more: one still line.
+            for width: CGFloat in [968, 1000, 1344] {
                 #expect(TodayScoreRowLayout.arrangement(count: 6, rowWidth: width) == .fits)
             }
-            // Duo inside: five fit, six scroll with five in view.
-            #expect(TodayScoreRowLayout.arrangement(count: 5, rowWidth: 605) == .fits)
-            guard case let .scrolls(inView, tile) = TodayScoreRowLayout.arrangement(count: 6, rowWidth: 605) else {
-                Issue.record("six rings at 605 do not scroll")
+            // iPad mini upright (712 in the card): five fit, six scroll with five in view.
+            #expect(TodayScoreRowLayout.arrangement(count: 5, rowWidth: 712) == .fits)
+            guard case let .scrolls(inView, tile) = TodayScoreRowLayout.arrangement(count: 6, rowWidth: 712) else {
+                Issue.record("six rings at 712 do not scroll")
                 return
             }
             #expect(inView == 5)
-            #expect(tile >= TodayScoreRowLayout.sharedRingDiameter)
+            #expect(tile >= TodayScoreRowLayout.lineTileMinimum)
+            // Duo inside: four fit, five scroll with four in view.
+            #expect(TodayScoreRowLayout.arrangement(count: 4, rowWidth: 605) == .fits)
+            guard case let .scrolls(duoInView, duoTile) = TodayScoreRowLayout.arrangement(count: 5, rowWidth: 605) else {
+                Issue.record("five rings at 605 do not scroll")
+                return
+            }
+            #expect(duoInView == 4)
+            #expect(duoTile >= TodayScoreRowLayout.sharedRingDiameter)
+        }
+
+        @Test("the server's short line joins the name from the second stage on, never on the phone")
+        func lineFromTheSecondStage() {
+            for width: CGFloat in [256, 329, 376, 434, 508, 584] {
+                #expect(!TodayScoreRowLayout.showsLine(rowWidth: width, textSize: .large), "\(width)")
+            }
+            for width: CGFloat in [616, 680, 770, 968, 1216] {
+                #expect(TodayScoreRowLayout.showsLine(rowWidth: width, textSize: .large), "\(width)")
+            }
+            // The accessibility sizes stand in lines, the line stays on the page.
+            #expect(!TodayScoreRowLayout.showsLine(rowWidth: 680, textSize: .accessibility3))
         }
     }
 

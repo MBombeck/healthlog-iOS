@@ -17,6 +17,18 @@ struct MedicationContractState {
     /// came from, the instant a dose push's `asOf` is held against. `nil`
     /// when the rows are from disk, from an older server or not loaded.
     var todayListAsOf: Date?
+    /// #366 — the account day (`YYYY-MM-DD`) today's rows were read for;
+    /// `nil` before the first list (``MedicationsStore/hasListOfToday``).
+    var todayListDay: String?
+    /// A mark outran the answer for today, which was dropped.
+    var droppedTodayAnswer = false
+    /// The list before today's (``MedicationsStore/openDosesOfDayBefore(now:)``).
+    var dayBefore: DoseListOfDay?
+    /// Where both lists outlive the process. `nil` (tests, previews) keeps
+    /// them in memory only; `AppContainer` wires the account's defaults.
+    var doseDays: DoseDayLedger?
+    /// The day before what the last process kept was last looked through for.
+    var adoptedDoseDays: String?
 }
 
 /// **#191 (final) — what the freshness check compares.** Medication-row
@@ -83,7 +95,10 @@ extension MedicationsStore {
     /// stamp is taken over only after a fresh today answer, so a failed reload
     /// is retried by the next check.
     func reconcileFreshness(serverStamp: MedicationFreshnessStamp?) async {
-        guard Self.freshnessNeedsReload(serverStamp: serverStamp, loadedStamp: contract.loadedStamp) else {
+        // #366: after midnight the same stamp still means another day.
+        guard Self.freshnessNeedsReload(serverStamp: serverStamp, loadedStamp: contract.loadedStamp)
+            || (serverStamp != nil && hasListOfAnotherDay) else
+        {
             // 1.7: the server names the stamp of the data on screen, so that
             // data is current: the sync confirms it before the reload lands.
             if serverStamp != nil { noteDoseStateConfirmedBySync() }

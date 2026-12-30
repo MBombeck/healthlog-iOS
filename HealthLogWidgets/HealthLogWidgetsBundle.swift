@@ -46,5 +46,7 @@ struct HealthLogWidgetsBundle: WidgetBundle {
         // the widget process, server values mirrored verbatim (no recompute).
         HealthScoreWidget()
         LatestMeasurementWidget()
+        // #370, #379 — "My overview": slots of the person's choice.
+        OverviewWidget()
     }
 }

@@ -75,6 +75,21 @@ public actor MedicationTherapyLogRepository {
         try await postSideEffect(medicationID: medicationID, body: body, idempotencyKey: IdempotencyKey(raw: idempotencyKey))
     }
 
+    /// Takes back an entry that still waits to be sent, so the server never
+    /// hears of it. `false` when none waits, or when it is going out or may
+    /// already have arrived.
+    public func withdrawSideEffect(medicationID: String, entry: String, severity: Int, occurredAt: Date) async -> Bool {
+        let outcome = await outbox.withdrawPending(acceptingMaybeLanded: false) { op in
+            guard op.kind == .createMedicationSideEffect,
+                  let queued = try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.CreateMedicationSideEffect.self, from: op.payload),
+                  let queuedAt = queued.body.occurredAt else { return false }
+            return queued.medicationId == medicationID && queued.body.entry == entry && queued.body.severity == severity
+                && abs(queuedAt.timeIntervalSince(occurredAt)) < 1
+        }
+        if case .withdrawn = outcome { return true }
+        return false
+    }
+
     /// DELETE a side-effect log row. Optimistic-write + Outbox-on-retriable.
     public func deleteSideEffect(medicationID: String, logID: String) async throws {
         let key = IdempotencyKey()

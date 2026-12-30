@@ -38,16 +38,15 @@ import SwiftUI
 /// **G.4 hand-off:** health-context wiring happens on the
 /// `CoachConversationStore.send(_:)` path before the LocalLLMService call.
 struct AskCoachSheet: View {
-    /// Optional composer seed from an Insights prompt chip; pre-fills
-    /// the composer (editable, not auto-sent). `nil` for coin / hero-tap entries.
-    var seed: String?
-    /// **A360 H1/H2** — optional metric/correlation scope from the launch
-    /// site (per-tile "Ask the coach about this", per-metric page, mood page,
-    /// correlation card). Seeded onto the store on appear so the FIRST server turn
-    /// of a fresh conversation carries the wire `scope` ({ sources, window }) — the
-    /// coach then knows which metric the user was looking at. `nil` for the generic
-    /// FAB / hero / deep-link entries (default all-source snapshot).
-    var launchScope: CoachLaunchScope?
+    /// The tap that opened the coach: its opener pre-fills the composer
+    /// (editable, not auto-sent), its scope (**A360 H1/H2**) goes onto the
+    /// store so the FIRST server turn of a fresh conversation carries the wire
+    /// `scope` ({ sources, window }) and the coach knows which metric the user
+    /// was looking at. A page asks the coach that already stands beside it by
+    /// handing in its next launch.
+    let launch: CoachLaunch
+    /// The coach's one place beside the pages (``HLBesideScope/shared(_:)``).
+    static let besideName = "coach"
     /// Non-private so the `+ServerFallback` extension's `coachConsentSheet`
     /// can reach the container.
     @Environment(\.appContainer) var appContainer
@@ -71,34 +70,56 @@ struct AskCoachSheet: View {
     /// Settings → Assistant. Non-private so the `+ServerFallback` extension can
     /// reach it.
     @Environment(AppRouter.self) var appRouter
-    @Environment(\.dismiss) var dismissCoachSheet
+    @Environment(\.dismiss) private var dismiss
+    /// Set while the coach stands beside the page (#359).
+    @Environment(\.hlCloseBeside) private var closeBeside
+
+    /// Leaves the coach, the sheet or the column beside the page.
+    func dismissCoachSheet() {
+        if let closeBeside {
+            closeBeside()
+        } else {
+            dismiss()
+        }
+    }
+
+    @ViewBuilder
+    private var overflowMenu: some View {
+        Button("New conversation", systemImage: "arrow.counterclockwise") {
+            appContainer?.coachConversationStore.reset()
+        }
+        .disabled(appContainer == nil)
+        Button("coach.toolbar.pastConversations", systemImage: "clock.arrow.circlepath") {
+            showPastConversations = true
+        }
+        .disabled(appContainer == nil)
+    }
 
     var body: some View {
         // A sheet that only shows something: the close button. The overflow
         // menu stays an ordinary bar item on the content.
-        HLSheetScaffold("Ask the coach") {
-            content
-                // C2 (b199 walkthrough) — the full history list
-                // (`CoachConversationsScreen`) already exists but was only
-                // reachable via Settings → Coach → Past conversations. Surface it
-                // directly from the chat: an overflow menu now carries both "New
-                // conversation" (the prior reset action) and "Past conversations"
-                // (pushes the existing, tested screen).
-                .navigationDestination(isPresented: $showPastConversations) {
-                    CoachConversationsScreen()
-                }
-                .hlPageActions([
-                    .more(label: "Coach options") {
-                        Button("New conversation", systemImage: "arrow.counterclockwise") {
-                            appContainer?.coachConversationStore.reset()
-                        }
-                        .disabled(appContainer == nil)
-                        Button("coach.toolbar.pastConversations", systemImage: "clock.arrow.circlepath") {
-                            showPastConversations = true
-                        }
-                        .disabled(appContainer == nil)
+        HLSheetScaffold(
+            "Ask the coach",
+            closeBeside: closeBeside,
+            besideMenu: HLBesideMenu(label: "Coach options") { overflowMenu }
+        ) {
+            // C2 (b199 walkthrough) — the full history list
+            // (`CoachConversationsScreen`) was only reachable via Settings →
+            // Coach → Past conversations. The overflow menu carries it beside
+            // "New conversation": pushed in the sheet, a sheet of its own from
+            // the column beside the page, which has no stack.
+            if closeBeside?.standsInColumn != true {
+                content
+                    .navigationDestination(isPresented: $showPastConversations) {
+                        CoachConversationsScreen()
                     }
-                ])
+                    .hlPageActions([.more(label: "Coach options") { overflowMenu }])
+            } else {
+                content
+                    .sheet(isPresented: $showPastConversations) {
+                        HLSheetScaffold("Past conversations") { CoachConversationsScreen() }
+                    }
+            }
         }
         // Pre-warm the hoisted on-device session as the sheet
         // appears so the first turn doesn't pay a visible cold-start. No-op on
@@ -110,12 +131,16 @@ struct AskCoachSheet: View {
             // turn of a fresh conversation narrows the snapshot to the metric/
             // correlation the user was looking at. `nil` (generic FAB / hero /
             // deep-link entry) clears any stale scope from a prior scoped open.
-            appContainer?.coachConversationStore.setLaunchScope(launchScope)
+            appContainer?.coachConversationStore.setLaunchScope(launch.scope)
             // Opening the Coach (from the FAB or the More-tab row) marks
             // it seen: clears the unread dot optimistically + stamps the server so
             // the cleared state follows the user across devices. Single entry point
             // for every Coach surface (FAB / More / Insights chip).
             appContainer?.coachNudgeStore.markSeenOptimistically()
+        }
+        // A card of the page asked the coach that is already open.
+        .onChange(of: launch.id) { _, _ in
+            appContainer?.coachConversationStore.setLaunchScope(launch.scope)
         }
         // Tear down an in-flight Coach turn when the sheet is dismissed
         // mid-stream. Without this the server SSE turn ran to its full
@@ -124,8 +149,12 @@ struct AskCoachSheet: View {
         // + persisted a gone view's store. `cancelInFlightTurn()` cancels the held
         // task → `URLSession` cooperative cancellation tears the socket down and
         // the turn runners bail on `Task.isCancelled` before persisting.
+        // Not when the coach only moved between its column and a sheet
+        // because the window changed: the question and the answer go on there.
         .onDisappear {
+            guard closeBeside?.stillShows() != true else { return }
             appContainer?.coachConversationStore.cancelInFlightTurn()
+            appContainer?.coachConversationStore.composer.clear()
         }
         // Nested AI-consent sheet (see `coachConsentSheet` in
         // `+ServerFallback`), presented OVER the Coach sheet from this view's own
@@ -323,7 +352,7 @@ struct AskCoachSheet: View {
         #if canImport(SpeziChat)
             CoachTranscriptView(
                 store: store,
-                seed: seed,
+                launch: launch,
                 emptyHeader: isTranscriptEmpty(store: store)
                     ? AnyView(emptyStateHeader(store: store).padding(.top, HLSpace.sm).padding(.bottom, HLSpace.xs))
                     : nil
@@ -491,7 +520,7 @@ struct AskCoachSuggestion {
 
 #Preview("AskCoachSheet") {
     Color.clear.sheet(isPresented: .constant(true)) {
-        AskCoachSheet()
+        AskCoachSheet(launch: CoachLaunch())
     }
 }
 

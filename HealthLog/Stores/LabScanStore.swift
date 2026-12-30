@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Observation
 
 #if canImport(UIKit)
@@ -37,8 +39,11 @@ struct LabScanRow: Identifiable {
     /// The reference window exactly as the report printed it, from a
     /// server read; sent back on commit so a worded range is not lost.
     var referenceText: String?
-    /// The unit the matched marker is tracked in (server read).
+    /// The unit the linked marker is tracked in.
     var markerUnit: String?
+    /// The report prints another unit than the marker's, on a row that has no
+    /// other place to say so (``LabScanRow/unitReading`` is a server read's).
+    private(set) var showsPrintedUnit = false
     /// The marker's further units with their factors (server read, 1.51);
     /// `nil` when the server sent none. See ``unitReading``.
     var markerUnits: [BiomarkerUnitFactor]?
@@ -52,6 +57,13 @@ struct LabScanRow: Identifiable {
     /// Another row in this batch (or an already-stored result on the same day)
     /// carries the same analyte — surfaced as `labs.scan.flag.duplicate`.
     var isDuplicate = false
+    /// The sample the paper states for this reading; `nil` is blood.
+    let specimen: LabSpecimen?
+    /// The row is linked to a marker of another sample, so its name must not
+    /// become another spelling of that marker.
+    var joinsSamples = false
+    /// Why the last save refused this row, as the sentence shown under it.
+    var refusal: String?
     /// The verbatim OCR line, shown under the row so the user can compare
     /// against the paper.
     let rawLine: String
@@ -60,6 +72,19 @@ struct LabScanRow: Identifiable {
 
     var isLinked: Bool {
         biomarkerId != nil
+    }
+
+    /// Links the row to a marker, or back to the name on the report (`nil`).
+    /// What was read stays; the marker brings its unit.
+    mutating func link(to marker: BiomarkerDTO?) {
+        biomarkerId = marker?.id
+        markerUnit = marker?.unit
+        markerUnits = requiresUnit ? marker?.units : nil
+        joinsSamples = marker.map { $0.specimen != specimen } ?? false
+        refusal = nil
+        let printed = unit.trimmingCharacters(in: .whitespaces)
+        showsPrintedUnit = !requiresUnit && !printed.isEmpty
+            && marker.map { !LabUnit.sameSpelling(printed, $0.unit) } ?? false
     }
 
     /// A row is committable when it has an analyte (or a catalog link) and a
@@ -76,7 +101,8 @@ struct LabScanRow: Identifiable {
     }
 
     init(candidate: LabScanCandidate, biomarkerId: String?, isLowConfidence: Bool) {
-        analyte = candidate.analyte
+        specimen = LabSpecimen.of(name: candidate.analyte, line: candidate.rawLine, section: candidate.section)
+        analyte = specimen?.naming(candidate.analyte) ?? candidate.analyte
         resultType = candidate.isQualitative ? .qualitative : .numeric
         value = candidate.value.map { Self.editableNumber($0) } ?? ""
         qualitativeText = candidate.valueText ?? ""
@@ -104,7 +130,8 @@ struct LabScanRow: Identifiable {
 /// **scan → recognise → parse → review → batch commit**.
 ///
 /// **Everything before the commit is on-device.** VisionKit captures the page,
-/// Vision recognises the text, ``LabReportParser`` extracts candidate rows. No
+/// Vision recognises tables and text, ``LabReportTableParser`` (or, without a
+/// table, ``LabReportParser``) extracts candidate rows. No
 /// server round-trip, no external AI, and therefore no consent gate — the AI
 /// consent receipt (`AppContainer+AIConsentGate`) governs calls that leave the
 /// device, and this flow makes none. Only the rows the user explicitly keeps
@@ -190,6 +217,8 @@ final class LabScanStore {
 
     private let labsStore: LabsStore
     private let ocr: MedicationOCRService
+    /// Finds the tables on a page; injected so tests need no Vision.
+    private let tableReader: @Sendable (CGImage, CGImagePropertyOrientation) async -> [LabReportTable]
 
     /// - Parameters:
     ///   - labsStore: the surface's existing store — the commit goes through it
@@ -200,9 +229,16 @@ final class LabScanStore {
     ///     `VNRecognizeTextRequest` wrapper configured de-DE + en-US — exactly
     ///     what a German lab report needs. Reusing it beats a copy that would
     ///     drift.
-    init(labsStore: LabsStore, ocr: MedicationOCRService = MedicationOCRService()) {
+    init(
+        labsStore: LabsStore,
+        ocr: MedicationOCRService = MedicationOCRService(),
+        tableReader: @escaping @Sendable (CGImage, CGImagePropertyOrientation) async -> [LabReportTable] = {
+            await LabReportTableReader.tables(in: $0, orientation: $1)
+        }
+    ) {
         self.labsStore = labsStore
         self.ocr = ocr
+        self.tableReader = tableReader
     }
 
     var includedCount: Int {
@@ -225,12 +261,24 @@ final class LabScanStore {
             }
             step = .processing
             failure = nil
-            let lines = await recognisedLines(in: images)
-            guard !lines.isEmpty else {
+            var hasText = false
+            var candidates: [LabScanCandidate] = []
+            for image in images {
+                let lines = await recognisedLines(in: [image])
+                let tables = await tables(in: image)
+                hasText = hasText || !lines.isEmpty || !tables.isEmpty
+                candidates += LabReportTableParser.readings(tables: tables, lines: lines)
+            }
+            guard hasText else {
                 report(.noText)
                 return
             }
-            ingest(lines: lines)
+            ingest(candidates: candidates)
+        }
+
+        private func tables(in image: UIImage) async -> [LabReportTable] {
+            guard let cgImage = image.cgImage else { return [] }
+            return await tableReader(cgImage, CGImagePropertyOrientation(uiOrientation: image.imageOrientation))
         }
 
         /// The text Vision reads off the pages, on the device. Also the input
@@ -256,18 +304,24 @@ final class LabScanStore {
     /// the image path so the parse → review wiring is exercisable without
     /// VisionKit.
     func ingest(lines: [String]) {
-        let candidates = LabReportParser.parse(lines: lines)
+        ingest(candidates: LabReportParser.parse(lines: lines))
+    }
+
+    /// The readings of all pages, from tables or lines, into the review list.
+    func ingest(candidates: [LabScanCandidate]) {
         guard !candidates.isEmpty else {
             report(.noRows)
             return
         }
         rows = candidates.map { candidate in
-            let match = Self.match(analyte: candidate.analyte, in: labsStore.biomarkers)
-            var row = LabScanRow(
-                candidate: candidate,
-                biomarkerId: match.biomarkerId,
-                isLowConfidence: candidate.needsReview
+            let match = Self.match(
+                analyte: candidate.analyte,
+                rawLine: candidate.rawLine,
+                section: candidate.section,
+                in: labsStore.biomarkers
             )
+            var row = LabScanRow(candidate: candidate, biomarkerId: nil, isLowConfidence: candidate.needsReview)
+            row.link(to: match.biomarkerId.flatMap(marker(id:)))
             if let canonical = match.canonicalName {
                 // Tier-2: the OCR'd spelling matched a catalogue slug but the
                 // user has no such marker yet. Post the CANONICAL name so the
@@ -276,7 +330,8 @@ final class LabScanStore {
                 // written for and never called with.
                 row.analyte = canonical
             }
-            return row
+            let printed = PrintedAnalyte(name: candidate.analyte, line: candidate.rawLine, section: candidate.section)
+            return flaggedAcrossSamples(row, printed: printed)
         }
         flagDuplicates()
         origin = .device
@@ -294,20 +349,36 @@ final class LabScanStore {
 
     /// The rows a server read proposed, into the same review list.
     /// The server's own marker match wins; the local one fills the gap.
-    func ingest(server result: LabsOCRExtractResult) {
+    /// `lines` is the text read on this device, where that is what went out:
+    /// it still holds the headings the server's rows lost.
+    func ingest(server result: LabsOCRExtractResult, lines: [String] = []) {
         guard !result.rows.isEmpty else {
             report(.noRows)
             return
         }
         if let date = Self.reportDate(result.reportDate, notAfter: takenAtBound) { takenAt = date }
-        rows = result.rows.map { proposed in
-            let local = Self.match(analyte: proposed.analyte, in: labsStore.biomarkers)
-            var row = LabScanRow(server: proposed, biomarkerId: proposed.biomarkerId ?? local.biomarkerId)
+        let sections = LabReportParser.sections(of: result.rows.map(\.analyte), in: lines)
+        rows = zip(result.rows, sections).map { proposed, section in
+            let local = Self.match(analyte: proposed.analyte, section: section.heading, in: labsStore.biomarkers)
+            let printed = PrintedAnalyte(name: proposed.analyte, section: section.heading)
+            if let marker = proposed.biomarkerId.flatMap(marker(id:)), Self.mixesSpecimens(printed: printed, marker: marker) {
+                // The server's match put one sample under another's marker.
+                var row = LabScanRow(server: proposed, biomarkerId: nil, specimen: printed.specimen)
+                row.link(to: local.biomarkerId.flatMap(self.marker(id:)))
+                return flaggedAcrossSamples(row, printed: printed)
+            }
+            var row = LabScanRow(
+                server: proposed,
+                biomarkerId: proposed.biomarkerId ?? local.biomarkerId,
+                specimen: printed.specimen
+            )
             if row.biomarkerId == nil, let canonical = local.canonicalName { row.analyte = canonical }
             if row.markerUnits == nil, proposed.markerUnit != nil, let id = row.biomarkerId {
                 row.markerUnits = marker(id: id)?.units
             }
-            return row
+            row.joinsSamples = row.biomarkerId.flatMap(marker(id:)).map { $0.specimen != row.specimen } ?? false
+            row.isLowConfidence = row.isLowConfidence || section.isUnsure
+            return flaggedAcrossSamples(row, printed: printed)
         }
         flagDuplicates()
         origin = .server
@@ -326,6 +397,17 @@ final class LabScanStore {
     /// The catalog marker a row is linked to.
     func marker(id: String) -> BiomarkerDTO? {
         labsStore.biomarkers.first { $0.id == id }
+    }
+
+    /// The markers a row can be linked to by hand: all the person keeps, found
+    /// by name, other spelling or panel.
+    func markers(matching query: String) -> [BiomarkerDTO] {
+        let needle = query.trimmingCharacters(in: .whitespaces)
+        guard !needle.isEmpty else { return labsStore.biomarkers.selectable }
+        return labsStore.biomarkers.selectable.filter { marker in
+            ([marker.name] + marker.aliases + [LabPanelName.display(marker.panel)].compactMap(\.self))
+                .contains { $0.localizedStandardContains(needle) }
+        }
     }
 
     /// After the units sheet saved: every row of a server read takes its
@@ -377,18 +459,23 @@ final class LabScanStore {
 
         let takenAtISO = Self.takenAtWire(takenAt)
         var savedIDs: Set<UUID> = []
+        var refusals: [UUID: String] = [:]
         for row in batch {
             let ok = await labsStore.createLab(
-                Self.body(for: row, takenAt: takenAtISO),
+                Self.body(for: row, takenAt: takenAtISO, landing: landing(of: row)),
                 idempotencyKey: row.idempotencyKey,
                 // One list reload for the whole batch, not one per row.
                 reloadAfterCreate: false
             )
-            if ok { savedIDs.insert(row.id) }
+            // Read before the reload below, which clears it.
+            if ok { savedIDs.insert(row.id) } else { refusals[row.id] = labsStore.lastError }
         }
         await labsStore.load()
 
         rows.removeAll { savedIDs.contains($0.id) }
+        for index in rows.indices {
+            rows[index].refusal = refusals[rows[index].id]
+        }
         let saved = savedIDs.count
         if saved == batch.count {
             saveSummary = String(localized: "labs.scan.saved.\(saved)")
@@ -409,7 +496,7 @@ final class LabScanStore {
         var written = 0
         var skipped: [LabsOCRCommitResult.Skipped] = []
         var sentIDs: Set<UUID> = []
-        for chunk in Self.commitChunks(batch, takenAt: takenAtISO) {
+        for chunk in Self.commitChunks(batch, takenAt: takenAtISO, landing: landing(of:)) {
             let key = commitKeys[chunk.body] ?? IdempotencyKey()
             commitKeys[chunk.body] = key
             guard let result = try? await repository.commit(chunk.body, idempotencyKey: key) else { break }
@@ -418,11 +505,12 @@ final class LabScanStore {
             sentIDs.formUnion(chunk.ids)
         }
         if written > 0 { await labsStore.load() }
-        let skippedNames = Set(skipped.map { Self.normalize($0.analyte) })
-        rows.removeAll { sentIDs.contains($0.id) && !skippedNames.contains(Self.normalize($0.analyte)) }
+        let reasons = Dictionary(skipped.map { (Self.normalize($0.analyte), $0.reason) }, uniquingKeysWith: { first, _ in first })
+        rows.removeAll { sentIDs.contains($0.id) && reasons[Self.normalize($0.analyte)] == nil }
         for index in rows.indices where sentIDs.contains(rows[index].id) {
             rows[index].isIncluded = false
             rows[index].isLowConfidence = true
+            rows[index].refusal = reasons[Self.normalize(rows[index].analyte)].flatMap(LabsRefusal.skippedSentence(reason:))
         }
         saveSummary = Self.serverCommitSummary(
             written: written,
@@ -452,7 +540,7 @@ final class LabScanStore {
         }
     }
 
-    static func normalize(_ raw: String) -> String {
+    nonisolated static func normalize(_ raw: String) -> String {
         raw
             .folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
             .lowercased()

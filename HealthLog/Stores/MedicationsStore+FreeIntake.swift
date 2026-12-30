@@ -141,6 +141,7 @@ extension MedicationsStore {
     /// canonical slot instant), noted before the window read confirms it.
     func noteResolvedSlot(medicationId: String, slotAt: Date) {
         let slot = MedicationReminderCompletion.ResolvedSlot(medicationId: medicationId, scheduledAt: slotAt)
+        beyondToday.notedAt[slot] = .now
         guard !beyondToday.slots.contains(slot) else { return }
         beyondToday.slots.append(slot)
         onIntakesDidChange?()
@@ -194,10 +195,8 @@ extension MedicationsStore {
             let fresh = Self.resolvedSlots(inLedger: ledger.rows, medicationId: medicationId)
             let others = beyondToday.slots.filter { $0.medicationId != medicationId }
             let next = others + fresh
-            if Set(next) != Set(beyondToday.slots) {
-                beyondToday.slots = next
-                changed = true
-            }
+            if Set(next) != Set(beyondToday.slots) { changed = true }
+            beyondToday.slots = next
         }
         if changed { onIntakesDidChange?() }
     }
@@ -230,18 +229,19 @@ extension MedicationsStore {
         guard authenticatedEffectIsCurrent(sessionLease) else { return .keptKnown }
         let read = Set(medicationIDs)
         let fresh = medicationIDs.flatMap { medicationId in
-            window.resolvedSlots(of: medicationId).map {
-                MedicationReminderCompletion.ResolvedSlot(medicationId: medicationId, scheduledAt: $0)
+            window.medications.filter { $0.medicationId == medicationId }.flatMap(\.slots).filter(\.isResolved).map {
+                MedicationReminderCompletion.ResolvedSlot(
+                    medicationId: medicationId, scheduledAt: $0.slotInstant, wasTaken: $0.state.lowercased() == "taken"
+                )
             }
         }
         for medicationId in medicationIDs {
             beyondToday.readAt[medicationId] = now
         }
         let next = beyondToday.slots.filter { !read.contains($0.medicationId) } + fresh
-        if Set(next) != Set(beyondToday.slots) {
-            beyondToday.slots = next
-            onIntakesDidChange?()
-        }
+        let changed = Set(next) != Set(beyondToday.slots)
+        beyondToday.slots = next
+        if changed { onIntakesDidChange?() }
         return .applied
     }
 

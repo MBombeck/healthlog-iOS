@@ -122,6 +122,7 @@ public extension MetricKind {
         .restingHeartRate,
         .hrv,
         .vo2Max,
-        .bmi
+        .bmi,
+        .waistCircumference
     ]
 }

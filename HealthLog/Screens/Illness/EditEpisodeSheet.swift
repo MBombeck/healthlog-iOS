@@ -172,7 +172,6 @@ struct EditEpisodeSheet: View {
     }
 
     private static func parseDate(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw) ??
-            ISO8601DateFormatter.plain.date(from: raw)
+        WireDate.instant(raw)
     }
 }

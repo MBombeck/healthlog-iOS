@@ -229,13 +229,19 @@ import Foundation
             metadata: [String: Any]
         ) -> [HKQuantitySample] {
             let at = measurement.recordedAt
-            func scalar(_ type: HKQuantityTypeIdentifier, _ unit: HKUnit, _ value: Double) -> HKQuantitySample {
+            func scalar(
+                _ type: HKQuantityTypeIdentifier,
+                _ unit: HKUnit,
+                _ value: Double,
+                extra: [String: Any] = [:]
+            ) -> HKQuantitySample {
                 HKQuantitySample(
                     type: HKQuantityType(type),
                     quantity: HKQuantity(unit: unit, doubleValue: value),
                     start: at,
                     end: at,
                     metadata: copyMetadata(metadata, of: measurement, typeIdentifier: type.rawValue)
+                        .merging(extra) { _, extra in extra }
                 )
             }
             let bpm = HKUnit.count().unitDivided(by: .minute())
@@ -253,10 +259,12 @@ import Foundation
 
             case let (.glucose, .scalar(mgdl)):
                 let unit = HKUnit.gramUnit(with: .milli).unitDivided(by: .literUnit(with: .deci))
-                return [scalar(.bloodGlucose, unit, mgdl)]
+                // #296: the context goes along in Apple Health's own word.
+                let mealTime = HealthKitSampleDetails.mealTimeMetadata(for: measurement.glucoseContext)
+                return [scalar(.bloodGlucose, unit, mgdl, extra: mealTime)]
 
-            case let (.pulse, .scalar(value)):
-                return [scalar(.heartRate, bpm, value)]
+            case let (.pulse, .scalar(value)), let (.restingHeartRate, .scalar(value)):
+                return [scalar(measurement.kind == .pulse ? .heartRate : .restingHeartRate, bpm, value)]
 
             case let (.bodyFat, .scalar(percent)):
                 return [scalar(.bodyFatPercentage, .percent(), percent / 100.0)]
@@ -266,9 +274,6 @@ import Foundation
 
             case let (.spo2, .scalar(percent)):
                 return [scalar(.oxygenSaturation, .percent(), percent / 100.0)]
-
-            case let (.restingHeartRate, .scalar(value)):
-                return [scalar(.restingHeartRate, bpm, value)]
 
             case let (.hrv, .scalar(milliseconds)):
                 return [scalar(.heartRateVariabilitySDNN, .secondUnit(with: .milli), milliseconds)]
@@ -281,6 +286,10 @@ import Foundation
             case let (.bmi, .scalar(value)):
                 // HK BMI is dimensionless `count` — server wire unit kg/m^2.
                 return [scalar(.bodyMassIndex, .count(), value)]
+
+            case let (.waistCircumference, .scalar(centimetres)):
+                // The app keeps centimetres, Apple Health a length in metres.
+                return [scalar(.waistCircumference, .meter(), centimetres / 100)]
 
             default:
                 return []

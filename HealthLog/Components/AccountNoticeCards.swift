@@ -1,9 +1,9 @@
 import SwiftUI
 
 // The two account notices of the dashboard's day column (BUGHUNT-2-AUTH,
-// Befund 6 and 7). Each self-hides; both share one card layout with the
-// Apple Health notices beside them: icon, title, text, one text button and,
-// where the notice can be hidden, the ✕ as its own accessibility element.
+// Befund 6 and 7). Each self-hides and stands as a row of the ask card: the
+// second factor as a notice (``HomeNoticeCard``), the session's end as an ask
+// with "Later" for the day.
 
 /// **Befund 6 (server 1.50): the second-factor grace period.** While a policy
 /// gives the account time to add a second factor (`mfaEnrollment.state ==
@@ -26,140 +26,97 @@ struct MfaEnrollmentGraceCard: View {
             isRequired: gate.isRequired,
             isEnforcedByServer: gate.isEnforcedByServer
         ), let baseURL = container?.environment.baseURL {
-            AccountNoticeCardContent(
-                systemImage: "lock.shield.fill",
-                title: Text("mfaEnroll.grace.title"),
-                message: requiredMessage,
-                actionTitle: "mfaEnroll.grace.action",
-                actionIdentifier: "dashboard.mfaRequired.enroll",
-                onAction: { openURL(MfaEnrollmentDestination.securitySettingsURL(baseURL: baseURL)) }
-            )
+            HomeNoticeCard(ask: Self.required(since: gate.requiredSinceDueAt)) {
+                openURL(MfaEnrollmentDestination.securitySettingsURL(baseURL: baseURL))
+            }
         } else if MfaEnrollmentGateStore.showsGraceNotice(
             graceDueAt: gate.graceDueAt,
             isRequired: gate.isRequired,
             dismissedDueAt: dismissedDueAt
         ), let dueAt = gate.graceDueAt, let baseURL = container?.environment.baseURL {
-            let date = dueAt.formatted(date: .long, time: .omitted)
-            AccountNoticeCardContent(
-                systemImage: "lock.shield.fill",
-                title: Text("mfaEnroll.grace.title"),
-                message: Text("mfaEnroll.grace.body \(date)"),
-                actionTitle: "mfaEnroll.grace.action",
-                actionIdentifier: "dashboard.mfaGrace.enroll",
+            HomeNoticeCard(
+                ask: Self.grace(until: dueAt),
                 onAction: { openURL(MfaEnrollmentDestination.securitySettingsURL(baseURL: baseURL)) },
-                dismissLabel: "mfaEnroll.grace.dismiss",
-                onDismiss: { dismissedDueAt = MfaEnrollmentGateStore.graceDismissalToken(dueAt) }
+                onHide: { dismissedDueAt = MfaEnrollmentGateStore.graceDismissalToken(dueAt) }
             )
         }
     }
 
-    private var requiredMessage: Text {
-        guard let dueAt = gate.requiredSinceDueAt else { return Text("mfaEnroll.required.bodyNoDate") }
+    static func grace(until dueAt: Date) -> DailyAsk {
         let date = dueAt.formatted(date: .long, time: .omitted)
-        return Text("mfaEnroll.required.body \(date)")
+        return .notice(
+            "second_factor",
+            title: String(localized: "mfaEnroll.grace.title"),
+            line: String(localized: "mfaEnroll.grace.body \(date)"),
+            actionKey: "daily.action.setUp"
+        )
+    }
+
+    static func required(since dueAt: Date?) -> DailyAsk {
+        let line = if let dueAt {
+            String(localized: "mfaEnroll.required.body \(dueAt.formatted(date: .long, time: .omitted))")
+        } else {
+            String(localized: "mfaEnroll.required.bodyNoDate")
+        }
+        return .notice(
+            "second_factor",
+            title: String(localized: "mfaEnroll.grace.title"),
+            line: line,
+            actionKey: "daily.action.setUp",
+            stays: true
+        )
     }
 }
 
 /// **Befund 7 (server 1.50): the session's fixed end.** A refresh family ends
-/// 180 days after sign-in. In its last seven days, once the server has stopped
-/// moving `refreshTokenExpiresAt`, the app names the date and offers to sign
-/// in again now, at a moment the person chooses, rather than being signed out
-/// by a background request later. Not hideable: it resolves itself with the
-/// next sign-in.
+/// 180 days after sign-in. In its last fourteen days (#307), once the
+/// server has stopped moving `refreshTokenExpiresAt`, the app names the date
+/// and offers to sign in again now, at a moment the person chooses, rather
+/// than being signed out by a background request later. Signing in again
+/// still means signing out first, which also stops the reminders until the
+/// person is back; the question before it says so. A row of the ask card
+/// (``TodayAsksCard``) with "Later" for the day; the next sign-in resolves it.
 struct SessionEndingNoticeCard: View {
+    /// Read by the screen (``AuthStore/sessionEndingSoon(now:)``): a `.task`
+    /// here would hang on a card that draws nothing yet, and never run.
+    let endsAt: Date?
     @Environment(AuthStore.self) private var authStore
-    @State private var endsAt: Date?
+    /// When "Later" was tapped, as seconds since the reference date.
+    @AppStorage("sessionEndingPutOffAt") private var putOffAt = 0.0
     @State private var logoutConfirmation = LogoutConfirmationState()
 
     var body: some View {
-        Group {
-            if let endsAt {
-                let date = endsAt.formatted(date: .long, time: .omitted)
-                AccountNoticeCardContent(
-                    systemImage: "clock.badge.exclamationmark",
-                    title: Text("session.ending.title \(date)"),
-                    message: Text("session.ending.body"),
-                    actionTitle: "session.ending.action",
-                    actionIdentifier: "dashboard.sessionEnding.signInAgain",
-                    onAction: { logoutConfirmation.request() }
-                )
+        if let endsAt, !Self.isPutOff(at: putOffAt) {
+            TodayAsksCard(asks: [Self.ask(endsAt: endsAt)], group: .notice) { _, action in
+                if case .later = TodayAskRoute.resolve(action) {
+                    putOffAt = Date.now.timeIntervalSinceReferenceDate
+                } else {
+                    logoutConfirmation.request()
+                }
             }
-        }
-        // Read on every appearance: a rotation in between may have moved it.
-        .task { endsAt = authStore.sessionEndingSoon() }
-        .hlLogoutConfirmation($logoutConfirmation) {
-            await authStore.logout()
-        }
-    }
-}
-
-/// The shared card body, without any store, so a test or preview can render
-/// it. Same layout as `HealthKitNewReadTypesCardContent`.
-struct AccountNoticeCardContent: View {
-    let systemImage: String
-    let title: Text
-    let message: Text
-    let actionTitle: LocalizedStringKey
-    let actionIdentifier: String
-    let onAction: () -> Void
-    var dismissLabel: LocalizedStringKey?
-    var onDismiss: (() -> Void)?
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    var body: some View {
-        HLCard(style: .elevated) {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: HLSpace.sm) {
-                    HStack(alignment: .top) {
-                        icon
-                        Spacer(minLength: 0)
-                        dismissButton
-                    }
-                    textColumn
-                }
-            } else {
-                HStack(alignment: .top, spacing: HLSpace.md) {
-                    icon
-                    textColumn
-                    Spacer(minLength: 0)
-                    dismissButton
-                }
+            .hlLogoutConfirmation($logoutConfirmation, reason: .signInAgain) {
+                await authStore.logout()
             }
         }
     }
 
-    private var icon: some View {
-        Image(systemName: systemImage)
-            .font(.hlIcon(HLIconSize.lg, weight: .bold))
-            .foregroundStyle(.tint)
-            .frame(width: 36, height: 36)
-            .background(.tint.opacity(0.15))
-            .clipShape(RoundedRectangle(cornerRadius: HLRadius.sm, style: .continuous))
-            .accessibilityHidden(true)
+    static func ask(endsAt: Date) -> DailyAsk {
+        let date = HLDateFormat.date(endsAt, style: .long)
+        return DailyAsk(
+            kind: "session_ending",
+            tier: "due",
+            itemKey: "session_ending",
+            title: String(localized: "session.ending.title \(date)"),
+            body: String(localized: "session.ending.body"),
+            actions: [
+                .init(labelKey: "daily.action.signIn", intent: "session.signIn", href: nil),
+                .init(labelKey: "daily.action.later", intent: TodayAskRoute.laterPrefix + "session_ending", href: nil)
+            ]
+        )
     }
 
-    private var textColumn: some View {
-        VStack(alignment: .leading, spacing: HLSpace.xs) {
-            title
-                .font(.hlHeadline)
-                .foregroundStyle(HLText.primary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader)
-            message
-                .font(.hlSubhead)
-                .foregroundStyle(HLText.secondary)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-            HLLinkButton(actionTitle, alignment: .leading, action: onAction)
-                .accessibilityIdentifier(actionIdentifier)
-        }
-    }
-
-    @ViewBuilder
-    private var dismissButton: some View {
-        if let onDismiss, let dismissLabel {
-            HLDismissButton(label: dismissLabel, action: onDismiss)
-        }
+    /// "Later" holds for the rest of the day it was tapped on.
+    static func isPutOff(at seconds: Double, now: Date = .now, calendar: Calendar = .current) -> Bool {
+        seconds > 0 && calendar.isDate(Date(timeIntervalSinceReferenceDate: seconds), inSameDayAs: now)
     }
 }

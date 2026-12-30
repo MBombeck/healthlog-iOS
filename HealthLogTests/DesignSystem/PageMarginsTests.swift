@@ -28,10 +28,10 @@ struct PageMarginsTests {
         #expect(content == min(width - 2 * HLLayout.pageMargin, HLLayout.readableWidth))
     }
 
-    @Test("a readable page caps its content at the readable width, a page of tiles does not")
+    @Test("a readable page caps its content at the readable width, a page of tiles at four modules")
     func pageCap() {
         #expect(HLPage<EmptyView>.maximumContentWidth(readable: true) == HLLayout.readableWidth)
-        #expect(HLPage<EmptyView>.maximumContentWidth(readable: false) == nil)
+        #expect(HLPage<EmptyView>.maximumContentWidth(readable: false) == HLLayout.surfaceMaxWidth)
     }
 
     @Test("without a sidebar a list keeps the page margins", arguments: AdaptiveWidths.all)

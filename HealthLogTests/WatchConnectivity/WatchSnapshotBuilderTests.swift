@@ -62,6 +62,13 @@ struct WatchSnapshotBuilderTests {
         #expect(snap.signedIn)
     }
 
+    @Test("the watch's kinds carry the symbols of the iPhone")
+    func symbolsMatchTheApp() {
+        for kind in WatchMeasurementKind.allCases {
+            #expect(MetricKind(rawValue: kind.rawValue)?.descriptor.sfSymbol == kind.symbol, "\(kind)")
+        }
+    }
+
     @Test("Compliance counts taken vs scheduled; taken/actionable flags")
     func complianceCounts() {
         let meds = [med("m1", "A"), med("m2", "B"), med("m3", "C")]

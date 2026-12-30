@@ -36,6 +36,9 @@ public final class HealthScoreStore {
     public var onScoreDidChange: (@MainActor (HealthScore?) -> Void)?
 
     public private(set) var lastFetched: Date?
+    /// When the server gave the shown ``score``: now for a fresh answer, the
+    /// cached row's age back for one from the disk (#366, F13).
+    @ObservationIgnored public private(set) var scoreAsOf: Date?
     public private(set) var isLoading: Bool = false
     public private(set) var error: HLError?
     /// `true` while the visible payload was served from the SWR cache
@@ -124,13 +127,15 @@ public final class HealthScoreStore {
                 // the skeleton; isLoading drives the spinner.
                 isLoading = true
                 error = nil
-            case let .cached(value, _):
+            case let .cached(value, age):
                 // FIRST PAINT — sub-100ms when SwiftData is warm.
+                scoreAsOf = Date().addingTimeInterval(-max(0, age))
                 score = value
                 lastFetched = Date()
                 isShowingStaleCache = true
                 isLoading = false
             case let .fresh(value):
+                scoreAsOf = Date()
                 score = value
                 lastFetched = Date()
                 isShowingStaleCache = false
@@ -156,6 +161,7 @@ public final class HealthScoreStore {
         defer { isLoading = false }
         do {
             let result = try await repo.healthScore()
+            scoreAsOf = Date()
             score = result
             lastFetched = Date()
             isShowingStaleCache = false
@@ -244,6 +250,7 @@ public final class HealthScoreStore {
         history = nil
         analyticsPillarReport = nil
         analyticsPillarError = nil
+        scoreAsOf = nil
         score = nil
         lastFetched = nil
         error = nil

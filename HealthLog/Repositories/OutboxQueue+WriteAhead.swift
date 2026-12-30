@@ -152,7 +152,10 @@ extension OutboxQueue {
     ///   1. Persist `op`. From here on a crash leaves exactly one row, and the
     ///      replay sends it under the SAME idempotency key the live request
     ///      carried, so the server folds it onto a request that had landed.
-    ///   2. Run `send()`.
+    ///   2. Run `send()`, unless an older change of the same record waits in
+    ///      the queue: then the row lines up behind it, a pass starts, and the
+    ///      call throws `.network(.writeCancelled)`, which every caller
+    ///      reports as "queued" (`OutboxQueue+WriteOrder.swift`).
     ///   3. Landed: remove the row.
     ///   4. A failure worth a retry (`shouldPersistToOutbox`): the row stays
     ///      and the error is re-thrown, so the caller reports "queued".
@@ -203,8 +206,9 @@ extension OutboxQueue {
         now: Date = .now,
         send: @Sendable () async throws -> Result
     ) async throws -> Result {
-        liveSendIDs.insert(op.id)
-        defer { liveSendIDs.remove(op.id) }
+        let targets = op.targets
+        beginLiveSend(op, targets: targets)
+        defer { endLiveSend(op.id) }
         // Read once, before the send: the context of the caller. A dose is
         // kept whoever cancels (``takeKinds``).
         let keepsRowWhenCancelled = SystemBudget.isRunning || Self.takeKinds.contains(op.kind)
@@ -221,9 +225,16 @@ extension OutboxQueue {
             // fails in a way that would have needed one.
             HLLog.outbox.error("Write-ahead enqueue failed: \(LogSanitizer.redact(String(describing: error)))")
         }
+        if persisted, await mustWaitItsTurn(op, targets: targets) {
+            endLiveSend(op.id)
+            await broadcast()
+            requestReplay()
+            throw HLError.network(.writeCancelled)
+        }
         do {
             let result = try await send()
             if persisted { await settleLanded(op.id, seenAtStart: seenAtStart) }
+            await dropOvertaken(by: op)
             return result
         } catch let err as HLError where err.shouldPersistToOutbox {
             guard persisted else { throw HLError.notPersisted(String(describing: err)) }

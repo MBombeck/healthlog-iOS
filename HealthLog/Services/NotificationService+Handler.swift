@@ -177,7 +177,11 @@ import Foundation
             let request = response.notification.request
             // #190 5.3: an unopened remote notification acts on nothing.
             if let relayTapGate,
-               !relayTapGate(request.identifier, request.trigger is UNPushNotificationTrigger, request.content.userInfo)
+               !relayTapGate(
+                   request,
+                   Self.refusedAction(for: response.actionIdentifier),
+                   response.actionIdentifier == UNNotificationDismissActionIdentifier
+               )
             {
                 return
             }
@@ -213,6 +217,17 @@ import Foundation
             await medicationFreshnessCheck?()
         }
 
+        /// What the notice says when this action is refused; `nil` where the
+        /// person asked for nothing (opened or swiped away).
+        static func refusedAction(for actionIdentifier: String) -> RefusedNotificationAction? {
+            switch actionIdentifier {
+            case UNNotificationDefaultActionIdentifier, UNNotificationDismissActionIdentifier: nil
+            case actionMedicationTaken, actionMedicationSkipped: .dose
+            case actionMedicationSnooze, actionMoodSnooze: .snooze
+            default: .other
+            }
+        }
+
         /// Main-actor dispatch of a notification action. Public-internal
         /// scope so tests can drive the routing without the delegate
         /// dance — the test seam matches the production seam below.
@@ -228,7 +243,10 @@ import Foundation
         @MainActor
         private func routeAction(actionID: String, payload: APNsPayload?, slotPin: Date?, category: String?) async {
             // #193: the Wallet push's tap and swipe-away, behind its key.
-            if await handleEmergencyWalletReady(actionID: actionID, payload: payload, category: category) { return }
+            // Any other one swiped away asked for no page: the next opening
+            // stands where the person left the app.
+            if await handleEmergencyWalletReady(actionID: actionID, payload: payload, category: category)
+                || actionID == UNNotificationDismissActionIdentifier { return }
             switch actionID {
             case Self.actionMedicationTaken:
                 await handleMedicationTaken(payload: payload, slotPin: slotPin)
@@ -348,7 +366,7 @@ import Foundation
                     Self.completeSpeziEventIfAvailable(medicationId: medicationId, scheduledFor: scheduledFor)
                 }
             } catch let already as MedicationAlreadyTaken {
-                await confirmAlreadyTaken(already) // #189 (6): no second dose, say so.
+                await confirmAlreadyTaken(already, medicationId: medicationId) // #189 (6): no second dose, say so.
                 Self.completeSpeziEventIfAvailable(medicationId: medicationId, scheduledFor: scheduledFor)
             } catch let err as HLError {
                 // Med-intake triage logs must be accurate: a transient-refresh
@@ -414,6 +432,11 @@ import Foundation
                     medicationId: medicationId,
                     scheduledFor: scheduledFor
                 )
+            } catch let already as MedicationAlreadyTaken {
+                // #366: the dose was taken since the reminder came. The
+                // take stands, and the person hears of it.
+                await confirmAlreadyTaken(already)
+                Self.completeSpeziEventIfAvailable(medicationId: medicationId, scheduledFor: scheduledFor)
             } catch let err as HLError {
                 // Accurate triage: a transient-refresh 401 is durably enqueued
                 // (`shouldPersistToOutbox`), not a non-retriable drop.
@@ -564,6 +587,7 @@ import Foundation
                 if let eventType = payload.eventType { userInfo["eventType"] = eventType }
             }
             content.userInfo = userInfo
+            NotificationGrouping.apply(to: content)
             // Hide content in notifications: only the neutral text is stored.
             NotificationContentPrivacy.apply(to: content, kind: .reminder)
 

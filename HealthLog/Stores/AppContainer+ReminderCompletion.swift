@@ -69,6 +69,12 @@ extension AppContainer {
     static func wireResolvedBeyondToday(medicationsStore: MedicationsStore) {
         // M1: what is known outlives the process.
         medicationsStore.beyondTodayLedger = ResolvedBeyondTodayLedger()
+        medicationsStore.contract.doseDays = DoseDayLedger()
+        let previousIntakes = medicationsStore.onIntakesDidChange
+        medicationsStore.onIntakesDidChange = { [weak medicationsStore] in
+            previousIntakes?()
+            medicationsStore?.keepDoseDays()
+        }
         let previous = medicationsStore.onMedicationsListSettled
         medicationsStore.onMedicationsListSettled = { [weak medicationsStore] medications in
             previous?(medications)

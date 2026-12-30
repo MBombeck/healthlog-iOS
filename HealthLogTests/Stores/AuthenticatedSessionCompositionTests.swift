@@ -148,7 +148,7 @@ struct AuthenticatedSessionCompositionTests {
                 healthKit: MockHealthKitWriter()
             )
             let parked = ParkedAuthenticatedWorkProbe()
-            container.measurementsStore.seriesHydrationTask = Task { await parked.run() }
+            container.measurementsStore.latestPageMirrorTask = Task { await parked.run() }
             let hooks = container.authenticatedSessionBoundaryHooks
 
             hooks.invalidate()
@@ -158,8 +158,8 @@ struct AuthenticatedSessionCompositionTests {
                 parked.isFinished,
                 "awaitQuiescence must cancel and await the retained measurement work"
             )
-            container.measurementsStore.seriesHydrationTask?.cancel()
-            await container.measurementsStore.seriesHydrationTask?.value
+            container.measurementsStore.latestPageMirrorTask?.cancel()
+            await container.measurementsStore.latestPageMirrorTask?.value
         }
     }
 

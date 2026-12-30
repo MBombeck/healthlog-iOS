@@ -326,6 +326,23 @@ extension MeasurementBucketing {
         HLRowDetail.joined([dayLabel(date: date, now: now, calendar: calendar), HLTimeFormat.time(date)]) ?? ""
     }
 
+    /// ``rowTitle(_:now:calendar:)`` for the list beside its detail, 300 pt
+    /// wide: the day in its short form ("16.12., 07:30",
+    /// "Dec 16, 7:30 AM"), another year numeric. Everything it leaves out
+    /// stands in the detail.
+    static func shortRowTitle(_ date: Date, now: Date = .now, calendar: Calendar = HLWeekStart.bucketCalendar()) -> String {
+        let day: String = if calendar.isDateInToday(date) {
+            String(localized: "Today")
+        } else if calendar.isDateInYesterday(date) {
+            String(localized: "Yesterday")
+        } else if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
+            HLDateFormat.shortDayMonth(date, calendar: calendar)
+        } else {
+            HLDateFormat.date(date, style: .numeric)
+        }
+        return HLRowDetail.joined([day, HLTimeFormat.time(date)]) ?? ""
+    }
+
     /// The title of a summary row: the calendar week ("KW 45") or the month.
     static func summaryTitle(
         of section: MeasurementSection,

@@ -15,7 +15,7 @@ extension AuthStore {
         return true
     }
 
-    /// Befund 7: when the session ends for good within the next seven days,
+    /// Befund 7: when the session ends for good within the next fourteen days,
     /// that instant (see ``AuthService/sessionEndingSoon(keychain:now:)``).
     public func sessionEndingSoon(now: Date = .now) -> Date? {
         AuthService.sessionEndingSoon(keychain: keychain, now: now)

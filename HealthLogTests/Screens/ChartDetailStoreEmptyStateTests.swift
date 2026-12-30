@@ -36,7 +36,6 @@ struct ChartDetailStoreEmptyStateTests {
             kind: kind,
             measurementsRepo: measurementsRepo,
             insightsRepo: insightsRepo,
-            resolveLocale: { "de" },
             heightCmProvider: heightProvider
         )
     }

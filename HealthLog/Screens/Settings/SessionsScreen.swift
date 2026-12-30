@@ -3,7 +3,7 @@ import SwiftUI
 /// Settings → Account → "Active sessions" (parity item 2.2). Port of the web
 /// `security-sessions-card.tsx:139-189`: one row per active session with the
 /// coarse device label, the masked IP + resolved location, the last-active
-/// stamp and the current-session marker; swipe to revoke one (asked first); a footer action
+/// stamp and the current-session marker; the red sign or a pull revokes one (asked first); an action
 /// to sign out everywhere.
 ///
 /// **v1.38.11 — the consequence copy follows the server.** "Sign out
@@ -21,23 +21,17 @@ import SwiftUI
 /// is the lever which actually reaches native devices.
 struct SessionsScreen: View {
     @Environment(SessionsStore.self) private var store
-    @State private var refreshTick: Int = 0
 
     var body: some View {
-        List {
-            sessionsSection
-            signOutEverywhereSection
+        HLPage {
+            sessionsCard
+            signOutEverywhereCard
         }
-        .hlPageMargins()
         .navigationTitle("sessions.title")
         // Sub-screen canon is `.inline`.
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load() }
-        .hlRefresh(in: .list) {
-            await store.load()
-            refreshTick &+= 1
-        }
-        .sensoryFeedback(.success, trigger: refreshTick)
+        .hlRefresh(in: .scrollView) { await store.load() }
         .hlAcknowledgeAlert(
             "sessions.signOutAll.doneTitle",
             item: Binding(
@@ -55,58 +49,34 @@ struct SessionsScreen: View {
         }
     }
 
-    // MARK: - Sections
+    // MARK: - Cards
 
-    private var sessionsSection: some View {
-        Section {
-            if store.isLoading, store.sessions.isEmpty {
-                ProgressView().frame(maxWidth: .infinity)
-            } else if store.sessions.isEmpty {
-                emptyState
-            } else {
-                ForEach(store.sessions) { session in
-                    sessionRow(session)
-                }
-            }
-        } header: {
-            // The header says what the list holds (browser
-            // sign-ins), so an empty list on an app-only account reads as an
-            // answer, not a defect. It replaces the header that repeated the
-            // navigation title and the empty state's second sentence.
-            HLSectionHeader("sessions.section.browser")
-        }
-        .hlFormRowSurface()
-    }
-
-    private var emptyState: some View {
-        HLEmptyNote("sessions.empty.title")
-            .accessibilityIdentifier("sessions.emptyState")
-    }
-
-    /// Device, then place and last activity in one line; the current
-    /// session says so as the row's status, the revoke shows as progress.
-    private func sessionRow(_ session: SessionEntry) -> some View {
-        HLRowLayout(
-            title: Text(verbatim: session.device),
-            subtitle: HLRowDetail.text([session.locationLine, activityCaption(for: session)])
-        ) {
-            if store.revokingID == session.id {
-                ProgressView()
-            } else if session.isCurrent {
-                HLRowValue(
-                    value: nil,
-                    status: HLRowStatus(String(localized: "sessions.row.current"), tone: .success)
+    /// The heading says what the list holds (browser sign-ins), so an empty
+    /// list on an app-only account reads as an answer, not a defect.
+    private var sessionsCard: some View {
+        HLCard("sessions.section.browser", layout: .rows) {
+            HLAccessList(
+                items: store.sessions,
+                isLoading: store.isLoading,
+                empty: "sessions.empty.title",
+                emptyIdentifier: "sessions.emptyState"
+            ) { session in
+                // Device, then place and last activity in one line; the
+                // current session says so as the row's status. Revoking ends
+                // a sign-in and deletes no entry: the ladder asks with the
+                // action's own word and sign instead of "Delete".
+                HLAccessRow(
+                    title: Text(verbatim: session.device),
+                    detail: HLRowDetail.text([session.locationLine, activityCaption(for: session)]),
+                    status: session.isCurrent
+                        ? HLRowStatus(String(localized: "sessions.row.current"), tone: .success)
+                        : nil,
+                    isRevoking: store.revokingID == session.id,
+                    identifier: "sessions.row.revoke",
+                    revoke: SettingsRevokeAction.session { await store.revoke(id: session.id) }
                 )
             }
-        } leading: {
-            EmptyView()
         }
-        // Revoking ends a sign-in and deletes no entry: the ladder asks with
-        // the action's own word and sign instead of "Delete".
-        .hlSwipeDelete(SettingsRevokeAction.session {
-            await store.revoke(id: session.id)
-        })
-        .accessibilityIdentifier("sessions.row")
     }
 
     /// Two distinct captions so a session with no recorded activity is never
@@ -118,9 +88,10 @@ struct SessionsScreen: View {
             : String(localized: "sessions.row.signedIn \(when)")
     }
 
-    private var signOutEverywhereSection: some View {
+    /// What signing out everywhere ends stands under the action it explains.
+    private var signOutEverywhereCard: some View {
         @Bindable var store = store
-        return Section {
+        return HLCard(footer: SignOutEverywhereCopy.footer(store), layout: .rows) {
             // Only where the server ends share links at all.
             if store.endsConnectionsAndLinks {
                 HLSettingsToggleRow(
@@ -149,12 +120,6 @@ struct SessionsScreen: View {
             )
             .disabled(store.isRevokingOthers)
             .accessibilityIdentifier("sessions.signOutAllButton")
-            // What signing out everywhere ends, inside the card under the
-            // action it explains.
-            Text(SignOutEverywhereCopy.footer(store))
-                .hlText(.note)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .hlFormRowSurface()
     }
 }

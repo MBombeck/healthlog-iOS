@@ -105,6 +105,22 @@ custom_rules:
     message: "MDR boundary: clinical-recommendation verbs forbidden in GLP-1 surfaces per GROUND RULE 9. Defer all dose questions to the prescribing clinician."
     severity: error
 
+  # Two test runs on one Mac share `/tmp` (the simulator's is the host's) and
+  # two cases of one process share the temporary directory. A fixed folder in
+  # either lets one run clear or answer for the other.
+  shared_test_folder:
+    name: "Tests — no folder shared between runs"
+    regex: '"/(?:private/)?tmp/|temporaryDirectory\s*\.appendingPathComponent\(\s*"[^"\\]*"'
+    included:
+      - "HealthLogTests/.*"
+      - "HealthLogUITests/.*"
+      - "HealthLogWatchTests/.*"
+    excluded:
+      - "HealthLogUITests/Support/TestOutput\\.swift"
+      - "HealthLogTests/Support/UITestSupportTests\\.swift"
+    message: "Ask TestOutput.directory(_:) for output someone looks at; put scratch files under a name with a UUID."
+    severity: error
+
   # Theme-2.0 color contract — Screen-Code muss durch HLColor/HLAccent
   # gehen statt SwiftUI's System-Color-Konstanten direkt zu referenzieren.
   # Verhindert Drift wie der v0.5.5.1-Operator-Befund "rote HK-Einladung
@@ -424,7 +440,7 @@ custom_rules:
   # R7 — eine Karte, eigene Flächen nur für Markenflächen mit Begründung.
   hl_no_handmade_card:
     name: "C0 Karte: keine Eigenbau-Karte"
-    regex: 'RoundedRectangle\(cornerRadius: HLRadius\.(card|tile|lg|xl)'
+    regex: '(RoundedRectangle|\.rect)\(cornerRadius: HLRadius\.(card|tile|lg|xl)'
     included:
       - "HealthLog/Screens/.*"
     excluded_match_kinds:
@@ -827,7 +843,6 @@ custom_rules:
       - "HealthLog/Screens/Onboarding/.*"
       - "HealthLog/Screens/Cycle/CycleCalendarGrid\\.swift"
       - "HealthLog/Screens/Insights/Sub/SleepHypnogramScreen\\.swift"
-      - "HealthLog/Screens/Mood/MoodHeatmapSection\\.swift"
       - "HealthLog/Screens/PersonalRecords/RecordShareImage\\.swift"
     excluded_match_kinds:
       - comment
@@ -901,6 +916,19 @@ custom_rules:
       - comment
       - doccomment
     message: "Eine Karte oder ein Hinweis schließt mit `HLDismissButton(label:action:)`: 44 pt, ein Kreuz, eigener gesprochener Name."
+    severity: error
+
+  # #253 — Punktgröße, Strich und Kurve eines Diagramms kommen aus
+  # HLChartStyle und HLChartGrid. Bestand ist null, daher Fehler.
+  hl_chart_mark_literals:
+    name: "Diagramm: Punkt, Strich und Kurve nur aus den Tokens"
+    regex: '\.symbolSize\([^()\n]*\b[0-9]|\.lineStyle\(\s*(?:[^()\n]*\n?\s*\? )?StrokeStyle\(\s*lineWidth: [0-9]|\.interpolationMethod\([^()\n]*(?<![A-Za-z])\.(?:linear|monotone|catmullRom|cardinal|step)'
+    included:
+      - "HealthLog/Screens/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Punktgröße: `HLChartStyle.pointSymbolSize`, `scatterSymbolSize` oder `latestPointSymbolSize`; Strich: `HLChartStyle.lineWidth`, `secondaryLineWidth` oder `HLChartGrid.thresholdWidth`; Kurve: `HLChartStyle.seriesInterpolation`."
     severity: error
 
   # i18n boundary (v0.8.0 W5): the German-leak guard is enforced by

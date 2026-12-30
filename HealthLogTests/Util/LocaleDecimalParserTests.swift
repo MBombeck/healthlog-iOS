@@ -39,6 +39,29 @@ struct LocaleDecimalParserTests {
         #expect(LocaleDecimalParser.parse("1.000.000", locale: en) == nil)
     }
 
+    @Test(
+        "a mark behind a zero is the decimal mark in every locale",
+        arguments: ["de_DE", "en_DE", "es_ES", "it_IT", "nl_NL", "pt_BR", "en_US", "zh_Hans_CN", "de_CH", "fr_FR"]
+    )
+    func leadingZero(identifier: String) {
+        let locale = Locale(identifier: identifier)
+        let readings: [(String, Double)] = [
+            ("0.125", 0.125), ("0,125", 0.125), ("0.014", 0.014), ("0,004", 0.004),
+            ("-0.125", -0.125), ("−0,125", -0.125), (".125", 0.125), ("00.125", 0.125), ("0,5", 0.5)
+        ]
+        for (typed, value) in readings {
+            #expect(LocaleDecimalParser.parse(typed, locale: locale) == value, "\(typed) in \(identifier)")
+        }
+        #expect(LocaleDecimalParser.parse("0.125.000", locale: locale) == nil)
+    }
+
+    @Test("a group behind a real digit still groups")
+    func groupingStays() {
+        #expect(LocaleDecimalParser.parse("1.000", locale: de) == 1000)
+        #expect(LocaleDecimalParser.parse("10.500", locale: de) == 10500)
+        #expect(LocaleDecimalParser.parse("1,000", locale: en) == 1000)
+    }
+
     @Test("plain integer parses")
     func integer() {
         #expect(LocaleDecimalParser.parse("80", locale: de) == 80)

@@ -2,15 +2,17 @@ import SwiftUI
 
 /// One dose: the vaccine, the day, the place in the series, dose number, lot
 /// and (from server 1.51, when set) the batch expiry, the practice and the
-/// site; then the note in full. Edit and delete (with a question) in the
-/// page's menu while the record allows MANAGE on the profile section;
-/// without it the page is read-only.
+/// site and the day of a planned booster; then the note in full and the
+/// documents filed against it, each opening in the vault. Edit and delete in
+/// the page's menu while the record allows MANAGE on the profile section;
+/// without it the page is read-only. A delete can be taken back.
 ///
 /// Pushed on its own it heads itself with the system title; beside the list
 /// (``VaccinationsScreen`` on a wide window) it takes a column header and its
 /// actions stand in the list's bar.
 struct VaccinationDetailScreen: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appContainer) private var container
 
     let store: VaccinationsStore
     let doseID: String
@@ -29,7 +31,12 @@ struct VaccinationDetailScreen: View {
                 if isEmbedded {
                     HLColumnHeader(verbatim: VaccinationsPresentation.title(dose), titleIdentifier: "vaccinations.detail.title")
                 }
-                VaccinationDetailContent(dose: dose)
+                VaccinationDetailContent(
+                    dose: dose,
+                    renewal: VaccinationBoosterOffer.renewal(for: dose, in: store.renewals, doses: store.vaccinations),
+                    files: container?.moduleGate.isEnabled(.inboundDocuments) == false
+                        ? [] : VaccinationsPresentation.files(store.documents[dose.id])
+                )
                 if let error = store.lastError {
                     HLFormErrorText(error)
                 }
@@ -52,9 +59,10 @@ struct VaccinationDetailScreen: View {
         .accessibilityIdentifier("vaccinations.detail")
         .task(id: doseID) {
             if !store.hasLoaded { await store.load() }
+            await store.loadDocuments(id: doseID)
         }
         .sheet(isPresented: $showEdit) {
-            if let dose { VaccinationSheet(store: store, dose: dose) }
+            if let dose { VaccinationSheet(store: store, dose: dose, permissions: permissions) }
         }
     }
 
@@ -71,7 +79,7 @@ struct VaccinationDetailScreen: View {
             .more(identifier: "vaccinations.detail.menu") {
                 Button("vaccinations.editTitle", systemImage: "pencil", action: edit)
                     .accessibilityIdentifier("vaccinations.detail.edit")
-                HLDeleteMenuItem(.confirmed(title: "vaccinations.deleteTitle", message: "vaccinations.deleteDescription") {
+                HLDeleteMenuItem(.undoable {
                     if await store.delete(dose) { deleted() }
                 })
             }
@@ -82,6 +90,8 @@ struct VaccinationDetailScreen: View {
 /// The body of the dose page, shared by the pushed page and the column.
 struct VaccinationDetailContent: View {
     let dose: Vaccination
+    var renewal: VaccinationRenewal?
+    var files: [ImagingLinkedFile] = []
 
     var body: some View {
         HLCard {
@@ -107,6 +117,9 @@ struct VaccinationDetailContent: View {
                 if let site = dose.site {
                     HLFactRow("vaccinations.form.site", value: site.label)
                 }
+                if let day = renewal.flatMap({ VaccinationsPresentation.boosterDay($0) }) {
+                    HLFactRow("vaccinations.booster.next", value: day)
+                }
             }
         }
         .accessibilityIdentifier("vaccinations.detail.facts")
@@ -116,6 +129,20 @@ struct VaccinationDetailContent: View {
                 VisitNoteText(text: note)
             }
             .accessibilityIdentifier("vaccinations.detail.note")
+        }
+        if !files.isEmpty {
+            HLSectionHeader("vaccinations.form.documents", rank: .area)
+            HLCard(layout: .rows) {
+                ForEach(files) { file in
+                    ImagingFileRow(file: file, kind: .vaccination)
+                        .hlRowLink {
+                            RelatedRecordDestination(
+                                link: RelatedLink(kind: .document, recordID: file.id, label: file.title, date: file.date)
+                            )
+                        }
+                }
+            }
+            .accessibilityIdentifier("vaccinations.detail.documents")
         }
     }
 }

@@ -171,6 +171,7 @@ enum MedicationReminderReopen {
                 scheduleId: nil,
                 scheduledFor: slot.scheduledAt
             )
+            NotificationGrouping.apply(to: content)
             // Hide content in notifications: only the neutral text is stored.
             NotificationContentPrivacy.apply(to: content, kind: .reminder)
             return content

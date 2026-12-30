@@ -213,6 +213,10 @@ public enum OwnDoseWrite {
 
     /// Set by the app once its Live Activity owners exist.
     @MainActor public static var onRecorded: (@MainActor (Dose) async -> Void)?
+    /// A dose announced as recorded was given up by the outbox: it was never
+    /// saved and is open again, or, where the write was to change a take into
+    /// a skip (`replacedTake`), taken as before.
+    @MainActor public static var onGivenUp: (@MainActor (_ dose: Dose, _ replacedTake: Bool) -> Void)?
 
     /// The dose a write resolved. An answer that names no slot recorded an
     /// extra dose: the planned dose is still open, and nothing ends.

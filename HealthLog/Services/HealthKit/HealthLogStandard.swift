@@ -226,6 +226,7 @@
         ) async -> HealthSyncPageOutcome {
             let gate = wireGate
             let mapping = gate.map(samples)
+            if let lease { HealthKitSourceLogStore.note(samples, ownerID: lease.ownerID) }
             // CU-21 (1) — a delivery that arrives WHILE the app is backgrounded
             // IS a background sweep: iOS woke the process for it. Read once,
             // before anything posts or is kicked, so both carry it.
@@ -592,6 +593,7 @@
                     userInfo["speziScheduled"] = true
                     content.userInfo = userInfo
                 }
+                NotificationGrouping.apply(to: content, eventType: NotificationService.categoryMedication)
             }
         }
     #endif

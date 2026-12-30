@@ -298,8 +298,8 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
     /// 30–250), lower-is-better. Captured via the standard cm decimal field and,
     /// since B5 (1.4), read from Apple Health: the server maps
     /// `HKQuantityTypeIdentifierWaistCircumference` (sent in metres, stored ×100
-    /// in cm) since v1.25.0. Read only: HealthLog never writes waist readings
-    /// into Apple Health.
+    /// in cm) since v1.25.0. Written back like the other manual kinds
+    /// (#374).
     case waistCircumference
     /// Waist-to-height ratio (dimensionless, 0.2–1.5). Server enum
     /// `WAIST_TO_HEIGHT`, lower-is-better. **Render-only on iOS for v1.** The

@@ -289,24 +289,10 @@ struct CycleCalendarLegend: View {
     nonisolated static let columnCount = 2
 
     var body: some View {
-        let columns = Array(repeating: GridItem(.flexible(), alignment: .leading), count: Self.columnCount)
-        LazyVGrid(columns: columns, alignment: .leading, spacing: HLSpace.sm) {
-            ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
-                legendItem(kind: entry.swatch, key: entry.key)
-            }
-        }
+        HLChartLegend(
+            entries.map { .init(.drawn(CycleMarkerSwatch(kind: $0.swatch, scheme: colorScheme)), $0.key) },
+            arrangement: .columns(Self.columnCount)
+        )
         .padding(.top, HLSpace.xs)
-        .accessibilityElement(children: .combine)
-    }
-
-    private func legendItem(kind: CycleMarkerSwatch.Kind, key: LocalizedStringKey) -> some View {
-        HStack(spacing: HLSpace.xs) {
-            CycleMarkerSwatch(kind: kind, scheme: colorScheme)
-                .frame(width: 16, height: 16)
-            // The legend wraps instead of shrinking.
-            Text(key)
-                .hlText(.chartAxis)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 }

@@ -134,6 +134,8 @@ check_workflow() {
         "scripts/check-strings.sh",
         "python3 scripts/check-visible-punctuation.py --self-test",
         "python3 scripts/check-visible-punctuation.py",
+        "python3 scripts/check-plain-words.py --self-test",
+        "python3 scripts/check-plain-words.py",
         "bash scripts/test-xcstrings-add.sh",
         "python3 scripts/l10n/merge-xcstrings.py --self-test",
         "python3 scripts/l10n/check-catalog-format.py --self-test",

@@ -73,8 +73,10 @@ public enum HLTabHeaderTitle {
 /// The header carries title and subtitle. In a compact width its actions
 /// stand in **one** glass group beside the title (placement `.inline`), so
 /// the title keeps the top line of the page and the bar stays empty. In a
-/// regular width they stand in the system bar, on a tab root as on a pushed
-/// page (placement `.bar`, ``HLTabHeaderActionPlacement``). Built from
+/// regular width they stand in the system bar (placement `.bar`,
+/// ``HLTabHeaderActionPlacement``). On a pushed page the back button opens the
+/// bar's line in every width and the actions stand there
+/// (``SwiftUI/View/hlPushedPageHead(_:)``). Built from
 /// ``HLTabHeaderActions`` they take the fixed order (info, page setting,
 /// coach, add); beside the title the symbols stand without circles of their
 /// own and fold into "More" past three. Whatever else stands at the top of a tab (a greeting,
@@ -110,6 +112,9 @@ public struct HLTabHeader<Actions: View>: View {
 
     @Environment(\.hlTabHeaderActionPlacement) private var requestedPlacement
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.hlSheetPresence) private var sheetPresence
+    /// The size class the actions were last placed for.
+    @State private var builtSizeClass: UserInterfaceSizeClass?
 
     @Environment(\.locale) private var locale
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -155,8 +160,20 @@ public struct HLTabHeader<Actions: View>: View {
         typedActions = actions
     }
 
+    /// The size class the actions are placed for: the one they have while a
+    /// sheet or popover is open, as the shell keeps its layout. An action's
+    /// own popover hangs on its symbol; moving the symbol between the bar and
+    /// the title would close it and drop what was typed.
+    private var placementSizeClass: UserInterfaceSizeClass? {
+        HLShellSizeClassHold.resolve(
+            live: sizeClass,
+            built: builtSizeClass,
+            sheetsOpen: sheetPresence?.isAnyOpen ?? false
+        )
+    }
+
     private var actionPlacement: HLTabHeaderActionPlacement {
-        requestedPlacement.resolved(sizeClass: sizeClass)
+        requestedPlacement.resolved(sizeClass: placementSizeClass)
     }
 
     /// Whether the actions stand beside the title instead of in the bar.
@@ -196,6 +213,7 @@ public struct HLTabHeader<Actions: View>: View {
             }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { lineWidth = $0 }
+        .onChange(of: placementSizeClass, initial: true) { _, built in builtSizeClass = built }
         .modifier(HLTabHeaderBarActions(
             isActive: showsActions && actionPlacement == .bar,
             typed: typedActions,
@@ -385,6 +403,9 @@ public enum HLTabHeaderActionPlacement: Sendable {
     /// In the system bar, like every other page: one place for actions on
     /// every page, and no glass in the content layer.
     case bar
+    /// In the system bar in every width: a page on a stack, whose back button
+    /// stands there already.
+    case pushedBar
     /// Nowhere: a page of a pager that is not the one on screen, so only the
     /// active page writes its actions into the shared bar.
     case hidden
@@ -395,9 +416,11 @@ public extension HLTabHeaderActionPlacement {
     /// always stand beside the title: a symbol in the bar would open an empty
     /// line above the large title and push it down by a bar's height. In the
     /// content they also stay with every pager page and every list row, where
-    /// the bar would lose them. A regular width keeps the requested placement.
+    /// the bar would lose them. A regular width keeps the requested placement,
+    /// and a pushed page uses the bar in both.
     nonisolated func resolved(sizeClass: UserInterfaceSizeClass?) -> HLTabHeaderActionPlacement {
-        sizeClass == .compact ? .inline : self
+        if self == .pushedBar { return .bar }
+        return sizeClass == .compact ? .inline : self
     }
 }
 

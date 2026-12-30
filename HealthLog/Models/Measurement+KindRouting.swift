@@ -25,10 +25,32 @@ public extension Measurement {
     /// one place there is room for exactly one number. The row still exists in
     /// the list; it just does not get to be the headline.
     ///
-    /// Ties are resolved the way `max(by:)` resolves them — the later element
-    /// wins — which is the pre-existing behaviour for equal timestamps.
+    /// See ``LatestReadingRule`` for what else does not count.
     static func latestNamedReading(in rows: [Measurement]) -> Measurement? {
-        rows.lazy.filter { !$0.kind.isUnknown }.max { $0.recordedAt < $1.recordedAt }
+        LatestReadingRule.pick(rows, kind: \.kind, at: \.recordedAt)
+    }
+}
+
+/// **#366 (F11) — which reading "last recorded" means.**
+///
+/// The newest one of a kind this build can name. A day total (steps and the
+/// other cumulative kinds) never counts: the page holds single samples of
+/// them, and a sample is not the day. A pulse taken with a blood pressure is
+/// part of it, so the blood pressure stands. Equal times: the later element
+/// wins, as `max(by:)` has it.
+enum LatestReadingRule {
+    /// A pulse this close to a blood pressure is its own: the server files the
+    /// cuff's pulse as a row of the reading's time.
+    static let ownPulseReach: TimeInterval = 60
+
+    static func pick<Row>(_ rows: [Row], kind: (Row) -> MetricKind, at: (Row) -> Date) -> Row? {
+        guard let newest = rows
+            .filter({ !kind($0).isUnknown && !kind($0).isCumulative })
+            .max(by: { at($0) < at($1) }) else { return nil }
+        guard kind(newest) == .pulse else { return newest }
+        return rows
+            .filter { kind($0) == .bloodPressure && abs(at($0).timeIntervalSince(at(newest))) < ownPulseReach }
+            .max { at($0) < at($1) } ?? newest
     }
 }
 

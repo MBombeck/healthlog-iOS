@@ -277,7 +277,7 @@ extension QASweepScreenshotsTest {
         if let then {
             then()
         }
-        goBack()
+        leaveDetail(of: identifier)
         settle(1)
     }
 

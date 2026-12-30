@@ -76,6 +76,7 @@ struct AuthenticatedShell: View {
     /// Z6 — the page sheets that hold the layout, and the class last built.
     @State var sheetPresence = HLSheetPresence()
     @State var builtSizeClass: UserInterfaceSizeClass?
+    @State var pageMemory = ShellPageMemory()
 
     // Non-private: read by the same-module shell extensions (+Capture / +AIConsent).
     @Environment(\.appContainer) var container
@@ -452,7 +453,7 @@ struct AuthenticatedShell: View {
                 // container (tab strip + Übersicht/metric switch). `Übersicht`
                 // renders the existing `InsightsScreen` body verbatim; metric
                 // pills open `ChartDetailScreen` (interim destination, W2 swaps).
-                InsightsContainerScreen()
+                InsightsContainerScreen(pager: pageMemory.insightsPager)
                     .hlDemoBanner()
             }
 

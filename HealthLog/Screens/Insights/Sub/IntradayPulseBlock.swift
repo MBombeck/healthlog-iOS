@@ -38,7 +38,9 @@ struct IntradayPulseBlock: View {
 
     var body: some View {
         Group {
-            if store.hasContent || store.isPinnedToPastDay {
+            // A read that failed keeps the card with its retry line; only an
+            // answered day without readings leaves the block away.
+            if store.hasContent || store.isPinnedToPastDay || store.loadFailed {
                 card
             } else if !store.hasSettledOnce {
                 // First load in flight — reserve nothing loud, just a calm
@@ -139,14 +141,11 @@ struct IntradayPulseBlock: View {
         if let day = store.day, day.hasContent {
             IntradayPulseChartView(day: day)
         } else if store.isLoading {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: HLChartStyle.heightRegular)
+            HLBlockLoading(height: HLChartStyle.height(.side))
         } else if store.loadFailed {
-            // A quiet link in the card, the app's one form of a text action.
-            HLLinkButton("insights.intraday.loadFailed", systemImage: "arrow.clockwise", alignment: .leading) {
-                Task { await store.refresh(in: zone) }
+            HLBlockFailure("insights.intraday.loadFailed", retryIdentifier: "insights.metric.pulse.intraday.retry") {
+                await store.refresh(in: zone)
             }
-            .accessibilityIdentifier("insights.metric.pulse.intraday.retry")
         } else {
             // A day without readings is missing data inside the card: one
             // quiet line where the curve would be.

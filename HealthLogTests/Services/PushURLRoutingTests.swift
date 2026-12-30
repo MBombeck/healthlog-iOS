@@ -34,6 +34,24 @@ import Testing
             )
         }
 
+        @Test("A reminder swiped away opens no page the next time the app comes up", arguments: [
+            NotificationService.categoryMedication,
+            NotificationService.categoryMood,
+            NotificationService.categoryMeasurementReminder
+        ])
+        func dismissalRoutesNowhere(eventType: String) async {
+            let router = AppRouter()
+            let service = makeService(appRouter: router)
+            router.selectedTab = .insights
+            await service.dispatchAction(
+                actionID: UNNotificationDismissActionIdentifier,
+                payload: payload(event: eventType, url: nil, deepLink: URL(string: "healthlog://medications"), medicationId: "med_1")
+            )
+            #expect(router.selectedTab == .insights)
+            #expect(router.pendingMedicationLanding == nil)
+            #expect(router.moodQuickEntryRequestCount == 0)
+        }
+
         @Test("The top-level url key is read off the APNs userInfo, an empty one is absent")
         func parsesURL() throws {
             let parsed = try #require(APNsPayload.parse(userInfo: ["eventType": "SECURITY_ALERT", "url": "/settings/security"]))

@@ -64,12 +64,15 @@ enum DashboardMetricOrdering {
     /// row that owns each tile. "Remove from Home" has to act on that row
     /// (`layoutKind`), not on the kind the tile shows: in the pulse slot the two
     /// differ, and hiding the resting row leaves the tile where it is (#37).
+    /// `includingEmpty` also returns the tiles the empty-tile policy hides,
+    /// for the line that names them (``DashboardEmptyValues``).
     static func orderedSlots(
         _ metrics: [DashboardMetric],
         digest: ComprehensiveDigest?,
         store: DashboardStore,
         layoutStore: DashboardLayoutStore,
-        container: AppContainer?
+        container: AppContainer?,
+        includingEmpty: Bool = false
     ) -> [DashboardPulseTileSource.Slot] {
         // The two id→order / id→visibility dictionaries depend ONLY on
         // the layout, so they're memoized on the store (`widgetOrderLookup`) and
@@ -126,7 +129,7 @@ enum DashboardMetricOrdering {
                 // until the per-kind fan-out resolves. Genuinely-empty
                 // NON-pinned tiles still auto-hide as before.
                 let isUserPinned = layoutStore.recentlyPinnedIds.contains(widgetId)
-                if !isUserPinned,
+                if !includingEmpty, !isUserPinned,
                    DashboardEmptyTilePolicy.shouldAutoHide(
                        metric,
                        states: store.metricStates,

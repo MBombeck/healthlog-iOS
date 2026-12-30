@@ -138,8 +138,7 @@ struct SettingsAIScreen: View {
             // relaunch (e.g. the user just enabled Apple Intelligence).
             if phase == .active { appContainer?.localLLMService.refresh() }
         }
-        .navigationTitle("Assistant")
-        .navigationBarTitleDisplayMode(.inline)
+        .hlSubpageTitle("Assistant")
     }
 
     // MARK: - Cards

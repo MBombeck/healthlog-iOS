@@ -43,6 +43,8 @@ public struct MedicationDetailScreen: View {
     @State private var sideEffectsStore: SideEffectsLogbookStore
     @State private var penInventoryStore: PenInventoryStore
     @State private var injectionSiteStore: InjectionSiteStore
+    /// #283: the server's weight comparison under the current dose.
+    @State private var glp1Weight: Glp1Plateau.Answer?
     /// Internal so the +Actions extension can dispatch writes.
     @Environment(MedicationsStore.self) var medicationsStore
     /// Reach `NotificationService` to (re)arm the local low-supply
@@ -73,10 +75,11 @@ public struct MedicationDetailScreen: View {
     /// The composition per unit, from the same single read.
     @State var composition = MedicationCompositionModel()
 
-    /// The screen's one banner also carries a failed GLP-1 journal action
-    /// (delete, used up, a site that did not log), so none of them fails
-    /// without a word. The journals only show for a recognised GLP-1
-    /// medication (the site map also for tracked injections), so only then.
+    /// The screen's one banner also carries a failed journal action (delete,
+    /// used up, a site that did not log), so none of them fails without a
+    /// word. The side effects show for every medication, titration and pens
+    /// only for a recognised GLP-1 one, the site map also for tracked
+    /// injections, so each only then.
     private var bannerError: HLError? {
         if let lifecycleError { return lifecycleError }
         if let error = store.error { return error }
@@ -84,19 +87,21 @@ public struct MedicationDetailScreen: View {
             return titrationStore.error ?? sideEffectsStore.error ?? penInventoryStore.error
                 ?? injectionSiteStore.error
         }
-        return store.medication.injectionSiteCaptureEnabled ? injectionSiteStore.error : nil
+        return sideEffectsStore.error
+            ?? (store.medication.injectionSiteCaptureEnabled ? injectionSiteStore.error : nil)
     }
 
-    /// Loads the GLP-1 journals once per appearance or refresh. The sections
+    /// Loads the journals once per appearance or refresh. The sections
     /// swap between their add row and their full form when the first entry
     /// lands, so a `.task` on each of them loaded the same journal twice.
-    private func loadGLP1Journals() async {
+    private func loadJournals() async {
         await titrationStore.load(serverChanges: store.details?.doseChanges ?? [])
         await injectionSiteStore.load(serverIntakes: store.intakes)
+        await sideEffectsStore.load()
         if store.isGLP1Recognised {
-            await sideEffectsStore.load()
             await penInventoryStore.load()
         }
+        if store.medication.treatmentClass == "GLP1" { glp1Weight = await appContainer?.medicationsRepo.glp1Plateau() }
     }
 
     public init(
@@ -305,6 +310,7 @@ public struct MedicationDetailScreen: View {
             if store.isGLP1Recognised, let drug = store.drug {
                 MDRGatedDrugLevelSection(store: store, drug: drug)
             }
+            Glp1WeightSection(medication: store.medication, answer: glp1Weight)
 
             if store.isGLP1Recognised {
                 // T-5 GLP-1 Detail Stack — four sub-sections gated
@@ -322,7 +328,12 @@ public struct MedicationDetailScreen: View {
                         doseStrength: store.medication.dose
                     )
                 )
-            } else if store.medication.injectionSiteCaptureEnabled {
+            } else {
+                // Side effects can be noted for every medication (#302).
+                MedicationSideEffectsBlock(store: sideEffectsStore, medication: store.medication)
+            }
+
+            if !store.isGLP1Recognised, store.medication.injectionSiteCaptureEnabled {
                 // A non-GLP-1 injection medication with site
                 // tracking on (insulin, B12, methotrexate, …) gets the
                 // same body-map / rotation visual as the GLP-1 stack.
@@ -346,7 +357,7 @@ public struct MedicationDetailScreen: View {
                 if let ledger = store.doseHistory {
                     LedgerHistorySection(
                         rows: ledger.rows,
-                        scheduledDose: store.medication.dose,
+                        scheduledDose: store.medication.shownDose,
                         siteFor: { eventId in
                             store.intakes.first { $0.id == eventId }?.injectionSite
                         },
@@ -366,7 +377,7 @@ public struct MedicationDetailScreen: View {
                         // filter chip stays in charge of row order regardless of caller.
                         intakes: store.intakes.sorted { $0.scheduledFor > $1.scheduledFor },
                         hasMore: store.hasMoreIntakes,
-                        dose: store.medication.dose,
+                        dose: store.medication.shownDose,
                         totalCount: store.intakesMeta?.total,
                         isLoading: store.isLoading,
                         onLoadMore: { Task { await store.loadMoreIntakes() } },
@@ -443,12 +454,12 @@ public struct MedicationDetailScreen: View {
             await store.load()
             // T-5 GLP-1 Detail Stack — fan-out server data into the
             // titration + site stores so they merge with local rows.
-            await loadGLP1Journals()
+            await loadJournals()
         }
         .task(id: store.medication.id) { await loadRelated() }
         .hlRefresh(in: .scrollView) {
             await store.load()
-            await loadGLP1Journals()
+            await loadJournals()
             await related.reload()
         }
         // The inventory fetch is the signal that the supply view
@@ -460,7 +471,7 @@ public struct MedicationDetailScreen: View {
         // A medication edited into a GLP-1 one shows its journals now, not
         // after the next appearance.
         .onChange(of: store.isGLP1Recognised) { _, recognised in
-            if recognised { Task { await loadGLP1Journals() } }
+            if recognised { Task { await loadJournals() } }
         }
         .onChange(of: store.inventoryItems) { _, items in
             reconcileLowSupplyAlert(items: items)
@@ -474,7 +485,7 @@ public struct MedicationDetailScreen: View {
                     ErrorBanner(error: error) {
                         Task {
                             await store.load()
-                            await loadGLP1Journals()
+                            await loadJournals()
                         }
                     }
                 }
@@ -507,7 +518,8 @@ public struct MedicationDetailScreen: View {
                     // the detail screen (see `reloadAfterWrite`).
                     Task { await reloadAfterWrite() }
                 },
-                landing: request.landing
+                landing: request.landing,
+                onPlanChanged: { Task { await reloadAfterWrite() } }
             )
         }
         // Generic supply editor (register / correct / mark / delete).

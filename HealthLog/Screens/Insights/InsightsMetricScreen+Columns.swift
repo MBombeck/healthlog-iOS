@@ -6,7 +6,12 @@ enum InsightsMetricColumns {
     /// Two columns only when both sides carry something; with one side empty
     /// the other would stand beside a hole, so the pair stacks.
     static func columns(leading: Bool, trailing: Bool) -> HLPageColumns {
-        leading && trailing ? .sideBySide : .single
+        leading && trailing ? .pair : .single
+    }
+
+    /// How wide the page of `kind` grows.
+    static func pageWidth(for kind: MetricKind) -> HLPageWidth {
+        kind.deviceEventType == nil ? .surface : .readable
     }
 }
 
@@ -41,6 +46,8 @@ extension InsightsMetricScreen {
             failed: assessmentFailed && !assessmentLoading
         )
         statsBlock
+            // Beside a higher reading column its cells grow to the end.
+            .layoutPriority(-1)
     }
 
     /// Whether the trailing column above the chart shows anything.

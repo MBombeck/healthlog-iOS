@@ -72,6 +72,7 @@ public extension MedicationsStore {
             injectionSite: injectionSite
         )
         guard authenticatedEffectIsCurrent(sessionLease) else { return .failed(.canceled) }
+        FeatureTips.noteDose(status, outcome: outcome)
         if let undo {
             let name = medications.first { $0.id == undo.medicationId }?.name
             undoCoordinator?.enqueue(message: Self.markToast(status: status, name: name, at: now)) { [weak self] in
@@ -204,9 +205,10 @@ extension MedicationsStore {
         bumpMutationGeneration()
         forgetTake(takenBack, slotAt: takenBack.slotAt)
         todayIntakes = fresh
+        contract.todayListDay = accountDayKey
         onIntakesDidChange?()
         if let swr {
-            await swr.writeThrough(todayIntakesKey, value: todayIntakes)
+            await writeTodayThrough(swr)
             guard authenticatedEffectIsCurrent(sessionLease) else { return true }
             await swr.invalidate(intakeSiblingKeys)
         }

@@ -153,6 +153,6 @@ public enum SymptomEpisodeLink {
     }
 
     private static func parse(_ raw: String) -> Date? {
-        ISO8601DateFormatter.fractional.date(from: raw) ?? ISO8601DateFormatter.plain.date(from: raw)
+        WireDate.instant(raw)
     }
 }

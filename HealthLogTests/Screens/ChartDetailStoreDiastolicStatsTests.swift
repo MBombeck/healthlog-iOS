@@ -32,8 +32,7 @@ struct ChartDetailStoreDiastolicStatsTests {
         return ChartDetailStore(
             kind: kind,
             measurementsRepo: measurementsRepo,
-            insightsRepo: insightsRepo,
-            resolveLocale: { "de" }
+            insightsRepo: insightsRepo
         )
     }
 

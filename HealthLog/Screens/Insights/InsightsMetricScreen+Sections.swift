@@ -53,17 +53,33 @@ extension InsightsMetricScreen {
         if canEditTargetBand {
             items.append(.settings(
                 label: "Adjust target range",
-                identifier: "insights.metric.targetEdit.\(kind.rawValue)"
-            ) {
-                presentTargetEditor = true
-            })
+                identifier: "insights.metric.targetEdit.\(kind.rawValue)",
+                isPresented: $presentTargetEditor,
+                // The targets are read again, so the target panel and the
+                // Insights tiles repaint against the new band.
+                onDismiss: { Task { await insightsTargetsStore.refresh() } },
+                content: { targetEditor }
+            ))
         }
         if appContainer.offersCoach {
             items.append(.coach(identifier: "insights.metric.coach.\(kind.rawValue)") {
-                presentAskCoach = true
+                coachLaunch = pageLaunch
             })
         }
         return HLTabHeaderActions(items)
+    }
+
+    /// The target range editor, titled with the localized metric name, never
+    /// the server's English `targetItem.label`.
+    @ViewBuilder
+    private var targetEditor: some View {
+        if targetItem != nil {
+            InsightsTargetBandEditorSheet(
+                metrics: editableTargetMetrics,
+                titleText: kind.displayName,
+                currentValues: editorCurrentValues
+            )
+        }
     }
 
     // MARK: - 30 Tage Durchschnitt status card (C4 — ONE canonical card)
@@ -173,13 +189,12 @@ extension InsightsMetricScreen {
 
     /// The per-metric Coach circle hands off this page's
     /// metric (a localized opener + wire scope so the first server turn narrows the
-    /// snapshot). A correlation card overrides both with the pair-specific
-    /// seed/scope it set before presenting. `coachScopeSource == nil` (a metric
-    /// with no server scope source) falls back to the default all-source snapshot.
-    var askCoachSheet: some View {
-        AskCoachSheet(
-            seed: coachSeedOverride ?? AskCoachSheet.metricSeed(for: kind),
-            launchScope: coachScopeOverride ?? kind.coachScopeSource.map { CoachLaunchScope(metric: $0) }
+    /// snapshot). `coachScopeSource == nil` (a metric with no server scope
+    /// source) falls back to the default all-source snapshot.
+    private var pageLaunch: CoachLaunch {
+        CoachLaunch(
+            seed: AskCoachSheet.metricSeed(for: kind),
+            scope: kind.coachScopeSource.map { CoachLaunchScope(metric: $0) }
         )
     }
 
@@ -196,11 +211,7 @@ extension InsightsMetricScreen {
         let panel = CorrelationsPanel(
             digest: digest,
             pairs: pairs,
-            onAskCoach: { pair in
-                coachSeedOverride = pair.coachSeed
-                coachScopeOverride = pair.coachLaunchScope
-                presentAskCoach = true
-            }
+            onAskCoach: { coachLaunch = CoachLaunch($0) }
         )
         return panel.hasAnyCard ? panel : nil
     }
@@ -247,6 +258,8 @@ extension InsightsMetricScreen {
                 // zoom-morph destination; `nil` on the pager/tile surfaces falls
                 // through to the `HeroStrip` no-op branch.
                 HeroStrip(store: store, matchedNamespace: matchedNamespace)
+                    // Beside the statistics it grows to their end.
+                    .layoutPriority(-1)
             }
         }
     }
@@ -405,7 +418,7 @@ extension InsightsMetricScreen {
                 summary: store.activePartOfDay == nil
                     ? MetricPeriodSummary.Model.resolve(store: store, units: settingsStore.unitPreferences)
                     : nil,
-                context: chartContext
+                context: drawnChartContext
             )
         }
     }

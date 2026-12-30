@@ -119,6 +119,7 @@ Sizes at the text size "Large"; every role scales with Dynamic Type.
 | Fact pair: label, value (`HLFactRow`) | `rowTitle`, `rowValue` | 15 medium, 15 semibold | primary |
 | Quiet line beside facts; a plain value in running layout | `factLabel`, `factValue` | 15 regular | secondary, primary |
 | **Running text** | `prose` | 15 regular | primary |
+| What the person types into a field on a plate; the words of a Coach conversation | `fieldText` | 17 regular | primary |
 | **Meta line** in a card or under a control | `note` | 13 regular | secondary |
 | **Meta line** under a tile value or a row | `rowSubtitle` | 12 regular | secondary |
 | Sources, legal line | `footnote` | 12 regular | tertiary |
@@ -134,7 +135,7 @@ Rules on top of the table:
 - **Running text is 15** (`prose`). 17 is for what the person types (`HLTextField.swift`, `HLComposerBar.swift`) and for the Coach transcript, as the system does.
 - **A heading keeps one line** up to xxxLarge and wraps only at the accessibility sizes (`HLHeadingLine.swift`, `HeadingFitTests`). A tile heading scales down to 0.8 before it would wrap (`HLTileTitleLabel`).
 - **Numbers** go through `HLValueText.swift`, `HLValueFormat.swift`, `HLNumberFormat` and `HLDateFormat.swift`; lint `hl_number_via_helper`, `hl_date_via_helper`, `percent_use_hlnumberformat`. A missing value is the one placeholder `HLValueFormat.placeholder`.
-- **No fixed point size.** `.system(size:)` is an error (`dynamic_type_bypass`); the sanctioned exceptions are the heatmap weekday letters and ring centres, each marked at the call.
+- **No fixed point size.** `.system(size:)` is an error (`dynamic_type_bypass`); the sanctioned exceptions are ring centres, each marked at the call.
 - **Symbols** take their size from `HLIconSize` (11, 13, 15, 20) through `.font(.hlIcon(…))`. That is the one legal `.font(` in a screen.
 
 **Deviation from the web §5:** the web has eight tiers in rem. The app has more roles because it uses the system's Dynamic Type styles, and its page title is the HIG large title (34) instead of a 24 px H1.
@@ -144,7 +145,8 @@ Rules on top of the table:
 | Situation | Use | Never |
 |---|---|---|
 | Title of a tab root with its actions | `HLTabHeader` + `hlPageActions` (`HLTabHeader.swift`, `HLTabHeaderActions.swift`) | a hand-built large title; lint `hl_system_large_title`, `hl_toolbar_via_page_actions` |
-| Title of a pushed page | the system navigation title, inline | a custom back button (`hl_no_custom_back`) |
+| Title of a pushed page that shows a series (a metric, a lab marker, an own metric, a nutrient, the sleep stages, an ECG) | `HLTabHeader` in the content with typed actions: info, setting, whole screen, coach, more, add; explanations behind the (i) (#251). Pushed, the page takes `hlPushedPageHead`: the actions stand in the bar beside the back button at every width, the large title alone under it, and the bar takes the name once it has scrolled away. In the Insights pager, where there is no back button, title and actions share one line | the system title, `.inlineLarge`, an "About" card, a back button alone in its line |
+| Title of every other pushed page (a workout, a medication, a document, a list) | the system navigation title, inline, actions through `hlPageActions` | a custom back button (`hl_no_custom_back`) |
 | Page body | `HLPage`, `HLSettingsPage`, `HLAsyncListScreen` | a bare `ScrollView` with its own padding |
 | Heading above cards | `HLSectionHeader` rank `.area` or `.group` | a local header view (`hl_no_local_section_header`), upper case (`hl_no_uppercase_header`) |
 | Card | `HLCard` | background plus clip shape (`hl_no_handmade_card`) |
@@ -154,29 +156,38 @@ Rules on top of the table:
 | Row that triggers an action | `HLSettingsActionRow` | a button styled as a row |
 | Switch with a name | `HLSettingsToggleRow` | a raw `Toggle` (`hl_no_raw_toggle`) |
 | Label and value | `HLFactRow` in `HLFactGroup` | an `HStack` with two texts |
-| Key figures in a row (Min, Ø, Max) | `HLStatGrid` | hand-built cells |
+| The latest reading at the head of a series page | `HLReadingHero` under `HLSectionHeader("Last measurement")` (#266); its date line is `HLReadingHeroStyle.dateText`, with the time or for a whole day. A lab value names its age first, because it is often months old | an `HLCard` with its own hero number and date |
+| Key figures in a row (Min, Ø, Max; a workout, a night) | `HLStatGrid`, with words or lengths of time at `statCellWideMinWidth` (150 from the accessibility sizes on, one column from AX3 on) | hand-built cells, one card per figure |
+| A calendar of days as dots (adherence, mood) | `HLHeatmapGrid` with `HLHeatmapEmptyMark`, legend `HLChartLegend` | a grid of its own with its own dot, gap or weekday letters |
 | Status word | `HLBadge` (in a card), `HLStatusPill` (at a row's end) | coloured text alone |
 | Main action, secondary action | `HLButton` `.primary`, `.secondary`, `.destructive` | `.ghost`, `.restrained` (retired, `hl_no_rejected_button_variant`), a system button style (`hl_no_system_buttonstyle`, `hl_no_plain_buttonstyle`) |
 | Two actions side by side | `HLButtonPair`, `HLButtonRow` | two buttons in an `HStack` |
 | Actions on a tile or object card | `HLTileActions` (`HLTileActionButton.swift`, `HLTileActionRow.swift`) | full-height buttons in a tile |
 | Quiet text action | `HLLinkButton`; inside running text `HLTextLink` | an underlined text (`hl_no_underline`) |
 | Symbol button | `HLIconButton` | a symbol with its own frame |
+| Menu that stands outside a form row | `HLMenuLabel` (its sign `HLMenuSign`, chevron up and down) | a single chevron down, which means "unfolded" |
 | Choice on one track | `HLAdaptiveSegmentedPicker` | `.pickerStyle(.segmented)` (`hl_no_raw_segmented`) |
 | Period of a chart page | `HLFloatingPeriodControl` through `hlPeriodBar` | `HLRangePicker` in a card (`hl_no_period_picker_in_card`) |
 | Sheet | `HLSheetScaffold` + `hlSheetPresentation` | raw detents, own toolbar (`hl_no_raw_presentation`, `hl_no_raw_sheet_roles`) |
-| Form field | `HLFormField`, `HLTextField`, `HLNumberField`, `HLFormPicker`, `HLSecretEntry` | a raw `TextField` with its own label |
+| A field that stands in a card, not in a form row | `hlFieldPlate()` | its own padding, surface or font |
+| A part set off inside a card | `hlInsetPanel()` | a second card, a radius of its own |
+| Form field | `HLFormField`, `HLTextField`, `HLNumberField`, `HLFormPicker`, `HLSecretEntry`; free text of several lines starts at two and says "Optional" or gives an example while it is empty | a raw `TextField` with its own label, an empty field without a hint |
 | Delete | `HLDeleteAction`, confirmed by `HLConfirmDestructive` | an alert of its own (`hl_no_raw_ok_alert`) |
+| Something that has access and can be ended (sign-in, passkey, token, assistant, share link) | `HLAccessList` with `HLAccessRow` in `HLCard("title", layout: .rows)` on `HLPage`: red sign at the row's end, the same on a pull and in the long-press menu, one question for all three; the state stands under name and facts at every text size | a list page for one and cards for the other, a row "Revoke" under each entry |
 | Unsaved changes | `HLDiscardGuard` | a second confirm dialog |
 | Loading, empty, failed | `HLStateContainer`, `HLSkeleton`, `HLEmptyState`, `HLEmptyNote`, `HLErrorBanner`, `HLErrorState` (section 22) | a local state view (`hl_no_local_state_view`), a bare `ProgressView` |
 | Small spinner inside content | `HLInlineProgress` | `ProgressView()` |
 | Undo after a destructive action | `HLUndoToast` | a second alert |
+| Notice or hint on the start page | `HomeNoticeCard` (section 15) | a card with a symbol tile, text links and a cross |
 | Put a card away | `hlSwipeToDismiss` (`HLSwipeToDismiss.swift`) | a custom drag gesture |
 | Running text in a card that can be long | `HLProseBlock` (`prose`, three lines, "Mehr anzeigen") | a `Text` without a line limit |
 | Sparkline | `HLSparkline` in its one tint (`hl_sparkline_own_tint`) | a `Chart` without axes in a tile |
 
 ## 7. Enforcement
 
-Live as lint errors in `.swiftlint.yml`: the rules named in sections 1, 2, 4 and 6. Live as tests under `HealthLogTests/DesignSystem/`: `HLTextRoleContractTests`, `HLLayoutContractTests`, `HLButtonContractTests`, `HLButtonPairContractTests`, `HLSheetScaffoldContractTests`, `HLSwipeToDismissContractTests`, `HeadingFitTests`, `ScoreRingRuleTests`, `UIStandardBaselineTests` (per-file ceilings in `HealthLogTests/Resources/UIStandardBaseline.json`, lowered only by `scripts/refresh-ui-standard-baseline.py`). Scripts: `check-sheet-scaffold.sh`, `check-delete-ladder.sh`, `check-visible-punctuation.py`, `scripts/l10n/check-web-glossary.py`.
+Live as lint errors in `.swiftlint.yml`: the rules named in sections 1, 2, 4 and 6. Live as tests under `HealthLogTests/DesignSystem/`: `HLTextRoleContractTests`, `HLLayoutContractTests`, `HLButtonContractTests`, `HLButtonPairContractTests`, `HLSheetScaffoldContractTests`, `HLSwipeToDismissContractTests`, `HeadingFitTests`, `ScoreRingRuleTests`, `UIStandardBaselineTests` (per-file ceilings in `HealthLogTests/Resources/UIStandardBaseline.json`, lowered only by `scripts/refresh-ui-standard-baseline.py`). Scripts: `check-sheet-scaffold.sh`, `check-delete-ladder.sh`, `check-visible-punctuation.py`, `check-plain-words.py`, `scripts/l10n/check-web-glossary.py`.
+
+**App and Components** (#250) are outside `HealthLog/Screens`, so no rule's `included` list reaches them. `scripts/design-ratchets/C5.json` holds all rules of the ratchet per file for both, the hermetic fixtures left out; a new file starts at 0.
 
 **The text role ratchet** is part of `UIStandardBaselineTests` since 27 Nov 2026, with two rules that may only fall per file. `hl_text_role_in_screens` counts every `.font(` other than `.font(.hlIcon(` in `HealthLog/Screens` and `HealthLog/Components` (450 at the start). `hl_text_role_in_design_system` counts the old ladder and system fonts in `HealthLog/DesignSystem`, that is `.font(.…)` other than the symbol size (147 at the start); a block that takes its font from a role (`.font(HLTextRole.note.font)`) is not counted. New files start at 0. `scripts/refresh-baselines.sh` lowers the ceilings after a merge and checks them.
 
@@ -228,8 +239,8 @@ A title or sentence with an action beside it is one row: the text takes the room
 - **A card's actions are one row and the last thing in the card.** Nothing follows them; a status line stands above.
 - **Heights, exactly three:** 48 for a full-width button on a page or in a sheet (`HLLayout.buttonHeight`), 44 for buttons inside a card or tile (`HLButtonRow` size `.small`, `HLTileActions`), 56 in onboarding only (`hl_button_large_only_onboarding`). Two buttons in one row always have the same height and the same width (`HLButtonPair`, `HLEqualWidthRow`).
 - **One primary per screen,** the action that completes the flow. The asks card is the stated exception and has its own compact pair (section 15).
-- **Secondary** is the outline (`.secondary`), left of the primary. **Destructive** is the outline with red words (`.destructive`), never a red surface, and always confirmed (`HLConfirmDestructive`).
-- **A button is at most `actionMaxWidth` (320) wide** in a card or a state lockup, so a wide window shows a button and not a bar.
+- **Secondary** is the outline (`.secondary`), left of the primary. The actions of a tile (`HLTileActions`) wear the same content ink; the grey ink read as switched off (#380). **Destructive** is the outline with red words (`.destructive`), never a red surface, and always confirmed (`HLConfirmDestructive`).
+- **A button is at most `actionMaxWidth` (320) wide** in a card or a state lockup, so a wide window shows a button and not a bar. In a card it is `HLButton(width: .fitted)`; `HLTileActions` does the same for each of its actions. Both follow the page's width (from two modules on), not the card's, so two cards on one page match; on the phone the button keeps the card's width.
 - **A text action** ("Mehr", "Alle Werte", "Erweitert", "Quellen") is an `HLLinkButton`: 15 semibold, secondary ink, 44 pt hit area that takes no room.
 - **Rare options** are a centred text link "Erweitert" under the card that unfolds below it. No extra button, no sheet.
 - **A dialog or sheet has at most two buttons.** Everything else goes into the "more" menu of the sheet bar.
@@ -251,6 +262,9 @@ A ring's colour says how the score stands today, never which score it is.
 - **No band means a neutral ring** (a device value, Rest mode). It never falls back to a series colour.
 - **No band word at the ring** (decided by the maintainer on 27 Nov 2026 for both clients, server §14 with PR #1629): "colour and number say it". The visible word ("gut", "mittel", "niedrig") and its fill mark are gone from every score ring and score tile. This is not a colour-only signal: the number carries the information and the colour repeats it. **The band stays in the VoiceOver label,** from one place, `HLScoreBand.word(isLoad:)` through `HLScoreRingLockup.spokenLabel`; no surface keeps band words of its own. Status on 27 Nov: the app still draws the word; the change is in progress on its own branch.
 - The widget paints no word under the number and speaks the band ("78, gut"). The maintainer may still take this back for the widget; it is one line, `HealthScoreSignal.caption(band:)` in `HealthScoreWidget.swift`, and the guard `ScoreRingRuleTests.widgetBandWords` goes back with it. `ScoreRingRuleTests.noVisibleBandWord` forbids a painted band word anywhere else.
+- **The small widgets are shared blocks** (#367): the Lock Screen, the watch faces and the Smart Stack draw a reading, a dose or a ring only through `WidgetReadingBlock`, `WidgetDoseBlock` and `WidgetSmallRing` in `HealthLog/WidgetShared/WidgetBlocks.swift`. They carry the sizes, the privacy marking and the VoiceOver sentence. Where the system drops colours, the ring's symbol shows the band as a shape.
+- **"My rings" and "My overview" are drawn from one set of ring blocks** (#379, #370): `WidgetRingBlocks.swift` (open arcs, closed ring, value row, tower), `WidgetRingLayouts.swift` and `WidgetOverviewBlocks.swift`. Measurements are given for a 393 point wide iPhone and scale as a whole (`WidgetArcLayout`, `WidgetRingsView.reference`); the picture they were approved with is the measure. An open arc spans 270 degrees, never closes and never overlaps, every arc has the same stroke, and its symbol stands at its start. The symbol of a ring comes from `WidgetRingKind.symbol` and nowhere else. A ring's track is opaque only in full colour (`WidgetTintPolicy.tintedTrackOpacity`), otherwise the system paints it as a full ring.
+- **Active energy, exercise minutes and stand hours are never a ring**, in no widget and no look: the Human Interface Guidelines keep Move, Exercise and Stand to the Activity rings. Steps may be one, neutral in colour, full at the lower end of the person's own range, chosen by hand and never a default.
 - **A score that is not from today** shows the track alone (`--score-track`, an unbroken circle), no number, and a centred dash. The dash is the app's placeholder for a missing value (`HLScoreRingTone.trackOnlyMark`, the same character as `HLValueFormat.placeholder`), which `scripts/check-visible-punctuation.py` lets through as a value that is only a dash. The tile's one line says "nicht von heute"; the value and its date stand on the score's page and in the spoken label ("Bereitschaft, nicht von heute. Zuletzt 81 am 24.11."). The tone is `HLScoreRingTone.notToday`. A score with no data at all (`.empty`) draws the same ring and says nothing about today.
 - **No carry-over across midnight** (Alex, 29 Nov 2026; server #1688 taken back): a score without its day misleads. The sleep score counts only for the night that ended this morning, Readiness only for today; anything older is the neutral ring above. `fresh` alone decides, on Home, Insights and the score page. The app reads no `current` or `carriedOver`, and the feature `daily.scores-carry-over` does not exist.
 - **Pillar bands** arrive with server 1.50 as `pillars[].band` under the health score's existing feature key. The contract follows in #203. Until then the pillar rings stay neutral; nothing is built ahead of the contract.
@@ -277,7 +291,7 @@ The start page asks for something only when something needs the person. Contract
 - **Every row with "Später" can be swiped away** (`hlSwipeToDismiss`). The swipe does what "Später" does, with the same server call, and is offered as a named accessibility action and in the long-press menu.
 - **A consent row asks "Nein" and "Ja"** (the push relay question). It has no "Später" and the swipe is off: a consent is answered, never put away.
 - **Categories can be switched off** in settings, except setup, consent and safety.
-- **Every request uses this row.** A banner with text links, a notice card with full-height buttons and a hint card with its own layout are three shapes for one job; they move into the asks card.
+- **Every request and every notice of the start page uses this row** (#250). What the app words itself is a `HomeNoticeCard` (`Components/HomeNoticeCard.swift`): bold title, one line, one compact button, no symbol, no cross. It is put away with the swipe (`onHide`); a notice that guards something (a sign-in that runs out, doses that arrive late) and a consent say `stays: true` and cannot be swiped, whatever the call passes (`HomeNoticeCardTests` holds the list). A notice that can be put away says what follows if it is, because it does not come back. For VoiceOver only the card of today's asks is "To do today" (`TodayAsksGroup`); a notice speaks with its own title. A consent with a text to read opens its sheet from the row. The banner after a link into a switched-off module is the same row.
 
 Building block: `HLCompactActionPair.swift` (the equal-width compact pair, its label probe and `HLAskRowBudget`), used by `Screens/Dashboard/TodayAsksCard.swift`. The buttons' labels stand in the meta line's size, so a card of requests holds two text sizes. The pair's look (decided 27 Nov 2026 for both clients): no frames, "Später" on a neutral grey fill, the primary on a light fill tinted with the accent, both the same fixed width (76 pt) and height (32 pt drawn, 44 pt hit area, radius 8).
 
@@ -297,6 +311,7 @@ Blocks: `HLScoreRing.swift`, `HLScoreRingLockup.swift`, `InsightsTileSurface.swi
 ## 17. Text; a heading plus one sentence
 
 - **A surface is a heading plus at most one sentence.** Explanations, setup steps and long notes sit behind "Mehr", a disclosure or the info sheet of the page (`InsightsMetricInfo.swift`). A subtitle that tells people what they do not need to know is removed, not shortened.
+- **Plain words** (Alex, 23 Dec 2026, #358): a text everybody sees holds no technical term (server, sync, relay, token, API, status, push, URL and the like). It says what happened and what to do, in at most two short sentences. Who passes notifications on is "der Zustelldienst von HealthLog", a sync is "aktualisiert". Technical words may stay in Settings under Advanced, in the diagnostics and in the consent text behind "Details", with one line in front that says the delivery service is the relay of that text; the setup may say "Server", because the person types its address there. `scripts/check-plain-words.py` checks German and English against `scripts/plain-words.json`; every exception there carries its reason.
 - **Glossary terms only** (`scripts/l10n/web-glossary.json`, guarded by `check-web-glossary.py` and `GlossaryGuardTests`). Short forms only in one-line slots (tiles, pills, headers, list rows); full names in running text, filters, VoiceOver and the doctor report.
 - **Sentence case.** One disclaimer per page.
 - **Headings never wrap below the accessibility sizes** (`HLHeadingLine`, `HeadingFitTests`).
@@ -317,9 +332,13 @@ Blocks: `HLScoreRing.swift`, `HLScoreRingLockup.swift`, `InsightsTileSurface.swi
 - **One period control per page, floating at the bottom** (`HLFloatingPeriodControl` through `hlPeriodBar`), with the same six periods on every chart page: T, W, M, 6M, J, Alle (`HLTimeRange`). Every card of the page follows it. No chart card has a period picker of its own (`hl_no_period_picker_in_card`).
 - **Every other control sits top right of its card's header:** overlays, the time-of-day choice (in the card "Nach Tageszeit", not in the chart header), chart settings. The title and its caption stay on the left.
 - **Context markers are explained in the legend** under the plot: series, 7-day average and trend when on, then the context around the readings (an illness, a medication, cycle phases), each with its glyph (`Screens/Charts/ChartContextViews.swift`). A mark that the legend does not name is not drawn.
-- **Limits and target ranges** are drawn one way (`HLChartReferenceLines.swift`, `HLRangeBand.swift`), axes one way (`HLChartAxis.swift`, `HLChartDateAxis.swift`), the touched point one way (`HLChartScrubber.swift`, `HLSeriesPointCallout.swift`).
+- **A legend is `HLChartLegend`** (#256, `HLChartLegend.swift`): a key in one 16 pt square that shows the mark as the chart draws it, the name in `chartAxis`, wrapping. A legend with amounts takes the arrangement `.rows` and the roles of a fact row, a scale of steps is `HLChartScaleLegend`.
+- **Limits and target ranges** are drawn one way (`HLChartReferenceLines.swift`, `HLRangeBand.swift`), axes one way (`HLChartAxis.swift`, `HLChartDateAxis.swift`; the hours of a day or a night through `HLChartAxis.hours`), the touched point one way (`HLChartScrubber.swift`, `HLSeriesPointCallout.swift`).
 - **A course in a tile** is `HLSparkline`: one tint, no axis, no touch, 36 pt high in a metric tile. A score tile carries no course; the score's page does. It is decoration for VoiceOver; the tile's label carries the value.
+- **Height follows the role** (`HLChartStyle.height(_:visibleHeight:width:)`): the metric page's main chart is 220 on the phone and takes 40 % of the visible height once it is 704 wide, at most 360, every other chart with axes is 220, a course in a tile 36, the course of a score page 64. No screen names a height of its own.
+- **Every course opens on the whole screen** by a tap on its card, the plot included (#267): `FullscreenChartFrame` with the page's title and period bar, `opensFullscreenChart` on the card, `fullscreenChartTraits` on the chart. A chart whose own tap picks a point (the days of a score) keeps that tap. A pushed page whose chart card holds nothing but the chart (a lab marker, an own metric, a nutrient) offers it in its bar too (`HLTabHeaderAction.fullScreenChart`). There, and only there, the phone may turn.
 - **Series colours** come from `Tokens+Charts.swift` and belong to charts only.
+- **Marks have one set of sizes** (#253, `Tokens+Charts.swift`): a point on a line `pointSymbolSize`, a cloud without a line `scatterSymbolSize`, the one point that stands out `latestPointSymbolSize`; the series line `lineWidth`, a line behind it `secondaryLineWidth`, a limit `HLChartGrid.thresholdWidth` with `thresholdDash`, what surrounds the series `contextDash`. A series curves with `HLChartStyle.seriesInterpolation`; only blood pressure and glucose, which mark every reading, run straight (`measuredInterpolation`). Lint: `hl_chart_mark_literals`.
 - Every chart has an accessible summary and an audio graph through `AXChartHelpers.swift`.
 
 **Deviation from the web §19:** the range control. On the web it sits top right in the chart header. On iOS it floats at the bottom, in thumb reach, as the one glass control of the page. Agreed with the server team on 27 Nov 2026; both sides keep their place.
@@ -340,6 +359,7 @@ Blocks: `HLScoreRing.swift`, `HLScoreRingLockup.swift`, `InsightsTileSurface.swi
 ## 21. Tiles and tile rows
 
 - **All tiles of one row have the same height, the same width and the same features.** A feature a tile cannot fill keeps its place empty: a tile without a value shows the placeholder in the value's role and keeps the meta line and the course area. Carried by `HLAdaptiveGrid.swift` and the row's own layout (`Screens/Dashboard/DashboardTileRow.swift`): the row sizes its tiles to the tallest one.
+- **No tile with a dash on a wide page** (from two modules, 616 pt): Home's metrics without a value leave the grid for one line at its end, `HLEmptyValuesRow` ("Ohne aktuelle Werte: Körperfett und VO₂max"; from five names on the first three and "14 weitere", VoiceOver says all) with the link "Erfassen". It also names the chosen metrics the empty-tile policy hides. A tile that is still loading keeps its place. On the phone the grid stays as it is.
 - **Metric tile anatomy,** top to bottom (`HLDashboardTile`): heading with symbol (`tileLabel`) and the trend mark at the trailing edge; value (`tileValue`) with unit (`valueUnit`) on one baseline; course (36 pt); one meta line (`rowSubtitle`, one line, for example "7 T 72,6, 30 T 73,1"). The course follows the value directly, so the curves of a grid row stand at one height whatever a tile carries below. A tile with nothing to say keeps the meta line empty. The sleep tile follows the same anatomy: its stage strip stands in the place of the course, its legend in the place of the meta line. Server 1.50, key `dashboard.tile-comparison-bands`: the server judges the two means of the meta line (`tiles.comparison`: band `good`, `fair`, `low` and side `above`, `below`) and words the deviation (`line`, in the answer's language, or `null`). A mean takes the colour of its band, the band token of the score rings. The line stands in the meta lines, after the averages as it comes ("Über dem Zielbereich"), in the row and in the full tile, in the band of the mean whose side it names (the week's, else the month's; no band, text colour); VoiceOver reads it. The tile files never compare a value with a limit and never word the deviation themselves (guarded by `TileAttentionTests`). Colour never stands alone. `change` and `today` only order the row.
 - **Home shows one row of metric tiles** from `tiles.order`. The column count is `max(2, floor((width + 12) / 188))`, capped at 6, and **the gap between the tiles is 12**, the number the formula counts with. The row is drawn with `DashboardTileRow.ruleGap`, not with the app's wider tile gap. The rest sits behind "Alle Werte", stored in `tilesExpanded`; `pinned` keeps a tile in the row.
 - **One row is the default** (Alex, 29 Nov 2026, as on the web, `dashboard-tiles.tsx` and `one-row.ts` on `release/v1.50.0`): closed unless the account opened it. On an iPhone that is two tiles, on a 13-inch iPad in portrait five, at most six; at the accessibility sizes two, from AX3 one. Under the row stands "Alle Werte" (`HLLinkButton` with a turning chevron, the web's `dashboard.tilesAll`), only while a tile does not fit; it opens the rest in place in the same grid and closes it again, there is no separate page. Which tiles stand first is the person's choice: pinned ("Immer in der Reihe") first, then the server's `tiles.order`. A server without `tiles.order` (1.49) shows every tile in the saved order, without "Alle Werte".
@@ -362,27 +382,32 @@ One container decides: `HLStateContainer` with `HLLoadPhase` (`HLStateContainer.
 | Empty page | symbol, title, one sentence, at most one action | `HLEmptyState.swift` |
 | Empty inside a card | one quiet line where the content would be; the card and its heading stay | `HLEmptyNote.swift` |
 | Failed page | one sentence and "Erneut versuchen" (one key, `hl_single_retry_key`) | `HLErrorState` |
-| Failed inside a card or list | the card and its heading stay, one row with retry | `HLAsyncListErrorRow` |
+| Loading a block of a page | the height of what comes: a plot's own height or rows | `HLBlockLoading` (`HLBlockState.swift`) |
+| Failed block of a page | the card and its heading stay, one sentence and the link "Erneut versuchen" | `HLBlockFailure` (`HLBlockState.swift`) |
+| Failed inside a list | the list stays, one row with retry | `HLAsyncListErrorRow` |
 | Failed action | a banner at the top with retry | `HLErrorBanner.swift` |
 | Offline | one banner for the whole app | `ReachabilityBanner.swift` |
 | Stale | the last value stays visible and the surface says of when it is | `HLSyncStatusFooter.swift`, `SyncStatusCaption.swift`, the "nicht von heute" ring |
 
+- **A block says it did not load in one form** (#252): no button of its own, no plain sentence without a way on, no red text. `ProgressView()` in a screen is counted per file (`hl_no_raw_progress` in `scripts/design-ratchets/E3.json`) and may only fall.
 - **A failed read never falls through to "no data yet".** Empty and failed are different states with different words.
-- **Stale is said once per surface,** next to what is stale: the sync footer at the foot of a page ("Zuletzt synchronisiert 09:38"), the score tile's one line, the dose state's age on a medication card. A value that is not from today is never shown as if it were.
-- **Loading does not move the page.** A card that loads paints its frame and heading; the skeleton has the height of the content that comes.
+- **Stale is said once per surface,** next to what is stale: the sync footer at the foot of a page ("Zuletzt aktualisiert 09:38"), the score tile's one line, the dose state's age on a medication card. A value that is not from today is never shown as if it were.
+- **Loading does not move the page.** A metric page that opened with stored values says so in one line over them ("Stand 09:38", `StoredStateLine`); when the answer lands the line keeps its place and fades to the new time, so nothing jumps. A card that loads paints its frame and heading; the skeleton has the height of the content that comes.
 - **Pull to refresh** is one gesture with one look (`HLPullToRefresh.swift`).
 
 ## 23. Sheets
 
 - **One scaffold:** `HLSheetScaffold` (`HLSheetScaffold.swift`) with `hlSheetPresentation` (`HLSheet.swift`). Sizes are named (`HLSheetSize`), never raw detents.
+- **Short choices and explanations are anchored** (`hlAnchored`, `HLSheetSize.anchored`): a popover at the control that opens it in a regular window, the same sheet as before in a compact one. Used for the (i) and Sources, the ring and highlight pickers, the target editors, a badge and a preventive-care card. A form with a save of its own beyond that stays a form sheet. The modifier hangs on the control, never on the page.
 - **The bar:** close or cancel at the leading edge, the confirming word at the trailing edge (`HLSheetActionKind`: `.closeOnly`, `.save`, `.add`, `.done`, `.confirm`). The words come from `HLControlWord`. No sheet has buttons in its content that repeat the bar.
 - **A sheet that slides up from below and closes by a swipe down needs no cross** (Alex, 29 Nov 2026). It leaves by the swipe, a tap beside it and the VoiceOver escape, which the scaffold then answers itself (`showsCloseButton: false`). The rule does not hold for a sheet with input that would be lost (a form keeps "Abbrechen" or its cross and asks before discarding, `HLDiscardGuard`) and not for a full-screen sheet, which has no swipe. It is applied sheet by sheet, not across the app at once: without a cross so far are the capture sheet of the tab bar's "+" (`CapturePickerSheet`), the detail of a preventive-care reminder (`VorsorgeReminderDetailSheet`); the detail of a wellbeing check-in was one too until a start page in front of the check-in replaced it (13 Dec 2026). Every other sheet keeps its cross until it is moved over.
-- **A card that opens a detail sheet opens it by a tap on the card** (Alex, 29 Nov 2026): no info symbol in its head. The preventive-care cards and the wellbeing cards open their detail the same way, as the same sheet (`HLSheetSize.standard`, the system's slide from below). The card's own button (Start, Erledigt) stays its own target.
+- **A card that opens a detail sheet opens it by a tap on the card** (Alex, 29 Nov 2026): no info symbol in its head. The preventive-care cards and the wellbeing cards open their detail the same way, as the same sheet (`HLSheetSize.standard`, the system's slide from below); the preventive-care card in a regular window as a popover at the card. The card's own button (Start, Erledigt) stays its own target.
 - **Unsaved changes** ask once before closing (`HLDiscardGuard`), also on swipe down.
 - **An input is a sheet, a place is a page.** Capture, edit and a short choice are sheets; a list, a detail and a setting area are pushed.
 - **Adding and editing are one form** with two titles.
 - **A destructive confirmation** is centred and anchorless everywhere (`HLConfirmDestructive`), never an action sheet from a row.
 - On a regular width a sheet is a form sheet at a fixed size; the scaffold decides, the screen does not.
+- **What a person uses together with the page stands beside it** (`hlBeside`, #359): the coach and the questions about a document take a column of 360 beside the page in a regular window with room for both (two modules of page), with their own head in that column, and stay the sheet they are in a compact one. The page keeps two modules of content between its margins, so a list still shows its detail there. A hairline stands between the two. One thing at a time, never an empty column. A form, a choice and a consent stay sheets. The window can turn the column into a sheet and back while it is open: what is typed or being answered lives in a store or in the item, not in the view, and ends only when `HLCloseBeside.stillShows` says no. The coach is one thing for every page (`.shared`): a card asks the coach that is already open, and words of the person are never replaced. What is about one page (`.page`) goes with it.
 
 **Deviation from the web §6 (modals):** the web has a responsive sheet with a footer `ActionPair`. The app's sheet confirms in the navigation bar, which is where iOS puts it, and keeps the content free of buttons.
 
@@ -404,9 +429,11 @@ The rules of the skill `healthlog-adaptive-layout` are binding; the core:
 - **The compact layout stays as it is.** A change for wide windows leaves the compact branch untouched or says why.
 - **Reading width 720** (`HLLayout.readableWidth`); beyond it the column stays centred. Two blocks stand side by side from 736 (`sideBySideMinimum`, `HLPage` columns).
 - **Grids gain columns, tiles do not grow** beyond 320. A row of tiles keeps the rules of section 21 at every width.
-- **List and detail** side by side use `HLListDetail.swift`; the section rank of the detail drops one step there.
+- **List and detail** side by side use `HLListDetail.swift` (documents, imaging, labs, visits, vaccinations, measurements, workouts, seizures, the illness journal, settings); the section rank of the detail drops one step there. The first row is chosen on open, the chosen row is `hlPaneRow`, and a title may take a second line at that width. A page of a list names itself with `hlSubpageTitle`: in the bar when pushed, as the column's head beside the list. A table narrower than 900 keeps its detail under it in a high window. What a page beside its list opens is pushed over both; there is no second navigation stack. The detail keeps the item it shows until that is deleted (`hlHoldsPane`), whatever arrives or moves in the list, and it stays in place while a form or a chart of it is open.
+- **A page whose order belongs to the person** (the Insights overview) stands in `HLPageFlow`: one column in that order, two columns from two modules on, each block in the column it names (`hlPageColumn`).
 - **A sheet becomes a form sheet;** a period control stays at the bottom of its column.
 - **Reference layouts are not rebuilt:** the blood pressure page and the inline page head are the maintainer's references.
+- **The metric page grows to the surface width** (#347, pending the maintainer's yes): latest reading beside assessment and statistics, relationships beside the links, from two modules on; order and blocks are the phone's. The reading's card grows to the end of the statistics, so both columns end at one height (`HLPageColumnsContent(endsEven:)`). Head and pill strip stand on the page's edges (`insightsPageHead(enabled:width:)`).
 
 ## 26. Parity with the server
 
@@ -429,6 +456,7 @@ Shared rules that both clients keep word for word: sections 14, 15, 16, 17 and t
 - One activity per dose. A relay-started activity wins once it is named or its naming is pending. The app ends its own activity and never starts one beside it, and it decides only after enumerating `Activity.activities`.
 - A relay-started activity is reported (token plus `startId` / `relayStart: true`) from any process, including a push-to-start or background wake, and re-reported until the server has it.
 - A dose taken on the device ends every activity of that dose locally, on every path.
+- Without relay starts the app hands iOS the one next dose ahead of time (`MedicationLiveActivityAhead.swift`, #321). It comes up at the planned time, and goes when the dose is taken, moved or changed. A planned Activity never stands beside a running one of the same dose.
 - The countdown uses `Text(target, style: .timer)` with a time-neutral subline. The stale date is `missedAfter`, and "Status prüfen" follows it.
 - Its measures live in `LiveActivityTokens.swift`.
 

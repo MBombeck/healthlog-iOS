@@ -21,6 +21,11 @@ struct DocumentUploadSheet: View {
     /// new), so the caller can link it and later throw away only its own.
     var onStored: ((DocumentStoredFile) -> Void)?
 
+    /// An import that already ran without this sheet (files dropped on the
+    /// vault) and was refused in part: the sheet opens on its reason and its
+    /// retry.
+    var failedImport: DocumentImportReport?
+
     @State private var showFileImporter = false
     @State private var showScanner = false
     @State private var showPhotos = false
@@ -78,6 +83,9 @@ struct DocumentUploadSheet: View {
             .onChange(of: photoSelection) { _, items in
                 guard !items.isEmpty else { return }
                 Task { await handlePhotos(items) }
+            }
+            .onChange(of: failedImport, initial: true) { _, report in
+                if let report { show(report) }
             }
         }
     }
@@ -301,29 +309,17 @@ struct DocumentUploadSheet: View {
         errorMessage = nil
         retryDrafts = []
         isUploading = true
-        var stored = 0
-        var refused: [DocumentUploadDraft] = []
-        var reasons: [DocumentOperationError] = []
-        for draft in drafts {
-            switch await store.uploadReturningId(draft) {
-            case let .failure(reason):
-                reasons.append(reason)
-                refused.append(draft)
-            case let .success(file):
-                stored += 1
-                onStored?(file)
-            }
-        }
+        let report = await store.importAll(drafts, unreadable: unreadable, onStored: onStored)
         isUploading = false
-        let outcome = DocumentImportOutcome(
-            selected: drafts.count + unreadable,
-            uploaded: stored,
-            unreadable: unreadable,
-            failures: reasons
-        )
-        retryDrafts = refused
-        errorMessage = outcome.failedCount == 0 ? nil : Self.message(for: outcome)
-        if outcome.isComplete { dismiss() }
+        show(report)
+        if report.outcome.isComplete { dismiss() }
+    }
+
+    /// Puts the reason of a refused import on the sheet and keeps its files
+    /// for the retry.
+    private func show(_ report: DocumentImportReport) {
+        retryDrafts = report.refused
+        errorMessage = report.outcome.failedCount == 0 ? nil : Self.message(for: report.outcome)
     }
 
     /// The one sentence an import gets. A single reason speaks for itself; a
