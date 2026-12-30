@@ -90,9 +90,17 @@ struct HealthLogApp: App {
             resolveEnvironment: { AppEnvironment.resolve(keychain: $0) }
         )
         let env = prologue.environment
+        // #316 — before anyone can sign in: whose monitor readings wait here.
+        if !DemoMode.isActive {
+            RetiredCuffOwner.bindAtLaunch(directory: .documentsDirectory, defaults: .standard, keychain: keychain)
+        }
         // H3 (1.7) — before any importer reads an anchor: anchors a restore
         // carried over from another device are dropped, never resumed from.
-        HealthKitAnchorDeviceBinding.reconcile(defaults: UserDefaults.standard, keychain: keychain)
+        if case .foreignAnchorsDropped = HealthKitAnchorDeviceBinding.reconcile(defaults: .standard, keychain: keychain) {
+            // Day totals another device sent; its days are not emptied here.
+            HealthKitDailyStatsCache.discardStoreOfAnotherDevice()
+            CycleSampleDayStore.standard.removeAll()
+        }
 
         #if canImport(AuthenticationServices) && canImport(UIKit)
             let passkey: PasskeyServiceProtocol = PasskeyService()
@@ -166,9 +174,15 @@ struct HealthLogApp: App {
             // bootstrap awaits this before it asks the outbox to open; a
             // background write does not wait for it at all.
             .hlEmitFirstFrame(FirstFrameSignal.shared)
+        #if DEBUG
+            // Pictures of the open Duo: where the fold lies (#351).
+            .background { FoldProbe() }
+        #endif
             // Date pickers stack their label at the
             // accessibility sizes, app-wide (sheets inherit it).
             .datePickerStyle(HLAdaptiveDatePickerStyle())
+            // A date SwiftUI words itself is in the person's zone too.
+            .environment(\.timeZone, .person)
             .environment(container.authStore)
             // Capability surface (auth + reachability).
             .environment(container.backendAvailability)
@@ -208,16 +222,10 @@ struct HealthLogApp: App {
             // second-factor enrolment gate (the latter read by `RootView`).
             .environment(container.sessionsStore)
             .environment(container.mfaEnrollmentGateStore)
-            .environment(container.withingsIntegrationStore)
+            // Every source the server fetches from (#286).
+            .environment(container.connectionStores)
             // WHOOP integration store.
             .environment(container.whoopIntegrationStore)
-            // v1.18.7 web-parity (❌-7) — Oura / Polar / Fitbit / Nightscout.
-            .environment(container.ouraIntegrationStore)
-            .environment(container.polarIntegrationStore)
-            .environment(container.fitbitIntegrationStore)
-            // v1.28.11 — Strava workout/activity connector.
-            .environment(container.stravaIntegrationStore)
-            .environment(container.nightscoutIntegrationStore)
             // Self-hosted avatar store (display + upload).
             .environment(container.avatarStore)
             .environment(container.hkReadinessStore)

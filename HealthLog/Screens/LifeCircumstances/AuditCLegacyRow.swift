@@ -26,8 +26,7 @@ struct AuditCLegacyRow: View {
                         .foregroundStyle(HLText.primary)
                         .fixedSize(horizontal: false, vertical: true)
                     Text("life.auditC.legacy.hint")
-                        .font(.hlCaption)
-                        .foregroundStyle(HLText.secondary)
+                        .hlText(.rowSubtitle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

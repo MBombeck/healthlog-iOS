@@ -159,11 +159,11 @@ struct IllnessCorrelationSection: View {
 
     private func deviationsCard(titleKey: LocalizedStringKey, deviations: [IllnessVitalDeviation]) -> some View {
         HLCard(titleKey, layout: .rows) {
-            ForEach(deviations) { dev in
+            ForEach(deviations.filter { IllnessVitalLabel.label(for: $0.type) != nil }) { dev in
                 // The short figure on the right, the day and what it
                 // measures in the detail line; a sentence as a value was cut.
                 HLRow(
-                    title: Text(verbatim: IllnessVitalLabel.label(for: dev.type)),
+                    title: Text(verbatim: IllnessVitalLabel.label(for: dev.type) ?? ""),
                     detail: HLRowDetail.text([
                         IllnessDateFormat.mediumDate(dev.day),
                         String(localized: "illness.correlation.deviation.unit")
@@ -176,9 +176,9 @@ struct IllnessCorrelationSection: View {
 
     private func returnsCard(_ returns: [IllnessVitalReturn]) -> some View {
         HLCard("illness.correlation.returns.title", layout: .rows) {
-            ForEach(returns) { ret in
+            ForEach(returns.filter { IllnessVitalLabel.label(for: $0.type) != nil }) { ret in
                 HLRow(
-                    title: Text(verbatim: IllnessVitalLabel.label(for: ret.type)),
+                    title: Text(verbatim: IllnessVitalLabel.label(for: ret.type) ?? ""),
                     detail: Text(verbatim: Self.returnDetail(ret)),
                     value: Self.returnDay(ret).map { Text(verbatim: $0) }
                 )
@@ -205,8 +205,8 @@ struct IllnessCorrelationSection: View {
         if type.uppercased() == "FUNCTIONAL_IMPACT" {
             return String(localized: "illness.correlation.recoveryGap.driver.symptom")
         }
-        let template = String(localized: "illness.correlation.recoveryGap.driver")
-        return String(format: template, IllnessVitalLabel.label(for: type))
+        guard let vital = IllnessVitalLabel.label(for: type) else { return nil }
+        return String(format: String(localized: "illness.correlation.recoveryGap.driver"), vital)
     }
 
     /// A neutral sleep observation (more / less than usual). Returns `nil` when

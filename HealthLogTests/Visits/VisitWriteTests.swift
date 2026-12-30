@@ -217,23 +217,22 @@ struct VisitWriteTests {
         let planned = Visit(id: "v", occurredAt: Self.now, status: "PLANNED", questions: [VisitQuestion(text: "Creme täglich?")])
         #expect(!VisitQuestionsCard.isShown(for: planned, canEdit: true, isOpen: false))
         #expect(VisitQuestionsCard.isShown(for: planned, canEdit: false, isOpen: true))
-        let empty = Visit(id: "v", occurredAt: Self.now, status: "PLANNED")
+        let empty = Visit(id: "v", occurredAt: Self.now, status: "PLANNED", questions: [])
         #expect(VisitQuestionsCard.isShown(for: empty, canEdit: true, isOpen: true))
         #expect(!VisitQuestionsCard.isShown(for: empty, canEdit: false, isOpen: true))
-        let done = Visit(id: "v", occurredAt: Self.now, status: "DONE")
+        let unread = Visit(id: "v", occurredAt: Self.now, status: "PLANNED")
+        #expect(!VisitQuestionsCard.isShown(for: unread, canEdit: true, isOpen: true))
+        let done = Visit(id: "v", occurredAt: Self.now, status: "DONE", questions: [])
         #expect(!VisitQuestionsCard.isShown(for: done, canEdit: true, isOpen: true))
     }
 
-    @Test("the list of questions: add at the end, tick, take out; blanks and a full list change nothing")
-    func questionEdits() {
-        let list = VisitQuestionList.adding(" Zweite? ", to: [VisitQuestion(text: "Erste?")])
-        #expect(list.map(\.text) == ["Erste?", "Zweite?"])
-        #expect(VisitQuestionList.toggling(1, in: list).map(\.done) == [false, true])
-        #expect(VisitQuestionList.removing(0, from: list).map(\.text) == ["Zweite?"])
-        #expect(VisitQuestionList.adding("  ", to: list) == list)
-        #expect(VisitQuestionList.toggling(9, in: list) == list)
-        let full = Array(repeating: VisitQuestion(text: "x"), count: VisitQuestionsContract.limit)
-        #expect(VisitQuestionList.adding("mehr", to: full) == full)
+    @Test("a question can be ticked while the visit is booked and with the right to edit it")
+    func questionsWritable() {
+        let planned = Visit(id: "v", occurredAt: Self.now, status: "PLANNED")
+        #expect(VisitQuestionsCard.isWritable(planned, canEdit: true))
+        #expect(!VisitQuestionsCard.isWritable(planned, canEdit: false))
+        let done = Visit(id: "v", occurredAt: Self.now, status: "DONE")
+        #expect(!VisitQuestionsCard.isWritable(done, canEdit: true))
     }
 
     // MARK: - Permissions

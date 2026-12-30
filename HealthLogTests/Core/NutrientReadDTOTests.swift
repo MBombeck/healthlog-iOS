@@ -44,7 +44,7 @@ struct NutrientReadDTOTests {
         let dto = try Self.decoder.decode(NutrientOverviewDTO.self, from: Data(json.utf8))
         // Was "unknown code dropped": the row survived nowhere and
         // the person simply had one nutrient fewer than the server holds. It is
-        // kept now, labelled by the raw code the server sent.
+        // kept now, for the label the server may send with it.
         #expect(dto.nutrients.count == 3, "an unnameable code costs its label, not its row")
         #expect(dto.nutrients.map(\.nutrient) == [.vitaminC, .unknown, .water])
         let unknown = try #require(dto.nutrients.first { $0.nutrient == .unknown })

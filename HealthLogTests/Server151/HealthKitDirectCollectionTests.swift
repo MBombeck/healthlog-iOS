@@ -17,6 +17,11 @@
             anchor.isMultiple(of: 3)
         }
 
+        /// A stretch covers a reading by its end; every row here lasts a minute.
+        private static func end(_ row: SimulatedHealthStore.Row) -> Date {
+            row.start.addingTimeInterval(60)
+        }
+
         private struct World {
             let store: SimulatedHealthStore
             let consumer: RowRecordingConsumer
@@ -42,27 +47,34 @@
 
             /// One pass, and the scale's rows it handed over although `listed`
             /// covers them.
-            func passDoubling(_ listed: HealthKitDirectWindow?) async -> [Int] {
+            func passDoubling(_ listed: [HealthKitDirectWindow]) async -> [Int] {
                 let before = consumer.rows.count
                 await pass()
-                let starts = Dictionary(uniqueKeysWithValues: store.allRows.map { ($0.anchor, $0.start) })
+                let ends = Dictionary(uniqueKeysWithValues: store.allRows.map { ($0.anchor, HealthKitDirectCollectionTests.end($0)) })
                 return consumer.rows.dropFirst(before).filter { row in
-                    HealthKitDirectCollectionTests.isScale(row) && starts[row].map { listed?.contains($0) == true } == true
+                    HealthKitDirectCollectionTests.isScale(row) && ends[row]
+                        .map { end in listed.contains { $0.contains(end) } } == true
                 }
             }
 
             func connect(since: Date, until: Date? = nil) async {
-                await apply([HealthKitDirectSource(
-                    bundleID: "com.withings.wiScaleNG",
-                    types: [HealthKitDirectCollectionTests.type],
-                    since: since,
-                    until: until
-                )])
+                await connect([HealthKitDirectWindow(since: since, until: until)])
             }
 
-            func apply(_ sources: [HealthKitDirectSource]) async {
+            func connect(_ windows: [HealthKitDirectWindow]) async {
+                await apply(HealthKitDirectSourceList(sources: windows.map {
+                    HealthKitDirectSource(
+                        bundleID: "com.withings.wiScaleNG",
+                        types: [HealthKitDirectCollectionTests.type],
+                        since: $0.since,
+                        until: $0.until
+                    )
+                }))
+            }
+
+            func apply(_ list: HealthKitDirectSourceList) async {
                 await collector.applyDirectSources(
-                    HealthKitDirectSourceList(sources: sources),
+                    list,
                     typeIdentifiers: [HealthKitDirectCollectionTests.type],
                     requiring: lease
                 )
@@ -122,13 +134,13 @@
             for _ in 0 ..< 12 {
                 await world.pass()
             }
-            let expected = Set(world.store.allRows.filter { !Self.isScale($0.anchor) || $0.start < since }.map(\.anchor))
+            let expected = Set(world.store.allRows.filter { !Self.isScale($0.anchor) || Self.end($0) < since }.map(\.anchor))
             #expect(world.sent == expected)
             #expect(expected.count < world.all.count)
         }
 
-        @Test("disconnected: what the last week left out arrives, and nothing older again")
-        func disconnected() async throws {
+        @Test("the feature gone from the server: what the last week left out arrives, and nothing older again")
+        func unsupported() async throws {
             let registry = AuthenticatedSessionLeaseRegistry()
             let world = try await Self.world(registry)
             await world.connect(since: SplitFixture.now.addingTimeInterval(-20 * 86400))
@@ -138,13 +150,53 @@
             let before = world.consumer.rows.count
             let recent = SplitFixture.now.addingTimeInterval(-HealthKitDirectSourceState.handoverMargin)
             let owed = Set(world.store.allRows.filter { Self.isScale($0.anchor) && $0.start >= recent }.map(\.anchor))
-            await world.apply([])
+            await world.apply(.unsupported)
             for _ in 0 ..< 12 {
                 await world.pass()
             }
             #expect(!owed.isEmpty)
             #expect(Set(world.consumer.rows.dropFirst(before)) == owed)
             #expect(await world.cursors.directSources(for: world.key)?.isEmpty == true)
+        }
+
+        @Test("the entry gone from the list: everything was deleted, so all that was left out arrives")
+        func entryGone() async throws {
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let world = try await Self.world(registry)
+            await world.connect(since: SplitFixture.now.addingTimeInterval(-20 * 86400))
+            for _ in 0 ..< 12 {
+                await world.pass()
+            }
+            #expect(world.sent != world.all)
+            await world.connect([])
+            for _ in 0 ..< 30 {
+                await world.pass()
+            }
+            #expect(world.sent == world.all)
+        }
+
+        @Test("stopped and connected again: only the days between the two arrive")
+        func twoStretches() async throws {
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let world = try await Self.world(registry)
+            func day(_ ago: Double) -> Date {
+                SplitFixture.now.addingTimeInterval(-ago * 86400)
+            }
+            await world.connect(since: day(30))
+            for _ in 0 ..< 12 {
+                await world.pass()
+            }
+            // The phone hears of the end and of the new beginning at once.
+            let stretches = [HealthKitDirectWindow(since: day(30), until: day(20)), HealthKitDirectWindow(since: day(8), until: nil)]
+            await world.connect(stretches)
+            for _ in 0 ..< 30 {
+                await world.pass()
+            }
+            let covered = world.store.allRows
+                .filter { row in Self.isScale(row.anchor) && stretches.contains { $0.contains(Self.end(row)) } }
+            #expect(!covered.isEmpty)
+            #expect(world.sent == world.all.subtracting(covered.map(\.anchor)))
+            #expect(await world.cursors.directSources(for: world.key)?.gaps.isEmpty == true)
         }
 
         @Test("a reset sends everything from before it, although the server still names the old day")
@@ -194,7 +246,7 @@
             for _ in 0 ..< 12 {
                 await world.pass()
             }
-            let direct = world.store.allRows.filter { Self.isScale($0.anchor) && $0.start >= since && $0.start <= until }
+            let direct = world.store.allRows.filter { Self.isScale($0.anchor) && Self.end($0) >= since && Self.end($0) <= until }
             #expect(!direct.isEmpty)
             #expect(world.sent == world.all.subtracting(direct.map(\.anchor)))
         }
@@ -208,7 +260,7 @@
             for _ in 0 ..< 12 {
                 await world.pass()
             }
-            await world.apply([])
+            await world.connect([])
             let sentBefore = world.sent
             let owed = await world.cursors.directSources(for: world.key)
             refusing.withLock { $0 = true }
@@ -246,9 +298,7 @@
         /// Readings arrive, passes run or fail, time goes by, the connection
         /// comes, goes and moves, in any order. Two things hold in every one:
         /// no reading a known connection covers is ever handed over, and at the
-        /// end every reading is on the server by one way or the other. The
-        /// connection here brings its readings up to five days late, which is
-        /// inside the margin.
+        /// end, when the whole list is gone, every reading is on the server.
         @Test("any order of events: nothing twice while connected, nothing missing at the end", arguments: 0 ..< 40)
         func anyOrder(seed: Int) async throws {
             var random = SeededGenerator(seed: UInt64(seed) &* 7919 &+ 17)
@@ -260,14 +310,10 @@
                 pageLimit: Int.random(in: 2 ... 9, using: &random),
                 refusing: { _ in refusing.withLock { $0 } }
             )
-            var listed: HealthKitDirectWindow?
-            var delivered: [HealthKitDirectWindow] = []
-            func answer(_ window: HealthKitDirectWindow?) async {
-                listed = window
-                guard let window else { return await world.apply([]) }
-                await world.connect(since: window.since, until: window.until)
-                let late = world.time.now.addingTimeInterval(-Double.random(in: 0 ... 5 * 86400, using: &random))
-                delivered.append(HealthKitDirectWindow(since: window.since, until: window.until ?? late))
+            var listed: [HealthKitDirectWindow] = []
+            func answer(_ windows: [HealthKitDirectWindow]) async {
+                listed = windows
+                await world.connect(windows)
             }
             func pass() async {
                 #expect(await world.passDoubling(listed).isEmpty)
@@ -280,15 +326,18 @@
                 case 3:
                     refusing.withLock { $0.toggle() }
                 case 4:
-                    await answer(nil)
+                    await answer([])
                 case 5, 6:
-                    let since = Double.random(in: 0 ... 40 * 86400, using: &random)
-                    let until = Bool.random(using: &random) ? Double.random(in: 0 ... since, using: &random) : nil
                     let now = world.time.now
-                    await answer(HealthKitDirectWindow(
-                        since: now.addingTimeInterval(-since),
-                        until: until.map { now.addingTimeInterval(-$0) }
-                    ))
+                    let windows = (0 ..< Int.random(in: 1 ... 3, using: &random)).map { _ in
+                        let since = Double.random(in: 0 ... 40 * 86400, using: &random)
+                        let until = Bool.random(using: &random) ? Double.random(in: 0 ... since, using: &random) : nil
+                        return HealthKitDirectWindow(
+                            since: now.addingTimeInterval(-since),
+                            until: until.map { now.addingTimeInterval(-$0) }
+                        )
+                    }
+                    await answer(windows)
                 case 7:
                     // The same answer again.
                     await answer(listed)
@@ -299,14 +348,11 @@
                 }
             }
             refusing.withLock { $0 = false }
-            await answer(nil)
-            for _ in 0 ..< 60 {
+            await answer([])
+            for _ in 0 ..< 200 {
                 await pass()
             }
-            let there = world.store.allRows.filter { row in
-                world.sent.contains(row.anchor) || (Self.isScale(row.anchor) && delivered.contains { $0.contains(row.start) })
-            }
-            #expect(there.count == world.all.count)
+            #expect(world.sent == world.all)
             #expect(await world.cursors.directSources(for: world.key)?.gaps.isEmpty != false)
         }
     }

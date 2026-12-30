@@ -187,7 +187,7 @@ struct DocumentRowContent: Equatable {
 
 // MARK: - DocumentCardRow
 
-/// One document as a list row: kind symbol, title and one detail line, at
+/// One document as a list row: preview picture or kind symbol, title and one detail line, at
 /// most one status as text on the right. In selection mode a leading
 /// checkmark column reflects the bulk selection.
 struct DocumentCardRow: View {
@@ -237,7 +237,7 @@ struct DocumentCardRow: View {
                 if selectionMode, let mark = HLChoiceRow.symbol(mode: .multiple, isSelected: isSelected) {
                     HLRowGlyph(symbol: mark, tint: isSelected ? HLText.primary : HLText.tertiary)
                 }
-                HLRowGlyph(symbol: DocumentKindMeta.icon(document.kind))
+                DocumentRowSymbol(document: document)
             }
         }
         .listRowBackground(rowBackground)

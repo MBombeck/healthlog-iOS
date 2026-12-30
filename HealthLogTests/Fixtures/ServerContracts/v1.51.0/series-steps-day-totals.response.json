@@ -1,0 +1,54 @@
+{
+  "data": {
+    "kind": "steps",
+    "unit": "steps",
+    "points": [
+      {
+        "id": "cm0example0000000000000021",
+        "at": "2026-12-23T08:00:00.000Z",
+        "value": 3200,
+        "secondary": null
+      },
+      {
+        "id": "cm0example0000000000000022",
+        "at": "2026-12-23T17:00:00.000Z",
+        "value": 5012,
+        "secondary": null
+      },
+      {
+        "id": "cm0example0000000000000023",
+        "at": "2026-12-24T07:00:00.000Z",
+        "value": 1840,
+        "secondary": null
+      }
+    ],
+    "dayTotals": [
+      {
+        "day": "2026-12-23",
+        "value": 8212,
+        "source": "APPLE_HEALTH"
+      },
+      {
+        "day": "2026-12-24",
+        "value": 1840,
+        "source": "APPLE_HEALTH"
+      }
+    ],
+    "direction": null,
+    "change": {
+      "from": 8212,
+      "to": 1840,
+      "delta": -6372,
+      "sentiment": "neutral"
+    },
+    "referenceLines": [],
+    "stats": {
+      "mean": 3350.67,
+      "min": 1840,
+      "max": 5012,
+      "stdDev": 1590.4,
+      "count": 3
+    }
+  },
+  "error": null
+}

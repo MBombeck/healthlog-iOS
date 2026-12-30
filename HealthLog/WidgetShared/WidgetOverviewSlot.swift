@@ -116,19 +116,3 @@ enum WidgetOverviewPlan {
         return (rings, lines)
     }
 }
-
-extension WidgetReadingAge {
-    /// The day of a reading as a word: "today", "yesterday", then its date.
-    static func day(for recordedAt: Date, now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
-        let date = min(recordedAt, now)
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
-        guard days > 1 else {
-            let formatter = RelativeDateTimeFormatter()
-            formatter.locale = locale
-            formatter.dateTimeStyle = .named
-            return formatter.localizedString(from: DateComponents(day: -days))
-        }
-        // An older one never carries a clock time, so its day is all there is.
-        return text(for: date, now: now, calendar: calendar, locale: locale) { _ in "" }
-    }
-}

@@ -247,6 +247,77 @@ struct DailyBriefingReadTests {
         #expect(reads == 3, "a new profile day is renewed whatever the age")
     }
 
+    // MARK: - The end of the account
+
+    /// A generation runs for minutes. Signed out meanwhile, its answer put the
+    /// briefing of the account before into the cleared store, where the next
+    /// account read it.
+    @Test("an answer that comes after the clear writes nothing", arguments: [false, true])
+    func lateAnswerAfterTheClear(generating: Bool) async {
+        let answer = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var asked = 0
+        MockURLProtocol.install { req in
+            guard req.targets(Self.path) else { return Self.ok(req, "{}") }
+            asked += 1
+            if asked == 1 { _ = answer.wait(timeout: .now() + 20) }
+            return Self.ok(req, Self.read(briefing: true))
+        }
+        let store = makeStore()
+        let late = Task { generating ? await store.refresh() : await store.load() }
+        await waitUntil { asked == 1 }
+        store.clearOnLogout()
+        #expect(!store.isLoading)
+        #expect(!store.isGenerating)
+        answer.signal()
+        await late.value
+
+        #expect(store.response == nil, "the briefing of the account before is back")
+        #expect(store.read == nil)
+        #expect(store.error == nil)
+        #expect(store.lastUpdatedAt == nil)
+
+        // The next account asks itself and gets its own.
+        await store.refreshIfStale()
+        #expect(asked == 2, "the late answer counted as a fresh read")
+        #expect(store.briefing?.paragraph == "Heute ruhig.")
+    }
+
+    @Test("a snapshot that comes after the clear stays out")
+    func lateSnapshotAfterTheClear() async throws {
+        nonisolated(unsafe) var asked = 0
+        MockURLProtocol.install { req in
+            if req.targets(Self.path) { asked += 1 }
+            return Self.ok(req, Self.read(briefing: true))
+        }
+        let slot = try JSONDecoder().decode(
+            DashboardSnapshotBriefing.self,
+            from: Data(#"{"briefing":null,"briefingState":"no-provider","briefingStale":false}"#.utf8)
+        )
+        let (answered, answer) = AsyncStream<Void>.makeStream()
+        nonisolated(unsafe) var snapshotAsked = false
+        let store = makeStore()
+        store.snapshotFetch = {
+            snapshotAsked = true
+            for await _ in answered {}
+            return slot
+        }
+        let late = Task { await store.load() }
+        await waitUntil { snapshotAsked }
+        store.clearOnLogout()
+        answer.finish()
+        await late.value
+        #expect(store.snapshotBriefing == nil)
+        #expect(asked == 0, "the read behind the snapshot went out for nobody")
+    }
+
+    /// Ten seconds at the most, so a missing request fails instead of hanging.
+    private func waitUntil(_ condition: () -> Bool) async {
+        for _ in 0 ..< 2000 where !condition() {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(condition())
+    }
+
     // MARK: - Helpers
 
     private final class StubReach: ReachabilityProviding, @unchecked Sendable {

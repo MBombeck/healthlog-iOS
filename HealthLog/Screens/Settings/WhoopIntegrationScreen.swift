@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// `/settings/integrations/whoop` — WHOOP integration detail. Mirrors
-/// ``WithingsIntegrationScreen`` (server-brokered OAuth, same card style) plus the BYO-key delta: a credentials-entry step precedes the
+/// ``ConnectionScreen`` (server-brokered OAuth, same card style) plus the BYO-key delta: a credentials-entry step precedes the
 /// Connect CTA.
 ///
 /// **State machine** (driven by ``WhoopIntegrationStore/stage``):
@@ -38,7 +38,11 @@ struct WhoopIntegrationScreen: View {
         .navigationTitle("WHOOP")
         // Integrations detail canon is `.inline` (uniform with AppleHealthIntegrationDetailScreen).
         .navigationBarTitleDisplayMode(.inline)
-        .hlConfirmBar(saveCredentialsAction, identifier: "settings.whoop.saveCredentialsButton")
+        .hlConfirmBar(
+            saveCredentialsAction,
+            identifier: "settings.whoop.saveCredentialsButton",
+            isDirty: store.stage == .needsCredentials && !(clientIdDraft + clientSecretDraft).trimmingCharacters(in: .whitespaces).isEmpty
+        )
         .task { await store.loadStatus() }
         .hlRefresh(in: .scrollView) {
             await store.loadStatus()

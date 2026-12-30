@@ -42,7 +42,7 @@ struct MoodTrendChart: View {
 
     /// Back-compat: derives the series once, here, not in every body pass.
     init(entries: [Entry]) {
-        series = MoodTrendSeries(entries: entries, calendar: .current)
+        series = MoodTrendSeries(entries: entries, calendar: .person)
     }
 
     private var daily: [DailyPoint] {

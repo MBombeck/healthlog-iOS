@@ -712,7 +712,8 @@ import Foundation
                 repo: repo,
                 userID: ownerUserID,
                 leaseIsCurrent: leaseIsCurrent,
-                defaultsBox: workoutDefaultsBox
+                defaultsBox: workoutDefaultsBox,
+                sendsZones: { WorkoutHeartRateZones.isSent() }
             )
             workoutHRBackfillSweep = sweep
             workoutHRBackfillOwnerUserID = ownerUserID

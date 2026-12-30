@@ -691,11 +691,9 @@ Format: `FINDING-ID — file:line — drift type — fix direction`.
 - **D-046 — line 242, 264 — COLOR — Sign-out + Delete iconTint `HLColor.statusBad`** — KEEP, canonical signal-color usage.
 - **D-047 — Hub row icons all in `Color.accentColor`** via HLSettingsRow chip — post-Y1: `HLText.primary` mono.
 
-### 6.17 SettingsDevicesScreen (`HealthLog/Screens/Settings/Sub/SettingsDevicesScreen.swift`)
+### 6.17 SettingsDevicesScreen (removed)
 
-- **D-048 — line 90-108 — LAYOUT — Gekoppelte Geräte card** — operator: "white-on-white card" on light mode. Card surface `HLSurface.secondary` (white in light) inside another card via `HLSettingsPage` → `HLSettingsCard` (also `HLSurface.secondary`). Nested card on same surface = invisible separation. Y5: either drop the outer card wrapper on this screen OR convert paired-list rows to recessed `HLSurface.tertiary` wells.
-- **D-049 — Logo issue — line 159 — IMAGERY — `heart.text.square.fill` SF Symbol** as the device-row icon. Operator: "Geräte: kein Logo (graue Fläche)". A paired Omron BP cuff should show a recognisable glyph; if `SpeziDevices` exposes a brand asset, use it. Otherwise the SF Symbol must be `cardstack` or similar that clearly reads "device". Y5 investigates.
-- **D-050 — line 182-185 — BUTTON — `Gerät hinzufügen` uses raw `.buttonStyle(.borderedProminent)`** instead of HLButton. Convert to `HLButton(_, variant: .primary, size: .regular)`.
+The screen went with the Bluetooth pairing (#316). The way in for a blood pressure monitor is `SettingsVendorMonitorScreen`, a row of Settings, Integrations. D-048 to D-050 are closed with it.
 
 ### 6.18 SettingsIntegrationsScreen (`HealthLog/Screens/Settings/Sub/SettingsIntegrationsScreen.swift`)
 

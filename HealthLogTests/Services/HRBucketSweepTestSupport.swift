@@ -221,6 +221,7 @@
             let clock: Clock
             let api: ServerAPI
             let coordinator: HealthKitHRBucketSyncCoordinator
+            let sentHere: DayTotalLedger
 
             var defaults: UserDefaults {
                 // swiftlint:disable:next force_unwrapping
@@ -242,12 +243,15 @@
             service: any HealthKitHRBucketReading,
             cutover: Date,
             now: Date,
-            staleAfter: TimeInterval = HealthKitHRBucketSyncCoordinator.defaultStaleAfter
+            staleAfter: TimeInterval = HealthKitHRBucketSyncCoordinator.defaultStaleAfter,
+            deletions: (any MeasurementDeletionReconciler)? = nil,
+            settingsOf other: Harness? = nil
         ) -> Harness {
-            let suite = "test.hrbucket.synchr.\(UUID().uuidString)"
+            let suite = other?.suite ?? "test.hrbucket.synchr.\(UUID().uuidString)"
+            let sentHere = DayTotalLedger.onDevice()
             // swiftlint:disable:next force_unwrapping
             let defaults = UserDefaults(suiteName: suite)!
-            defaults.removePersistentDomain(forName: suite)
+            if other == nil { defaults.removePersistentDomain(forName: suite) }
             defaults.set(cutover, forKey: HRBucketCutoverStore.key(for: user))
             let keychain = InMemoryKeychain()
             try? keychain.setString("token", forKey: KeychainKey.authToken)
@@ -257,13 +261,15 @@
             let coordinator = HealthKitHRBucketSyncCoordinator(
                 service: service,
                 uploader: MeasurementBatchUploader(api: api, throttle: BatchSyncThrottle()),
+                deletions: deletions,
                 keychain: keychain,
                 clock: { clock.now },
                 // swiftlint:disable:next force_unwrapping
                 defaultsProvider: { UserDefaults(suiteName: suite)! },
-                staleAfter: staleAfter
+                staleAfter: staleAfter,
+                sentHere: sentHere
             )
-            return Harness(suite: suite, clock: clock, api: api, coordinator: coordinator)
+            return Harness(suite: suite, clock: clock, api: api, coordinator: coordinator, sentHere: sentHere)
         }
     }
 #endif

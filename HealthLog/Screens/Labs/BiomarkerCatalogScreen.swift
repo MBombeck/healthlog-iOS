@@ -126,9 +126,9 @@ struct BiomarkerRow: View {
 
     static func rangeLabel(_ marker: BiomarkerDTO) -> String? {
         switch (marker.lowerBound, marker.upperBound) {
-        case let (low?, high?): HLNumberFormat.range(low.formatted(), high.formatted())
-        case let (low?, nil): "≥ \(low.formatted())"
-        case let (nil, high?): "≤ \(high.formatted())"
+        case let (low?, high?): HLNumberFormat.range(RecordedNumber.limitText(low), RecordedNumber.limitText(high))
+        case let (low?, nil): "≥ \(RecordedNumber.limitText(low))"
+        case let (nil, high?): "≤ \(RecordedNumber.limitText(high))"
         case (nil, nil): nil
         }
     }

@@ -28,11 +28,19 @@ struct ModuleOffBanner: View {
         .frame(maxWidth: HLLayout.readableWidth)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("shell.moduleOffNotice")
+        .hlAnnounces(Self.spokenText(notice, reason: reason))
         .task(id: notice.id) {
             try? await Task.sleep(for: ModuleOffNotice.duration)
             guard !Task.isCancelled else { return }
             onDismiss()
         }
+    }
+
+    /// The two lines of the notice as one sentence each, for VoiceOver.
+    static func spokenText(_ notice: ModuleOffNotice, reason: String?) -> String {
+        [String(localized: String.LocalizationValue(notice.titleKey)), ModuleOffNotice.detail(reason: reason)]
+            .compactMap(\.self)
+            .joined(separator: ". ")
     }
 
     static func ask(_ notice: ModuleOffNotice, reason: String?, offersModuleSettings: Bool) -> DailyAsk {

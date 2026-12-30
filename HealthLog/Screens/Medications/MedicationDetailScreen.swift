@@ -117,7 +117,7 @@ public struct MedicationDetailScreen: View {
         // profile-zone provider so a traveling user (device TZ ≠ profile TZ)
         // buckets each dose into the profile calendar day. Defaults to
         // `.current` so previews / un-wired call-sites stay device-TZ.
-        profileTimeZoneProvider: @escaping () -> TimeZone = { .current },
+        profileTimeZoneProvider: @escaping () -> TimeZone = { .person },
         focus: MedicationDetailRoute.Focus = .overview
     ) {
         self.focus = focus
@@ -205,7 +205,7 @@ public struct MedicationDetailScreen: View {
             // The plan stands in the object card itself; a medication kept
             // as a record (v1.39.1) shows it as information.
             MedicationHeroSection(
-                medication: store.medication,
+                medication: medicationsStore.settlingNextDose(of: store.medication),
                 drug: store.drug,
                 profileTimeZone: store.profileTimeZone,
                 latestHistoryTake: MedicationHeroSection.latestTake(
@@ -215,6 +215,7 @@ public struct MedicationDetailScreen: View {
                 // #205: the next dose from the server's `nextDueAt` /
                 // `currentDose`, not from the local recurrence rule.
                 currentDose: store.compliance?.complianceDisplay?.currentDose,
+                settledDoses: medicationsStore.settledDoses(),
                 onSetUpSchedule: { editing = .setUpSchedule(store.medication) }
             )
 
@@ -325,6 +326,8 @@ public struct MedicationDetailScreen: View {
                     medication: store.medication,
                     catalogPrefill: PenInventoryPrefill(
                         manufacturer: store.drug?.brands.first,
+                        // A pen is stored with the strength as it is stored.
+                        // swiftlint:disable:next shown_dose
                         doseStrength: store.medication.dose
                     )
                 )
@@ -472,6 +475,9 @@ public struct MedicationDetailScreen: View {
         // after the next appearance.
         .onChange(of: store.isGLP1Recognised) { _, recognised in
             if recognised { Task { await loadJournals() } }
+        }
+        .onChange(of: medicationsStore.dosesSettledByOutbox) {
+            Task { await store.load() }
         }
         .onChange(of: store.inventoryItems) { _, items in
             reconcileLowSupplyAlert(items: items)

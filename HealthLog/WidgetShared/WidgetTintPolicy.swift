@@ -67,9 +67,9 @@ public enum WidgetTintPolicy {
         case .healthScore: [.headerIcon, .ringProgress, .statusSymbol]
         case .latestMeasurement: [.headerIcon, .primaryValue, .trendLine]
         case .overview: [.headerIcon, .ringProgress, .statusSymbol, .actionButton]
-        case .watchNextDose: [.ringProgress, .statusSymbol]
+        case .watchNextDose: [.ringProgress, .statusSymbol, .actionButton]
         case .watchHealthScore: [.ringProgress, .statusSymbol]
-        case .watchLatestMeasurement: [.headerIcon, .statusSymbol, .primaryValue]
+        case .watchLatestMeasurement: [.headerIcon, .statusSymbol, .primaryValue, .trendLine]
         }
     }
 

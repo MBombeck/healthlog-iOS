@@ -203,7 +203,7 @@ struct HeroRecordCard: View {
         guard let key, key.hasPrefix("streak:"),
               let range = key.dropFirst("streak:".count).components(separatedBy: "..").first else { return nil }
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = .current
+        calendar.timeZone = .person
         let parts = range.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))
@@ -247,7 +247,7 @@ struct HeroRecordCard: View {
         sparklineValues: [],
         peakIndex: nil,
         previousValue: 21000,
-        bucket: .month,
+        buckets: [.month, .year, .allTime],
         impressiveness: 0.95
     )
     return HeroRecordCard(record: record)

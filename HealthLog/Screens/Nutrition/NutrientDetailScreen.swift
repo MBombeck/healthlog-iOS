@@ -319,7 +319,7 @@ private struct NutrientDetailChart: View {
             }
             ForEach(days) { day in
                 BarMark(
-                    x: .value(String(localized: "Date"), day.day, unit: .day),
+                    x: .value(String(localized: "Date"), day.day, unit: .day, calendar: .person),
                     y: .value(String(localized: "Value"), day.amount)
                 )
                 .foregroundStyle(HLChartTints.series)

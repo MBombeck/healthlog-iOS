@@ -50,8 +50,10 @@ public enum HLSheetSize: Equatable, Sendable {
 
     /// Full height on the phone; in a regular window the page sheet,
     /// as wide as the window allows, for a page that lays out two columns
-    /// (the score page "Verlauf": its card and its parts side by side).
-    case wide
+    /// (the score page "Verlauf": its card and its parts side by side), and
+    /// as tall as that page. `height` is what the page measured
+    /// (``SwiftUI/View/hlPageSheetHeight(_:)``), `nil` until it has.
+    case wide(height: CGFloat?)
 
     /// A popover at the control that opened it in a regular window, and the
     /// given size's sheet in a compact one. For a short choice or an
@@ -103,8 +105,13 @@ public enum HLSheetSizing: Equatable, Sendable {
     /// itself, bar included. A fitted form sheet leaves the bar out of a
     /// scrolling content's height and cuts off the last row.
     case formHeight(CGFloat)
+    /// ``formHeight(_:)`` for a whole form: it may grow as tall as a long
+    /// form (``form``) before it scrolls.
+    case longFormHeight(CGFloat)
     /// The system's page sheet: the window's width less its margins.
     case page
+    /// The page sheet's width at a height the page measured itself.
+    case pageHeight(CGFloat)
     /// A popover at its anchor: the system places and sizes it from the
     /// content's ideal size (``HLAnchoredPopover``).
     case popover
@@ -132,9 +139,9 @@ public enum HLSheetSizing: Equatable, Sendable {
         switch size {
         case .form: return .form
         case .standard, .compact: return .formFitted
-        case .wide: return .page
+        case let .wide(height): return height.map { .pageHeight($0) } ?? .page
         case let .fitted(height): return .formHeight(height)
-        case let .formMeasured(height): return height.map { .formHeight($0) } ?? .form
+        case let .formMeasured(height): return height.map { .longFormHeight($0) } ?? .form
         case .cover: return .unset
         case .anchored: return .popover
         }
@@ -145,7 +152,7 @@ public enum HLSheetSizing: Equatable, Sendable {
     /// detents it stood at full form height whatever was measured.
     public var formDetent: PresentationDetent? {
         switch self {
-        case let .formHeight(height): .height(height)
+        case let .formHeight(height), let .longFormHeight(height), let .pageHeight(height): .height(height)
         // A form sheet given a half detent stood at half height, low in the window.
         case .formSystem: .large
         default: nil
@@ -199,6 +206,11 @@ struct HLSheetPresentationSizing: PresentationSizing {
         return ProposedViewSize(width: form.width, height: height)
     }
 
+    /// `size` at the measured `height`, never taller than it.
+    nonisolated static func measured(_ height: CGFloat, within size: ProposedViewSize) -> ProposedViewSize {
+        ProposedViewSize(width: size.width, height: min(height, size.height ?? height))
+    }
+
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
         let form = FormPresentationSizing.form.proposedSize(for: root, context: context)
         return switch sizing {
@@ -213,7 +225,13 @@ struct HLSheetPresentationSizing: PresentationSizing {
             form
         case let .formHeight(height):
             // Never taller than the system's form sheet.
-            ProposedViewSize(width: form.width, height: min(height, form.height ?? height))
+            Self.measured(height, within: form)
+        case let .longFormHeight(height):
+            Self.measured(height, within: Self.tallForm(
+                form: form, page: PagePresentationSizing.page.proposedSize(for: root, context: context)
+            ))
+        case let .pageHeight(height):
+            Self.measured(height, within: PagePresentationSizing.page.proposedSize(for: root, context: context))
         case .page:
             PagePresentationSizing.page.proposedSize(for: root, context: context)
         case .detents, .popover, .unset:
@@ -251,6 +269,13 @@ public enum HLSheet {
     public static func formHeight(contentHeight: CGFloat, topInset: CGFloat) -> CGFloat {
         let top = max(topInset, HLLayout.pageTop + barAllowance)
         return (contentHeight + top + HLLayout.pageBottom).rounded(.up)
+    }
+
+    /// The height of a page sheet around a scrolling page (`HLPage`), which
+    /// brings its own bottom margin: the page, the bar above it and what
+    /// floats below it (the period bar).
+    public static func pageHeight(contentHeight: CGFloat, topInset: CGFloat, bottomInset: CGFloat) -> CGFloat {
+        (contentHeight + max(topInset, barAllowance) + bottomInset).rounded(.up)
     }
 
     /// Whether a sheet puts the keyboard up as it opens. A bottom sheet does.
@@ -387,34 +412,6 @@ private struct HLSheetPresentationModifier: ViewModifier {
     }
 }
 
-public extension View {
-    /// The head of every sheet for a sheet that brings its own
-    /// `NavigationStack` instead of ``HLSheetScaffold`` (the mood check-in,
-    /// which owns its growing detent): the close button leading and `title`
-    /// inline in the bar, in every size class.
-    func hlSheetHead(title: LocalizedStringKey) -> some View {
-        modifier(HLSheetHead(title: title))
-    }
-}
-
-private struct HLSheetHead: ViewModifier {
-    let title: LocalizedStringKey
-    @Environment(\.dismiss) private var dismiss
-
-    func body(content: Content) -> some View {
-        content
-            .navigationTitle(Text(title))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(role: .close) { dismiss() }
-                        .accessibilityLabel(HLSheetBar.closeLabel(for: .closeOnly))
-                        .accessibilityIdentifier(HLSheetBar.closeIdentifier)
-                }
-            }
-    }
-}
-
 public extension HLSheetSize {
     /// A short sheet as tall as its scrolling content plus the bar, so a few
     /// lines of text never open a full-height sheet with empty room below.
@@ -437,6 +434,33 @@ public extension View {
             geometry.contentSize.height
         } action: { _, newHeight in
             height.wrappedValue = newHeight
+        }
+    }
+
+    /// Reports the height a form sheet needs around the `Form` below, for
+    /// ``HLSheetSize/formMeasured(height:)``: one measure, in the form's own
+    /// scroll geometry, so the sheet's slide-in does not move it.
+    func hlFormSheetHeight(_ height: Binding<CGFloat?>) -> some View {
+        onScrollGeometryChange(for: CGFloat.self) { geometry in
+            HLSheet.formHeight(contentHeight: geometry.contentSize.height, topInset: geometry.contentInsets.top)
+        } action: { _, newHeight in
+            height.wrappedValue = newHeight
+        }
+    }
+
+    /// Reports the height a page sheet needs around the page below, for
+    /// ``HLSheetSize/wide(height:)``.
+    func hlPageSheetHeight(_ height: Binding<CGFloat?>) -> some View {
+        onScrollGeometryChange(for: CGFloat.self) { geometry in
+            HLSheet.pageHeight(
+                contentHeight: geometry.contentSize.height,
+                topInset: geometry.contentInsets.top,
+                bottomInset: geometry.contentInsets.bottom
+            )
+        } action: { _, newHeight in
+            // Only ever taller while the sheet is open: stepping through days
+            // with more and fewer rows would make it breathe.
+            height.wrappedValue = max(newHeight, height.wrappedValue ?? 0)
         }
     }
 }

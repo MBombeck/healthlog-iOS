@@ -101,9 +101,10 @@ struct UnknownServerEnumToleranceTests {
         // The DATA is intact — degrading the LABEL must not degrade the numbers.
         #expect(unknown.latestAmount == 900)
         #expect(unknown.unit == "mg")
-        // …and the raw server code is kept, so the row can name itself.
+        // …and the raw server code is kept as the row's identity and
+        // reads as words while the server sends no label.
         #expect(unknown.rawNutrient == "omega_3")
-        #expect(NutrientDisplay.name(for: .unknown, rawCode: "omega_3") == "omega_3")
+        #expect(unknown.displayName == "Omega 3")
         // Two unnameable codes are two rows, not one collapsed onto a shared id.
         #expect(overview.nutrients.map(\.id).count == Set(overview.nutrients.map(\.id)).count)
     }

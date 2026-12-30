@@ -74,7 +74,7 @@ extension MedicationHeroSection {
     /// "heute, 20:00", "Fällig, 08:00", "Überfällig, gestern, 22:00". A
     /// due or overdue slot of today names its time alone, like the web's
     /// overdue line.
-    nonisolated static func nextLine(_ slot: Date, wording: NextWording, now: Date, calendar: Calendar = .current) -> String {
+    nonisolated static func nextLine(_ slot: Date, wording: NextWording, now: Date, calendar: Calendar = .person) -> String {
         let when = wording != .plain && calendar.isDate(slot, inSameDayAs: now)
             ? HLTimeFormat.time(slot)
             : MedicationCard.relativeDateTime(slot, now: now)

@@ -119,6 +119,11 @@ enum TodayMorningPresentation {
             ))
         }
         let hints = MedicationDigestFilter.visible(digest.rail, state: medicationState).map(ToDoEntry.hint)
+        // A day without a dose has no fact, and last evening's may be open.
+        if !toDoFacts(digest).contains(where: MedicationDigestFilter.isMedicationFact), medicationLine.isFromLastEvening {
+            let row = ToDoRow(title: String(localized: "Medications"), detail: medicationLine.text(), isMedications: true)
+            return [.fact(row)] + facts + hints
+        }
         return facts + hints
     }
 
@@ -191,7 +196,7 @@ enum TodayMorningPresentation {
     /// ("Werte vom 24.11."), so the empty face is never left unexplained.
     static func lines(
         for card: DailyMorning.Card,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         language: AppLanguage = .current
     ) -> [String] {
         let lines = card.lines.map(\.text).filter { !$0.isEmpty }

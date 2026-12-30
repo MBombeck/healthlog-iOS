@@ -81,9 +81,9 @@ struct ImagingExamTests {
         #expect(parts.year == 2026 && parts.month == 11 && parts.day == 2)
         // The sheet starts on that day and sends it back unchanged.
         let draft = ImagingExamDraft(exam: exam, calendar: calendar)
-        #expect(draft.dayKey(calendar: calendar) == "2026-11-02")
-        #expect(draft.patch(for: exam, calendar: calendar)?.isEmpty == true, "an untouched exam sends nothing")
-        let body = try #require(draft.createBody(calendar: calendar, dateOnly: false))
+        #expect(draft.day.key == "2026-11-02")
+        #expect(draft.patch(for: exam)?.isEmpty == true, "an untouched exam sends nothing")
+        let body = try #require(draft.createBody(dateOnly: false))
         #expect(body.performedAt == "2026-11-02T00:00:00.000Z", "UTC midnight of the picked day")
     }
 
@@ -176,11 +176,12 @@ struct ImagingExamTests {
         var draft = ImagingExamDraft(exam: nil)
         draft.modality = .ct
         let body = try #require(draft.createBody())
-        let key = IdempotencyKey()
-        #expect(await store.create(body, idempotencyKey: key) == nil)
+        let attempt = CreateAttempt<ImagingExamCreate>()
+        let key = attempt.key
+        #expect(await store.create(body, attempt: attempt) == nil)
         #expect(store.lastError != nil)
         fail.value = false
-        let created = await store.create(body, idempotencyKey: key)
+        let created = await store.create(body, attempt: attempt)
         #expect(created?.id == "new")
         #expect(store.exams.map(\.id) == ["new"])
         #expect(Set(keys.values) == [key.raw], "every attempt under one key")

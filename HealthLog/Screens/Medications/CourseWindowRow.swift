@@ -25,15 +25,12 @@ struct CourseWindowRow: View {
     let isOneShot: Bool
 
     var body: some View {
-        DatePicker(
+        HLDatePicker(
             selection: startsBinding,
-            displayedComponents: [.date]
+            kind: .dayIn(Self.anchorTimeZone)
         ) {
             HLRowTitle("med.schedule.course.startsOn")
         }
-        // Course days are UTC-midnight day anchors; show them in UTC
-        // so the picker names the stored day on every device zone.
-        .environment(\.timeZone, Self.anchorTimeZone)
         .onChange(of: startsOn) { _, newStart in
             // Keep the one-shot end pinned to the start date.
             if isOneShot, let newStart { endsOn = newStart }
@@ -44,13 +41,12 @@ struct CourseWindowRow: View {
                 HLRowTitle("med.schedule.course.noEndDate")
             }
             if endsOn != nil {
-                DatePicker(
+                HLDatePicker(
                     selection: endsBinding,
-                    displayedComponents: [.date]
+                    kind: .dayIn(Self.anchorTimeZone)
                 ) {
                     HLRowTitle("med.schedule.course.endsOn")
                 }
-                .environment(\.timeZone, Self.anchorTimeZone)
                 if !isRangeValid {
                     HLFormErrorText(String(localized: "med.schedule.course.invalidRange"))
                         .font(.hlCaption)

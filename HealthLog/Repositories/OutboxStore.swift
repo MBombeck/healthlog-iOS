@@ -161,7 +161,8 @@ public actor OutboxStore {
         attempts: Int = 0,
         ownerUserID: String? = nil,
         clientEntityId: String? = nil,
-        lastError: String? = nil
+        lastError: String? = nil,
+        isSetAside: Bool = false
     ) throws {
         let ciphertext = try cipher.encrypt(payload)
         let op = OutboxOperation(
@@ -173,6 +174,8 @@ public actor OutboxStore {
             attempts: attempts,
             lastError: lastError,
             ownerUserID: ownerUserID,
+            deadLettered: isSetAside,
+            deadLetteredAt: isSetAside ? .now : nil,
             clientEntityId: clientEntityId
         )
         modelContext.insert(op)
@@ -184,6 +187,17 @@ public actor OutboxStore {
     public func replacePayload(id: UUID, payload: Data) throws -> Bool {
         let descriptor = FetchDescriptor<OutboxOperation>(
             predicate: #Predicate { $0.id == id && !$0.deadLettered && !$0.delivered }
+        )
+        guard let op = try modelContext.fetch(descriptor).first else { return false }
+        op.payload = try cipher.encrypt(payload)
+        try modelContext.save()
+        return true
+    }
+
+    /// ``replacePayload(id:payload:)`` for a row set aside as well.
+    func replaceStoredPayload(id: UUID, payload: Data) throws -> Bool {
+        let descriptor = FetchDescriptor<OutboxOperation>(
+            predicate: #Predicate { $0.id == id && !$0.delivered }
         )
         guard let op = try modelContext.fetch(descriptor).first else { return false }
         op.payload = try cipher.encrypt(payload)
@@ -250,7 +264,6 @@ public actor OutboxStore {
             predicate: #Predicate { $0.clientEntityId == optimisticId }
         )
         let rows = try modelContext.fetch(descriptor)
-        guard !rows.isEmpty else { return 0 }
         for row in rows {
             row.clientEntityId = serverId
             if !row.deadLettered, let kind = OutboxQueue.Operation.Kind(rawValue: row.kindRaw),
@@ -262,19 +275,37 @@ public actor OutboxStore {
                 row.lastError = nil
             }
             if let peerID, row.kindRaw == OutboxQueue.Operation.Kind.updateMeasurement.rawValue {
-                try addPeer(peerID, to: row)
+                try rewritePayload(of: row) { try Self.addingPeer(peerID, to: $0) }
             }
         }
+        // The rows that only name the record: a value of the metric, a reading
+        // of the marker. Dead-lettered ones too, they can be sent again.
+        var changed = rows.count
+        for row in try modelContext.fetch(FetchDescriptor<OutboxOperation>()) {
+            guard let kind = OutboxQueue.Operation.Kind(rawValue: row.kindRaw) else { continue }
+            let rewritten = try rewritePayload(of: row) {
+                ProvisionalReference.retargeted($0, kind: kind, from: optimisticId, to: serverId)
+            }
+            if rewritten, !rows.contains(where: { $0.id == row.id }) { changed += 1 }
+        }
+        guard changed > 0 else { return 0 }
         try modelContext.save()
-        return rows.count
+        return changed
     }
 
+    /// Opens a row's payload, lets `change` answer a new one, and seals it.
     /// A row this build cannot open or read keeps what it has.
-    private func addPeer(_ peerID: String, to row: OutboxOperation) throws {
-        guard let plain = try? cipher.decrypt(row.payload),
-              let edit = try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.UpdateMeasurement.self, from: plain),
-              edit.kind == .bloodPressure, edit.diastolicId == nil else { return }
-        row.payload = try cipher.encrypt(JSONEncoder.hlDefault.encode(edit.withDiastolicId(peerID)))
+    @discardableResult
+    private func rewritePayload(of row: OutboxOperation, _ change: (Data) throws -> Data?) throws -> Bool {
+        guard let plain = try? cipher.decrypt(row.payload), let changed = try change(plain) else { return false }
+        row.payload = try cipher.encrypt(changed)
+        return true
+    }
+
+    private static func addingPeer(_ peerID: String, to payload: Data) throws -> Data? {
+        guard let edit = try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.UpdateMeasurement.self, from: payload),
+              edit.kind == .bloodPressure, edit.diastolicId == nil else { return nil }
+        return try JSONEncoder.hlDefault.encode(edit.withDiastolicId(peerID))
     }
 
     /// Drops every row in the outbox. Used by the account-deletion cascade so

@@ -19,6 +19,8 @@ public final class ShareLinkStore {
     public private(set) var isLoading: Bool = false
     public private(set) var isCreating: Bool = false
     public private(set) var error: String?
+    /// The refusal behind ``error`` of the last create.
+    public private(set) var failure: HLError?
     /// The just-minted raw token, surfaced once for copy/share. `nil` once
     /// consumed or after `clearFreshToken()`.
     public private(set) var freshToken: String?
@@ -115,6 +117,7 @@ public final class ShareLinkStore {
     public func create(_ body: CreateShareLinkBody) async -> Bool {
         isCreating = true
         error = nil
+        failure = nil
         defer { isCreating = false }
         do {
             let link = try await repo.create(body, elevation: stepUp.take())
@@ -132,6 +135,7 @@ public final class ShareLinkStore {
             error = err.userFacingDescription
             return false
         } catch let err as HLError {
+            failure = err
             error = stepUp.requestIfProofRefusal(err) ? StepUpRetry.requiredMessage : err.userFacingDescription
             return false
         } catch {

@@ -186,15 +186,13 @@ struct ShellSheetGateTests {
             let sheet = UIHostingController(rootView: Text(verbatim: "(i)"))
             sheet.preferredTransition = .zoom { _ in source }
             root.present(sheet, animated: false)
-            try await Task.sleep(for: .milliseconds(100))
 
-            #expect(ShellPresentationStage.current(root: root) == .occupied)
+            #expect(await eventually { ShellPresentationStage.current(root: root) == .occupied })
             #expect(ShellQuestionStage.decide(due: true, stage: .current(root: root)) == .wait)
 
             root.dismiss(animated: false)
-            try await Task.sleep(for: .milliseconds(100))
 
-            #expect(ShellPresentationStage.current(root: root) == .clear)
+            #expect(await eventually { ShellPresentationStage.current(root: root) == .clear })
             #expect(ShellQuestionStage.decide(due: true, stage: .current(root: root)) == .ask)
         }
     }

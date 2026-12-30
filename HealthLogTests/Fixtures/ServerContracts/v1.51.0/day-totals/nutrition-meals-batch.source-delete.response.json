@@ -1,0 +1,17 @@
+{
+  "data": {
+    "processed": 0,
+    "inserted": 0,
+    "updated": 0,
+    "unchanged": 0,
+    "skipped": 0,
+    "meals": [],
+    "deletes": [
+      {
+        "index": 0,
+        "status": "deleted"
+      }
+    ]
+  },
+  "error": null
+}

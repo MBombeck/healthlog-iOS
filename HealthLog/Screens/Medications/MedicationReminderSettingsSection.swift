@@ -32,7 +32,7 @@ struct MedicationReminderSettingsSection: View {
     init(
         medication: Medication,
         currentDose: ComplianceCurrentDose?,
-        timeZone: TimeZone = .current,
+        timeZone: TimeZone = .person,
         repository: (any MedicationPhaseConfigProviding)? = nil
     ) {
         self.medication = medication

@@ -1,0 +1,34 @@
+{
+  "meals": [
+    {
+      "externalId": "hkg:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "occurredAt": "2026-12-23T18:30:00.000Z",
+      "name": "Salad",
+      "mealType": "dinner",
+      "nutrients": {
+        "energy": {
+          "amount": 410,
+          "unit": "kcal"
+        },
+        "protein": {
+          "amount": 12.5,
+          "unit": "g"
+        }
+      },
+      "replaces": null
+    },
+    {
+      "externalId": "9A8B7C6D-0A1B-4C5D-8E9F-001122334455",
+      "occurredAt": "2026-12-23T08:00:00.000Z",
+      "name": "Oats",
+      "mealType": "breakfast",
+      "nutrients": {
+        "energy": {
+          "amount": 300,
+          "unit": "kcal"
+        }
+      },
+      "replaces": null
+    }
+  ]
+}

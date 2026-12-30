@@ -66,7 +66,7 @@ enum HLHeatmapMetrics {
 
     /// Whether the oldest recorded day lies at least `minimumDays` back, so
     /// the grid shows a course and not a few stray dots.
-    static func hasEnoughHistory(oldest: Date?, minimumDays: Int, now: Date, calendar: Calendar = .current) -> Bool {
+    static func hasEnoughHistory(oldest: Date?, minimumDays: Int, now: Date, calendar: Calendar = .person) -> Bool {
         guard let oldest else { return false }
         let elapsed = calendar.dateComponents(
             [.day],
@@ -95,7 +95,7 @@ struct HLHeatmapGrid<Mark: View>: View {
 
     /// Weekday letters in `Calendar` order, Sunday first.
     private static var weekdayLetters: [String] {
-        let calendar = Calendar.autoupdatingCurrent
+        let calendar = Calendar.person
         let letters = calendar.veryShortWeekdaySymbols
         return letters.count == HLHeatmapMetrics.daysPerWeek ? letters : calendar.shortWeekdaySymbols
     }

@@ -150,7 +150,7 @@ public final class MedicationDetailStore {
     /// state instead of falling back to a default curve (MDR boundary).
     public let drug: GLP1DrugCatalog.DrugRecord?
 
-    private let repo: MedicationsRepository
+    let repo: MedicationsRepository
     /// Server seam for the generic inventory read. `nil` in
     /// unit tests — the section then never renders from this store (the
     /// GLP-1 local pen mechanism stays available independently).
@@ -201,7 +201,7 @@ public final class MedicationDetailStore {
     /// one round-trip, and a 2×-daily medication's 14-day glyph
     /// window. Higher cadences still need a "Mehr laden" tap, which
     /// is acceptable (rare cadence + UX seam already present).
-    private let intakesPageSize: Int = 30
+    let intakesPageSize: Int = 30
 
     public init(
         medication: Medication,
@@ -308,15 +308,11 @@ public final class MedicationDetailStore {
             self.intakes = intakesPage.events
             intakesMeta = intakesPage.meta
             hasMoreIntakes = intakesPage.events.count == intakesPageSize
-            // Auto-drain the remaining intake pages so the
-            // Verlauf list + the client-derived glyph fallback see the
-            // FULL history, not just the first 30. The operator saw "die
-            // Sachen unter Verlauf werden nicht gezogen" (build 90): a
-            // 2×-daily med exhausts page-1 inside ~15 days, so the missed
-            // older slots lived behind a "Mehr laden" tap nobody makes.
-            // Mirrors the MoodRepository B16 offset-drain (0cd50273) with
-            // a hard page cap so a runaway total can't spin forever.
-            await drainRemainingIntakes()
+            // The ledger is the history of the page. The other pages are read
+            // only for what still needs them (`needsWholeHistory`); on demand
+            // they come through `loadMoreIntakes()`.
+            self.doseHistory = try? await doseHistory
+            if Self.needsWholeHistory(of: medication, hasLedger: self.doseHistory != nil) { await drainRemainingIntakes() }
             // The drain IS the drug-level section's input, and it
             // has just settled. Compute the curve once, here, off the render
             // path; the remaining awaits below belong to other sections and
@@ -329,7 +325,6 @@ public final class MedicationDetailStore {
             // demote the error path, but a `try?` here keeps the screen
             // usable when only this endpoint hiccups.
             self.compliance = try? await compliance
-            self.doseHistory = try? await doseHistory
             self.efficacy = await efficacy
             let inventoryList = await inventory
             inventoryItems = inventoryList?.items

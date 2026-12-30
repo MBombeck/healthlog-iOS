@@ -71,16 +71,14 @@ extension MedicationDetailScreen {
                 eventId: event.id,
                 status: status,
                 scheduledAt: scheduledAt,
-                wasTaken: event.takenAt != nil
+                seen: SeenIntake(event)
             )
             handleOutcome(outcome, rollback: {
                 store.rollbackOptimisticMark(eventId: event.id, original: original)
             })
-            if case .success = outcome {
-                // Converge the ledger Verlauf onto the
-                // server's re-attributed truth (no-op when no ledger).
-                await store.reloadDoseHistory()
-            }
+            // Converge the ledger Verlauf onto the
+            // server's re-attributed truth (no-op when no ledger).
+            await store.settleHistory(after: outcome, eventId: event.id)
         }
     }
 
@@ -121,12 +119,18 @@ extension MedicationDetailScreen {
         // in `intakes`, so the snapshot stays available for rollback).
         let snapshot = store.applyOptimisticDelete(eventId: event.id)
         let medicationId = store.medication.id
+        // What the person looked at, not what is read below.
+        let seen = SeenIntake(event)
         Task {
+            // The dose history names no injection site; read before the
+            // entry is gone, so the undo brings it back.
+            let event = await medicationsStore.completedForUndo(event, known: snapshot?.event, medicationId: medicationId)
             // Beta 328: with the slot, the take this device marked for it
             // leaves the card, the widget and the Live Activity too.
             let outcome = await medicationsStore.deleteIntake(
                 medicationId: medicationId,
                 eventId: event.id,
+                seen: seen,
                 slotAt: event.scheduledFor
             )
             handleOutcome(outcome, rollback: {
@@ -140,6 +144,9 @@ extension MedicationDetailScreen {
                 medicationsStore.offerUndoForDeletedIntake(event, medicationId: medicationId) {
                     await store.reloadDoseHistory()
                 }
+            } else if outcome == .failed(IntakeUndoPrecondition.changedSinceSeenNotice) {
+                // The entry as it is now, not as it was when it was tapped.
+                await store.load()
             }
         }
     }
@@ -161,16 +168,14 @@ extension MedicationDetailScreen {
                 eventId: eventId,
                 status: status,
                 scheduledAt: scheduledAt,
-                wasTaken: row.intake?.takenAt != nil
+                seen: row.intake.map { SeenIntake(takenAt: $0.takenAt, skipped: false, syncVersion: nil) }
             )
             handleOutcome(outcome, rollback: {
                 if let original {
                     store.rollbackOptimisticMark(eventId: eventId, original: original)
                 }
             })
-            if case .success = outcome {
-                await store.reloadDoseHistory()
-            }
+            await store.settleHistory(after: outcome, eventId: eventId)
         }
     }
 
@@ -221,7 +226,8 @@ extension MedicationDetailScreen {
             takenAt: intake.takenAt,
             skipped: intake.skipped,
             scheduledFor: intake.scheduledFor,
-            injectionSite: nil
+            injectionSite: nil,
+            doseTaken: intake.doseTaken
         )
     }
 

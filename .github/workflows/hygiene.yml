@@ -66,6 +66,9 @@ jobs:
           python3 scripts/third-party-licenses.py --check
           python3 scripts/dependency-snapshot.py --self-test
 
+      - name: Picture matrix checks
+        run: python3 scripts/award-matrix.py --self-test
+
       - name: Tracked-secret scan
         run: |
           bash scripts/scan-tracked-secrets.sh

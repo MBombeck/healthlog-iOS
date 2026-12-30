@@ -66,7 +66,8 @@ public extension AppContainer {
         dailyBriefingStore: DailyBriefingStore,
         settingsStore: SettingsStore,
         measurementsRepo: MeasurementsRepository,
-        profileTimeZoneBox: ProfileTimeZoneBox
+        profileTimeZoneBox: ProfileTimeZoneBox,
+        onZoneChange: @escaping @Sendable () -> Void = {}
     ) {
         let resolve: () -> TimeZone = { [weak settingsStore] in
             settingsStore?.resolvedProfileTimeZone ?? .current
@@ -96,6 +97,7 @@ public extension AppContainer {
         profileTimeZoneBox.updateIfResolved(settingsStore.profile?.timezone)
         settingsStore.onProfileTimeZoneChange = { [weak profileTimeZoneBox] zone in
             profileTimeZoneBox?.update(zone)
+            onZoneChange()
         }
         // BH-final-diff M4 — anchor the Daily Briefing day-key on the SAME profile
         // zone (via the Sendable box) so the cached briefing rolls over at the

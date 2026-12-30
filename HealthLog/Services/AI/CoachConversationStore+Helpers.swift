@@ -104,12 +104,16 @@ extension CoachConversationStore {
     /// so that copy blames the wrong party and sends the person away with no
     /// idea what to do next. `coach.filtered.refusal` says what happened, says
     /// the question was in order, and names the two routes on from here.
+    ///
+    /// When the withheld answer named an emergency, the crisis card stands
+    /// below the refusal, which itself names no number.
     func filteredReply(_ text: String) async -> String {
-        await Self.safeReplyText(
-            text,
-            refusal: String(localized: "coach.filtered.refusal"),
-            filter: safetyFilter
-        )
+        let refusal = String(localized: "coach.filtered.refusal")
+        let reply = await Self.safeReplyText(text, refusal: refusal, filter: safetyFilter)
+        if reply == refusal, !Task.isCancelled, let notice = CrisisGateNotice.forWithheldAnswer(text) {
+            crisisNotice = notice
+        }
+        return reply
     }
 
     // MARK: - Prompt composition

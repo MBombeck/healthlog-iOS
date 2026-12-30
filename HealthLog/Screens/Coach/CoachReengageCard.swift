@@ -52,9 +52,9 @@ struct CoachReengageCard: View {
 }
 
 #Preview("CoachReengageCard") {
-    VStack(spacing: HLSpace.lg) {
+    VStack(spacing: HLLayout.cardGap) {
         CoachReengageCard {}
     }
-    .padding(HLSpace.lg)
+    .padding(HLLayout.pageMargin)
     .background(HLSurface.primary)
 }

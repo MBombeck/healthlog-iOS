@@ -11,8 +11,14 @@ struct MedicationSideEffectsBlock: View {
     var body: some View {
         SideEffectsLogbookSection(store: store) { isAdding = true }
             .sheet(isPresented: $isAdding) {
-                SideEffectLogSheet(categories: SideEffectKind.Category.offered(for: medication)) { loggedAt, kind, severity, note in
-                    await store.log(loggedAt: loggedAt, kind: kind, severity: severity, note: note)
+                SideEffectLogSheet(
+                    choices: .offered(
+                        store.taxonomy,
+                        builtIn: SideEffectKind.Category.offered(for: medication),
+                        featureKeys: ServerFeatureKeys.observed.value
+                    )
+                ) { loggedAt, entry, severity, note in
+                    await store.log(loggedAt: loggedAt, entry: entry, severity: severity, note: note)
                 }
             }
     }

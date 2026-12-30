@@ -51,10 +51,7 @@ enum HealthKitSampleDetails {
     static func deviceText(_ raw: String?) -> String? {
         guard let raw else { return nil }
         let words = raw.split(whereSeparator: { $0.isWhitespace || $0.isNewline })
-        var text = words.joined(separator: " ")
-        while text.utf16.count > maxLength {
-            text.removeLast()
-        }
+        let text = words.joined(separator: " ").limited(toUTF16: maxLength)
         return text.isEmpty ? nil : text
     }
 
@@ -77,6 +74,20 @@ enum HealthKitSampleDetails {
         if wasUserEntered == true { return .manual }
         guard hasDevice, !recordedInSessionsToo.contains(typeIdentifier) else { return nil }
         return .automatic
+    }
+
+    /// A kept row as it may go out now: the server can have changed or lost
+    /// the feature since the row was made.
+    static func listed(_ entry: HealthKitBatchEntryDTO, defaults: UserDefaults = .standard) -> HealthKitBatchEntryDTO {
+        var row = entry
+        if !KnownServerVersion.hasCapability(originCapability, defaults: defaults) {
+            row.sourceBundleId = nil
+            row.deviceManufacturer = nil
+            row.deviceModel = nil
+            row.recordingMethod = nil
+        }
+        if !KnownServerVersion.hasCapability(mealTimeCapability, defaults: defaults) { row.glucoseMealTime = nil }
+        return row
     }
 
     /// `HKBloodGlucoseMealTime` as it stands in the metadata.

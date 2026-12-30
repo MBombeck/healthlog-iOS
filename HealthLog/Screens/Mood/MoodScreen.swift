@@ -7,14 +7,16 @@ import SwiftUI
 /// beneath, and the 5-icon row at center. Icons come from the
 /// operator-provided `Mood1...Mood5` imagesets (Lausig / Schlecht /
 /// Ok / Gut / Super gut). Multiple entries per day **stack** rather
-/// than overwrite — every tap records a new entry against the
-/// currently selected timestamp. The date line is tappable: switch
+/// than overwrite. The date line is tappable: switch
 /// to any of the trailing 14 days to back-log a forgotten entry.
 ///
-/// **v0.6.1.19 Y10.5 follow-up:** the screen is now presented as a
-/// one-shot quick-entry sheet from Erfassen → Stimmung. Tap a face
-/// → `store.log` writes → short delay for the .success haptic and
-/// scale-bump confirmation → sheet auto-dismisses. The Letzte
+/// **One sheet, one entry.** The first face records it. The sheet stays
+/// open for the annotation, so another face corrects that entry, and a new
+/// date moves it (``FaceTap``); neither makes a second one. The next entry
+/// is made by opening the sheet again.
+///
+/// **v0.6.1.19 Y10.5 follow-up:** the screen is presented as a
+/// quick-entry sheet from Erfassen → Stimmung. The Letzte
 /// Einträge + Verlauf surfaces dropped off this view entirely;
 /// re-surfacing them via a Verlauf entry point lives outside Y10.5.
 /// Horizontal icon order is best-on-the-left so the natural
@@ -32,6 +34,8 @@ struct MoodScreen: View {
     @State private var showDatePicker = false
     @State private var lastTappedScore: Int?
     @State private var tapCount: Int = 0
+    /// One write at a time: a second face, or „Fertig", waits for the first.
+    @State private var saveGate = FormSaveGate()
     /// Bumped on every face tap (before the network write) so the light impact plays the instant
     /// the user commits — independent of the `.success` cue (`tapCount`) that only fires on a confirmed save.
     @State private var tapImpactCount: Int = 0
@@ -58,6 +62,8 @@ struct MoodScreen: View {
     /// Mood v2 rated factors. `factorKey → rating`. A factor the
     /// user never touched is absent (no "0" rating) and is simply not sent.
     @State private var annotateRatings: [String: Int] = [:]
+    /// The annotation is on its way to the server.
+    @State private var isCommitting = false
     @FocusState private var annotateNoteFocused: Bool
     /// Host-sheet detent, driven programmatically. Pre-log the sheet sits compact (`.medium`)
     /// over just the hero + 5 faces; the moment a mood is logged (`annotatingEntry != nil`) it grows to a tall
@@ -76,13 +82,17 @@ struct MoodScreen: View {
     }
 
     var body: some View {
-        NavigationStack {
+        // The frame of every other sheet: the question inline in the bar, and
+        // the cross that asks before a typed annotation is lost.
+        //
+        // The screen grows itself the moment a mood is logged: `.medium` over
+        // the hero and faces, then the large detent so the whole annotate
+        // panel fits without scrolling. In a regular window it is a form
+        // sheet at its final size from the start, so nothing grows there.
+        HLSheetScaffold("How are you?", size: .standard, isDirty: holdsAnnotation, isBusy: isCommitting, detent: $sheetDetent) {
             HLPage {
                 pickerHero
             }
-            // The head of every other sheet: close leading, the question
-            // inline in the bar.
-            .hlSheetHead(title: "How are you?")
             .task {
                 await store.revalidateIfStale()
             }
@@ -96,13 +106,6 @@ struct MoodScreen: View {
             }
             .hlAcknowledgeAlert("mood.droppedKeys.title", message: "mood.droppedKeys.message", isPresented: $showDroppedKeys) { dismiss() }
         }
-        // Own the host-sheet detent so the screen can grow itself the
-        // moment a mood is logged: `.medium` over the hero and faces, then the
-        // large detent so the whole annotate panel fits without scrolling. The
-        // inner presentation wins over the call-site default. In a regular
-        // window the same presentation (the one `HLSheetScaffold` uses) is a
-        // form sheet at its final size from the start, so nothing grows there.
-        .hlSheetPresentation(.standard, selection: $sheetDetent)
         .onChange(of: annotatingEntry?.id) { _, newValue in
             // Grow on first log; never auto-shrink mid-annotation (the user may
             // drag down themselves). Reduce-motion gates the grow animation.
@@ -155,7 +158,7 @@ struct MoodScreen: View {
             // sliders). The panel STAYS OPEN while the user selects
             // tags / rates factors / types a note. The old grace-window
             // auto-dismiss is gone — only explicit "Fertig" (`commitAnnotation`)
-            // or a swipe-down of the host sheet closes it.
+            // or the sheet's own close, which asks, ends it.
             MoodTagPicker(selectedKeys: $annotateTagKeys)
 
             // v1.13.0 — lightweight entry into the custom-tag management screen
@@ -189,9 +192,15 @@ struct MoodScreen: View {
                 }
             }
 
-            HLButton("mood.annotate.done", variant: .secondary) {
-                Task { await commitAnnotation() }
+            HLButton("mood.annotate.done", variant: .secondary, isLoading: isCommitting) {
+                Task {
+                    _ = await saveGate.submit {
+                        await commitAnnotation()
+                        return nil
+                    }
+                }
             }
+            .disabled(saveGate.isSaving)
             .accessibilityIdentifier("mood.annotate.done")
         }
     }
@@ -247,7 +256,12 @@ struct MoodScreen: View {
 
     private func moodIconButton(_ value: Int, stacked: Bool) -> some View {
         Button {
-            Task { await record(score: value) }
+            Task {
+                _ = await saveGate.submit {
+                    await record(score: value)
+                    return nil
+                }
+            }
         } label: {
             let layout = stacked
                 ? AnyLayout(HStackLayout(spacing: HLSpace.md))
@@ -283,21 +297,21 @@ struct MoodScreen: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.hlRow)
-        .accessibilityLabel(Text(MoodCopy.accessibilityLabel(for: value)))
+        .disabled(saveGate.isSaving)
+        .accessibilityLabel(Text(MoodCopy.scoreLabel(value)))
         .accessibilityValue(Text("\(value) of 5"))
         .accessibilityIdentifier("mood.face.\(value)")
-    }
-
-    /// Whether the face of `value` carries the check: only the face of the
-    /// entry the store saved.
-    nonisolated static func confirmsFace(_ value: Int, savedScore: Int?) -> Bool {
-        savedScore == value
     }
 
     private func record(score: Int) async {
         // Declarative light impact via `.sensoryFeedback` — fires the
         // moment the tap commits (reduce-motion / accessibility aware).
         tapImpactCount += 1
+        switch FaceTap.of(score, open: annotatingEntry != nil, saved: annotatingEntry?.score) {
+        case .keep: return
+        case .correct: return await correct(to: score)
+        case .record: break
+        }
         lastTappedScore = score
         // Undo-aware quick log: the store enqueues a `Rückgängig`
         // toast (hosted by AuthenticatedShell) so a mis-tapped face is
@@ -311,8 +325,8 @@ struct MoodScreen: View {
             // value in a mood tracker. The panel now also GROWS the host
             // sheet to a tall detent (via `onChange(of: annotatingEntry?.id)`) so
             // everything is visible without internal scrolling. The panel STAYS
-            // OPEN until explicit "Fertig" (`commitAnnotation`) or a swipe-down of
-            // the host sheet — there is no grace-window auto-dismiss.
+            // OPEN until explicit "Fertig" (`commitAnnotation`) or the sheet's
+            // own close — there is no grace-window auto-dismiss.
             annotatingEntry = saved
             annotateNote = saved.note ?? ""
             annotateTags = []
@@ -330,21 +344,53 @@ struct MoodScreen: View {
         }
     }
 
+    /// The mis-tapped face: the entry made here gets the level meant. What was
+    /// typed below stays, it belongs to the same entry.
+    private func correct(to score: Int) async {
+        guard let entry = annotatingEntry else { return }
+        lastTappedScore = score
+        let saved = await store.update(
+            entry,
+            score: score,
+            tags: entry.tags,
+            recordedAt: selectedDate,
+            note: entry.note
+        )
+        guard saved else {
+            lastTappedScore = entry.score
+            return
+        }
+        tapCount += 1
+        annotatingEntry = store.entries.first { $0.id == entry.id } ?? MoodEntry(
+            id: entry.id,
+            mood: ServerMoodLevel(score: score),
+            tags: entry.tags,
+            tagKeys: entry.tagKeys,
+            moodLoggedAt: selectedDate,
+            source: entry.source,
+            note: entry.note
+        )
+    }
+
     /// Commit the optional annotation onto the just-logged entry, then
     /// dismiss. Skips the server round-trip entirely when nothing was added
-    /// (fast path stays a no-op write).
+    /// (fast path stays a no-op write). A write the server refused keeps the
+    /// sheet and everything typed; the banner says what went wrong.
     private func commitAnnotation() async {
+        guard !isCommitting else { return }
         guard let entry = annotatingEntry else { dismiss()
             return
         }
+        isCommitting = true
+        defer { isCommitting = false }
         let trimmedNote = annotateNote.trimmingCharacters(in: .whitespacesAndNewlines)
         let tagKeys = catalogOrderedSelection()
         // Mood v2 rated factors. Only factors the user actually
         // touched are sent (omit = no rating); clamp client-side to the catalog
         // scale so the server never 422s on out-of-range (contract §3).
         let factors = ratedFactorsPayload()
-        if !trimmedNote.isEmpty || !annotateTags.isEmpty || !tagKeys.isEmpty || !factors.isEmpty {
-            _ = await store.update(
+        if !trimmedNote.isEmpty || !annotateTags.isEmpty || !tagKeys.isEmpty || !factors.isEmpty || isMoved(entry) {
+            let saved = await store.update(
                 entry,
                 // `nil` for an unnameable level: the annotation is
                 // saved and the level is left exactly as the server holds it.
@@ -352,12 +398,27 @@ struct MoodScreen: View {
                 tags: annotateTags,
                 tagKeys: tagKeys,
                 ratedFactors: factors,
-                recordedAt: entry.recordedAt,
+                recordedAt: selectedDate,
                 note: trimmedNote.isEmpty ? nil : trimmedNote
             )
+            guard Self.isKept(saved: saved, error: store.error) else { return }
         }
         annotatingEntry = nil
         if store.lastWriteDroppedKeys.isEmpty { dismiss() } else { showDroppedKeys = true } // Tell, then close
+    }
+
+    /// Whether the panel holds input the entry on the server does not.
+    private var holdsAnnotation: Bool {
+        Self.holdsAnnotation(
+            for: annotatingEntry, note: annotateNote, tags: annotateTags, tagKeys: annotateTagKeys, ratings: annotateRatings,
+            moved: annotatingEntry.map(isMoved) ?? false
+        )
+    }
+
+    /// Whether the date was picked anew after the face was saved. It belongs
+    /// to the entry too.
+    private func isMoved(_ entry: MoodEntry) -> Bool {
+        abs(selectedDate.timeIntervalSince(entry.recordedAt)) >= 1
     }
 
     /// Project the selected tag-key set into a stable, catalog-ordered array.
@@ -431,12 +492,13 @@ struct MoodScreen: View {
     private var datePickerSheet: some View {
         HLSheetScaffold("Backdate entry", size: .standard, action: .done { showDatePicker = false }) {
             HLPage {
-                DatePicker(
-                    String(localized: "Date & time"),
+                HLDatePicker(
                     selection: $selectedDate,
                     in: Self.allowedDateRange,
-                    displayedComponents: [.date, .hourAndMinute]
-                )
+                    kind: .moment(stored: nil)
+                ) {
+                    Text(String(localized: "Date & time"))
+                }
                 .datePickerStyle(.graphical)
                 // Back to now under the calendar, the quiet link of the app.
                 HLLinkButton("Today", systemImage: "calendar") {
@@ -450,10 +512,62 @@ struct MoodScreen: View {
     /// plus today. Earlier than that and the cadence breaks down (mood
     /// is a "felt now" check-in, not a journal entry).
     private static var allowedDateRange: ClosedRange<Date> {
-        let cal = Calendar.current
+        let cal = Calendar.person
         let now = Date.now
         let start = cal.date(byAdding: .day, value: -14, to: now) ?? now
         return start ... now
+    }
+}
+
+// MARK: - The rules of the sheet
+
+extension MoodScreen {
+    /// Whether the face of `value` carries the check: only the face of the
+    /// entry the store saved.
+    nonisolated static func confirmsFace(_ value: Int, savedScore: Int?) -> Bool {
+        savedScore == value
+    }
+
+    /// What a tap on a face means while the sheet is open.
+    enum FaceTap: Equatable {
+        /// No entry yet: this makes it.
+        case record
+        /// The entry made here gets another level.
+        case correct
+        /// The face it already has.
+        case keep
+
+        /// `open`: whether this sheet has made its entry, and `saved` the
+        /// level it holds (`nil` for one this build cannot name).
+        static func of(_ score: Int, open: Bool, saved: Int?) -> FaceTap {
+            guard open else { return .record }
+            return saved == score ? .keep : .correct
+        }
+    }
+
+    /// A face alone is saved the moment it is tapped, so it holds nothing;
+    /// a note, a tag, a rating or another date is only on this screen until
+    /// "Fertig".
+    nonisolated static func holdsAnnotation(
+        for entry: MoodEntry?,
+        note: String,
+        tags: [String],
+        tagKeys: Set<String>,
+        ratings: [String: Int],
+        moved: Bool = false
+    ) -> Bool {
+        guard let entry else { return false }
+        let savedRatings = Dictionary(entry.ratedFactors.map { ($0.key, $0.rating) }, uniquingKeysWith: { first, _ in first })
+        return note.trimmingCharacters(in: .whitespacesAndNewlines) != (entry.note ?? "")
+            || !tags.isEmpty
+            || tagKeys != Set(entry.tagKeys)
+            || ratings != savedRatings
+            || moved
+    }
+
+    /// Whether an annotation is safe: on the server, or queued to be sent.
+    nonisolated static func isKept(saved: Bool, error: HLError?) -> Bool {
+        saved || error?.shouldPersistToOutbox == true
     }
 }
 
@@ -490,17 +604,5 @@ enum MoodCopy {
     /// Unicode-Emojis mehr. Out-of-range klemmt auf die Skalen-Endwerte.
     static func iconName(for score: Int) -> String {
         "Mood\(max(1, min(5, score)))"
-    }
-
-    /// VoiceOver label per score — kept distinct from `scoreLabel` so
-    /// the screen reader announces the scale clearly.
-    static func accessibilityLabel(for score: Int) -> String {
-        switch max(1, min(5, score)) {
-        case 1: String(localized: "Very bad")
-        case 2: String(localized: "Bad")
-        case 3: String(localized: "Neutral")
-        case 4: String(localized: "Good")
-        default: String(localized: "Very good")
-        }
     }
 }

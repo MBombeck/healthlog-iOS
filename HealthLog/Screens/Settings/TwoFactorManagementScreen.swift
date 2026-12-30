@@ -57,8 +57,7 @@ struct TwoFactorManagementScreen: View {
         case let .failed(message):
             HLCard("settings.security.twoFactor.title") {
                 Text(verbatim: message)
-                    .font(.hlSubhead)
-                    .foregroundStyle(HLColor.statusBad)
+                    .hlText(.prose, status: HLColor.statusBad)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 HLButton("settings.security.twoFactor.retry", variant: .secondary) {
                     Task { await store.loadTwoFactor() }

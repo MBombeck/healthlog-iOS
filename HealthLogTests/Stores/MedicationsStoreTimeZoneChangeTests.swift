@@ -30,7 +30,12 @@ struct MedicationsStoreTimeZoneChangeTests {
     private func makeStore() throws -> MedicationsStore {
         let api = StubAPIClient()
         let outbox = try OutboxQueue(inMemory: true)
-        return MedicationsStore(repo: MedicationsRepository(api: api, outbox: outbox))
+        let store = MedicationsStore(repo: MedicationsRepository(api: api, outbox: outbox))
+        // Without a medication list nothing is planned, in any zone.
+        store._testForceSet(medications: [
+            Medication(id: "m1", name: "Med", dose: "1", schedule: MedicationSchedule(times: [TimeOfDay(hour: 8, minute: 0)]))
+        ])
+        return store
     }
 
     @Test("a system time-zone change triggers exactly one reconcile")

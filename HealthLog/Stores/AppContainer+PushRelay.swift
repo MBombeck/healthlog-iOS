@@ -255,7 +255,7 @@ import UserNotifications
                     return Self.relayActivityKnowledge(
                         intakes: medications.derivedTodayIntakes,
                         medications: medications.medications,
-                        resolved: medications.resolvedDoseLedger.entries(recordedAfter: medications.doseConfirmation.asOf),
+                        resolved: medications.ledgerDoses.filter { $0.speaks(after: medications.doseConfirmation.asOf) },
                         appActivities: controller?.runningDoses() ?? []
                     )
                 }

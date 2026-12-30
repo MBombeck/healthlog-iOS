@@ -107,6 +107,10 @@ public final class DailyBriefingStore {
     private var visibleSurfaces = 0
     /// When ``refreshIfStale(minimumInterval:)`` last asked, answered or not.
     private var lastStaleCheckAt: Date?
+    /// Moves with every clear. A read or a generation that began before it
+    /// asked for the account that left: its answer writes nothing. A
+    /// generation runs for minutes, long enough for the next sign-in.
+    @ObservationIgnored private var generation: UInt64 = 0
 
     public init(repo: InsightsRepository, swr: SWRCoordinator? = nil) {
         self.repo = repo
@@ -138,8 +142,9 @@ public final class DailyBriefingStore {
     /// stale/no-provider honesty signals.
     public func loadSnapshotBriefing() async {
         guard let snapshotFetch else { return }
+        let started = generation
         do {
-            if let slot = try await snapshotFetch() {
+            if let slot = try await snapshotFetch(), started == generation {
                 snapshotBriefing = slot
             }
         } catch {
@@ -161,13 +166,18 @@ public final class DailyBriefingStore {
         // emission lowered it, so a cancelled stream stranded it for the life of
         // the process. The consent-gated and direct-fetch returns below settle
         // the flag harmlessly — it is not raised on either path.
+        let started = generation
         defer {
-            if isLoading {
-                StoreEffectDiagnostics.recordRefusal(.loadInterrupted, store: .dailyBriefing)
+            // After a clear the flag belongs to the next account's own read.
+            if started == generation {
+                if isLoading {
+                    StoreEffectDiagnostics.recordRefusal(.loadInterrupted, store: .dailyBriefing)
+                }
+                isLoading = false
             }
-            isLoading = false
         }
         await loadSnapshotBriefing()
+        guard started == generation else { return }
         guard admitsBriefing() else {
             HLLog.ui.info("DailyBriefingStore.load: briefing capability unavailable — skipped")
             return
@@ -177,12 +187,10 @@ public final class DailyBriefingStore {
             return
         }
         let day = briefingDayKey()
-        if loadedDayKey != nil, loadedDayKey != day {
-            // M2: a new profile day. Yesterday's read is not today's briefing.
-            dropVisibleRead()
-        }
+        dropReadOfAnotherDay(than: day)
         guard let swr else {
             await loadDirect()
+            guard started == generation else { return }
             followUpIfRevalidating()
             return
         }
@@ -198,36 +206,52 @@ public final class DailyBriefingStore {
             forceRevalidate: force,
             fetch: { try await repo.readBriefing() }
         ) {
-            switch state {
-            case .empty:
-                isLoading = true
-                error = nil
-            case let .cached(value, _):
-                adopt(value, day: day)
-                isShowingStaleCache = true
-                isLoading = false
-                // A cached read the card cannot show, or still warming, is no
-                // answer for the day; a withheld one is (HealthLog#1499).
-                servedUnsettledCache = !value.isWithheld && (value.revalidating || !value.isRenderable)
-            case let .fresh(value):
-                adopt(value, day: day)
-                isShowingStaleCache = false
-                isLoading = false
-                error = nil
-                servedUnsettledCache = false
-            case let .failed(err, lastKnown):
-                if let lastKnown {
-                    adopt(lastKnown, day: day)
-                    isShowingStaleCache = true
-                }
-                isLoading = false
-                error = err
-            }
+            guard started == generation else { return }
+            show(state, day: day)
+            servedUnsettledCache = Self.isUnsettledCache(state) ?? servedUnsettledCache
         }
+        guard started == generation else { return }
         if servedUnsettledCache, !force {
             await readOnce()
         }
+        guard started == generation else { return }
         followUpIfRevalidating()
+    }
+
+    /// Puts one emission of the cache-first read on screen.
+    private func show(_ state: SWRState<DailyBriefingRead>, day: String) {
+        switch state {
+        case .empty:
+            isLoading = true
+            error = nil
+        case let .cached(value, _):
+            adopt(value, day: day)
+            isShowingStaleCache = true
+            isLoading = false
+        case let .fresh(value):
+            adopt(value, day: day)
+            isShowingStaleCache = false
+            isLoading = false
+            error = nil
+        case let .failed(err, lastKnown):
+            if let lastKnown {
+                adopt(lastKnown, day: day)
+                isShowingStaleCache = true
+            }
+            isLoading = false
+            error = err
+        }
+    }
+
+    /// Whether the cache answered with a read the card cannot show, or one
+    /// still warming: no answer for the day. A withheld one is
+    /// (HealthLog#1499). `nil` when the emission says nothing about it.
+    private static func isUnsettledCache(_ state: SWRState<DailyBriefingRead>) -> Bool? {
+        switch state {
+        case let .cached(value, _): !value.isWithheld && (value.revalidating || !value.isRenderable)
+        case .fresh: false
+        case .empty, .failed: nil
+        }
     }
 
     /// M2: re-read when the profile day changed or the last read is older than
@@ -266,20 +290,26 @@ public final class DailyBriefingStore {
         isGenerating = true
         isLoading = true
         error = nil
+        let started = generation
         defer {
-            isLoading = false
-            isGenerating = false
+            if started == generation {
+                isLoading = false
+                isGenerating = false
+            }
         }
         do {
             let fresh = try await repo.generateBriefing(force: true)
+            guard started == generation else { return }
             let generated = DailyBriefingRead(insights: fresh)
             adopt(generated, day: briefingDayKey())
             isShowingStaleCache = false
             await swr?.writeThrough(.dailyBriefing(day: briefingDayKey()), value: generated)
         } catch let err as HLError {
+            guard started == generation else { return }
             error = err
             if Self.serverMayStillBeGenerating(err) { startRevalidationPolling() }
         } catch {
+            guard started == generation else { return }
             self.error = .unknown(String(describing: error))
         }
     }
@@ -287,22 +317,24 @@ public final class DailyBriefingStore {
     private func loadDirect() async {
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        let started = generation
+        defer { if started == generation { isLoading = false } }
         await readOnce()
     }
 
     /// One `GET`, adopted and written through. Errors keep the visible read.
     private func readOnce() async {
+        let started = generation
         do {
             let fresh = try await repo.readBriefing()
+            guard started == generation else { return }
             adopt(fresh, day: briefingDayKey())
             isShowingStaleCache = false
             error = nil
             await swr?.writeThrough(.dailyBriefing(day: briefingDayKey()), value: fresh)
-        } catch let err as HLError {
-            error = err
         } catch {
-            self.error = .unknown(String(describing: error))
+            guard started == generation else { return }
+            self.error = error as? HLError ?? .unknown(String(describing: error))
         }
     }
 
@@ -314,7 +346,9 @@ public final class DailyBriefingStore {
         loadedDayKey = day
     }
 
-    private func dropVisibleRead() {
+    /// M2: a new profile day. Yesterday's read is not today's briefing.
+    private func dropReadOfAnotherDay(than day: String) {
+        guard let loadedDayKey, loadedDayKey != day else { return }
         pollTask?.cancel()
         pollTask = nil
         pollBudgetSpent = false
@@ -334,6 +368,7 @@ public final class DailyBriefingStore {
         guard pollTask == nil else { return }
         let delays = revalidationDelays
         let sleep = sleep
+        let started = generation
         pollTask = Task { [weak self] in
             for delay in delays {
                 do { try await sleep(delay) } catch { break }
@@ -346,7 +381,8 @@ public final class DailyBriefingStore {
                 // a withheld briefing is the answer (HealthLog#1499).
                 guard let read, read.awaitsBriefing, !read.generationFailed else { break }
             }
-            guard let self else { return }
+            // After a clear `pollTask` is the next account's.
+            guard let self, started == generation else { return }
             pollTask = nil
             if !Task.isCancelled, visibleSurfaces > 0, read?.awaitsBriefing == true, read?.generationFailed == false {
                 pollBudgetSpent = true
@@ -382,6 +418,9 @@ public final class DailyBriefingStore {
     }
 
     public func clearOnLogout() {
+        generation &+= 1
+        isLoading = false
+        isGenerating = false
         pollTask?.cancel()
         pollTask = nil
         pollBudgetSpent = false

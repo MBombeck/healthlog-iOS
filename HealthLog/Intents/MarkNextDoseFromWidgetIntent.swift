@@ -81,6 +81,7 @@ struct MarkNextDoseFromWidgetIntent: AppIntent {
         let deps = IntentDependencies.resolve()
         guard IntentDependencies.isSignedIn(deps) else {
             outcomes.record(medicationId: medicationId, scheduledFor: scheduledFor, kind: .notSaved)
+            await OwnDoseWrite.onUnsaved?(medicationId, scheduledFor)
             return
         }
         var failure: Error?
@@ -101,6 +102,7 @@ struct MarkNextDoseFromWidgetIntent: AppIntent {
         }
         let kind = WidgetDoseOutcomeStore.kind(signedIn: true, error: failure)
         outcomes.record(medicationId: medicationId, scheduledFor: scheduledFor, kind: kind)
+        if kind == .notSaved { await OwnDoseWrite.onUnsaved?(medicationId, scheduledFor) }
         // R1 (1): only the row this tap wrote is offered for undo; a slot
         // taken already (`alreadyTaken`) belongs to someone else.
         (Self.externalTakeLogOverride ?? ExternalTakeLog()).record(

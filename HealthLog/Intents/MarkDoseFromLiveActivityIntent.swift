@@ -84,6 +84,7 @@
             //    The Activity falls back to its plain button.
             let deps = IntentDependencies.resolve()
             guard IntentDependencies.isSignedIn(deps) else {
+                await OwnDoseWrite.onUnsaved?(medicationId, scheduledFor)
                 await applyState(Self.reverted(from: confirming))
                 return
             }
@@ -139,7 +140,10 @@
                     "LA mark-taken failed err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
                 )
             }
-            guard commitOutcome(signedIn: true, error: failure) == .recorded else { return .notRecorded }
+            guard commitOutcome(signedIn: true, error: failure) == .recorded else {
+                await OwnDoseWrite.onUnsaved?(medicationId, scheduledFor)
+                return .notRecorded
+            }
             // R1 (1): bound to the row this tap wrote; `alreadyTaken` keeps
             // the check but logs nothing, so no undo can remove another take.
             ExternalTakeLog().record(

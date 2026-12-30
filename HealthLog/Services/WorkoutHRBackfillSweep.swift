@@ -128,6 +128,8 @@ actor WorkoutHRBackfillSweep {
     /// `UserDefaults` is not `Sendable`; injected behind a provider closure so
     /// the actor's stored state stays Sendable and tests can pin a suite.
     private let defaultsProvider: @Sendable () -> UserDefaults
+    /// This phone knows heart rate zones and the server takes them (#372).
+    private let sendsZones: @Sendable () -> Bool
 
     private var defaults: UserDefaults {
         defaultsProvider()
@@ -144,7 +146,8 @@ actor WorkoutHRBackfillSweep {
             try? await Task.sleep(for: .milliseconds(250 * attempt))
         },
         defaultsBox: WorkoutDefaultsBox? = nil,
-        defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard }
+        defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard },
+        sendsZones: @escaping @Sendable () -> Bool = { false }
     ) {
         self.source = source
         self.repo = repo
@@ -155,6 +158,7 @@ actor WorkoutHRBackfillSweep {
         self.retryBackoff = retryBackoff
         self.defaultsBox = defaultsBox
         self.defaultsProvider = defaultsProvider
+        self.sendsZones = sendsZones
     }
 
     // The sweep's progression table. Every branch is one transition of
@@ -178,6 +182,7 @@ actor WorkoutHRBackfillSweep {
         guard hasCurrentLease else { return .cancelled }
         var state = defaultsBox?.loadBackfill(for: userID)
             ?? WorkoutHRBackfillStore.load(for: userID, defaults: defaults)
+        if sendsZones() { state.walkAgainForZones() }
         guard state.isDue(now: clock()) else {
             await recordDiagnostics(.idle)
             return .notDue

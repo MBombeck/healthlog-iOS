@@ -79,7 +79,7 @@ struct WidgetRing: View {
                 VStack(spacing: WidgetMetrics.lineSpacing / 2) {
                     if let value {
                         // Geometry-locked to the ring side (mirrors
-                        // `HLRing`'s `side * fontRatio`): the centre value
+                        // `HLRing`'s `side * valueRatio`): the centre value
                         // must scale with the ring container, not Dynamic
                         // Type, or it overflows the stroke. `minimumScale
                         // Factor` keeps a long "10/10" inside the circle.

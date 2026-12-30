@@ -291,8 +291,8 @@ public struct Medication: Codable, Sendable, Identifiable, Hashable {
     /// ``effectiveUnitsPerDose``.
     public let unitsPerDose: Double?
     public internal(set) var schedule: MedicationSchedule
-    public let lastTakenAt: Date?
-    public let todayEventCount: Int?
+    public internal(set) var lastTakenAt: Date?
+    public internal(set) var todayEventCount: Int?
     public let notificationsEnabled: Bool
     public let active: Bool
 
@@ -357,14 +357,14 @@ public struct Medication: Codable, Sendable, Identifiable, Hashable {
     /// wire ISO8601 `nextDueAt`). When non-nil it overrides the local engine's
     /// `nextOccurrence` for the Spezi / AlarmKit / Live-Activity consumers. Nil
     /// for PRN + against the current server (engine fallback).
-    public let nextDueAt: Date?
+    public internal(set) var nextDueAt: Date?
     /// **v1.16.4 — server `nextDueOverdue` flag** (additive, GH issue #15).
     /// `true` → ``nextDueAt`` is an OPEN overdue slot (anchor passed, catch-up
     /// band still open, unresolved): the dose is overdue-but-takeable and the
     /// instant may legitimately lie in the PAST. Codable-optional so cached
     /// SWR payloads predating the field keep decoding; prefer the
     /// ``hasOpenOverdueDose`` accessor for render logic.
-    public let nextDueOverdue: Bool?
+    public internal(set) var nextDueOverdue: Bool?
     /// **Per-medication Live-Activity gate** (default false). Nil when
     /// the server omits the field; the scheduling consumer only arms a Live
     /// Activity when this resolves true.

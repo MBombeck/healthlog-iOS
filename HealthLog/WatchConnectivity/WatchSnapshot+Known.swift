@@ -27,7 +27,7 @@ public extension WatchSnapshot {
     /// as `known` had it: the last snapshot the phone had sent when this
     /// process began. Only for the same account; a signed-out snapshot keeps
     /// nothing.
-    func keepingKnown(from known: WatchSnapshot?, loaded: WatchLoadedParts, calendar: Calendar = .current) -> WatchSnapshot {
+    func keepingKnown(from known: WatchSnapshot?, loaded: WatchLoadedParts, calendar: Calendar = .person) -> WatchSnapshot {
         guard signedIn, let known, known.signedIn, ownerHash != nil, known.ownerHash == ownerHash else { return self }
         var kept = self
         if !loaded.score {
@@ -100,7 +100,8 @@ public extension WatchSnapshot {
     }
 
     /// Whether today's doses stand as in `other`. What only the clock moves
-    /// (which dose is next, due or overdue) does not count.
+    /// (which dose is next, due or overdue) does not count. Whether the face
+    /// may name them does: a name just hidden must not wait on the wrist.
     func hasSameDoseStates(as other: WatchSnapshot) -> Bool {
         func states(_ snapshot: WatchSnapshot) -> [String] {
             snapshot.doses.map { dose in
@@ -114,6 +115,7 @@ public extension WatchSnapshot {
             }
         }
         return ownerHash == other.ownerHash && signedIn == other.signedIn && states(self) == states(other)
+            && hidesMedicationNames == other.hidesMedicationNames
     }
 
     private static func withoutStamps(_ snapshot: WatchSnapshot) -> WatchSnapshot? {

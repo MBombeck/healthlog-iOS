@@ -324,3 +324,27 @@ public extension DocumentsStore {
         return detail
     }
 }
+
+// MARK: - Review of what a document states (#291)
+
+/// Nothing here decides: both calls carry what the person entered and chose in
+/// the review.
+extension DocumentsStore {
+    /// Returns the fact as the server holds it from now on.
+    func editFact(documentId: String, factId: String, fields: [String: HLJSONValue]) async throws -> ExtractedFact {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { throw CancellationError() }
+        let fact = try await repository.editFact(documentId: documentId, factId: factId, fields: fields)
+        try sessionLease.requireCurrent()
+        return fact
+    }
+
+    /// Carries out the decisions. The open page of the document reads itself
+    /// again (``factsRevision``), wherever the review was opened from.
+    func confirmFacts(documentId: String, decisions: [DocumentFactDecision]) async throws -> DocumentFactConfirmResult {
+        guard let sessionLease = captureAuthenticatedSessionLease() else { throw CancellationError() }
+        let result = try await repository.confirmFacts(documentId: documentId, decisions: decisions)
+        try sessionLease.requireCurrent()
+        factsRevision &+= 1
+        return result
+    }
+}

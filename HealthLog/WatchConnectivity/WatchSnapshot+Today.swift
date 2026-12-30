@@ -9,7 +9,7 @@ public extension WatchSnapshot {
     /// earlier local day, or more than ``todayMaxAge`` ago. The watch then
     /// shows neither the counts nor actionable doses, because a tap would book
     /// a slot of a day that is over.
-    func isStaleForToday(now: Date = Date(), calendar: Calendar = .current) -> Bool {
+    func isStaleForToday(now: Date = Date(), calendar: Calendar = .person) -> Bool {
         if !calendar.isDate(generatedAt, inSameDayAs: now) { return true }
         return now.timeIntervalSince(generatedAt) > Self.todayMaxAge
     }
@@ -25,7 +25,7 @@ public extension WatchSnapshot {
     /// stand in for it (bughunt 5, M10). The one exception is an evening dose
     /// that is still open: it stays until its time is over, also when the
     /// day has turned.
-    func doses(on now: Date, calendar: Calendar = .current) -> [Dose]? {
+    func doses(on now: Date, calendar: Calendar = .person) -> [Dose]? {
         if !isStaleForToday(now: now, calendar: calendar) {
             return doses.filter { $0.isFromDayBefore != true || now <= $0.nameableUntil }
         }
@@ -42,7 +42,7 @@ public extension WatchSnapshot {
     /// the next local midnight and the end of ``todayMaxAge``. A screen left
     /// open re-evaluates there instead of showing yesterday's doses after
     /// midnight.
-    func todayBoundaries(after now: Date = Date(), calendar: Calendar = .current) -> [Date] {
+    func todayBoundaries(after now: Date = Date(), calendar: Calendar = .person) -> [Date] {
         let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
         let ageLimit = generatedAt.addingTimeInterval(Self.todayMaxAge)
         return [midnight, ageLimit].compactMap { $0 }.filter { $0 > now }.sorted()

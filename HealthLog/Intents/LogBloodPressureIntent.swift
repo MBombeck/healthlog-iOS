@@ -118,7 +118,7 @@ struct LogBloodPressureIntent: AppIntent {
         }
         if let queuedBecause { return .result(dialog: IntentCopy.queued(after: queuedBecause), view: snippet) }
         let bpm = pulse.formatted(.number.precision(.fractionLength(0)))
-        let time = recordedAt.formatted(date: .omitted, time: .shortened)
+        let time = recordedAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: .person))
         return .result(
             dialog: IntentDialog(IntentCopy.bpLoggedWithPulse(systolic: sys, diastolic: dia, pulse: bpm, time: time)),
             view: snippet

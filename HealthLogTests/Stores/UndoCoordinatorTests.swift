@@ -43,11 +43,35 @@ struct UndoCoordinatorTests {
         #expect(await counter.value == 1)
     }
 
+    // MARK: - VoiceOver
+
+    /// The hint stands at the foot of the screen while the focus stays on the
+    /// row, and five seconds are shorter than the sentence that reads it.
+    @Test("with VoiceOver the hint is said once and stays long enough to act on")
+    func spokenHint() {
+        var said: [String] = []
+        let coordinator = UndoCoordinator(isVoiceOverRunning: { true }, announce: { said.append($0) })
+        let action = coordinator.enqueue(message: "Messung entfernt") {}
+        #expect(action.ttl == UndoCoordinator.spokenWindow)
+        #expect(coordinator.current?.ttl == action.ttl)
+        #expect(said == [UndoCoordinator.spokenText(message: "Messung entfernt", ttl: action.ttl)])
+        #expect(said.first?.contains("Messung entfernt") == true)
+        #expect(coordinator.enqueue(message: "x", ttl: 60) {}.ttl == 60, "a longer window stays as asked for")
+    }
+
+    @Test("without VoiceOver nothing is said and the window is the one asked for")
+    func silentHint() {
+        var said = 0
+        let coordinator = UndoCoordinator(isVoiceOverRunning: { false }, announce: { _ in said += 1 })
+        #expect(coordinator.enqueue(message: "x") {}.ttl == 5)
+        #expect(said == 0)
+    }
+
     /// Auto-expire: when the TTL elapses we clear the slot but do NOT call
     /// the undo closure. We use a 50ms TTL so the test stays inside the
     /// default Swift Testing time budget on CI.
     @Test("auto-expire drops the action without invoking undo")
-    func autoExpireDoesNotInvokeUndo() async throws {
+    func autoExpireDoesNotInvokeUndo() async {
         let coordinator = UndoCoordinator()
         let counter = AsyncCounter()
 
@@ -55,9 +79,7 @@ struct UndoCoordinatorTests {
             await counter.increment()
         }
         #expect(coordinator.current != nil)
-        // Wait twice the TTL so the auto-expire has comfortably fired.
-        try await Task.sleep(nanoseconds: 150_000_000)
-        #expect(coordinator.current == nil)
+        #expect(await eventually { coordinator.current == nil })
         #expect(coordinator.lastDismissReason == .expired)
         #expect(await counter.value == 0)
     }
@@ -65,7 +87,7 @@ struct UndoCoordinatorTests {
     /// Replace-on-enqueue: the previous action's countdown is cancelled and
     /// its undo never fires. The replacement becomes the new `current`.
     @Test("replacing the action cancels the previous countdown")
-    func replaceCancelsPreviousCountdown() async throws {
+    func replaceCancelsPreviousCountdown() async {
         let coordinator = UndoCoordinator()
         let firstCounter = AsyncCounter()
         let secondCounter = AsyncCounter()
@@ -85,8 +107,7 @@ struct UndoCoordinatorTests {
         // Wait past both TTLs. The first closure must NOT have fired
         // because its countdown was cancelled; the second auto-expires
         // and drops to nil.
-        try await Task.sleep(nanoseconds: 200_000_000)
-        #expect(coordinator.current == nil)
+        #expect(await eventually { coordinator.current == nil })
         #expect(await firstCounter.value == 0)
         #expect(await secondCounter.value == 0)
     }

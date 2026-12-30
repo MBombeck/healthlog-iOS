@@ -103,20 +103,29 @@ extension MedicationsStore {
         bulkAnswersAlreadyTaken ? row.doseState?.slotInstant : nil
     }
 
-    /// The skip of an open row, written by its slot.
-    func recordSkip(of row: MedicationIntake, slotAt: Date, writeKey: IdempotencyKey) async throws -> MedicationIntake {
+    /// A take or skip of an open row, written by its slot.
+    func recordBySlot(
+        _ slotAt: Date,
+        _ row: MedicationIntake,
+        _ status: IntakeStatus,
+        takenAt: Date,
+        site: InjectionSite?,
+        writeKey: IdempotencyKey
+    ) async throws -> MedicationIntake {
         let receipt = try await repo.recordFromReminderReturningReceipt(
-            medicationId: row.medicationId, scheduledFor: slotAt, status: .skipped, idempotencyKey: writeKey
+            medicationId: row.medicationId, scheduledFor: slotAt, status: status, takenAt: takenAt, injectionSite: site,
+            idempotencyKey: writeKey
         )
         return MedicationIntake(
             id: receipt?.rowID ?? row.id,
             medicationId: row.medicationId,
             scheduledAt: row.scheduledAt,
-            status: .skipped,
+            takenAt: status == .taken ? takenAt : nil,
+            status: status,
             syncVersion: receipt?.syncVersion,
             idempotencyKey: writeKey.raw,
             doseState: row.doseState.map {
-                ServerDoseState(state: "skipped", dueAt: $0.dueAt, slotInstant: $0.slotInstant, missedAfter: $0.missedAfter)
+                ServerDoseState(state: status.rawValue, dueAt: $0.dueAt, slotInstant: $0.slotInstant, missedAfter: $0.missedAfter)
             }
         )
     }

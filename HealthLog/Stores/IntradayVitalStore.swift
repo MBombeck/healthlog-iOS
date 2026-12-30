@@ -8,8 +8,8 @@ import Observation
 /// uses ``IntradayPulseMath`` in the profile time zone.
 ///
 /// Only what the server answered is shown: a `nil` answer (route gone) or
-/// an empty series leaves nothing to draw, a transport error drops the
-/// previous day so its curve never stands under another day's label.
+/// an empty series leaves nothing to draw, and a transport error drops the
+/// curve of another day so it never stands under this day's label.
 @MainActor
 @Observable
 final class IntradayVitalStore {
@@ -25,6 +25,10 @@ final class IntradayVitalStore {
     private(set) var hasStepped = false
 
     @ObservationIgnored private let repo: IntradayVitalRepository
+    /// Counts the reads, so an older answer never lands on a newer day.
+    @ObservationIgnored private var generation = 0
+    /// The day ``day`` was asked for.
+    private var heldDateKey: String?
 
     init(kind: IntradayVitalDTO.Kind, repo: IntradayVitalRepository) {
         self.kind = kind
@@ -37,6 +41,13 @@ final class IntradayVitalStore {
 
     func visibleDateKey(in zone: TimeZone) -> String {
         selectedDateKey ?? IntradayPulseMath.dayKey(in: zone)
+    }
+
+    /// The held day, if it is the one the card names. After a step or past
+    /// midnight the old curve is still held until the answer is in; it must
+    /// not stand under the new day's label meanwhile.
+    func dayOnScreen(in zone: TimeZone) -> IntradayVitalDTO? {
+        heldDateKey == visibleDateKey(in: zone) ? day : nil
     }
 
     /// Whether the card stays away: the day it opens on holds no sample at all,
@@ -58,12 +69,12 @@ final class IntradayVitalStore {
         return day?.series.isEmpty ?? true
     }
 
-    func load(in zone: TimeZone) async {
-        if hasSettledOnce { return }
-        await fetch(in: zone)
-    }
-
-    func refresh(in zone: TimeZone) async {
+    /// Reads the visible day, also when one is on screen already: today's
+    /// curve grows by the hour, and an empty morning is not empty at noon. How
+    /// often a page that comes back asks is the page's matter
+    /// (``IntradayDayLoad``). Returns whether an answer arrived.
+    @discardableResult
+    func load(in zone: TimeZone) async -> Bool {
         await fetch(in: zone)
     }
 
@@ -71,7 +82,7 @@ final class IntradayVitalStore {
         guard let previous = IntradayPulseMath.shift(dayKey: visibleDateKey(in: zone), by: -1, in: zone) else { return }
         selectedDateKey = previous
         hasStepped = true
-        await fetch(in: zone)
+        _ = await fetch(in: zone)
     }
 
     func goToNextDay(in zone: TimeZone) async {
@@ -83,22 +94,36 @@ final class IntradayVitalStore {
         ) else { return }
         selectedDateKey = next == todayKey ? nil : next
         hasStepped = true
-        await fetch(in: zone)
+        _ = await fetch(in: zone)
     }
 
-    private func fetch(in zone: TimeZone) async {
+    /// Reads the visible day and returns whether an answer arrived
+    /// (``LoadFreshness``). Only the newest read counts: a read of today that
+    /// comes back after a step to another day is dropped. A read cut off
+    /// because the page went away changes nothing on the card.
+    private func fetch(in zone: TimeZone) async -> Bool {
+        generation &+= 1
+        let started = generation
+        let dateKey = selectedDateKey
         let todayKey = IntradayPulseMath.dayKey(in: zone)
         isLoading = true
-        defer {
-            isLoading = false
-            hasSettledOnce = true
-        }
+        defer { if started == generation { isLoading = false } }
         do {
-            day = try await repo.fetch(kind: kind, dateKey: selectedDateKey, todayKey: todayKey)
+            let answer = try await repo.fetch(kind: kind, dateKey: dateKey, todayKey: todayKey)
+            guard started == generation else { return false }
+            day = answer
+            heldDateKey = dateKey ?? todayKey
             loadFailed = false
+            hasSettledOnce = true
+            return true
         } catch {
-            day = nil
+            guard started == generation, !Task.isCancelled else { return false }
+            // The curve of this very day stands through a failed re-read; one
+            // of another day must not stay under this day's label.
+            if heldDateKey != dateKey ?? todayKey { day = nil }
             loadFailed = true
+            hasSettledOnce = true
+            return LoadFreshness.arrived(despite: error)
         }
     }
 }

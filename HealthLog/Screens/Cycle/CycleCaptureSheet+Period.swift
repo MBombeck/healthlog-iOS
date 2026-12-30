@@ -9,13 +9,14 @@ import SwiftUI
 /// `CycleCaptureSheet.swift` under the type-length discipline.
 struct CycleCapturePeriodSection: View {
     let store: CycleStore
-    @Binding var date: Date
+    @Binding var day: CalendarDay
     @Binding var periodAction: CyclePeriodAction?
-    let isSaving: Bool
+    /// A save runs, or the day has not been read yet.
+    let isLocked: Bool
 
     private var context: CycleCaptureDayContext {
         CycleCaptureDayContext(
-            date: CycleCaptureSheet.dayKey(date),
+            date: day.key,
             days: store.calendar?.days ?? []
         )
     }
@@ -23,7 +24,7 @@ struct CycleCapturePeriodSection: View {
     var body: some View {
         let context = context
         Section {
-            DatePicker(selection: $date, displayedComponents: [.date]) {
+            HLDatePicker(day: $day) {
                 HLRowTitle("cycle.capture.date")
             }
             if let cycleDay = context.cycleDay {
@@ -44,7 +45,7 @@ struct CycleCapturePeriodSection: View {
                     Text("cycle.capture.period.end").tag(CyclePeriodAction?.some(.end))
                 }
             }
-            .disabled(isSaving)
+            .disabled(isLocked)
         } header: {
             HLSectionHeader("cycle.capture.period.header", rank: .group)
         }

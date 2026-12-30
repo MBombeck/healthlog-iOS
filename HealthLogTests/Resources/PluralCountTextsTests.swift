@@ -112,7 +112,7 @@ struct PluralCountTextsTests {
 
     @Test("The table covers every key that gained a singular")
     func coverage() {
-        #expect(Set(Self.rows.map(\.key)).count == 28)
+        #expect(Set(Self.rows.map(\.key)).count == 29)
     }
 
     static var rows: [Row] {
@@ -183,6 +183,12 @@ private let pluralRows: [PluralCountTextsTests.Row] = [
         de: ["0 Laborwerte ansehen", "1 Laborwert ansehen", "2 Laborwerte ansehen"],
         en: ["View 0 lab results", "View 1 lab result", "View 2 lab results"],
         nl: ["0 labuitslagen bekijken", "1 labuitslag bekijken", "2 labuitslagen bekijken"]
+    ),
+    .init(
+        "documents.review.open %lld", .resource, [.count],
+        de: ["0 erkannte Angaben prüfen", "1 erkannte Angabe prüfen", "2 erkannte Angaben prüfen"],
+        en: ["Check 0 items read", "Check 1 item read", "Check 2 items read"],
+        nl: ["0 gelezen gegevens controleren", "1 gelezen gegeven controleren", "2 gelezen gegevens controleren"]
     ),
     .init(
         "mood.tags.manage.group.tagCount", .format, [.count],

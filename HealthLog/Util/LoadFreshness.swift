@@ -106,10 +106,18 @@ public final class LoadFreshness {
     private var open: Set<String> = []
     private let now: () -> Date
     private let network: NetworkReturn
+    private let loads: OutlivingLoads
 
-    public init(now: @escaping () -> Date = { Date() }, network: NetworkReturn = .shared) {
+    public convenience init(now: @escaping () -> Date = { Date() }, network: NetworkReturn = .shared) {
+        self.init(now: now, network: network, loads: .shared)
+    }
+
+    /// `loads`: who ends the loads that go on without their view; a test
+    /// brings its own, so no other suite's sign-out ends its load.
+    init(now: @escaping () -> Date = { Date() }, network: NetworkReturn, loads: OutlivingLoads) {
         self.now = now
         self.network = network
+        self.loads = loads
     }
 
     /// Whether `key` arrived within `interval`, with no data change since.
@@ -209,7 +217,7 @@ public final class LoadFreshness {
             }
             outliving.task.cancel()
         }
-        let task = OutlivingLoads.shared.start { [self] in await run(key, within: interval, load) }
+        let task = loads.start { [self] in await run(key, within: interval, load) }
         outliving = (key, task)
         await task.value
         if outliving?.task == task { outliving = nil }

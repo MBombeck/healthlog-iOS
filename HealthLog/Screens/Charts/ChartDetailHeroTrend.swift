@@ -38,6 +38,8 @@ struct HeroDeltaChip: View {
     /// The arrow when the server named the direction (``RangeChange/symbol``);
     /// `nil` reads it from the sign of ``delta``.
     var symbol: String?
+    /// The decimals of the change (``UnitPreferences/detailFractionDigits(for:)``).
+    var fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
 
     /// The tone of a change: the tile arrows' colour for the same verdict.
     static func tone(for sentiment: TrendSentiment?) -> HLBadge.Tone {
@@ -51,7 +53,7 @@ struct HeroDeltaChip: View {
 
     var body: some View {
         HLBadge(
-            Self.label(delta: delta, unit: unit, kind: kind),
+            Self.label(delta: delta, unit: unit, kind: kind, fractionDigits: fractionDigits),
             icon: symbol ?? Self.symbol(for: delta),
             tone: Self.tone(for: sentiment)
         )
@@ -60,11 +62,16 @@ struct HeroDeltaChip: View {
     }
 
     /// The size of the change in the unit, or in hours and minutes.
-    static func label(delta: Double, unit: String, kind: MetricKind?) -> String {
+    static func label(
+        delta: Double,
+        unit: String,
+        kind: MetricKind?,
+        fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
+    ) -> String {
         if let kind, let duration = MetricDurationFormat.text(abs(delta), kind: kind) {
             return duration
         }
-        let amount = "\(HLValueFormat.number(abs(delta), fractionDigits: 0 ... 1)) \(unit)"
+        let amount = "\(HLValueFormat.number(abs(delta), fractionDigits: fractionDigits)) \(unit)"
         // The pressure's change is the systolic one: the pill names it.
         return kind == .bloodPressure ? String(localized: "chart.hero.change.systolic \(amount)") : amount
     }
@@ -75,7 +82,7 @@ struct HeroDeltaChip: View {
     }
 
     private var accessibilityLabel: String {
-        let number = HLValueFormat.number(delta, fractionDigits: 0 ... 1)
+        let number = HLValueFormat.number(delta, fractionDigits: fractionDigits)
         let base = switch basis {
         case .firstToLastDay: String(localized: "chart.hero.change.firstToLastDay.a11y \(number) \(unit)")
         case .priorHalf, .priorWindow, .none: String(localized: "Delta to the previous period: \(number) \(unit)")
@@ -91,9 +98,23 @@ struct HeroDeltaChip: View {
 /// `avg30LastYear`. One quiet line: the hero carries one capsule, so the year's
 /// change is text in the same grey.
 struct YearOverYearRow: View {
-    let baseline: Double
-    let delta: Double?
-    let unit: String
+    let comparison: YearComparison
+
+    private var baseline: Double {
+        comparison.baseline
+    }
+
+    private var delta: Double? {
+        comparison.delta
+    }
+
+    private var unit: String {
+        comparison.unit
+    }
+
+    private var fractionDigits: ClosedRange<Int> {
+        comparison.fractionDigits
+    }
 
     var body: some View {
         HStack(spacing: HLSpace.xs) {
@@ -104,7 +125,7 @@ struct YearOverYearRow: View {
                 .foregroundStyle(HLText.secondary)
                 .monospacedDigit()
             if let delta {
-                Text(Self.signed(delta, unit: unit))
+                Text(Self.signed(delta, unit: unit, fractionDigits: fractionDigits))
                     .foregroundStyle(HLText.secondary)
                     .monospacedDigit()
             }
@@ -117,14 +138,18 @@ struct YearOverYearRow: View {
     }
 
     /// The change with its sign: "+0,4 kg", "−1,2 kg".
-    nonisolated static func signed(_ delta: Double, unit: String) -> String {
-        let number = HLValueFormat.number(abs(delta), fractionDigits: 0 ... 1)
+    nonisolated static func signed(
+        _ delta: Double,
+        unit: String,
+        fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
+    ) -> String {
+        let number = HLValueFormat.number(abs(delta), fractionDigits: fractionDigits)
         let sign = delta > 0 ? "+" : delta < 0 ? "\u{2212}" : "\u{00B1}"
         return unit.isEmpty ? sign + number : "\(sign)\(number) \(unit)"
     }
 
     private var baselineText: String {
-        let value = HLValueFormat.number(baseline, fractionDigits: 0 ... 1)
+        let value = HLValueFormat.number(baseline, fractionDigits: fractionDigits)
         return unit.isEmpty ? value : "\(value) \(unit)"
     }
 
@@ -132,7 +157,7 @@ struct YearOverYearRow: View {
         guard let delta else {
             return String(localized: "1 year ago: \(baselineText)")
         }
-        let deltaText = HLValueFormat.number(delta, fractionDigits: 0 ... 1)
+        let deltaText = HLValueFormat.number(delta, fractionDigits: fractionDigits)
         return String(localized: "1 year ago: \(baselineText), change \(deltaText) \(unit)")
     }
 }

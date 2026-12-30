@@ -2,6 +2,39 @@
 
 > This changelog resumes at v0.6.2; earlier detailed release notes are not included in this repository.
 
+## 1.8.0 (368, beta)
+
+This source state corresponds to beta build 368 and carries what builds 364 to 368 added to 1.8.0. The App Store has 1.7.3 at this point. Parts marked with a server version need that server; on an older one the app keeps what it had.
+
+Known issue in this build: if you add or change a medication right after opening the app, before the list has loaded, the reminders of your other medications can be missing until the list is back. Wait until you see all your medications.
+
+New:
+
+- Doses, readings and moods that could not be sent have a page of their own, with value, time and reason. Each is sent again or discarded on its own, and discarding can be undone. Home and Sync Diagnostics lead there while there is one.
+- Questions for a visit work without a connection and go out by themselves. A report and a link name the visit whose questions they print.
+- With server 1.51: readiness and recovery also list training load, sleep debt, temperature and blood oxygen, nutrients show chloride, folic acid, trans fat, unsaturated fat and the energy from fat, and every part of a report has a name in your language.
+- Chinese rules for the Coach's safety filter, contributed by @Remedy233 in #61. Thank you.
+
+Changed:
+
+- "Taken" means the dose that is due, over midnight too. With none due it is the next one up to six hours ahead; further ahead the intake form opens. The button says which dose it is about.
+- A second tap within 15 minutes of a dose no longer takes the next one when that is more than an hour away. The form opens instead, and Siri asks.
+- Dates and times are picked and shown in the time zone of your profile, everywhere in the app and on the watch. The zone stands beside them only when the phone runs on another clock.
+- HealthLog no longer pairs a blood pressure monitor over Bluetooth, which only ever worked with a few Omron models. Any monitor whose own app writes to Apple Health works, and the steps are under Settings, Integrations. Readings from a paired monitor that were never saved are offered once on Home, and only to the account that was signed in then. The app no longer asks for Bluetooth.
+- A medication's page opens faster, because it reads only the intakes it shows.
+
+Fixed:
+
+- Undo on a poor connection. When the answer to a dose or to archiving a medication was lost, undo now takes it back on the server too, also after the app was closed in between. It never removes a dose recorded on another device, and it restores the time, the slot, the amount and the injection site.
+- A dose is no longer lost when the server is busy. It stays queued, and one that cannot be saved is open again at once and you are told.
+- "Skipped" in the intake form stays "Skipped". On a day without an open dose the form switched to "Taken" on its own.
+- A dose taken early counts for that dose, is no longer named as the next one, and its reminder stays quiet. Taking it back brings the reminder back, once.
+- An intake entered without a connection counts at once on the card, for the reminder and on the watch. A plan like "every seven days" counts on from it.
+- A date of birth, a vaccination, an exam or a cycle day no longer moves by one when the time zone changes, and saving an entry again keeps its time.
+- With server 1.51 a new or restored iPhone no longer lowers a day's steps, energy, distance or nutrients, and a meal that returns to Apple Health returns in HealthLog.
+- Older readings are written to Apple Health on a new iPhone only after a week, so none appears twice.
+- A changed app language takes effect at once for the names the server words, and a name this version does not know no longer shows as an internal word.
+
 ## 1.8.0 (363, beta)
 
 This source state corresponds to beta build 363. The App Store has 1.7.3 at this point. A large release for iPad, the Apple Watch and the widgets, with visits you can manage in the app. Parts of it need HealthLog server 1.51; on an older server the app keeps what it had.

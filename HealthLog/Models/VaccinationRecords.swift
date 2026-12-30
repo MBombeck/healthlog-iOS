@@ -68,6 +68,12 @@ public struct CustomVaccineWrite: Encodable, Sendable, Equatable {
         self.boosterIntervalMonths = boosterIntervalMonths
     }
 
+    /// Whether `stored` is this very definition.
+    func describes(_ stored: Vaccination.CustomVaccineRef) -> Bool {
+        stored.name == name && Set(stored.components) == Set(components)
+            && stored.typicalSeriesDoses == typicalSeriesDoses && stored.boosterIntervalMonths == boosterIntervalMonths
+    }
+
     private enum CodingKeys: String, CodingKey { case name, components, typicalSeriesDoses, boosterIntervalMonths }
 
     public func encode(to encoder: Encoder) throws {

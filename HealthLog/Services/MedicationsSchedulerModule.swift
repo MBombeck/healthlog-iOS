@@ -98,6 +98,7 @@
                 desiredTaskIDs.insert(taskID)
                 var tags = ["medication", "schedule:\(projection.slotKey)"]
                 if projection.isRunwayTail { tags.append(Self.runwayTailTag) }
+                if let slot = projection.accountSlot { tags.append(Self.accountSlotTag(slot)) }
                 do {
                     try scheduler.createOrUpdateTask(
                         id: taskID,
@@ -151,9 +152,9 @@
         static func desiredTaskIDs(
             for medications: [Medication],
             now: Date,
-            timeZone: TimeZone = .current
+            clock: MedicationReminderClock = .current
         ) -> Set<String> {
-            Set(plannedProjections(for: medications, now: now, timeZone: timeZone).map {
+            Set(plannedProjections(for: medications, now: now, clock: clock).map {
                 taskID(medicationID: $0.medicationID, slotKey: $0.projection.slotKey)
             })
         }
@@ -173,14 +174,20 @@
             let schedule: Schedule
             /// R5 — the last armed occurrence of a runway whose course goes on.
             var isRunwayTail = false
+            /// The server's slot a single occurrence rings for; `nil` when it repeats.
+            var accountSlot: Date?
         }
 
         /// **Project a medication's `ScheduleEntry` rows onto
         /// SpeziScheduler tasks.** The single-medication view of
-        /// ``plannedProjections(for:now:timeZone:)`` — the medication planned as
+        /// ``plannedProjections(for:now:clock:)`` — the medication planned as
         /// if it were the only one, so it may use the whole budget.
-        static func projections(for medication: Medication, now: Date, timeZone: TimeZone = .current) -> [Projection] {
-            plannedProjections(for: [medication], now: now, timeZone: timeZone).map(\.projection)
+        static func projections(
+            for medication: Medication,
+            now: Date,
+            clock: MedicationReminderClock = .current
+        ) -> [Projection] {
+            plannedProjections(for: [medication], now: now, clock: clock).map(\.projection)
         }
 
         /// One projection together with the medication it belongs to.
@@ -207,36 +214,47 @@
         ///   tasks, re-armed and extended on every reconcile.
         ///
         /// **R5 — the runway depth is the budget, not a constant.** Which
-        /// occurrences are armed comes from ``MedicationReminderRunway/plan(for:now:timeZone:budget:)``:
+        /// occurrences are armed comes from ``MedicationReminderRunway/plan(for:now:clock:budget:)``:
         /// the repeating triggers are reserved first, every entry keeps its next
         /// dose, and the rest of the 48 SpeziScheduler slots go to the earliest
         /// occurrences across all medications. Up to R5 each entry got a fixed
         /// eight, which for three doses a day is under three days of reminders.
         /// The last armed occurrence of an entry whose course goes on is tagged
         /// ``runwayTailTag``; its banner asks the user to open the app.
+        ///
+        /// `clock` names both zones. A repeating trigger rings on the phone's
+        /// clock by itself; a single occurrence is placed there and carries its
+        /// slot (``Projection/accountSlot``).
         static func plannedProjections(
             for medications: [Medication],
             now: Date,
-            timeZone: TimeZone = .current
+            clock: MedicationReminderClock = .current
         ) -> [PlannedProjection] {
-            let plan = MedicationReminderRunway.plan(for: medications, now: now, timeZone: timeZone)
+            let plan = MedicationReminderRunway.plan(for: medications, now: now, clock: clock)
+            let accountNow = clock.slot(ringing: now)
             var result: [PlannedProjection] = []
             for medication in medications where plansReminders(for: medication) {
-                let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: timeZone, now: now)
+                let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: clock.account, now: now)
                 // A repeating daily/weekly trigger knows neither a first nor
                 // a last day: it fired before `startsOn` and kept firing after
                 // `endsOn`, on days the server lists no dose. Such a course rides
                 // the engine runway instead, which honours both calendar days.
                 let repeats = MedicationRecurrenceEngine.repeatingRuleFits(
-                    context: context, now: now, endHorizon: preArmHorizon
+                    context: context, now: accountNow, endHorizon: preArmHorizon
                 )
                 var projections: [Projection] = []
                 for (entryIndex, entry) in medication.schedule.entries.enumerated() where entry.cadence != .asNeeded {
-                    if MedicationReminderRunway.ridesRunway(entry, repeats: repeats, context: context, now: now) {
-                        let key = MedicationReminderRunway.EntryKey(medicationID: medication.id, entryIndex: entryIndex)
+                    let key = MedicationReminderRunway.EntryKey(medicationID: medication.id, entryIndex: entryIndex)
+                    if MedicationReminderRunway.ridesRunway(entry, repeats: repeats, context: context, now: accountNow) {
                         appendRunway(plan.runways[key], entryIndex: entryIndex, into: &projections)
                     } else {
                         appendRepeating(entry: entry, entryIndex: entryIndex, now: now, into: &projections)
+                        projections += (plan.skipped[key] ?? []).enumerated().map {
+                            Projection(
+                                slotKey: "e\(entryIndex)-skipped-\($0)", schedule: Schedule(startingAt: $1.rings, recurrence: nil),
+                                accountSlot: $1.slot
+                            )
+                        }
                     }
                 }
                 result += projections.map { PlannedProjection(medicationID: medication.id, projection: $0) }
@@ -345,12 +363,13 @@
             into result: inout [Projection]
         ) {
             guard let runway else { return }
-            let lastIndex = runway.occurrences.count - 1
-            for (index, instant) in runway.occurrences.enumerated() {
+            let lastIndex = runway.doses.count - 1
+            for (index, dose) in runway.doses.enumerated() {
                 result.append(Projection(
                     slotKey: "e\(entryIndex)-once-\(index)",
-                    schedule: Schedule(startingAt: instant, recurrence: nil),
-                    isRunwayTail: runway.continuesAfterLast && index == lastIndex
+                    schedule: Schedule(startingAt: dose.rings, recurrence: nil),
+                    isRunwayTail: runway.continuesAfterLast && index == lastIndex,
+                    accountSlot: dose.slot
                 ))
             }
         }
@@ -538,7 +557,26 @@
             // first ship we splice in plain-language to avoid breaking
             // the strings catalog mid-marathon. The follow-up ticket
             // moves both title + body to dedicated xcstrings keys.
-            String.LocalizationValue(stringLiteral: medication.dose)
+            String.LocalizationValue(stringLiteral: medication.shownDose)
+        }
+    }
+
+    /// The slot a single occurrence rings for travels as a task tag:
+    /// SpeziScheduler hands the notification hook the task and nothing else.
+    extension MedicationsSchedulerModule {
+        private static let accountSlotTagPrefix = "slot:"
+
+        static func accountSlotTag(_ slot: Date) -> String {
+            "\(accountSlotTagPrefix)\(Int(slot.timeIntervalSince1970.rounded()))"
+        }
+
+        static func accountSlot(fromTags tags: some Sequence<String>) -> Date? {
+            for tag in tags where tag.hasPrefix(accountSlotTagPrefix) {
+                if let seconds = Int(tag.dropFirst(accountSlotTagPrefix.count)) {
+                    return Date(timeIntervalSince1970: TimeInterval(seconds))
+                }
+            }
+            return nil
         }
     }
 

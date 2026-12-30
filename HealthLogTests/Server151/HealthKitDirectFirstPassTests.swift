@@ -20,6 +20,12 @@
             HealthKitDirectSource(bundleID: "com.withings.wiScaleNG", types: [type], since: since)
         ])
 
+        /// The connection's last reading.
+        private static let until = SplitFixture.now.addingTimeInterval(-10 * 86400)
+        private static let ended = HealthKitDirectSourceList(sources: [
+            HealthKitDirectSource(bundleID: "com.withings.wiScaleNG", types: [type], since: since, until: until)
+        ])
+
         /// A new installation, signed in to a server that has the feature.
         private final class App: Sendable {
             let store = SimulatedHealthStore(typeIdentifier: type, rows: SplitFixture.rows(historyDays: 40))
@@ -152,26 +158,33 @@
             #expect(app.sent == app.all)
         }
 
-        @Test("sync everything now asks first, and sends what is owed when a connection has ended")
+        @Test("sync everything now asks first, sends what came after a connection's end, and all of it once the server deleted its part")
         func fullCatchUp() async throws {
             let registry = AuthenticatedSessionLeaseRegistry()
             let answers = Answers(reachable: true)
-            let app = try App(registry) { answers.next(Self.connected) }
+            let app = try App(registry) { answers.next(answers.ended.withLock { $0 } ? Self.ended : Self.connected) }
             #expect(await app.coordinator.runFullCatchUp { _ in } == .finished)
             #expect(app.sent == app.expected)
 
             answers.ended.withLock { $0 = true }
             #expect(await app.coordinator.runFullCatchUp { _ in } == .finished)
-            let recent = SplitFixture.now.addingTimeInterval(-HealthKitDirectSourceState.handoverMargin)
-            let owed = app.store.allRows.filter { Self.isScale($0.anchor) && $0.start >= recent }.map(\.anchor)
+            // A reading, a minute long here, counts by its end.
+            let owed = app.store.allRows.filter { Self.isScale($0.anchor) && $0.start.addingTimeInterval(60) > Self.until }.map(\.anchor)
             #expect(!owed.isEmpty)
             #expect(app.sent == app.expected.union(owed))
+            #expect(app.sent.count < app.all.count, "what the connection brought stays out")
+
+            // The entry itself goes only with "Delete all data".
+            answers.deleted.withLock { $0 = true }
+            #expect(await app.coordinator.runFullCatchUp { _ in } == .finished)
+            #expect(app.sent == app.all)
         }
 
         /// What the server says, changed by a test between two passes.
         private final class Answers: Sendable {
             let reachable: Mutex<Bool>
             let ended = Mutex(false)
+            let deleted = Mutex(false)
 
             init(reachable: Bool) {
                 self.reachable = Mutex(reachable)
@@ -179,7 +192,7 @@
 
             func next(_ list: HealthKitDirectSourceList) -> HealthKitDirectSourceList? {
                 guard reachable.withLock({ $0 }) else { return nil }
-                return ended.withLock { $0 } ? HealthKitDirectSourceList(sources: []) : list
+                return deleted.withLock { $0 } ? HealthKitDirectSourceList(sources: []) : list
             }
         }
     }

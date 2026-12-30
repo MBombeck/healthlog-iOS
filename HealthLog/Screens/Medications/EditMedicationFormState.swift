@@ -61,6 +61,8 @@ struct EditMedicationFormState: Equatable {
         autoMarkTaken = MedicationAutoMarkTakenFormValue(from: served)
         name = medication.name
         note = served.note ?? ""
+        // The form edits the stored text.
+        // swiftlint:disable:next shown_dose
         dose = medication.dose
         // PRN carries no schedule times; otherwise pre-fill from the schedule.
         //

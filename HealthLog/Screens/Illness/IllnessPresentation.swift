@@ -133,12 +133,10 @@ struct IllnessDayLogRowContent: Equatable {
     }
 
     /// The catalogue name of a symptom, with its grade where one was set.
+    /// The person logged it, so one this build cannot name stays readable.
     static func symptomLabel(_ symptom: IllnessSymptom) -> String {
-        let base: String = if let entry = IllnessSymptomCatalog.entry(for: symptom.key) {
-            String(localized: String.LocalizationValue(entry.labelKey))
-        } else {
-            symptom.key.replacingOccurrences(of: "_", with: " ").capitalized
-        }
+        let base = IllnessSymptomCatalog.entry(for: symptom.key).map { String(localized: String.LocalizationValue($0.labelKey)) }
+            ?? ServerName.readable(symptom.key)
         if let severity = symptom.severity {
             return "\(base) (\(severity))"
         }
@@ -218,13 +216,11 @@ extension IllnessLifecycle {
 }
 
 enum IllnessVitalLabel {
-    /// Maps a server vital-type string to a localized label. Unknown types fall
-    /// back to a title-cased rendering of the raw string (forward-compat).
-    static func label(for type: String) -> String {
+    /// Maps a server vital-type string to a localized label; `nil` for a type
+    /// this build cannot name, whose row is left out.
+    static func label(for type: String) -> String? {
         if let key = keys[type.uppercased()] { return String(localized: key) }
-        return type
-            .replacingOccurrences(of: "_", with: " ")
-            .capitalized
+        return ServerName.measurement(type)
     }
 
     /// Server vital type to catalog key. v1.21.0: the user-logged
@@ -301,7 +297,7 @@ enum IllnessDateFormat {
     /// UTC midnight and read in the device zone it fell on the day before
     /// west of UTC. An onset or resolution is a moment, shown on its day in
     /// the device zone.
-    static func mediumDate(_ raw: String, calendar: Calendar = .current) -> String {
+    static func mediumDate(_ raw: String, calendar: Calendar = .person) -> String {
         if raw.count == 10 {
             return HLDateFormat.calendarDate(raw, calendar: calendar)
         }

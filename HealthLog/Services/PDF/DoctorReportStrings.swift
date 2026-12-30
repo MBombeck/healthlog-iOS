@@ -93,6 +93,17 @@ enum DoctorReportStrings {
         return value == missingMarker ? kind.displayName : value
     }
 
+    /// A stored dose in the report language, unit and decimal separator
+    /// ("0,5 Tablette" in German, on a phone in any language).
+    static func dose(_ stored: String, _ locale: ReportLocale) -> String {
+        MedicationDoseText.shown(stored, locale: locale.formattingLocale, bundle: bundle(for: locale) ?? .main)
+    }
+
+    /// A metric's unit in the report language.
+    static func unit(_ kind: MetricKind, _ locale: ReportLocale) -> String {
+        kind.unit(in: bundle(for: locale) ?? .main)
+    }
+
     /// A mood tag in the report language. A stored tag is
     /// a catalog key (`tired`, `slept_well`, `factor_stress`); its label comes
     /// from the app catalog's table for that language, the same words the

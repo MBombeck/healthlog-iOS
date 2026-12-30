@@ -38,10 +38,11 @@ public struct MedicationIngredient: Codable, Sendable, Hashable {
     }
 
     /// The name the row shows: the server's `label`, else the app's own name
-    /// for the code, else the raw code.
+    /// for the code, else the code as words. The line stays, because it is part of
+    /// what the person takes.
     public var displayName: String {
-        if let label, !label.trimmingCharacters(in: .whitespaces).isEmpty { return label }
-        return NutrientDisplay.name(for: NutrientCode(tolerant: nutrient), rawCode: nutrient)
+        if let label = ServerName.shown(own: nil, label: label, raw: nutrient) { return label }
+        return NutrientDisplay.name(for: NutrientCode(tolerant: nutrient), label: nil) ?? ServerName.readable(nutrient)
     }
 
     /// "25 µg", or "25 µg (1.000 IE)" when it was entered in another unit.

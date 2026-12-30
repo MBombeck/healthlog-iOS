@@ -15,7 +15,8 @@ import Testing
 /// `IntentDependencies.resolve()`, which we override with a stub `APIClient`
 /// + in-memory Outbox so `perform()` runs the REAL `recordFromReminder`
 /// write path without touching the network or the live Keychain.
-@Suite("Widget next-dose two-step confirm")
+/// One after the other: every test sets the same static overrides.
+@Suite("Widget next-dose two-step confirm", .serialized)
 @MainActor
 struct MarkNextDoseFromWidgetIntentTests {
     /// A dose that is due when the tap comes: its time passed a while ago, on

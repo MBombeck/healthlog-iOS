@@ -13,7 +13,7 @@ struct FeatureTipsTests {
     /// reached, the hint at it, gone after closing, and the other one waits
     /// its week.
     @Test("A hint comes with its count, goes for good when closed, and holds the other one back for a week")
-    func triggers() async throws {
+    func triggers() async {
         try? Tips.configure()
         let run = UUID().uuidString
         let taken = Tips.Event(id: "taken.\(run)")
@@ -25,8 +25,7 @@ struct FeatureTipsTests {
         for _ in 0 ..< 4 {
             await taken.donate()
         }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(!dose.shouldDisplay)
+        #expect(await stays(for: .milliseconds(300)) { !dose.shouldDisplay })
 
         await taken.donate()
         #expect(await Self.becomes(true, dose))
@@ -39,8 +38,7 @@ struct FeatureTipsTests {
         for _ in 0 ..< 10 {
             await entered.donate()
         }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(!pressure.shouldDisplay)
+        #expect(await stays(for: .milliseconds(300)) { !pressure.shouldDisplay })
     }
 
     @Test("The hints of the app count what the app reports")

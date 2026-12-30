@@ -10,17 +10,17 @@ enum ImagingSymbols {
 enum ImagingPresentation {
     /// The exam day in the user's date style, on the day it states in every
     /// zone (UTC midnight is the evening before west of UTC).
-    static func day(_ exam: ImagingExam, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String {
+    static func day(_ exam: ImagingExam, calendar: Calendar = .person, defaults: UserDefaults = .standard) -> String {
         HLDateFormat.calendarDate(exam.performedAt, calendar: calendar, defaults: defaults)
     }
 
     /// A document's linked exam day, read the same way as the exam's own.
-    static func day(_ link: DocumentImagingLink, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String {
+    static func day(_ link: DocumentImagingLink, calendar: Calendar = .person, defaults: UserDefaults = .standard) -> String {
         HLDateFormat.calendarDate(link.performedAt, calendar: calendar, defaults: defaults)
     }
 
     /// The row's one meta line: the day and the clinic.
-    static func detail(_ exam: ImagingExam, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String? {
+    static func detail(_ exam: ImagingExam, calendar: Calendar = .person, defaults: UserDefaults = .standard) -> String? {
         HLRowDetail.joined([day(exam, calendar: calendar, defaults: defaults), exam.facility])
     }
 
@@ -38,7 +38,7 @@ enum ImagingPresentation {
     }
 
     /// A linked document's filing date, a calendar day.
-    static func documentDate(_ document: ImagingExamDocument, calendar: Calendar = .current) -> String? {
+    static func documentDate(_ document: ImagingExamDocument, calendar: Calendar = .person) -> String? {
         document.date.map { HLDateFormat.calendarDate($0, calendar: calendar) }
     }
 
@@ -64,17 +64,6 @@ enum ImagingPresentation {
         }
         if !undated.isEmpty { groups.append(ImagingYearGroup(year: ImagingYearGroup.undated, exams: undated)) }
         return groups
-    }
-
-    /// The day the date picker shows for a new exam: today.
-    static func todayKey(calendar: Calendar = .current, now: Date = .now) -> String {
-        CalendarDate.key(forPicked: now, calendar: calendar)
-    }
-
-    /// The earliest day the server takes (from 1900).
-    static func pickerRange(calendar: Calendar = .current, now: Date = .now) -> ClosedRange<Date> {
-        let earliest = calendar.date(from: DateComponents(year: 1900, month: 1, day: 1, hour: 12)) ?? .distantPast
-        return earliest ... now
     }
 }
 

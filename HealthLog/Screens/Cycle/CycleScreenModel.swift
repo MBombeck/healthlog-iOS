@@ -118,7 +118,7 @@ public enum CycleScreenModel {
             // `cycleStartDate` stays set while overdue — the last logged period
             // start remains a fact once the count stops, and it is the ground
             // the number above is measured from.
-            guard let start = verdict.cycleStartDate, let date = ProfileDay.startOfDay(forKey: start, timeZone: .current) else {
+            guard let start = verdict.cycleStartDate, let date = ProfileDay.startOfDay(forKey: start, timeZone: .person) else {
                 return String(localized: "cycle.home.center.overdue.subtitle.noStart")
             }
             return String(

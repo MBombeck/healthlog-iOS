@@ -137,7 +137,10 @@
                 ("iPad Pro", HealthKitDeviceType.phone),
                 ("Smart Scale Body+", HealthKitDeviceType.scale),
                 ("Oura Ring Gen3", HealthKitDeviceType.ring),
-                ("Whoop Band 4", HealthKitDeviceType.band)
+                ("Whoop Band 4", HealthKitDeviceType.band),
+                ("Mi Smartband 9", HealthKitDeviceType.band),
+                ("Blood Pressure Monitoring Unit", HealthKitDeviceType.unknown),
+                ("Contour bandage", HealthKitDeviceType.unknown)
             ]
         )
         func deviceMapping(model: String, expected: HealthKitDeviceType) {

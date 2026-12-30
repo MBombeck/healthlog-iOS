@@ -112,9 +112,8 @@
             avail.start(reachability: StubReach(online: false))
 
             // Let the consumer loop drain the single `false` yield.
-            try? await Task.sleep(nanoseconds: 50_000_000)
 
-            #expect(!avail.isOnline)
+            #expect(await eventually { !avail.isOnline })
             #expect(!avail.isReachable) // a fresh request wouldn't reach it
         }
 

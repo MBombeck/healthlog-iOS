@@ -23,29 +23,28 @@ struct ImagingDateOnlyTests {
         calendar.timeZone = try #require(TimeZone(identifier: zone))
         let exam = try ImagingExamTests.exams()[0]
         var draft = ImagingExamDraft(exam: exam, calendar: calendar)
-        let picked = try #require(calendar.date(from: DateComponents(year: 2026, month: 11, day: 5, hour: 12)))
-        draft.day = picked
+        draft.day = try #require(CalendarDay("2026-11-05"))
 
-        let created = try #require(draft.createBody(calendar: calendar, dateOnly: true))
+        let created = try #require(draft.createBody(dateOnly: true))
         #expect(created.performedAt == "2026-11-05")
         let createdJSON = try #require(
             JSONSerialization.jsonObject(with: JSONEncoder.hlDefault.encode(created)) as? [String: Any]
         )
         #expect(createdJSON["performedAt"] as? String == "2026-11-05")
-        let patched = try Self.encoded(#require(draft.patch(for: exam, calendar: calendar, dateOnly: true)))
+        let patched = try Self.encoded(#require(draft.patch(for: exam, dateOnly: true)))
         #expect(patched["performedAt"] as? String == "2026-11-05")
 
         // Without the key (a 1.49 server) the body is what it always was.
-        let oldCreate = try #require(draft.createBody(calendar: calendar, dateOnly: false))
+        let oldCreate = try #require(draft.createBody(dateOnly: false))
         #expect(oldCreate.performedAt == "2026-11-05T00:00:00.000Z")
-        let oldPatch = try Self.encoded(#require(draft.patch(for: exam, calendar: calendar, dateOnly: false)))
+        let oldPatch = try Self.encoded(#require(draft.patch(for: exam, dateOnly: false)))
         #expect(oldPatch["performedAt"] as? String == "2026-11-05T00:00:00.000Z")
 
         // An exam the server stored from a plain day sits at 12:00 UTC; an
         // untouched edit of it still sends no day.
         let stored = ImagingExam(id: "ex3", modality: .mri, performedAt: "2026-11-05T12:00:00.000Z")
         let untouched = ImagingExamDraft(exam: stored, calendar: calendar)
-        #expect(untouched.dayKey(calendar: calendar) == "2026-11-05")
-        #expect(untouched.patch(for: stored, calendar: calendar, dateOnly: true)?.isEmpty == true)
+        #expect(untouched.day.key == "2026-11-05")
+        #expect(untouched.patch(for: stored, dateOnly: true)?.isEmpty == true)
     }
 }

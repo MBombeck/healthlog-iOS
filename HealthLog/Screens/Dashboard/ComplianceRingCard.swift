@@ -310,7 +310,7 @@ struct ComplianceRingCard: View {
         guard !medicationsStore.isDoseStateUnconfirmed, medicationsStore.doseStateAsOfLabel == nil else { return 0 }
         return AnstehendeEinnahmenSheet.overdueCount(
             todayIntakes: medicationsStore.derivedTodayIntakes,
-            medications: medicationsStore.medications,
+            medications: medicationsStore.dueMedications,
             now: .now
         )
     }

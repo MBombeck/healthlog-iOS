@@ -153,8 +153,8 @@ struct OutlivingLoadsTests {
         #expect(loads.isIdle)
     }
 
-    @Test("a 401 inside such a load signs out without waiting for itself")
-    func signOutFromWithinALoad() async {
+    @Test("a withdrawn share inside such a load empties the caches without waiting for itself")
+    func cleanupFromWithinALoad() async {
         let loads = OutlivingLoads()
         var waited: Duration = .zero
         let task = loads.start {
@@ -167,8 +167,8 @@ struct OutlivingLoadsTests {
         #expect(waited < .seconds(10), "the load waited for its own end")
     }
 
-    @Test("a 401 inside such a load still waits for every other load")
-    func signOutFromWithinWaitsForTheOthers() async {
+    @Test("a withdrawn share inside such a load still waits for every other load")
+    func cleanupFromWithinWaitsForTheOthers() async {
         let loads = OutlivingLoads()
         let gate = Gate()
         var otherEnded = false

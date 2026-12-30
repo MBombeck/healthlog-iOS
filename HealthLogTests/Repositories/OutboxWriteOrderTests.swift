@@ -14,7 +14,8 @@ import Testing
 @Suite("Outbox: changes of one record keep their order")
 struct OutboxWriteOrderTests {
     /// A server that answers the medication and measurement routes and
-    /// remembers every body it took. While `isDown` it answers 502.
+    /// remembers every body it took. While `isDown` it answers 502, or fails
+    /// with the error it is given.
     private final class Server: APIClientProtocol, Sendable {
         struct Call: Sendable, Equatable {
             let method: String
@@ -24,10 +25,10 @@ struct OutboxWriteOrderTests {
         }
 
         let calls = Mutex<[Call]>([])
-        let down = Mutex(false)
+        let down = Mutex<HLError?>(nil)
 
-        func isDown(_ value: Bool) {
-            down.withLock { $0 = value }
+        func isDown(_ value: Bool, with error: HLError = .server(status: 502, code: nil, message: "restarting")) {
+            down.withLock { $0 = value ? error : nil }
         }
 
         var landed: [Call] {
@@ -35,7 +36,7 @@ struct OutboxWriteOrderTests {
         }
 
         func send<T: Decodable & Sendable>(_ request: APIRequest<T>) async throws -> T {
-            if down.withLock({ $0 }) { throw HLError.server(status: 502, code: nil, message: "restarting") }
+            if let error = down.withLock({ $0 }) { throw error }
             let body = request.body.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let call = Call(
                 method: request.method.rawValue, path: request.path, dose: body?["dose"] as? String, active: body?["active"] as? Bool
@@ -240,7 +241,7 @@ struct OutboxWriteOrderTests {
     @Test("undo while the archiving waits: nothing is sent at all")
     func undoWithdraws() async throws {
         let world = try World()
-        world.server.isDown(true)
+        world.server.isDown(true, with: .offline)
         await #expect(throws: HLError.self) { try await world.medications.archive(id: "med-1") }
         #expect(await world.medications.withdrawQueuedArchive(id: "med-1"))
         world.server.isDown(false)
@@ -262,7 +263,9 @@ struct OutboxWriteOrderTests {
 
     /// One payload per kind that changes a record.
     private static func samples() throws -> [OutboxQueue.Operation.Kind: Data] {
-        let ids = #"{"id":"x","patch":{},"kind":"weight","medicationId":"m","eventId":"x","logId":"x","itemId":"x","ids":["x"],"#
+        let ids = #"{"id":"x","patch":{},"kind":"weight","medicationId":"m","eventId":"x","logId":"x","itemId":"x","rowId":"x","writeKey":"k","#
+            + #""keyIsOnRow":false,"skipped":false,"isAnswered":false,"ids":["x"],"#
+            + #""visitId":"v","questionId":"x","done":true,"#
             + #""metricID":"c","entryID":"x","episodeId":"e","body":{"date":"2026-12-24","symptoms":[],"loggedAt":"2026-12-24T08:00:00Z"},"#
             + #""layout":{},"request":{"action":"start","date":"2026-12-24","loggedAt":"2026-12-24T08:00:00Z"}}"#
         return Dictionary(uniqueKeysWithValues: OutboxQueue.Operation.Kind.allCases.map { ($0, Data(ids.utf8)) })

@@ -264,17 +264,10 @@ struct MeasurementReminderRowDecodeTests {
 
     // MARK: - The snooze body is a calendar day, not an instant
 
-    @Test("The snooze body encodes a YYYY-MM-DD day in the caller's timezone")
+    @Test("The snooze body encodes the picked YYYY-MM-DD day")
     func snoozeBodyIsACalendarDay() throws {
-        let instant = try Self.instant("2026-08-24T22:30:00Z")
-        let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
-        let utc = try #require(TimeZone(identifier: "UTC"))
-        // Same instant, two zones, two calendar days — which is exactly why the
-        // published field is a day rather than a moment.
-        #expect(MeasurementReminderSnooze.day(instant, in: berlin) == "2026-08-25")
-        #expect(MeasurementReminderSnooze.day(instant, in: utc) == "2026-08-24")
-
-        let body = MeasurementReminderSnooze(day: instant, in: utc)
+        let day = try #require(CalendarDay("2026-08-24"))
+        let body = MeasurementReminderSnooze(until: day.key)
         let data = try JSONEncoder.hlDefault.encode(body)
         let serialized = try JSONSerialization.jsonObject(with: data)
         let asJSON = try #require(serialized as? [String: Any])
@@ -283,6 +276,5 @@ struct MeasurementReminderRowDecodeTests {
         #expect(until == "2026-08-24")
         // The published pattern is date-only; an ISO-8601 instant would fail it.
         #expect(until.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil)
-        #expect(until == MeasurementReminderSnooze(until: "2026-08-24").until)
     }
 }

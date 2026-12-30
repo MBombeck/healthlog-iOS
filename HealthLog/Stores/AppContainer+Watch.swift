@@ -55,7 +55,7 @@ extension AppContainer {
         }
 
         coordinator.resolvedSince = { [weak medicationsStore] instant in
-            (medicationsStore?.resolvedDoseLedger.entries(recordedAfter: instant) ?? []).map {
+            (medicationsStore?.ledgerDoses ?? []).filter { $0.speaks(after: instant) }.map {
                 (WatchDoseRef(medicationID: $0.medicationId, slot: $0.slotAt), $0.wasTaken)
             }
         }
@@ -147,7 +147,8 @@ extension AppContainer {
                 medicationId: slot.medicationID,
                 scheduledFor: slot.slot,
                 source: .watch,
-                binding: result.undo.flatMap(Self.externalTakeBinding(for:))
+                binding: result.undo.flatMap(Self.externalTakeBinding(for:)),
+                mark: result.undo?.mark
             )
         }
         return result.outcome.watchAckOutcome
@@ -276,6 +277,20 @@ extension AppContainer {
         }
     }
 
+    /// "I took my Lisinopril" to Siri means the dose the card's button means.
+    @MainActor
+    static func wireSpokenTake(to store: MedicationsStore) {
+        MarkMedicationTakenIntent.meantDose = { [weak store] in
+            switch await store?.spokenTapDose(medicationId: $0) {
+            case let .dose(row): .slot(row.slotAt)
+            // Hours ahead the server tells a repeated take from an extra dose.
+            case let .ask(row): MedicationTapDose.isInReach(row.slotAt, now: .now)
+                ? .secondTap(row.slotAt, named: MedicationDetailDoseActions.slotLabel(row, now: .now)) : nil
+            case .none?, nil: nil
+            }
+        }
+    }
+
     /// **Feed the watch-face score-ring +
     /// latest-measurement complications.**
     ///
@@ -374,6 +389,7 @@ extension AppContainer {
             guard let medications else { return }
             _ = try? await UIKitBackgroundExecutionLease().withLease(named: "hl.watch.doses") {
                 await medications.load(force: true)
+                await Self.criticalAlarmReconcilesSettled()
             }
         }
         watch.dataRefresh = { [weak medications, weak score, weak measurements, weak mood, weak digest] in
@@ -389,9 +405,16 @@ extension AppContainer {
     }
 
     /// **#366 (F7)** — a dose any surface of this phone recorded reaches
-    /// the watch: the widget, the control, the Live Activity, Siri, the alarm
-    /// and the notification action write past the medication store. Runs after
-    /// the Live Activity owners took the hook, whose endings stay.
+    /// the store and the watch: the widget, the control, the Live Activity,
+    /// Siri, the alarm and the notification action write past the medication
+    /// store. Runs after the Live Activity owners took the hook, whose endings
+    /// stay. The write returns once AlarmKit has the change, or the app sleeps
+    /// again before the alarm of the dose is off.
+    ///
+    /// Often the tap is what started the app, and the store holds no list yet.
+    /// The list then comes from the disk first: it silences this dose and
+    /// leaves the alarms and the snooze of every other medication as they are.
+    /// Without one on the disk nothing is replanned before the list was read.
     func wireWatchOwnDoses() {
         Self.wireWatchOwnDoses(watch: watchSession, medicationsStore: medicationsStore)
     }
@@ -399,13 +422,19 @@ extension AppContainer {
     static func wireWatchOwnDoses(watch: WatchSessionCoordinator, medicationsStore: MedicationsStore) {
         let endings = OwnDoseWrite.onRecorded
         OwnDoseWrite.onRecorded = { [weak watch, weak medicationsStore] dose in
-            medicationsStore?.showHeldTake(dose)
+            let changed = medicationsStore?.settleOwnDose(dose) ?? false
             watch?.doseWasRecorded()
             await endings?(dose)
+            guard changed, let medicationsStore else { return }
+            if !medicationsStore.hasMedicationList { await medicationsStore.topUpRemindersFromCache() }
+            await criticalAlarmReconcilesSettled()
         }
         OwnDoseWrite.onGivenUp = { [weak watch, weak medicationsStore] dose, replacedTake in
             medicationsStore?.reopenGivenUp(dose, replacedTake: replacedTake)
             watch?.doseWasGivenUp()
+        }
+        OwnDoseWrite.onEdited = { [weak medicationsStore] eventId, updated, slotBefore in
+            medicationsStore?.settleReplayedEdit(of: eventId, updated, from: slotBefore)
         }
     }
 
@@ -440,16 +469,17 @@ extension AppContainer {
         let calendar = WatchSnapshot.dayCalendar(accountTimeZone: medicationsStore.profileTimeZone)
         // #366 (F7): a dose a widget or the Live Activity recorded is in
         // the shared ledger before the store reads it from the server.
-        let ledger = medicationsStore.resolvedDoseLedger
+        let ledger = medicationsStore.ledgerDoses
         let intakes = MedicationsStore.foldingResolvedDoses(
-            ledger.read(), into: medicationsStore.derivedTodayIntakes, asOf: medicationsStore.doseConfirmation.asOf,
-            listAsOf: medicationsStore.contract.todayListAsOf, reopenings: ledger.reopenings(), now: now
+            ledger, into: medicationsStore.derivedTodayIntakes, asOf: medicationsStore.doseConfirmation.asOf,
+            listAsOf: medicationsStore.contract.todayListAsOf, reopenings: medicationsStore.resolvedDoseLedger.reopenings(), now: now
         )
         let resolved = medicationsStore.resolvedDosesOfOtherDays(now: now)
+        let medications = medicationsStore.settlingNextDose(of: medicationsStore.medications, now: now)
         let owner = coordinator?.ownerHashProvider?()
         let readings = coordinator?.currentReadings(ownerHash: owner)
         let snapshot = WatchSnapshot.make(
-            medications: medicationsStore.medications,
+            medications: medications,
             derivedIntakes: intakes,
             openBefore: medicationsStore.openDosesOfDayBefore(now: now),
             resolvedElsewhere: resolved,
@@ -470,20 +500,24 @@ extension AppContainer {
             dosesAsOf: medicationsStore.doseConfirmation.asOf,
             extras: WatchSnapshotExtras(
                 upcomingDoses: WatchSnapshot.upcomingDoses(
-                    medications: medicationsStore.medications, intakes: intakes + resolved, now: now, calendar: calendar
+                    medications: medications, intakes: intakes + resolved, now: now, calendar: calendar
                 ),
                 readings: readings,
+                personal: coordinator?.currentPersonal(ownerHash: owner),
+                kindsWithoutReading: WatchValueKind.withoutReading(in: readings),
                 rings: coordinator?.ringsProvider?(),
                 medications: WatchSnapshot.medicationNames(medicationsStore.medications),
                 disabledModules: coordinator?.disabledModulesProvider?(),
-                timeFormat: HLTimeFormat.current().rawValue
+                timeFormat: HLTimeFormat.current().rawValue,
+                hidesMedicationNames: LockScreenPrivacy.hideMedicationName(),
+                settledBefore: WatchSnapshot.settledBefore(rows: resolved, ledger: ledger, now: now, calendar: calendar)
             ),
             now: now,
             calendar: calendar
         )
         // F6: what no store has loaded yet stays as the watch had it.
         return snapshot
-            .markingUnsynced(ledger.read().filter(\.isAwaitingUpload).map { WatchDoseRef(medicationID: $0.medicationId, slot: $0.slotAt) })
+            .markingUnsynced(ledger.filter(\.isAwaitingUpload).map { WatchDoseRef(medicationID: $0.medicationId, slot: $0.slotAt) })
             .keepingKnown(
                 from: coordinator?.knownSnapshot(),
                 loaded: coordinator?.loadedPartsProvider?() ?? .all,
@@ -497,12 +531,10 @@ extension AppContainer {
     /// R1 (1) — what ties a take from the wrist to its row: the real row it
     /// marked, or the row (or key) the slot's first write created.
     nonisolated static func externalTakeBinding(for undo: MedicationsStore.IntakeMarkUndo) -> ExternalTakeLog.Binding? {
-        let binding = switch undo.kind {
-        case let .realIntake(snapshot):
-            ExternalTakeLog.Binding(rowID: snapshot.id, idempotencyKey: nil)
-        case let .synthesized(_, _, _, serverEventID, _):
-            ExternalTakeLog.Binding(rowID: serverEventID, idempotencyKey: undo.idempotencyKey)
-        }
+        // Up to 1.8.0 a take that waited was noted by its row alone, and the
+        // undo then deleted whatever stood on it.
+        guard let mark = undo.mark else { return nil }
+        let binding = ExternalTakeLog.Binding(rowID: mark.isAnswered ? mark.rowId : nil, idempotencyKey: mark.writeKey)
         return binding.isEmpty ? nil : binding
     }
 }

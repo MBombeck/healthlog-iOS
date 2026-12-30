@@ -1,0 +1,24 @@
+{
+  "data": {
+    "processed": 2,
+    "inserted": 1,
+    "updated": 0,
+    "unchanged": 0,
+    "skipped": 1,
+    "meals": [
+      {
+        "index": 0,
+        "status": "skipped",
+        "reason": "would_lose_nutrients"
+      },
+      {
+        "index": 1,
+        "status": "inserted",
+        "id": "cmy1zqgqi000yzzzk2y9xogdq",
+        "state": "-xRGpJUxrS6_vWP8hGbouU"
+      }
+    ],
+    "deletes": []
+  },
+  "error": null
+}

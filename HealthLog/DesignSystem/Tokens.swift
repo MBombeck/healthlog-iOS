@@ -266,6 +266,15 @@ public enum HLColor {
     public static let statusOK = Color("StatusOK", bundle: .main)
     public static let statusWarn = Color("StatusWarn", bundle: .main)
     public static let statusBad = Color("StatusBad", bundle: .main)
+    /// The ground under white words for a failure (the error banners).
+    ///
+    /// Not ``statusBad``: that is an ink, so it turns lighter in dark mode
+    /// and with Increase Contrast, and white on it fell to 3.1:1 and 2.0:1.
+    /// A ground under white must never get lighter.
+    public static let statusBadFill = Color("StatusBadFill", bundle: .main)
+    /// A button on ``statusBadFill``: darker than the ground, because a white
+    /// veil would lift it below 4.5:1.
+    public static let statusBadFillControl = Color.black.opacity(0.18)
 
     /// **Sanctioned skip-signal dark-orange.**
     ///

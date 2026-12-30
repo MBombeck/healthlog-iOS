@@ -204,6 +204,20 @@
             #expect(line.text() == String(localized: "daily.morning.toDo.medication.allTaken"))
         }
 
+        @Test("last evening's open dose: today is taken, or has none, and still not all is")
+        func lineFromLastEvening() {
+            let late = Self.now.addingTimeInterval(-2400)
+            var evening = candidate("Lisinopril")
+            evening.medicationId = "m1"
+            evening.tapSlot = late
+            for state in [count(scheduled: 1, taken: 1, open: 0), count(scheduled: 0, taken: 0, open: 0)] {
+                let line = TodayMedicationLine.resolve(candidates: [evening], state: state, now: Self.now)
+                #expect(line == .due(name: "Lisinopril", at: late, openToday: 0))
+                #expect(line.isFromLastEvening)
+                #expect(TodayMedicationLine.medicationId(candidates: [evening], state: state, now: Self.now) == "m1")
+            }
+        }
+
         @Test("nothing planned, or nothing confirmed yet: the server's words stand")
         func lineNothingPlanned() {
             #expect(TodayMedicationLine.resolve(candidates: [], state: count(scheduled: 0, taken: 0, open: 0), now: Self.now) == .none)

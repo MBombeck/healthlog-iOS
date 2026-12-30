@@ -76,7 +76,10 @@ struct NutritionMealSyncTests {
             uploader: uploader,
             cursors: NutritionMealCursorStore(defaults: defaults),
             looseIndexes: LooseMealIndexStore(directory: directory),
+            ledger: .onDevice(),
             isEnabled: { open },
+            serverReopens: { false },
+            serverKeepsStates: { false },
             owner: { owner },
             now: { now }
         )
@@ -575,6 +578,20 @@ actor MealFakeReader: NutritionMealReading {
     func deleteCorrelation(_ id: UUID) {
         correlationLog.append(.deleted(id))
         correlationsNow[id] = nil
+    }
+
+    /// Back in Apple Health without HealthKit reporting it as new.
+    func restoreCorrelation(_ record: FoodCorrelationRecord) {
+        correlationsNow[record.id] = record
+    }
+
+    /// Not readable any more, without HealthKit reporting a deletion.
+    func hideCorrelation(_ id: UUID) {
+        correlationsNow[id] = nil
+    }
+
+    func restoreLoose(_ sample: DietaryMealSample) {
+        looseNow[sample.id] = sample
     }
 
     func addLoose(_ samples: [DietaryMealSample]) {

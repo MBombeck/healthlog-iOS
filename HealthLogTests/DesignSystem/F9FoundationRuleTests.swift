@@ -47,9 +47,9 @@ struct F9FoundationRuleTests {
 
     @Test("a ring value never reads smaller than the compact value role")
     func ringValueFloor() {
-        #expect(HLScoreRing.centreValueSize(side: 60, scaledRatio: 0.22, compactSize: 17) == 17)
-        #expect(HLScoreRing.centreValueSize(side: 160, scaledRatio: 0.22, compactSize: 17) == 160 * 0.22)
-        #expect(HLScoreRing.centreValueSize(side: 60, scaledRatio: 0.22, compactSize: 23) == 23)
+        #expect(HLScoreRing.centreValueSize(side: 48, compactSize: 17) == 17)
+        #expect(HLScoreRing.centreValueSize(side: 96, compactSize: 17) == 32)
+        #expect(HLScoreRing.centreValueSize(side: 60, compactSize: 23) == 23)
     }
 
     @Test("the first heading of a stat grid hears the page gap, later ones follow their row")

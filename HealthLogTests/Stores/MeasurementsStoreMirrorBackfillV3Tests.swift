@@ -15,7 +15,23 @@
     @Suite("Historical mirror pass v3 (#152)", .timeLimit(.minutes(1)))
     @MainActor
     struct MeasurementsStoreMirrorBackfillV3Tests {
-        private static let markerKey = "hl.healthkit.historicalBackfill.v.user-a"
+        /// What every build before this one stored: one mark for all kinds.
+        private static let accountMarkerKey = "hl.healthkit.historicalBackfill.v.user-a"
+
+        private nonisolated static func key(_ kind: MetricKind) -> String {
+            "hl.healthkit.historicalBackfill.v.kind.\(kind.rawValue).user-a"
+        }
+
+        private static func mark(_ version: Int, in defaults: UserDefaults, except: Set<MetricKind> = []) {
+            for kind in MetricKind.serverMirrorWritableKinds.subtracting(except) {
+                defaults.set(version, forKey: key(kind))
+            }
+        }
+
+        /// The version each kind reached; one entry when they all agree.
+        private static func marks(_ defaults: UserDefaults) -> Set<Int> {
+            Set(MetricKind.serverMirrorWritableKinds.map { defaults.integer(forKey: key($0)) })
+        }
 
         /// Every `/api/measurements` query the pass sent, answered by `respond`.
         private final class QueryLog: @unchecked Sendable {
@@ -105,7 +121,7 @@
             }
             let hk = MockHealthKitWriter()
             let backfill = try freshDefaults()
-            backfill.set(2, forKey: Self.markerKey)
+            Self.mark(2, in: backfill)
             let store = try await makeStore(
                 log: log,
                 hk: hk,
@@ -115,7 +131,7 @@
 
             await store.runHistoricalBackfillForTesting()
 
-            #expect(backfill.integer(forKey: Self.markerKey) == 3)
+            #expect(Self.marks(backfill) == [3])
             #expect(!log.queries.isEmpty)
             #expect(log.queries.allSatisfy { $0["appleHealthMirror"] == "true" && $0["sourceEq"] == nil })
             #expect(log.queries.allSatisfy { $0["offset"] != nil && $0["type"] != nil })
@@ -138,7 +154,7 @@
             let log = QueryLog { _ in MeasurementListWireResponse(measurements: []) }
             let hk = MockHealthKitWriter()
             let backfill = try freshDefaults()
-            backfill.set(2, forKey: Self.markerKey)
+            Self.mark(2, in: backfill)
             let store = try await makeStore(
                 log: log,
                 hk: hk,
@@ -150,7 +166,7 @@
 
             #expect(log.queries.isEmpty)
             #expect(hk.mirrorCallCount == 0)
-            #expect(backfill.integer(forKey: Self.markerKey) == 2)
+            #expect(Self.marks(backfill) == [2])
         }
 
         @Test("a fresh install against an older server walks per source, as in 1.4, and never sends the flag")
@@ -169,7 +185,7 @@
 
             #expect(!log.queries.isEmpty)
             #expect(log.queries.allSatisfy { $0["sourceEq"] != nil && $0["appleHealthMirror"] == nil })
-            #expect(backfill.integer(forKey: Self.markerKey) == 2)
+            #expect(Self.marks(backfill) == [2])
         }
 
         @Test("v3 pages with offset until the server's total is reached")
@@ -200,18 +216,27 @@
             #expect(hk.mirroredMeasurements.count == 1001)
         }
 
-        // MARK: - A kind that became writable later (waist, #374)
+        // MARK: - A kind that may be written only later
 
-        @Test("waist from before the permission: one walk of its own, once per account, beside a finished v3")
-        func waistHistoryFollowsThePermission() async throws {
-            let log = QueryLog { query in
-                guard query["type"] == "WAIST_CIRCUMFERENCE" else { return MeasurementListWireResponse(measurements: []) }
-                return MeasurementListWireResponse(measurements: [Self.row("waist-1", .waistCircumference, source: .manual, flag: true)])
+        /// The server holds one reading of every kind.
+        private nonisolated static let everyKind: @Sendable ([String: String]) -> MeasurementListWireResponse = { query in
+            guard let type = query["type"].flatMap(ServerMeasurementType.init(rawValue:)) else {
+                return MeasurementListWireResponse(measurements: [])
             }
+            return MeasurementListWireResponse(measurements: [row("row-\(type.rawValue)", type, source: .manual, flag: true)])
+        }
+
+        @Test(
+            "a kind that may not be written yet is not fetched and stays due; allowed later, it goes over once",
+            arguments: MetricKind.serverMirrorWritableKinds.sorted { $0.rawValue < $1.rawValue },
+            [true, false]
+        )
+        func historyFollowsThePermission(kind: MetricKind, updated: Bool) async throws {
+            let log = QueryLog(respond: Self.everyKind)
             let hk = MockHealthKitWriter()
-            hk.mirrorDecides = false
             let backfill = try freshDefaults()
-            backfill.set(3, forKey: Self.markerKey)
+            // An update brings the mark that was set with nothing allowed.
+            if updated { backfill.set(3, forKey: Self.accountMarkerKey) }
             let store = try await makeStore(
                 log: log,
                 hk: hk,
@@ -219,23 +244,96 @@
                 serverVersion: serverDefaults(version: "1.50.2")
             )
 
-            // The person's direction not known: nothing written, still due.
-            store.runLateMirrorHistoryIfNeeded(kind: .waistCircumference, healthKit: hk)
-            await store.historicalBackfillTask?.value
-            #expect(store.lateMirrorHistoryIsDue(kind: .waistCircumference))
+            // "Later" at the first sheet: nothing may be written.
+            hk.writable = []
+            await store.runHistoricalBackfillForTesting()
+            #expect(log.queries.isEmpty, "a history nobody may write is not fetched")
+            #expect(Self.marks(backfill) == [0])
 
-            hk.mirrorDecides = true
-            store.runLateMirrorHistoryIfNeeded(kind: .waistCircumference, healthKit: hk)
-            await store.historicalBackfillTask?.value
-            #expect(hk.mirroredMeasurements.last?.id == "waist-1")
-            #expect(Set(log.queries.compactMap { $0["type"] }) == ["WAIST_CIRCUMFERENCE"], "no other kind is walked again")
-            #expect(backfill.integer(forKey: Self.markerKey) == 3)
+            // Everything but this kind.
+            hk.writable = MetricKind.serverMirrorWritableKinds.subtracting([kind])
+            await store.runHistoricalBackfillForTesting()
+            #expect(!hk.mirroredMeasurements.contains { $0.kind == kind })
+            #expect(backfill.integer(forKey: Self.key(kind)) == 0)
+            #expect(Self.marks(backfill) == [0, 3])
+
+            // Now this one too: only it is walked, and only once.
+            let before = log.queries.count
+            hk.writable = nil
+            await store.runHistoricalBackfillForTesting()
+            #expect(hk.mirroredMeasurements.last?.kind == kind)
+            #expect(log.queries.count - before == (kind == .bloodPressure ? 2 : 1), "no other kind is walked again")
+            #expect(Self.marks(backfill) == [3])
 
             let sent = log.queries.count
-            #expect(!store.lateMirrorHistoryIsDue(kind: .waistCircumference))
-            store.runLateMirrorHistoryIfNeeded(kind: .waistCircumference, healthKit: hk)
-            await store.historicalBackfillTask?.value
+            await store.runHistoricalBackfillForTesting()
             #expect(log.queries.count == sent)
+        }
+
+        private func weightStore(_ hk: MockHealthKitWriter, _ backfill: UserDefaults) async throws -> (MeasurementsStore, QueryLog) {
+            let log = QueryLog { query in
+                MeasurementListWireResponse(
+                    measurements: query["type"] == "WEIGHT" ? [Self.row("w", .weight, source: .manual, flag: true)] :
+                        []
+                )
+            }
+            Self.mark(3, in: backfill, except: [.weight])
+            let store = try await makeStore(log: log, hk: hk, backfill: backfill, serverVersion: serverDefaults(version: "1.50.2"))
+            return (store, log)
+        }
+
+        @Test("a phone that is still filling up fetches and writes no history; later it goes over once")
+        func waitsOnANewPhone() async throws {
+            let hk = MockHealthKitWriter()
+            hk.isFillingUp = true
+            let backfill = try freshDefaults()
+            let (store, log) = try await weightStore(hk, backfill)
+            await store.runHistoricalBackfillForTesting()
+            #expect(log.queries.isEmpty && hk.mirrorCallCount == 0)
+            #expect(backfill.integer(forKey: Self.key(.weight)) == 0)
+
+            hk.isFillingUp = false
+            await store.runHistoricalBackfillForTesting()
+            #expect(hk.mirroredMeasurements.map(\.id) == ["w"])
+            #expect(backfill.integer(forKey: Self.key(.weight)) == 3)
+        }
+
+        @Test("a save that keeps failing is tried on five days, then never again")
+        func limitedRetries() async throws {
+            let hk = MockHealthKitWriter()
+            hk.mirrorOutcome = ServerMirrorWriteOutcome(unexamined: 1, saveFailed: true)
+            let backfill = try freshDefaults()
+            let (store, _) = try await weightStore(hk, backfill)
+            let failures = Self.key(.weight) + ".failed"
+            for attempt in 1 ... HistoryMirrorRetry.maxTries {
+                await store.runHistoricalBackfillForTesting()
+                await store.runHistoricalBackfillForTesting()
+                #expect(hk.mirrorCallCount == attempt, "once a day")
+                // A day later.
+                let days = backfill.array(forKey: failures) as? [Double]
+                if let days { backfill.set(days.map { $0 - HistoryMirrorRetry.pause - 1 }, forKey: failures) }
+            }
+            #expect(backfill.integer(forKey: Self.key(.weight)) == 3)
+            #expect(backfill.object(forKey: failures) == nil)
+            await store.runHistoricalBackfillForTesting()
+            #expect(hk.mirrorCallCount == HistoryMirrorRetry.maxTries)
+        }
+
+        @Test("a locked phone costs no try, a refused reading ends nothing")
+        func whatCounts() async throws {
+            let hk = MockHealthKitWriter()
+            hk.mirrorOutcome = ServerMirrorWriteOutcome(unexamined: 1, saveFailed: true, failureIsTemporary: true)
+            let backfill = try freshDefaults()
+            let (store, _) = try await weightStore(hk, backfill)
+            for _ in 0 ... HistoryMirrorRetry.maxTries {
+                await store.runHistoricalBackfillForTesting()
+            }
+            #expect(hk.mirrorCallCount == HistoryMirrorRetry.maxTries + 1)
+            #expect(backfill.integer(forKey: Self.key(.weight)) == 0)
+
+            hk.mirrorOutcome = ServerMirrorWriteOutcome(written: 5, refused: 1)
+            await store.runHistoricalBackfillForTesting()
+            #expect(backfill.integer(forKey: Self.key(.weight)) == 3)
         }
 
         @Test("an unknown direction leaves v3 due")
@@ -244,7 +342,7 @@
             let hk = MockHealthKitWriter()
             hk.mirrorDecides = false
             let backfill = try freshDefaults()
-            backfill.set(2, forKey: Self.markerKey)
+            Self.mark(2, in: backfill)
             let store = try await makeStore(
                 log: log,
                 hk: hk,
@@ -254,7 +352,26 @@
 
             await store.runHistoricalBackfillForTesting()
 
-            #expect(backfill.integer(forKey: Self.markerKey) == 2)
+            #expect(Self.marks(backfill) == [2])
+        }
+    }
+
+    extension MockHealthKitWriter: BoundedServerMirrorWriting, HealthHistoryMirrorHolding {
+        func mirrorServerMeasurements(
+            _ measurements: [HealthLog.Measurement],
+            rowLimit _: Int,
+            isExpired _: @escaping @Sendable () -> Bool
+        ) async -> ServerMirrorWriteOutcome {
+            let decided = await mirrorServerMeasurements(measurements)
+            return mirrorOutcome ?? ServerMirrorWriteOutcome(decided: decided, written: measurements.count)
+        }
+
+        func holdsHistoryMirror() async -> Bool {
+            isFillingUp
+        }
+
+        func writableKinds(among kinds: Set<MetricKind>) async -> Set<MetricKind> {
+            writable.map(kinds.intersection) ?? kinds
         }
     }
 

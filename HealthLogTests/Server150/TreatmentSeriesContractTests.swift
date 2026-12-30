@@ -120,9 +120,9 @@ struct TreatmentSeriesContractTests {
         var draft = TreatmentSeriesDraft(today: today, calendar: calendar)
         draft.title = "  Physio  "
         draft.plannedSessions = nil
-        draft.validUntil = calendar.date(byAdding: .day, value: 30, to: draft.startsOn)
+        draft.validUntil = draft.startsOn.adding(.day, 30)
         draft.performerId = "pr_2"
-        let body = try json(draft.createBody(calendar: calendar))
+        let body = try json(draft.createBody())
         #expect(body["title"] as? String == "Physio")
         #expect(body["kind"] as? String == "THERAPY")
         #expect(body["plannedSessions"] is NSNull)

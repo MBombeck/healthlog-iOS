@@ -20,13 +20,17 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// is due in-window (the widget then shows an "all done" / empty state).
     public let nextDose: NextDose?
 
-    /// **Bughunt 5, M11 — the open slots after ``nextDose``** within the
-    /// next day, soonest first. The widget used to know one dose (and only
+    /// **Bughunt 5, M11 — the open slots beside ``nextDose``**: those still to
+    /// be taken, and those within the next day, soonest first. The widget used to know one dose (and only
     /// two hours ahead), so a snapshot from 21:00 read "nothing due" through
     /// the 08:00 dose, and after a tap on one of two 08:00 doses it did not
     /// name the other until the app ran. The provider surfaces each of these
     /// on its own frame. Empty on a snapshot written before this field.
     public let upcomingDoses: [NextDose]
+
+    /// #368 — what the dose widget needs once it is set to one medication
+    /// or names several at one time. `nil` on an older snapshot.
+    public let doseDetail: DoseDetail?
 
     /// Today's adherence summary for the compliance ring.
     public let compliance: ComplianceSummary
@@ -58,6 +62,14 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     /// short trend. Empty on a snapshot written before the widget became
     /// configurable, which is what keeps a placed widget on its old reading.
     public let metricGlances: [MetricGlance]
+
+    /// **#369 — the metrics the person defined, and the mood**, in the
+    /// ids of ``WidgetValueChoice``. Apart from ``metricGlances`` on purpose:
+    /// those are the server's own kinds, and "last recorded" and the merge
+    /// with the newest page read only them. A mood carries its level (1 to 5)
+    /// as the value; each widget words it from its own catalog. Empty on an
+    /// older snapshot.
+    public let personalGlances: [MetricGlance]
 
     /// The rings of the Home score row and the ones that can be added to it
     /// (#379), the person's own first, in their order. Empty on a server
@@ -102,20 +114,24 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         healthScore: HealthScoreGlance? = nil,
         latestMeasurement: LatestMeasurement? = nil,
         metricGlances: [MetricGlance] = [],
+        personalGlances: [MetricGlance] = [],
         rings: [WidgetRingGlance] = [],
         steps: WidgetStepsGlance? = nil,
         timeFormatRaw: String = "AUTO",
         upcomingDoses: [NextDose] = [],
+        doseDetail: DoseDetail? = nil,
         generatedAt: Date,
         moodAsOf: Date? = nil
     ) {
         self.nextDose = nextDose
         self.upcomingDoses = upcomingDoses
+        self.doseDetail = doseDetail
         self.compliance = compliance
         self.recentMood = recentMood
         self.healthScore = healthScore
         self.latestMeasurement = latestMeasurement
         self.metricGlances = metricGlances
+        self.personalGlances = personalGlances
         self.rings = rings
         self.steps = steps
         self.timeFormatRaw = timeFormatRaw
@@ -131,11 +147,13 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         nextDose = try c.decodeIfPresent(NextDose.self, forKey: .nextDose)
         upcomingDoses = (try? c.decodeIfPresent([NextDose].self, forKey: .upcomingDoses)) ?? []
+        doseDetail = try? c.decodeIfPresent(DoseDetail.self, forKey: .doseDetail)
         compliance = try c.decode(ComplianceSummary.self, forKey: .compliance)
         recentMood = try c.decodeIfPresent(RecentMood.self, forKey: .recentMood)
         healthScore = try c.decodeIfPresent(HealthScoreGlance.self, forKey: .healthScore)
         latestMeasurement = try c.decodeIfPresent(LatestMeasurement.self, forKey: .latestMeasurement)
         metricGlances = (try? c.decodeIfPresent([MetricGlance].self, forKey: .metricGlances)) ?? []
+        personalGlances = (try? c.decodeIfPresent([MetricGlance].self, forKey: .personalGlances)) ?? []
         rings = (try? c.decodeIfPresent([WidgetRingGlance].self, forKey: .rings)) ?? []
         steps = try? c.decodeIfPresent(WidgetStepsGlance.self, forKey: .steps)
         timeFormatRaw = try c.decodeIfPresent(String.self, forKey: .timeFormatRaw) ?? "AUTO"
@@ -146,11 +164,13 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case nextDose
         case upcomingDoses
+        case doseDetail
         case compliance
         case recentMood
         case healthScore
         case latestMeasurement
         case metricGlances
+        case personalGlances
         case rings
         case steps
         case timeFormatRaw
@@ -175,16 +195,80 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
         /// "fällig um HH:mm" sub-line + the timeline refresh anchor.
         public let scheduledAt: Date
 
+        /// Until when the dose is due, by its reminder's grace. `nil` in a
+        /// snapshot written before this field.
+        public let openUntil: Date?
+
+        /// Until when it can still be taken. After ``openUntil`` it is overdue
+        /// and makes room for one that is due, but it does not vanish. `nil`
+        /// in a snapshot written before this field.
+        public let takeableUntil: Date?
+
         public init(
             medicationId: String,
             medicationName: String,
             doseText: String,
-            scheduledAt: Date
+            scheduledAt: Date,
+            openUntil: Date? = nil,
+            takeableUntil: Date? = nil
         ) {
             self.medicationId = medicationId
             self.medicationName = medicationName
             self.doseText = doseText
             self.scheduledAt = scheduledAt
+            self.openUntil = openUntil
+            self.takeableUntil = takeableUntil
+        }
+
+        /// The same dose of the same medication, whichever list it is from.
+        func isSameSlot(as other: NextDose) -> Bool {
+            medicationId == other.medicationId && abs(scheduledAt.timeIntervalSince(other.scheduledAt)) < 60
+        }
+
+        /// The last moment a surface names the dose as due.
+        var surfaceDeadline: Date {
+            let grace = openUntil ?? scheduledAt.addingTimeInterval(MedicationLiveActivityPlan.overdueGrace)
+            return takeableUntil.map { min($0, grace) } ?? grace
+        }
+
+        /// How long an open dose still counts on the days after its own: one of
+        /// the evening for some hours, and any for as long as it can be taken.
+        var countsPastMidnightUntil: Date {
+            max(scheduledAt.addingTimeInterval(MedicationLiveActivityPlan.overdueGrace), takeableUntil ?? .distantPast)
+        }
+
+        /// From two hours before its time until its grace is over.
+        func isDue(at date: Date) -> Bool {
+            date >= scheduledAt.addingTimeInterval(-MedicationLiveActivityPlan.leadWindow) && date <= surfaceDeadline
+        }
+
+        /// Its grace is over and nobody took it, but a take still counts.
+        public func isOverdue(at date: Date) -> Bool {
+            guard let takeableUntil else { return false }
+            return date > surfaceDeadline && date <= takeableUntil
+        }
+
+        /// A read for the screen (``WidgetSnapshotStore/readForDisplay(hidesMedicationNames:)``)
+        /// puts a neutral label in the place of the name and drops the dose.
+        /// Done here, where every dose of the file comes through, so no list
+        /// of doses added to the snapshot can forget it.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            medicationId = try c.decode(String.self, forKey: .medicationId)
+            scheduledAt = try c.decode(Date.self, forKey: .scheduledAt)
+            openUntil = try c.decodeIfPresent(Date.self, forKey: .openUntil)
+            takeableUntil = try c.decodeIfPresent(Date.self, forKey: .takeableUntil)
+            if let label = decoder.hiddenMedicationLabel {
+                medicationName = label
+                doseText = ""
+            } else {
+                medicationName = try c.decode(String.self, forKey: .medicationName)
+                doseText = try c.decode(String.self, forKey: .doseText)
+            }
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case medicationId, medicationName, doseText, scheduledAt, openUntil, takeableUntil
         }
     }
 
@@ -276,7 +360,7 @@ public struct WidgetSnapshot: Codable, Sendable, Equatable {
 
         /// `true` when this entry was logged on the same local day as `now` —
         /// the widget shows "logged today" vs. its quick-log prompt.
-        public func isToday(now: Date = .now, calendar: Calendar = .current) -> Bool {
+        public func isToday(now: Date = .now, calendar: Calendar = .person) -> Bool {
             calendar.isDate(loggedAt, inSameDayAs: now)
         }
     }
@@ -496,9 +580,10 @@ public struct WidgetSnapshotStore: Sendable {
         return encoder
     }
 
-    private static func makeDecoder() -> JSONDecoder {
+    private static func makeDecoder(hiddenMedicationLabel: String? = nil) -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        if let key = CodingUserInfoKey.hiddenMedicationLabel { decoder.userInfo[key] = hiddenMedicationLabel }
         return decoder
     }
 
@@ -525,8 +610,41 @@ public struct WidgetSnapshotStore: Sendable {
     /// container is unavailable / the file is corrupt. Never throws — a
     /// widget read should degrade to the placeholder, not crash the
     /// timeline build.
+    ///
+    /// It carries the real medication names. For the app and for a widget's
+    /// own settings; what a widget shows comes from
+    /// ``readForDisplay(hidesMedicationNames:)``.
     public func read() -> WidgetSnapshot? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return try? Self.makeDecoder().decode(WidgetSnapshot.self, from: data)
+        read(hiddenMedicationLabel: nil)
     }
+
+    /// The snapshot as a widget may show it: with "Hide medication name" or
+    /// "Hide content in notifications" on, every dose carries the neutral
+    /// label the reminder and the Live Activity use, and no dose text. The
+    /// medication id and the time stay, so "Taken" still finds its dose.
+    ///
+    /// The widgets ignored both switches: the Lock Screen named the
+    /// medication right under a reminder that no longer did. Hiding it on
+    /// reading and not on writing also covers a file written before an update.
+    func readForDisplay(hidesMedicationNames: Bool = LockScreenPrivacy.hideMedicationName()) -> WidgetSnapshot? {
+        read(hiddenMedicationLabel: hidesMedicationNames ? String(localized: "Medication reminder") : nil)
+    }
+
+    private func read(hiddenMedicationLabel: String?) -> WidgetSnapshot? {
+        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        return try? Self.makeDecoder(hiddenMedicationLabel: hiddenMedicationLabel).decode(WidgetSnapshot.self, from: data)
+    }
+}
+
+extension Decoder {
+    /// The neutral label a read for the screen puts in the place of every
+    /// medication's name, `nil` while the names may show.
+    var hiddenMedicationLabel: String? {
+        CodingUserInfoKey.hiddenMedicationLabel.flatMap { userInfo[$0] } as? String
+    }
+}
+
+private extension CodingUserInfoKey {
+    /// The label that stands for a medication's name; absent shows the name.
+    static let hiddenMedicationLabel = CodingUserInfoKey(rawValue: "hl.hiddenMedicationLabel")
 }

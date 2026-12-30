@@ -5,7 +5,7 @@ extension AppleHealthIntegrationDetailScreen {
     /// most, in the row of the limited-history line. It goes away once the app
     /// writes again.
     var quietSourcesRow: some View {
-        ForEach(Array(sourceLog.quiet(now: Date(), calendar: .current).prefix(2).enumerated()), id: \.offset) { _, source in
+        ForEach(Array(sourceLog.quiet(now: Date(), calendar: .person).prefix(2).enumerated()), id: \.offset) { _, source in
             noticeRow(
                 "settings.applehealth.source.quiet \(source.name) \(AppleHealthSourcesCard.when(source.newest))",
                 icon: "clock.arrow.circlepath"

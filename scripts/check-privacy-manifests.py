@@ -54,7 +54,7 @@ TARGETS = {
     "HealthLog": "HealthLog/Resources/PrivacyInfo.xcprivacy",
     "HealthLogWidgets": "HealthLogWidgets/Resources/PrivacyInfo.xcprivacy",
     "HealthLogNotificationService": "NotificationServiceExtension/Resources/PrivacyInfo.xcprivacy",
-    "HealthLogWatch": None,
+    "HealthLogWatch": "HealthLogWatch/Resources/PrivacyInfo.xcprivacy",
     "HealthLogWatchWidgets": "HealthLogWatchWidgets/PrivacyInfo.xcprivacy",
 }
 

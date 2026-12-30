@@ -11,13 +11,8 @@ import Testing
 @MainActor
 @Suite("CycleCaptureSheet — write body + gate", .serialized, .mockURLSession)
 struct CycleCaptureSheetTests {
-    private func date(_ iso: String) -> Date {
-        let f = DateFormatter()
-        f.calendar = Calendar(identifier: .gregorian)
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = .current
-        f.dateFormat = "yyyy-MM-dd"
-        return f.date(from: iso)!
+    private func day(_ key: String) -> CalendarDay {
+        CalendarDay(key)!
     }
 
     // MARK: - Write-body builder
@@ -25,7 +20,7 @@ struct CycleCaptureSheetTests {
     @Test("buildWrite maps flow + symptoms + BBT to the contract body")
     func buildsRepresentativeBody() {
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-06-06"),
+            day: day("2026-06-06"),
             flow: .medium,
             selectedSymptoms: ["cramps", "headache"],
             symptomSeverity: ["cramps": 3],
@@ -58,7 +53,7 @@ struct CycleCaptureSheetTests {
     @Test("buildWrite omits optional fields when unset")
     func buildsMinimalBody() {
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-06-01"),
+            day: day("2026-06-01"),
             flow: .none,
             selectedSymptoms: [],
             symptomSeverity: [:],
@@ -81,7 +76,7 @@ struct CycleCaptureSheetTests {
     @Test("buildWrite carries bleeding, home tests, and NONE as a real contraceptive value")
     func buildsBuild5Fields() {
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-07-20"),
+            day: day("2026-07-20"),
             flow: .spotting,
             selectedSymptoms: ["libido_high", "diarrhea"],
             symptomSeverity: ["diarrhea": 4],
@@ -109,7 +104,7 @@ struct CycleCaptureSheetTests {
     @Test("Encoded minimal body never emits a null for an unset field")
     func encodedBodySkipsNulls() throws {
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-06-01"),
+            day: day("2026-06-01"),
             flow: .light,
             selectedSymptoms: [],
             symptomSeverity: [:],
@@ -157,7 +152,7 @@ struct CycleCaptureSheetTests {
         let store = CycleStore(repository: repo, gate: gate)
         #expect(gate.isCycleTrackingAvailable == false)
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-06-06"), flow: .light, selectedSymptoms: [], symptomSeverity: [:],
+            day: day("2026-06-06"), flow: .light, selectedSymptoms: [], symptomSeverity: [:],
             hasBBT: false, bbt: 36.5, ovulationTest: nil, cervicalMucus: nil,
             sexualActivity: false, protectedSex: false, note: ""
         )
@@ -266,8 +261,8 @@ struct CycleCaptureSheetTests {
 
     @Test("buildPeriodRequest: nil action → no request; a pick → stable externalId")
     func buildsPeriodRequest() {
-        #expect(CycleCaptureSheet.buildPeriodRequest(action: nil, date: date("2026-06-06")) == nil)
-        let start = CycleCaptureSheet.buildPeriodRequest(action: .start, date: date("2026-06-06"))
+        #expect(CycleCaptureSheet.buildPeriodRequest(action: nil, day: day("2026-06-06")) == nil)
+        let start = CycleCaptureSheet.buildPeriodRequest(action: .start, day: day("2026-06-06"))
         #expect(start?.action == .start)
         #expect(start?.date == "2026-06-06")
         #expect(start?.externalId == "cycle-period:start:2026-06-06")
@@ -278,7 +273,7 @@ struct CycleCaptureSheetTests {
         let (_, rec) = try await makeOpenStore()
         // Selecting the pending action is pure view state — the only artifact is
         // a (non-network) CyclePeriodRequest built from it. No store call fires.
-        let pending = CycleCaptureSheet.buildPeriodRequest(action: .start, date: date("2026-06-06"))
+        let pending = CycleCaptureSheet.buildPeriodRequest(action: .start, day: day("2026-06-06"))
         #expect(pending != nil)
         // The cycle write endpoints were never touched by merely choosing.
         #expect(!rec.snapshot.contains("/api/cycle/period"))
@@ -289,11 +284,11 @@ struct CycleCaptureSheetTests {
     func saveCommitsPeriodAndDayLogTogether() async throws {
         let (store, rec) = try await makeOpenStore()
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-06-06"), flow: .light, selectedSymptoms: [], symptomSeverity: [:],
+            day: day("2026-06-06"), flow: .light, selectedSymptoms: [], symptomSeverity: [:],
             hasBBT: false, bbt: 36.5, ovulationTest: nil, cervicalMucus: nil,
             sexualActivity: false, protectedSex: false, note: ""
         )
-        let period = CycleCaptureSheet.buildPeriodRequest(action: .start, date: date("2026-06-06"))
+        let period = CycleCaptureSheet.buildPeriodRequest(action: .start, day: day("2026-06-06"))
         let ok = await store.commitCapture(dayLog: write, period: period)
         #expect(ok == true)
         let hits = rec.snapshot
@@ -309,7 +304,7 @@ struct CycleCaptureSheetTests {
     func saveWithoutPeriodWritesDayLogOnly() async throws {
         let (store, rec) = try await makeOpenStore()
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-06-06"), flow: .light, selectedSymptoms: [], symptomSeverity: [:],
+            day: day("2026-06-06"), flow: .light, selectedSymptoms: [], symptomSeverity: [:],
             hasBBT: false, bbt: 36.5, ovulationTest: nil, cervicalMucus: nil,
             sexualActivity: false, protectedSex: false, note: ""
         )
@@ -326,7 +321,7 @@ struct CycleCaptureSheetTests {
     @Test("v1.16.15 — buildWrite carries cervix + disturbed-temp into the body")
     func buildWriteCarriesV11615Fields() {
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-06-10"),
+            day: day("2026-06-10"),
             flow: .none,
             selectedSymptoms: [],
             symptomSeverity: [:],
@@ -352,7 +347,7 @@ struct CycleCaptureSheetTests {
     @Test("v1.16.15 — temperatureExcluded is dropped when there is no BBT reading")
     func temperatureExcludedNeedsBBT() {
         let write = CycleCaptureSheet.buildWrite(
-            date: date("2026-06-10"),
+            day: day("2026-06-10"),
             flow: .light,
             selectedSymptoms: [],
             symptomSeverity: [:],

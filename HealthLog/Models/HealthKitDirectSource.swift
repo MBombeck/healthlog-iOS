@@ -4,25 +4,24 @@ import Foundation
 /// Health, because the account has that service connected directly. Its copies
 /// in Apple Health are left out, or a weighing would arrive twice.
 ///
-/// One entry of `skipBundles` on `GET /api/integrations/healthkit`. This type
-/// is the only place that knows the wire form, which the server has not fixed
-/// yet (planned for 1.51.0 behind ``capability``). An entry needs an app, the
-/// HealthKit types and the instant from which the connection delivers. A
-/// plain bundle id alone is not enough and is ignored: without the types a
-/// kind the connection does not carry would be lost, and without the instant
-/// everything before it.
+/// One entry of `skipBundles` on `GET /api/integrations/healthkit` (server
+/// 1.51.0, ``capability``). This type is the only place that knows the wire
+/// form. An entry is one stretch of time in which the connection delivered:
+/// the app, the HealthKit types and the instant of the first reading. After a
+/// fault the same app and type appear again with a later stretch, and the old
+/// one stays. A plain bundle id alone is not enough and is ignored: without
+/// the types a kind the connection does not carry would be lost, and without
+/// the instant everything before it.
 public struct HealthKitDirectSource: Codable, Sendable, Equatable {
     static let capability = "apple-health.skip-bundles"
 
     public let bundleID: String
     /// HealthKit identifiers, e.g. `HKQuantityTypeIdentifierBodyMass`.
     public let types: [String]
-    /// The connection delivers readings from here on.
+    /// The first reading the connection brought. Never moves.
     public let since: Date
-    /// The connection delivered up to here and has stopped. Optional: with it
-    /// exactly what came later is sent. Without it the entry simply
-    /// disappears, and the app has to assume how far the connection got
-    /// (``HealthKitDirectSourceState/handoverMargin``).
+    /// The last reading it brought before it stopped; `nil` while it delivers.
+    /// Never moves once it is there.
     public let until: Date?
 
     public init(bundleID: String, types: [String], since: Date, until: Date? = nil) {
@@ -40,8 +39,9 @@ public struct HealthKitDirectSource: Codable, Sendable, Equatable {
     /// What the server says now. `nil` when that is not known: it could not be
     /// asked, nothing is known about it yet, or it has the feature and sent no
     /// readable list. The last list then stays, for only a list without the
-    /// entry says that a connection is gone. A server that does not have the
-    /// feature connects nothing directly as far as this app is concerned.
+    /// entry says that it is gone. A server that does not have the feature
+    /// says nothing about its connections
+    /// (``HealthKitDirectSourceList/isUnsupported``).
     static func answer(
         defaults: UserDefaults = .standard,
         version: () async -> ServerVersionInfo? = { nil },
@@ -52,29 +52,39 @@ public struct HealthKitDirectSource: Codable, Sendable, Equatable {
             KnownServerVersion.record(info, defaults: defaults)
         }
         guard defaults.string(forKey: KnownServerVersion.defaultsKey) != nil else { return nil }
-        guard KnownServerVersion.hasCapability(capability, defaults: defaults) else { return HealthKitDirectSourceList(sources: []) }
+        guard KnownServerVersion.hasCapability(capability, defaults: defaults) else { return .unsupported }
         return try? await fetch()
     }
 
     // MARK: - Per type
 
-    /// The spans to leave out for one HealthKit type, by ``key(_:)``.
-    static func windows(for typeIdentifier: String, in sources: [HealthKitDirectSource]) -> [String: HealthKitDirectWindow] {
-        var windows: [String: HealthKitDirectWindow] = [:]
-        for source in sources where source.covers(typeIdentifier) {
-            guard let key = key(source.bundleID) else { continue }
-            let window = HealthKitDirectWindow(since: source.since, until: source.until)
-            // Two entries for one app and type: the narrower claim counts.
-            windows[key] = windows[key].map { $0.intersection(window) } ?? window
-        }
-        return windows.filter { !$0.value.isEmpty }
+    /// The stretches to leave out for one HealthKit type, by ``key(_:)``.
+    ///
+    /// Systolic and diastolic are two types and one reading: each is left out
+    /// only while the connection brought both, whether one entry names the two
+    /// or each has its own. Else half a blood pressure would stay behind.
+    static func windows(for typeIdentifier: String, in sources: [HealthKitDirectSource]) -> [String: [HealthKitDirectWindow]] {
+        guard bloodPressure.contains(typeIdentifier) else { return plainWindows(for: typeIdentifier, in: sources) }
+        return bloodPressure.map { plainWindows(for: $0, in: sources) }.reduce(nil) { (both: [String: [HealthKitDirectWindow]]?, one) in
+            guard let both else { return one }
+            return both.reduce(into: [:]) { result, entry in
+                let shared = entry.value.flatMap { window in (one[entry.key] ?? []).map(window.intersection) }.filter { !$0.isEmpty }
+                if !shared.isEmpty { result[entry.key] = shared.sorted { $0.since < $1.since } }
+            }
+        } ?? [:]
     }
 
-    /// Systolic and diastolic are two types and one reading: an entry that
-    /// names only one of them would leave half a blood pressure behind.
-    private func covers(_ typeIdentifier: String) -> Bool {
-        guard types.contains(typeIdentifier) else { return false }
-        return !Self.bloodPressure.contains(typeIdentifier) || Self.bloodPressure.isSubset(of: types)
+    private static func plainWindows(
+        for typeIdentifier: String,
+        in sources: [HealthKitDirectSource]
+    ) -> [String: [HealthKitDirectWindow]] {
+        var windows: [String: [HealthKitDirectWindow]] = [:]
+        for source in sources where source.types.contains(typeIdentifier) {
+            let window = HealthKitDirectWindow(since: source.since, until: source.until)
+            guard let key = key(source.bundleID), !window.isEmpty else { continue }
+            windows[key, default: []].append(window)
+        }
+        return windows.mapValues { $0.sorted { $0.since < $1.since } }
     }
 
     private static let bloodPressure: Set<String> = [
@@ -101,9 +111,19 @@ public struct HealthKitDirectSourceList: Sendable, Equatable {
     /// `false`: an entry did not even name its app, so no missing app counts as
     /// gone.
     var namesEveryApp = true
+    /// The server does not have the feature (any more): it says nothing about
+    /// its connections, so what they brought has to be assumed
+    /// (``HealthKitDirectSourceState/handoverMargin``).
+    var isUnsupported = false
 
     public init(sources: [HealthKitDirectSource]) {
         self.sources = sources
+    }
+
+    static var unsupported: Self {
+        var list = Self(sources: [])
+        list.isUnsupported = true
+        return list
     }
 
     /// `nil` when the field is missing, null or not a list.
@@ -158,24 +178,55 @@ struct HealthKitDirectWindow: Codable, Sendable, Equatable {
         let ends = [until, other.until].compactMap(\.self)
         return HealthKitDirectWindow(since: max(since, other.since), until: ends.min())
     }
+
+    struct Piece: Equatable {
+        let start: Date
+        let end: Date?
+        /// The end belongs to the stretch that begins there.
+        var endIsOpen = false
+    }
+
+    /// What is left of this stretch where none of `others` lies.
+    func without(_ others: [HealthKitDirectWindow]) -> [Piece] {
+        var pieces: [Piece] = []
+        var start = since
+        // Behind a stretch taken out, its last instant is covered.
+        var startIsCovered = false
+        for other in others.sorted(by: { $0.since < $1.since }) {
+            if let until, other.since > until { break }
+            if let end = other.until, end < start { continue }
+            if other.since > start { pieces.append(Piece(start: start, end: other.since, endIsOpen: true)) }
+            guard let end = other.until else { return pieces }
+            start = end
+            startIsCovered = true
+        }
+        if until.map({ start < $0 || (start == $0 && !startIsCovered) }) ?? true { pieces.append(Piece(start: start, end: until)) }
+        return pieces
+    }
 }
 
 /// What the phone left out of one HealthKit type, and what it still owes.
 ///
 /// Kept beside the type's cursor, one record per account. The rule: a reading
-/// that was left out and that the connection cannot be trusted to have brought
-/// is owed, and stays owed until the server has it. So a change of the list
-/// never drops anything, it only turns left-out spans into ``gaps``.
+/// that was left out and that no stretch of the list covers any more is owed,
+/// and stays owed until the server has it. So a change of the list never drops
+/// anything, it only turns left-out spans into ``gaps``.
 struct HealthKitDirectSourceState: Codable, Sendable, Equatable {
-    static let formatVersion = 1
+    static let formatVersion = 2
     /// How far before the last answer that still listed an app its readings are
-    /// sent when the entry disappears without an `until`. The server lists an
-    /// app only while the connection delivers, so what is older arrived. A
-    /// week, like `HealthSampleSplitPolicy.replayMargin`.
+    /// sent when the server loses the whole feature. It listed the app only
+    /// while the connection delivered, so what is older arrived. A week, like
+    /// `HealthSampleSplitPolicy.replayMargin`. With the feature an entry only
+    /// goes when everything was deleted, and then all of it is sent.
     static let handoverMargin: TimeInterval = 7 * 86400
+    /// A reading belongs to a stretch by its end, and Apple Health is searched
+    /// by the start. No sample is longer than four days, so a walk begins this
+    /// much earlier; what is covered by a stretch is left out again on the way.
+    static let longestSample: TimeInterval = 4 * 86400
 
     struct Rule: Codable, Sendable, Equatable {
-        var window: HealthKitDirectWindow
+        /// Oldest first.
+        var windows: [HealthKitDirectWindow]
         /// Start of the oldest reading left out under this rule. `nil`: none
         /// was, and nothing is owed when the rule goes.
         var earliestSkipped: Date?
@@ -205,9 +256,11 @@ struct HealthKitDirectSourceState: Codable, Sendable, Equatable {
         rules.isEmpty && gaps.isEmpty
     }
 
-    func leavesOut(app: String?, start: Date) -> Bool {
+    /// By the end of the reading: a night that ends after the connection did
+    /// was not brought.
+    func leavesOut(app: String?, end: Date) -> Bool {
         guard let app else { return false }
-        return rules[app]?.window.contains(start) ?? false
+        return rules[app]?.windows.contains { $0.contains(end) } ?? false
     }
 
     /// Remembers that a reading was left out. Before the cursor passes it.
@@ -217,62 +270,72 @@ struct HealthKitDirectSourceState: Codable, Sendable, Equatable {
         rules[app] = rule
     }
 
-    /// Takes the server's current windows for this type. `mayStillList` names
+    /// Takes the server's current stretches for this type. `isUnsupported`:
+    /// the server says nothing about connections at all. `mayStillList` names
     /// the apps whose absence from `windows` proves nothing.
     mutating func apply(
-        _ windows: [String: HealthKitDirectWindow],
+        _ windows: [String: [HealthKitDirectWindow]],
         at now: Date,
+        isUnsupported: Bool = false,
         mayStillList: (String) -> Bool = { _ in false }
     ) {
-        let windows = windows.mapValues(sinceReset)
+        let windows = windows.mapValues(sinceReset).filter { !$0.value.isEmpty }
         for (app, rule) in rules.sorted(by: { $0.key < $1.key }) {
-            // Where the readings start that the connection may not have brought.
-            // A connection that has ended brought everything up to its end.
-            let ended = rule.window.until.map { $0 <= rule.seenAt } ?? false
-            let uncertain = ended
-                ? nil
-                : rule.earliestSkipped.map { max($0, min(rule.seenAt, now).addingTimeInterval(-Self.handoverMargin)) }
-            guard let window = windows[app] else {
-                if mayStillList(app) { continue }
-                owe(app, from: uncertain, end: rule.window.until, inclusive: true)
-                rules[app] = nil
-                continue
-            }
-            var next = Rule(window: window, earliestSkipped: rule.earliestSkipped, seenAt: now)
-            if window != rule.window, let earliest = rule.earliestSkipped {
-                owe(app, from: uncertain, end: window.since, inclusive: false)
-                if let until = window.until, rule.window.until.map({ $0 > until }) ?? true {
-                    owe(app, from: max(earliest, until), end: rule.window.until, inclusive: true)
+            let current = windows[app] ?? []
+            if current.isEmpty, mayStillList(app) { continue }
+            if current != rule.windows, let earliest = rule.earliestSkipped {
+                if isUnsupported {
+                    oweSinceLastSeen(app, rule: rule, earliest: earliest, at: now)
+                } else {
+                    for piece in rule.windows.flatMap({ $0.without(current) }) {
+                        owe(app, from: max(earliest, piece.start - Self.longestSample), end: piece.end, inclusive: !piece.endIsOpen)
+                    }
                 }
-                // Something inside the new window may have been left out too.
-                let inside = max(earliest, window.since)
-                next.earliestSkipped = window.contains(inside) ? inside : nil
             }
-            rules[app] = window.isEmpty ? nil : next
+            rules[app] = current.isEmpty ? nil : Rule(
+                windows: current,
+                earliestSkipped: rule.earliestSkipped.flatMap { Self.earliest(from: $0, in: current) },
+                seenAt: now
+            )
         }
-        for (app, window) in windows where rules[app] == nil && !window.isEmpty {
-            rules[app] = Rule(window: window, seenAt: now)
+        for (app, current) in windows where rules[app] == nil {
+            rules[app] = Rule(windows: current, seenAt: now)
         }
+    }
+
+    /// Without any word from the server: a stretch that had ended was brought
+    /// up to its end, a running one up to shortly before it was last listed.
+    private mutating func oweSinceLastSeen(_ app: String, rule: Rule, earliest: Date, at now: Date) {
+        let start = max(earliest, min(rule.seenAt, now) - Self.handoverMargin)
+        for window in rule.windows where window.until.map({ $0 > rule.seenAt }) ?? true {
+            owe(app, from: start, end: window.until, inclusive: true)
+        }
+    }
+
+    /// The start of the oldest reading that may still be left out under
+    /// `windows`, given that none before `skipped` was.
+    private static func earliest(from skipped: Date, in windows: [HealthKitDirectWindow]) -> Date? {
+        windows.filter { $0.until.map { skipped <= $0 } ?? true }.map { max(skipped, $0.since - longestSample) }.min()
     }
 
     /// The record after "Daten zurücksetzen": the type is read again from the
     /// start, so nothing is owed, and a connection counts from here on.
     func afterReset(at now: Date) -> Self {
         var next = Self(resetAt: now)
-        next.rules = rules.mapValues { Rule(window: next.sinceReset($0.window), seenAt: $0.seenAt) }
-            .filter { !$0.value.window.isEmpty }
+        next.rules = rules.mapValues { Rule(windows: next.sinceReset($0.windows), seenAt: $0.seenAt) }
+            .filter { !$0.value.windows.isEmpty }
         return next
     }
 
-    private func sinceReset(_ window: HealthKitDirectWindow) -> HealthKitDirectWindow {
-        guard let resetAt else { return window }
-        return HealthKitDirectWindow(since: max(window.since, resetAt), until: window.until)
+    private func sinceReset(_ windows: [HealthKitDirectWindow]) -> [HealthKitDirectWindow] {
+        guard let resetAt else { return windows }
+        return windows.map { HealthKitDirectWindow(since: max($0.since, resetAt), until: $0.until) }.filter { !$0.isEmpty }
     }
 
-    private mutating func owe(_ app: String, from start: Date?, end: Date?, inclusive: Bool) {
-        guard let start else { return }
+    private mutating func owe(_ app: String, from start: Date, end: Date?, inclusive: Bool) {
         if let end, end < start || (end == start && !inclusive) { return }
-        gaps.append(Gap(app: app, start: start, end: end, endInclusive: inclusive))
+        let gap = Gap(app: app, start: start, end: end, endInclusive: inclusive)
+        if !gaps.contains(gap) { gaps.append(gap) }
     }
 
     /// A page of `gap` landed: `end` is where the next one starts. A walk that

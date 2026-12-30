@@ -191,6 +191,21 @@ struct MeasurementBatchUploaderSlowServerTests {
         #expect(small.calls.map(\.count) == [99, 99], "two halves below 50 are not sent")
     }
 
+    @Test("413: the body is too large, so halves go out under their own keys, down to one entry")
+    func tooLargeHalves() async throws {
+        let tooLarge = HLError.server(status: 413, code: "measurement.batch.payload_too_large", message: "")
+        let api = ScriptedBatchAPI([.fail(tooLarge), .fail(tooLarge)])
+        let uploader = Self.uploader(api, sleeps: SleepLog())
+        let page = Self.entries(4)
+
+        let outcomes = try await uploader.upload(page)
+
+        #expect(outcomes.flatMap(\.successfulExternalIds) == page.map(\.externalId))
+        #expect(api.calls.map(\.count) == [4, 2, 1, 1, 2])
+        #expect(Set(api.calls.map(\.key)).count == 5)
+        #expect(!MeasurementBatchUploader.asksForLess(tooLarge, than: 1))
+    }
+
     @Test("a half still passes the acceptance gate on its own")
     func halfWithShortAnswerIsRefused() async {
         let api = ScriptedBatchAPI([.fail(Self.gatewayTimeout), .fail(Self.gatewayTimeout), .accept, .short])

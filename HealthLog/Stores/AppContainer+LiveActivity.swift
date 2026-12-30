@@ -51,10 +51,10 @@
                 // On a cold start today's doses can land before the list they
                 // belong to; an empty list then would take back every planned
                 // Activity. The list's own arrival reconciles, a sign-out too.
-                guard let controller, let medicationsStore, hasList(medicationsStore), let deliveryPreferences else { return }
+                guard let controller, let medicationsStore, medicationsStore.hasMedicationList, let deliveryPreferences else { return }
                 Self.reconcileMedicationLiveActivity(
                     controller: controller,
-                    medications: medicationsStore.medications,
+                    medications: medicationsStore.dueMedications,
                     intakes: medicationsStore.liveActivityIntakes(),
                     resolvedSlots: medicationsStore.plannerResolvedSlots,
                     timeZone: medicationsStore.profileTimeZone,
@@ -83,7 +83,7 @@
                 // ends what is resolved; it starts and confirms nothing.
                 if medicationsStore.wakeReconcileRemovesOnly {
                     let removal = Self.liveActivityRemoval(
-                        medications: medicationsStore.medications,
+                        medications: medicationsStore.dueMedications,
                         intakes: medicationsStore.liveActivityIntakes(),
                         now: .now,
                         timeZone: medicationsStore.profileTimeZone,
@@ -103,19 +103,13 @@
                 }
                 Self.reconcileMedicationLiveActivity(
                     controller: controller,
-                    medications: medicationsStore.medications,
+                    medications: medicationsStore.dueMedications,
                     intakes: medicationsStore.liveActivityIntakes(),
                     resolvedSlots: medicationsStore.plannerResolvedSlots,
                     timeZone: medicationsStore.profileTimeZone,
                     isLiveActivityEnabled: deliveryPreferences.enabledPredicate(for: .liveActivity)
                 )
             }
-        }
-
-        /// Whether an intake change has a medication list to be read against.
-        @MainActor
-        static func hasList(_ store: MedicationsStore) -> Bool {
-            store.hasLoadedMedications || !store.medications.isEmpty
         }
 
         /// Re-evaluate the Live Activity against the current medications +
@@ -290,7 +284,7 @@
         ) -> MedicationLiveActivityPlan.Ahead {
             liveActivityAhead(
                 pass: pass,
-                medications: medicationsStore.medications,
+                medications: medicationsStore.dueMedications,
                 intakes: medicationsStore.liveActivityIntakes(),
                 resolvedSlots: medicationsStore.plannerResolvedSlots,
                 surfaced: nil,
@@ -369,7 +363,7 @@
             let intakes = medicationsStore.liveActivityIntakes()
             guard medicationsStore.isDoseStateConfirmed(now: now) else {
                 let removal = liveActivityRemoval(
-                    medications: medicationsStore.medications,
+                    medications: medicationsStore.dueMedications,
                     intakes: intakes,
                     now: now,
                     timeZone: medicationsStore.profileTimeZone,
@@ -387,7 +381,7 @@
             }
             await reconcileMedicationLiveActivityAwaiting(
                 controller: controller,
-                medications: medicationsStore.medications,
+                medications: medicationsStore.dueMedications,
                 intakes: intakes,
                 resolvedSlots: medicationsStore.plannerResolvedSlots,
                 now: now,

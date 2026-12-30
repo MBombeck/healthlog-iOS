@@ -180,7 +180,7 @@ import Testing
         }
 
         @Test("mood.dismiss is a client-only no-op — no router state change, no pending request")
-        func moodDismissIsClientOnly() async throws {
+        func moodDismissIsClientOnly() async {
             let appRouter = AppRouter()
             let svc = makeService(appRouter: appRouter)
             let center = UNUserNotificationCenter.current()
@@ -195,8 +195,7 @@ import Testing
             )
             await svc.dispatchAction(actionID: NotificationService.actionMoodDismiss, payload: payload)
 
-            try await Task.sleep(nanoseconds: 50_000_000)
-            #expect(appRouter.moodQuickEntryRequestCount == 0)
+            #expect(await stays { appRouter.moodQuickEntryRequestCount == 0 })
             #expect(appRouter.selectedTab == .home)
             let pending = await center.pendingNotificationRequests()
             #expect(pending.contains { $0.identifier.hasPrefix("mood-snooze-") } == false)

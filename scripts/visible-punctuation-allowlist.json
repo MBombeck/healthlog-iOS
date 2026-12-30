@@ -38,6 +38,11 @@
       "path": "HealthLog/Services/Vision/LabReportParser.swift",
       "contains": "0123456789/%^*.·µμ°‰",
       "reason": "Character set the OCR parser accepts in a unit token (kg·min). Parser input, not output."
+    },
+    {
+      "path": "HealthLog/Services/AI/MDRSafetyFilter+Clauses.swift",
+      "contains": "[!?。",
+      "reason": "Regular expression of the output filter: the marks that end a clause in the text it reads. Input, not output."
     }
   ]
 }

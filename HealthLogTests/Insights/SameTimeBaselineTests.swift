@@ -572,7 +572,7 @@ struct SameTimeBaselineTests {
     // MARK: - Store
 
     @MainActor
-    @Test("Store — gegateter Arm bleibt erhalten, Logout räumt auf, Wiederholung ist idempotent")
+    @Test("Store — gegateter Arm bleibt erhalten, je Messart ein Platz, Logout räumt auf")
     func storeKeepsGatedArm() async {
         let session = MockURLProtocolSession()
         defer { session.invalidate() }
@@ -589,28 +589,80 @@ struct SameTimeBaselineTests {
             let body = gatedBody(reason: "learning_usual_day", historyDays: 6)
             return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
         }
-        await store.loadSameTimeBaseline()
-        #expect(store.sameTimeBaselineSettled)
-        #expect(store.sameTimeBaselineType == .activitySteps)
+        #expect(await store.loadSameTimeBaseline())
         // The gated envelope is KEPT — the card renders "learning", not nothing.
-        #expect(store.sameTimeBaseline?.sameTimeBaselineGate == .learningUsualDay(historyDays: 6))
+        #expect(store.sameTimeBaselines[.activitySteps]?.sameTimeBaselineGate == .learningUsualDay(historyDays: 6))
         #expect(calls.value == 1)
 
-        // Idempotent per appearance: a re-mount does not re-hit the route.
-        await store.loadSameTimeBaseline()
-        #expect(calls.value == 1)
-        // Switching type always re-reads.
+        // A second type is read beside the first, which keeps its own answer:
+        // the pager builds the neighbours of the page on screen.
         await store.loadSameTimeBaseline(type: .flightsClimbed)
         #expect(calls.value == 2)
-        #expect(store.sameTimeBaselineType == .flightsClimbed)
-        // Pull-to-refresh forces a read.
-        await store.loadSameTimeBaseline(type: .flightsClimbed, force: true)
-        #expect(calls.value == 3)
+        #expect(Set(store.sameTimeBaselines.keys) == [.activitySteps, .flightsClimbed])
 
         store.clearOnLogout()
-        #expect(store.sameTimeBaseline == nil)
-        #expect(!store.sameTimeBaselineSettled)
-        #expect(store.sameTimeBaselineType == .activitySteps)
+        #expect(store.sameTimeBaselines.isEmpty)
+        await store.loadSameTimeBaseline()
+        #expect(calls.value == 3)
+    }
+
+    /// A read that got no answer is open: the page asks again when it is back
+    /// on screen, and until then nothing stands there.
+    @MainActor
+    @Test("Store: a read without an answer stays open")
+    func storeKeepsAFailedReadOpen() async {
+        let store = DerivedInsightsStore(repo: DerivedMetricsRepository(api: OfflineAPI()))
+        #expect(await !(store.loadSameTimeBaseline()))
+        #expect(store.sameTimeBaselines.isEmpty)
+    }
+
+    /// Paging on or losing the line during a re-read took a valid card away; it
+    /// jumped back in with the next answer.
+    @MainActor
+    @Test("Store: a re-read without an answer keeps today's figures, a refusal clears them")
+    func storeKeepsTodayThroughAFailedReRead() async throws {
+        let berlin = try #require(TimeZone(identifier: "Europe/Berlin"))
+        let today = okJSON().replacingOccurrences(of: "2026-07-31", with: IntradayPulseMath.dayKey(in: berlin))
+        struct Wire: Decodable, Sendable { let data: DerivedMetricDTO }
+        let answer = try JSONDecoder.hlDefault.decode(Wire.self, from: Data(today.utf8)).data
+        let cases: [(error: HLError, kept: Bool)] = [
+            (.offline, true), (.canceled, true), (.server(status: 422, code: nil, message: ""), false)
+        ]
+        for (error, kept) in cases {
+            let api = StubAPIClient()
+            let store = DerivedInsightsStore(repo: DerivedMetricsRepository(api: api))
+            await api.setHandler { _ in answer }
+            #expect(await store.loadSameTimeBaseline())
+            #expect(store.sameTimeBaselines[.activitySteps]?.sameTimeBaseline != nil)
+            await api.setHandler { _ in throw error }
+            #expect(await store.loadSameTimeBaseline() == !kept)
+            #expect((store.sameTimeBaselines[.activitySteps] != nil) == kept, "\(error)")
+        }
+    }
+
+    @Test("Figures stand through a failed read only on their own day, a gate always")
+    func heldFiguresEndWithTheirDay() throws {
+        struct Wire: Decodable { let data: DerivedMetricDTO }
+        let ok = try JSONDecoder.hlDefault.decode(Wire.self, from: okBody()).data
+        let gated = try JSONDecoder.hlDefault.decode(Wire.self, from: gatedBody(reason: "learning_usual_day", historyDays: 6)).data
+        let evening = try Date("2026-07-31T21:30:00Z", strategy: .iso8601) // 23:30 in Berlin
+        #expect(DerivedInsightsStore.isOfToday(ok, now: evening))
+        #expect(!DerivedInsightsStore.isOfToday(ok, now: evening.addingTimeInterval(3600)))
+        #expect(DerivedInsightsStore.isOfToday(gated, now: evening.addingTimeInterval(3600)))
+    }
+
+    private struct OfflineAPI: APIClientProtocol {
+        func send<T: Decodable & Sendable>(_: APIRequest<T>) async throws -> T {
+            throw HLError.offline
+        }
+
+        func sendVoid(_: APIRequest<EmptyPayload>) async throws {
+            throw HLError.offline
+        }
+
+        func download(_: APIRequest<Data>) async throws -> (Data, HTTPURLResponse) {
+            throw HLError.offline
+        }
     }
 
     @MainActor

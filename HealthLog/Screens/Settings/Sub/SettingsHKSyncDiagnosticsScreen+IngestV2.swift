@@ -42,7 +42,7 @@ extension SettingsHKSyncDiagnosticsScreen {
     static func ingestV2Detail(_ group: AppleHealthIngestStatusRow.Group) -> Text? {
         switch group {
         case .deletes: Text("settings.hkdiag.ingest_v2.deletes_scope_all")
-        case .macros where NutrientMacroDayLedger.isUnreadable(): Text("settings.hkdiag.ingest_v2.macros_unreadable")
+        case .macros where NutrientDayTotals.isUnreadable(): Text("settings.hkdiag.ingest_v2.macros_unreadable")
         default: nil
         }
     }

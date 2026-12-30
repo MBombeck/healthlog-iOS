@@ -43,7 +43,7 @@ struct OverviewProvider: AppIntentTimelineProvider {
             ids: [],
             family: context.family,
             snapshot: .placeholder,
-            dose: NextDoseEntry(date: .now, dose: nil, pendingConfirm: false),
+            dose: NextDoseEntry(date: .now),
             date: .now
         )
     }
@@ -71,7 +71,7 @@ struct OverviewProvider: AppIntentTimelineProvider {
         family: WidgetFamily,
         now: Date
     ) -> (entries: [OverviewEntry], reload: Date) {
-        let snapshot = store.read() ?? .placeholder
+        let snapshot = store.readForDisplay() ?? .placeholder
         let ids = configuration.slots?.map(\.id) ?? []
         let midnight = WidgetTimelinePolicy.complianceReload(after: now)
         let doses = NextDoseProvider(store: store).plan(now: now)
@@ -214,27 +214,34 @@ private struct OverviewSlotBuilder {
         }
         guard let next = dose.dose else {
             return WidgetOverviewSlot(
-                id: id, symbol: "pills.fill", name: header, value: String(localized: "widget.next_dose.empty"),
+                id: id, symbol: "pills.fill", name: header,
+                value: dose.moment.glance == .stillOpen
+                    ? String(localized: "widget.next_dose.still_open") : String(localized: "widget.next_dose.empty"),
                 detail: nil, link: link
             )
         }
         let time = clock(next.scheduledAt)
+        // The named dose never hides another one that is open.
+        let another = dose.moment.isAnotherOpen ? String(localized: "widget.next_dose.another_open") : nil
         if case let .settled(queued) = dose.presentation {
             let saved = queued
                 ? String(localized: "widget.next_dose.queued")
                 : String(localized: "widget.next_dose.recorded")
             return WidgetOverviewSlot(
                 id: id, symbol: queued ? "clock.badge.checkmark" : "checkmark.circle.fill", name: next.medicationName,
-                isNamePrivate: true, value: time, detail: saved, link: link
+                isNamePrivate: true, value: time, detail: another ?? saved, rowDetail: another.map { "\(saved), \($0)" } ?? saved,
+                link: link
             )
         }
         let failed = dose.outcome == .notSaved ? String(localized: "widget.next_dose.not_saved") : nil
         let timed = next.doseText.isEmpty ? time : "\(time), \(next.doseText)"
         // A dose of tomorrow, named shortly before midnight, says no day.
-        let isTomorrow = next.scheduledAt > now && !Calendar.current.isDate(next.scheduledAt, inSameDayAs: now)
+        let isTomorrow = next.scheduledAt > now && !Calendar.person.isDate(next.scheduledAt, inSameDayAs: now)
+        let overdue = dose.isOverdue ? String(localized: "med.dose.state.overdue") : nil
         return WidgetOverviewSlot(
             id: id, symbol: "pills.fill", name: next.medicationName, isNamePrivate: true, value: time,
-            detail: failed ?? (isTomorrow ? nil : day(next.scheduledAt)), rowDetail: failed ?? timed, action: .take, link: link
+            detail: failed ?? another ?? overdue ?? (isTomorrow ? nil : day(next.scheduledAt)),
+            rowDetail: failed ?? [overdue, another ?? timed].compactMap(\.self).joined(separator: ", "), action: .take, link: link
         )
     }
 }

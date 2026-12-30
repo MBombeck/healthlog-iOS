@@ -197,30 +197,31 @@ struct PersonalRecordsStoreEnrichmentTests {
 
     // MARK: - TimeBucket pure helpers
 
-    @Test("TimeBucket.classify is downward-narrowest")
-    func timeBucketClassify() {
-        // Same week → week.
-        #expect(TimeBucket.classify(achievedAt: now, now: now) == .week)
-        let calendar = Calendar.current
-        if let earlierMonth = calendar.date(byAdding: .day, value: -20, to: now) {
-            // 20 days back still inside the same month in most reference times.
-            let bucket = TimeBucket.classify(achievedAt: earlierMonth, now: now)
-            // Either .month or .year — never .week (>= 7 days back).
-            #expect(bucket != .week)
+    @Test("On New Year's Day last December's record is under this week and all time only")
+    func newYearFilter() async throws {
+        MockURLProtocol.install { req in
+            let body = Data(#"{"data":[],"error":null}"#.utf8)
+            return (HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, body)
         }
-        // 4 years back → allTime.
-        let fourYearsBack = now.addingTimeInterval(-4 * 365 * 86400)
-        #expect(TimeBucket.classify(achievedAt: fourYearsBack, now: now) == .allTime)
-    }
-
-    @Test("TimeBucket.includes is downward-inclusive")
-    func timeBucketInclusion() {
-        #expect(TimeBucket.week.includes(.week))
-        #expect(!TimeBucket.week.includes(.month))
-        #expect(TimeBucket.month.includes(.week))
-        #expect(TimeBucket.year.includes(.month))
-        #expect(TimeBucket.allTime.includes(.week))
-        #expect(TimeBucket.allTime.includes(.allTime))
+        // A fixed calendar decides nothing here: the first of January 2027 is
+        // a Friday, three days after the record, in every week start.
+        let calendar = Calendar.current
+        let newYear = try #require(calendar.date(from: DateComponents(year: 2027, month: 1, day: 1, hour: 12)))
+        let record = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 29, hour: 12)))
+        let store = PersonalRecordsStore(
+            repo: PersonalRecordsRepository(api: makeAPI()),
+            derivedSource: StubDerivedSource(records: [
+                makeRecord(id: "steps", metricType: "ACTIVITY_STEPS", value: 21000, achievedAt: record)
+            ]),
+            sparklineProvider: nil,
+            clock: { newYear }
+        )
+        await store.load()
+        #expect(PersonalRecordsScreen.availableBuckets(store.enrichedRecords) == [.week, .allTime])
+        for (bucket, shown) in [(TimeBucket.week, true), (.month, false), (.year, false), (.allTime, true)] {
+            store.selectedBucket = bucket
+            #expect(store.visibleRecords.isEmpty != shown, "\(bucket)")
+        }
     }
 
     @Test("each record compares with the next older record of its own series")

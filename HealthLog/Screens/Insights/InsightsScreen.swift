@@ -370,7 +370,7 @@ struct InsightsScreen: View {
         .environment(\.hlActionZoomNamespace, coachZoom)
         // `.coach` deep-link wakeup. The
         // router pulses `askCoachRequestCount`; we surface the sheet.
-        .onChange(of: router.askCoachRequestCount) { _, _ in
+        .onChange(of: router.edge(router.askCoachRequestCount)) { _, _ in
             // A Coach deep-link opens whenever an assistant is
             // chosen (on-device or online); `.none` ignores it.
             if router.consumeAskCoachRequest(), aiSurfacesVisible { coachLaunch = .fromLink(open: coachLaunch) }

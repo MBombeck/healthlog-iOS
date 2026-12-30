@@ -20,19 +20,15 @@ public extension MedicationsStore {
 
         public let kind: Kind
         public let medicationId: String
-        /// The idempotency key the mark went out under. The undo sends it as
-        /// `expectedIdempotencyKey` (#191), so it removes only this take.
-        public var idempotencyKey: String?
-        /// The row's `syncVersion` from the write answer, when the server
-        /// sent one; the undo sends it next to the key (#191, final).
-        public var syncVersion: Int?
-        /// A real row's mark (bughunt #1): the key it went out under. The
-        /// server keeps no key on a row it updated in place, so this is no
-        /// precondition; it finds the queued write and the ledger entry.
-        public var ownWriteKey: String?
-        /// A real row's mark: the row the server answered with. A take the
-        /// server moved to another slot answers with a new row.
-        public var serverRowID: String?
+        /// What the mark wrote, with its own key. Without it there is no undo of
+        /// a take or skip: the app could not prove which row is its own.
+        var mark: UnansweredIntake?
+        /// The key of a "later", to find it while it waits.
+        var ownWriteKey: String?
+        /// What the mark said. The undo of a "later" ends the snooze.
+        var marked: IntakeStatus = .taken
+        /// The row a mark by slot was made on, when it already said something.
+        var prior: MedicationIntake?
     }
 
     // swiftformat:enable redundantSendable
@@ -42,10 +38,8 @@ public extension MedicationsStore {
         let outcome: WriteOutcome
         let serverEventID: String?
         let queuedOperationID: UUID?
-        /// The key of the bulk entry; see ``IntakeMarkUndo/idempotencyKey``.
-        var idempotencyKey: String?
-        /// See ``IntakeMarkUndo/syncVersion``.
-        var syncVersion: Int?
+        /// See ``IntakeMarkUndo/mark``.
+        var mark: UnansweredIntake?
     }
 
     /// Performs a quick mark and installs its exact inverse in the global undo
@@ -141,13 +135,6 @@ extension MedicationsStore {
 }
 
 extension MedicationsStore {
-    /// **#191 — the precondition an undo sends.** The version the person
-    /// saw: the row's `syncVersion` when the list carried one, else the key
-    /// the app's own take went out under.
-    func undoPrecondition(syncVersion: Int? = nil, idempotencyKey: String?) -> IntakeUndoPrecondition? {
-        IntakeUndoPrecondition(syncVersion: syncVersion, idempotencyKey: idempotencyKey)
-    }
-
     /// The undo's catch: a `changedSinceSeen` answer replaces the raw 409
     /// with the plain notice; any other error is left as it is.
     func explainIfChangedSinceSeen(_ error: HLError) async {
@@ -157,6 +144,7 @@ extension MedicationsStore {
         }
         guard IntakeUndoPrecondition.isChangedSinceSeen(error) else { return }
         _ = await reportChangedSinceSeen()
+        await readTodayKeepingNotice()
     }
 
     /// `409 medications.intake.changedSinceSeen`: someone else changed the
@@ -198,20 +186,31 @@ extension MedicationsStore {
         takenBack: IntakeTakenBack,
         sessionLease: AuthenticatedSessionLease
     ) async -> Bool {
+        let generation = mutationGeneration
         guard todayIntakes.contains(where: { $0.id == eventId }),
               let fresh = try? await repo.todayIntakes(),
               authenticatedEffectIsCurrent(sessionLease) else { return false }
-        guard !fresh.contains(where: { $0.id == eventId }) else { return false }
+        let isGone = !fresh.contains { $0.id == eventId }
+        let isLatest = generation == mutationGeneration
         bumpMutationGeneration()
-        forgetTake(takenBack, slotAt: takenBack.slotAt)
-        todayIntakes = fresh
-        contract.todayListDay = accountDayKey
+        if isGone { forgetTake(takenBack, slotAt: takenBack.slotAt) }
+        if isLatest {
+            // Own writes that still wait stay on screen.
+            todayIntakes = Self.foldingResolvedDoses(
+                ledgerDoses, into: fresh, asOf: Self.ledgerCutoff(freshAt: .now), reopenings: resolvedDoseLedger.reopenings()
+            )
+            contract.todayListDay = accountDayKey
+        } else if isGone {
+            // Another dose was marked during the read: this answer does not
+            // know it, so it speaks for the one row only.
+            todayIntakes.removeAll { $0.id == eventId }
+        }
         onIntakesDidChange?()
         if let swr {
             await writeTodayThrough(swr)
-            guard authenticatedEffectIsCurrent(sessionLease) else { return true }
+            guard authenticatedEffectIsCurrent(sessionLease) else { return isGone }
             await swr.invalidate(intakeSiblingKeys)
         }
-        return true
+        return isGone
     }
 }

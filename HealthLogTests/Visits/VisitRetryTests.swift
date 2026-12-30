@@ -149,11 +149,11 @@ struct VisitRetryTests {
         _ = try await visits.list()
         await swr.drainPendingWrites()
         var body = LabResultCreate(biomarkerId: "crp", value: 1, unit: "mg/l", takenAt: "2027-01-15T08:00:00Z")
-        try await labs.createLab(body)
+        try await labs.createLab(body, clientEntityId: "optimistic-test")
         _ = try await visits.list()
         #expect(reads() == 1, "a reading of its own leaves the visits alone")
         body.encounterId = "a"
-        try await labs.createLab(body)
+        try await labs.createLab(body, clientEntityId: "optimistic-test")
         _ = try await visits.list()
         #expect(reads() == 2)
     }

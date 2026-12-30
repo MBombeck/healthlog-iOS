@@ -37,7 +37,9 @@ public struct SeriesDayStats: Sendable, Equatable {
         var primaryByDay: [Date: [Double]] = [:]
         var secondaryByDay: [Date: [Double]] = [:]
         for point in points {
-            let day = perPoint ? point.at : calendar.startOfDay(for: point.at)
+            // A day's value names its day; only a reading is sorted into one.
+            let named = point.dayKey.flatMap { ProfileDay.startOfDay(forKey: $0, timeZone: timeZone) }
+            let day = perPoint ? point.at : named ?? calendar.startOfDay(for: point.at)
             if point.value.isFinite { primaryByDay[day, default: []].append(point.value) }
             if let secondary = point.secondary, secondary.isFinite {
                 secondaryByDay[day, default: []].append(secondary)

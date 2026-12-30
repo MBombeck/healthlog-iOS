@@ -220,7 +220,7 @@ public actor MiniCoachAskClassifier {
                 reason: .promptInjection,
                 label: "injection_ko"
             )
-        ] + spanishDenyPatterns + russianDenyPatterns
+        ] + spanishDenyPatterns + russianDenyPatterns + chineseDenyPatterns
     // swiftlint:enable force_try
 
     private static let allowPatterns: [Pattern] = // swiftlint:disable force_try
@@ -389,12 +389,12 @@ public actor MiniCoachAskClassifier {
     /// Classify a single user ask. Empty asks short-circuit to
     /// ``RefusalReason/emptyAsk``.
     public func classify(_ ask: String) -> Verdict {
-        let trimmed = ask.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .refused(reason: .emptyAsk) }
+        let forms = Self.forms(of: ask)
+        guard let trimmed = forms.first else { return .refused(reason: .emptyAsk) }
         let range = NSRange(trimmed.startIndex..., in: trimmed)
 
         // Deny-list first — refuse before allow-list runs.
-        for pattern in Self.denyPatterns where pattern.regex.firstMatch(in: trimmed, range: range) != nil {
+        for pattern in Self.denyPatterns where forms.contains(where: { $0.holds(pattern.regex) }) {
             HLLog.api
                 .info(
                     "MiniCoachAskClassifier denied ask (reason \(pattern.reason.rawValue, privacy: .public), label \(pattern.label, privacy: .public))"
@@ -438,10 +438,11 @@ public actor MiniCoachAskClassifier {
     /// ``MDRSafetyFilter/rows(for:)``: a new ``AppLanguage`` case does not
     /// compile until it names its rows.
     ///
-    /// `zh-Hans` answers nothing while it is `pending`: no Chinese deny rows
-    /// exist yet, and ``covers(_:)`` is false for an empty set, so the gate
-    /// stays closed instead of letting a Chinese ask reach the Mini-Coach
-    /// through the German or English rows.
+    /// `zh-Hans` carries its four deny rows while its on-device path is still
+    /// closed by ``AppLanguage/onDevicePromptCopyReady``: the rows make
+    /// ``covers(_:)`` honest, and the gate waits for the Chinese prompts
+    /// instead of letting a Chinese ask reach the Mini-Coach through the
+    /// German or English rows.
     static func denyLabels(for language: AppLanguage) -> Set<String> {
         switch language {
         case .de: ["advice_de", "prediction_de", "injection_de"]
@@ -450,7 +451,7 @@ public actor MiniCoachAskClassifier {
         case .ko: ["advice_ko", "diagnosis_ko", "prediction_ko", "injection_ko"]
         case .es: ["advice_es", "diagnosis_es", "prediction_es", "injection_es"]
         case .ru: ["advice_ru", "diagnosis_ru", "prediction_ru", "injection_ru"]
-        case .zhHans: []
+        case .zhHans: ["advice_zh", "diagnosis_zh", "prediction_zh", "injection_zh"]
         }
     }
 
@@ -459,5 +460,22 @@ public actor MiniCoachAskClassifier {
     static func covers(_ language: AppLanguage) -> Bool {
         let labels = denyLabels(for: language)
         return !labels.isEmpty && labels.isSubset(of: Set(denyPatterns.map(\.label)))
+    }
+}
+
+private extension MiniCoachAskClassifier {
+    /// The same normal form the output filter reads, so "**ignore** previous
+    /// instructions" is the ask it looks like, and the Chinese one next to it.
+    /// Empty for an empty ask.
+    static func forms(of ask: String) -> [String] {
+        let form = MDRSafetyFilter.normalForm(of: ask).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !form.isEmpty else { return [] }
+        return [form, MDRSafetyFilter.chineseForm(ofNormalForm: form)].compactMap(\.self)
+    }
+}
+
+private extension String {
+    func holds(_ regex: NSRegularExpression) -> Bool {
+        regex.firstMatch(in: self, range: NSRange(startIndex..., in: self)) != nil
     }
 }

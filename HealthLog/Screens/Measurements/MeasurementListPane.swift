@@ -130,6 +130,7 @@ struct MeasurementReadingContent: View {
                     .minimumScaleFactor(HLReadingHeroStyle.numberMinimumScaleFactor)
                     .accessibilityIdentifier("measurements.list.pane.value")
                 SleepSplitCaption(split: measurement.sleepSplit)
+                HLZoneNote(at: measurement.recordedAt)
                 if let zone = MeasurementRow.zoneHint(for: measurement) {
                     Text(verbatim: zone)
                         .hlText(.rowSubtitle)
@@ -138,10 +139,10 @@ struct MeasurementReadingContent: View {
                 HLFactGroup {
                     HLFactRow("labs.detail.source", value: measurement.source.measurementRowLabel)
                 }
-                if measurement.isServerDerivedReadOnly {
-                    Text(measurement.readOnlyReason)
-                        .hlText(.footnote)
-                        .fixedSize(horizontal: false, vertical: true)
+                // The page of the one reading that was picked: its background
+                // stands under the source, nothing to open first.
+                if let background = ReadingBackground(measurement, namesSource: false, explainsLock: true) {
+                    ReadingBackgroundNote(background: background)
                 }
             }
         }

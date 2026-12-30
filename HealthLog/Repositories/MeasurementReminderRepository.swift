@@ -28,8 +28,8 @@ import Foundation
 /// the user inline, who retries. The full Outbox path would require new
 /// `OutboxQueue.Operation.Kind` cases + `Payloads` + an `OutboxReplayService`
 /// dispatch arm, a cross-cutting change out of scope for the reminder MVP. Each
-/// write still carries a fresh idempotency key (the `APIRequest.post/patch`
-/// default), so a manual retry after a network blip is double-write safe.
+/// create carries the key of its form, so a manual retry after a network blip
+/// files one reminder; the edits address a row by its id.
 ///
 /// **Auto-satisfy is server-side.** A matching `Measurement`/`LabResult`/
 /// wearable-sync advances `nextDueAt` + stamps `lastSatisfiedAt` server-side, so
@@ -52,9 +52,11 @@ public actor MeasurementReminderRepository {
     }
 
     /// `POST /api/measurement-reminders` — create a Vorsorge reminder. Server
-    /// computes the authoritative `nextDueAt`. Returns the created row.
-    public func create(_ body: MeasurementReminderCreate) async throws -> MeasurementReminderRow {
-        let req: APIRequest<MeasurementReminderRow> = try .post(Self.basePath, body: body)
+    /// computes the authoritative `nextDueAt`. Returns the created row. The key
+    /// belongs to the form (``CreateAttempt``): one made here would be new on
+    /// every try, and a lost answer filed the reminder twice.
+    public func create(_ body: MeasurementReminderCreate, idempotencyKey: IdempotencyKey) async throws -> MeasurementReminderRow {
+        let req: APIRequest<MeasurementReminderRow> = try .post(Self.basePath, body: body, idempotencyKey: idempotencyKey)
         return try await api.send(req)
     }
 
@@ -135,8 +137,8 @@ public actor MeasurementReminderRepository {
     }
 
     /// `POST /api/measurement-reminders/{id}/snooze` (v1.37.20) — push the
-    /// current due date back to a named calendar day (`YYYY-MM-DD`; build it
-    /// with ``MeasurementReminderSnooze/day(_:in:)``). The server resolves the
+    /// current due date back to a named calendar day (`YYYY-MM-DD`,
+    /// ``CalendarDay/key``). The server resolves the
     /// day to the reminder's `notifyHour` in the profile timezone and sets
     /// `snoozedUntil` and `nextDueAt` to that same instant; the regular cadence,
     /// `lastSatisfiedAt`, `lastSkippedAt` and the anchor all stay put.

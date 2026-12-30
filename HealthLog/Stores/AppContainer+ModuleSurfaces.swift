@@ -11,7 +11,12 @@ extension AppContainer {
     /// Group mirror the widgets, controls and App Intents read, the App
     /// Shortcuts the system offers, and the local medication reminders.
     func wireModuleSurfaces() {
-        appRouter.isModuleEnabled = { [weak moduleGate] key in moduleGate?.isEnabled(key) ?? true }
+        // A link is followed before `/api/auth/me` has answered (a tap that
+        // started the app), so until then the last known map decides, as it
+        // does for the requests (``wireModuleDisabledMirror(apiClient:gate:)``).
+        appRouter.isModuleEnabled = { [weak moduleGate] key in
+            ModuleSurfaceChange.isEnabled(key, loaded: moduleGate?.modules, lastKnown: Self.launchModuleMap())
+        }
         let mirror = ModuleStateMirror()
         let medicationsStore = medicationsStore
         moduleGate.observeModules { [weak medicationsStore] old, new in
@@ -42,6 +47,16 @@ extension AppContainer {
 /// Which change of the map concerns which surface, decided without the
 /// container so the rule is testable.
 enum ModuleSurfaceChange {
+    /// Whether a surface of `key` may be opened: by the loaded map, before
+    /// the first load by the last known one, without either yes.
+    nonisolated static func isEnabled(
+        _ key: ModuleKey,
+        loaded: [String: Bool]?,
+        lastKnown: @autoclosure () -> [String: Bool]?
+    ) -> Bool {
+        ModuleGate.isEnabled(key, in: loaded ?? lastKnown())
+    }
+
     /// Whether the medications module went on or off between two maps.
     nonisolated static func medicationsFlipped(from old: [String: Bool]?, to new: [String: Bool]?) -> Bool {
         ModuleGate.isEnabled(.medications, in: old) != ModuleGate.isEnabled(.medications, in: new)

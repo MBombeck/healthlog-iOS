@@ -72,8 +72,8 @@ struct ProfilePatchEncodingTests {
 
     @Test("dateOfBirth goes out as the picked day's YYYY-MM-DD")
     func dobRoundTrips() throws {
-        let date = try #require(Calendar.current.date(from: DateComponents(year: 1990, month: 5, day: 15, hour: 12)))
-        let json = try encode(ProfilePatch(dateOfBirth: .some(date)))
+        let day = try #require(CalendarDay("1990-05-15"))
+        let json = try encode(ProfilePatch(dateOfBirth: .some(day)))
         #expect(json["dateOfBirth"] as? String == "1990-05-15")
     }
 

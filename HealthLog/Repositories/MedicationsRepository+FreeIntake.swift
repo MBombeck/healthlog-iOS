@@ -71,6 +71,9 @@ public extension MedicationsRepository {
     /// `scheduledFor` that lies ahead of the take, so such a slot goes out
     /// as `forceSlotInstant` (at most six hours ahead) or the take as an
     /// extra dose (`extraDose: true`).
+    ///
+    /// `plannedSlot` is the dose the plan on this phone gives a take that
+    /// names none. It is not sent; while the write waits that dose is done.
     func logIntakeReturningSlot(
         medicationId: String,
         scheduledFor: Date?,
@@ -80,6 +83,7 @@ public extension MedicationsRepository {
         injectionSite: InjectionSite? = nil,
         forceSlotInstant: Date? = nil,
         extraDose: Bool = false,
+        plannedSlot: Date? = nil,
         operationID: UUID = UUID(),
         idempotencyKey: IdempotencyKey = IdempotencyKey()
     ) async throws -> LoggedIntake {
@@ -107,7 +111,8 @@ public extension MedicationsRepository {
         )
         let payload = try encoder.encode(OutboxQueue.Payloads.LogMedicationIntake(
             medicationId: medicationId,
-            body: body
+            body: body,
+            plannedSlot: plannedSlot
         ))
         let op = OutboxQueue.Operation(
             id: operationID,
@@ -126,7 +131,9 @@ public extension MedicationsRepository {
                 )
             }
         } catch let err as HLError where err.shouldPersistToOutbox {
-            await noteQueuedSingleRouteDose(medicationId: medicationId, body: body, writeKey: idempotencyKey.raw)
+            await noteQueuedSingleRouteDose(
+                medicationId: medicationId, body: body, plannedSlot: plannedSlot, writeKey: idempotencyKey.raw
+            )
             throw err
         }
         noteOwnSingleRouteDose(written, writeKey: idempotencyKey.raw)
@@ -142,9 +149,12 @@ public extension MedicationsRepository {
 
     /// #366 — a queued write that names its slot resolves it while it
     /// waits, like a queued bulk write: a late dose logged offline after
-    /// midnight is not named as open.
-    private func noteQueuedSingleRouteDose(medicationId: String, body: MedicationIdIntakeBody, writeKey: String) async {
-        guard let slotAt = body.forceSlotInstant ?? body.scheduledFor else { return }
+    /// midnight is not named as open. One that names none resolves the slot the
+    /// plan gives it (``IntakeSlotAttribution/certainSlot(takenAt:openSlots:)``).
+    private func noteQueuedSingleRouteDose(
+        medicationId: String, body: MedicationIdIntakeBody, plannedSlot: Date?, writeKey: String
+    ) async {
+        guard let slotAt = body.forceSlotInstant ?? body.scheduledFor ?? plannedSlot else { return }
         ownDoseLedger.record(ResolvedDose(
             medicationId: medicationId, slotAt: slotAt, takenAt: body.takenAt, source: "IOS",
             outcome: body.skipped ? .skipped : .taken, origin: ResolvedDose.ownWriteOrigin, writeKey: writeKey, awaitsUpload: true
@@ -177,6 +187,22 @@ public extension MedicationsRepository {
         ))
     }
 
+    /// The server put a take that waited on another dose than the queue noted,
+    /// or on none: the noted one is open again, reminder included, and the one
+    /// it names is done.
+    private func tellCorrectedSlot(from noted: ResolvedDose?, to written: LoggedIntake) async {
+        guard let noted, written.slot != .unstated else { return }
+        let answered = written.slot.resolved(sent: nil)
+        if let answered, abs(answered.timeIntervalSince(noted.slotAt)) < 1 { return }
+        await OwnDoseWrite.onGivenUp?(
+            OwnDoseWrite.Dose(medicationId: noted.medicationId, slots: [noted.slotAt], taken: noted.wasTaken), false
+        )
+        await OwnDoseWrite.announce(OwnDoseWrite.dose(
+            medicationId: noted.medicationId, sent: nil, pin: nil, answered: written.slot,
+            skipped: written.intake.status == .skipped
+        ))
+    }
+
     /// Outbox replay path — re-POSTs the persisted body under the persisted
     /// idempotency key so the server dedup suppresses a write that may already
     /// have landed before app-kill. Invalidates the intake-aggregate SWR rows
@@ -199,8 +225,10 @@ public extension MedicationsRepository {
             throw already
         }
         // The answer decides where the dose sits, not the note of the queue.
+        let noted = ownDoseLedger.read().first { $0.writeKey == idempotencyKey }
         if written.slot != .unstated { ownDoseLedger.settleOwnWrite(writeKey: idempotencyKey, landed: false) }
         noteOwnSingleRouteDose(written, writeKey: idempotencyKey)
+        await tellCorrectedSlot(from: noted, to: written)
         let intake = written.intake
         // Mirror `invalidateAfterIntakeReplay()` (private in the actor body):
         // drop the compliance heatmap + dashboard + health-score + today rows.
@@ -208,10 +236,38 @@ public extension MedicationsRepository {
         return intake
     }
 
+    /// The write, and what a pin meets (`+HeldSlot`).
+    private func postIdIntake(
+        medicationId: String,
+        body: MedicationIdIntakeBody,
+        idempotencyKey: IdempotencyKey
+    ) async throws -> LoggedIntake {
+        guard !body.skipped, let slot = body.forceSlotInstant, let takenAt = body.takenAt else {
+            return try await sendIdIntake(medicationId: medicationId, body: body, idempotencyKey: idempotencyKey)
+        }
+        let take = PinnedTake(medicationId: medicationId, slot: slot, takenAt: takenAt, writeKey: body.idempotencyKey)
+        return try await settlingPin(take) { row in
+            LoggedIntake(
+                intake: MedicationIntake(
+                    id: row.id, medicationId: medicationId, scheduledAt: row.scheduledFor, takenAt: row.takenAt,
+                    status: row.skipped ? .skipped : .taken, syncVersion: row.syncVersion
+                ),
+                slot: .slot(row.scheduledFor)
+            )
+        } send: { retry in
+            switch retry {
+            case nil: try await sendIdIntake(medicationId: medicationId, body: body, idempotencyKey: idempotencyKey)
+            case let .pinned(header): try await sendIdIntake(medicationId: medicationId, body: body, idempotencyKey: header)
+            case let .byScheduledFor(header):
+                try await sendIdIntake(medicationId: medicationId, body: body.unpinned(), idempotencyKey: header)
+            }
+        }
+    }
+
     /// Shared wire-call for the live + replay paths. The POST returns the raw
     /// Prisma intake row (same shape `postIntake` maps), so decode
     /// `MedicationIntakeWireDTO` and map client-side.
-    private func postIdIntake(
+    private func sendIdIntake(
         medicationId: String,
         body: MedicationIdIntakeBody,
         idempotencyKey: IdempotencyKey
@@ -221,7 +277,12 @@ public extension MedicationsRepository {
             body: body,
             idempotencyKey: idempotencyKey
         )
-        let wire = try await api.send(req)
+        let wire: MedicationIntakeWireDTO
+        do {
+            wire = try await api.send(req)
+        } catch HLError.server(status: 422, IntakeWriteRefusal.forceSlotOccupiedCode?, _) {
+            throw IntakePinHeld(takenAt: nil, source: nil)
+        }
         // #191: a slot that already held a take answers 200 with the first
         // take and `alreadyTaken: true`. Nothing was written; say so.
         if let already = wire.alreadyTakenError { throw already }

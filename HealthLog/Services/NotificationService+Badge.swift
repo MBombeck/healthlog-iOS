@@ -60,10 +60,13 @@
         /// the live store reference, so the badge can never drift from
         /// the in-app dose list.
         ///
+        /// Before anything is known of the doses the badge stays as it is.
+        ///
         /// `MainActor`-isolated because `MedicationsStore` is too —
         /// reading `dueOrMissedCount` requires that hop already.
         @MainActor
         func refreshBadge(from store: MedicationsStore) async {
+            guard store.knowsDoses else { return }
             setBadgeCount(store.dueOrMissedCount())
         }
 

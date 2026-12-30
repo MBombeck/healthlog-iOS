@@ -97,7 +97,7 @@ public struct WidgetStepsGlance: Codable, Sendable, Equatable {
         return max(0, min(1, Double(total) / Double(goal)))
     }
 
-    public func isToday(_ now: Date, calendar: Calendar = .current) -> Bool {
+    public func isToday(_ now: Date, calendar: Calendar = .person) -> Bool {
         calendar.isDate(day, inSameDayAs: now)
     }
 
@@ -143,9 +143,11 @@ public struct WidgetStepsGlance: Codable, Sendable, Equatable {
 }
 
 public extension WidgetSnapshot {
-    /// The snapshot with other rings or steps; everything else rides along,
-    /// the time of the doses included: a new step count says nothing about them.
+    /// The snapshot with other rings, steps or personal glances; everything
+    /// else rides along, the time of the doses included: a new step count says
+    /// nothing about them.
     func replacing(
+        personalGlances: [MetricGlance]? = nil,
         rings: [WidgetRingGlance]? = nil,
         steps: WidgetStepsGlance?? = nil
     ) -> WidgetSnapshot {
@@ -156,10 +158,12 @@ public extension WidgetSnapshot {
             healthScore: healthScore,
             latestMeasurement: latestMeasurement,
             metricGlances: metricGlances,
+            personalGlances: personalGlances ?? self.personalGlances,
             rings: rings ?? self.rings,
             steps: steps ?? self.steps,
             timeFormatRaw: timeFormatRaw,
             upcomingDoses: upcomingDoses,
+            doseDetail: doseDetail,
             generatedAt: generatedAt,
             moodAsOf: moodAsOf
         )

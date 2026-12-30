@@ -192,13 +192,11 @@ public struct ImagingExam: Sendable, Equatable, Hashable, Identifiable, Decodabl
 
     /// The exam day as `YYYY-MM-DD` (its UTC date), `nil` when unreadable.
     public var dayKey: String? {
-        CalendarDate.components(performedAt).map { parts in
-            String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
-        }
+        CalendarDate.components(performedAt).map { CalendarDate.key($0) }
     }
 
     /// Noon of the exam day in `calendar`'s zone, for pickers and formatters.
-    public func localDay(calendar: Calendar = .current) -> Date? {
+    public func localDay(calendar: Calendar = .person) -> Date? {
         CalendarDate.localDay(performedAt, calendar: calendar)
     }
 

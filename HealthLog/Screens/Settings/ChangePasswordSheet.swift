@@ -129,16 +129,14 @@ struct ChangePasswordSheet: View {
             // Server prose, verbatim — it is written for the end user and is
             // more specific than any substitute we could offer.
             Text(verbatim: text)
-                .font(.hlSubhead)
-                .foregroundStyle(HLColor.statusBad)
+                .hlText(.prose, status: HLColor.statusBad)
                 .accessibilityIdentifier("security.password.error")
         }
     }
 
     private func message(_ key: LocalizedStringKey) -> some View {
         Text(key)
-            .font(.hlSubhead)
-            .foregroundStyle(HLColor.statusBad)
+            .hlText(.prose, status: HLColor.statusBad)
             .accessibilityIdentifier("security.password.error")
     }
 

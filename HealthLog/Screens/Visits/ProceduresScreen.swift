@@ -68,7 +68,7 @@ struct VisitYearGroup: Identifiable, Equatable {
     let title: String
     let visits: [Visit]
 
-    static func groups(_ visits: [Visit], calendar: Calendar = .current) -> [VisitYearGroup] {
+    static func groups(_ visits: [Visit], calendar: Calendar = .person) -> [VisitYearGroup] {
         var years: [Int] = []
         var byYear: [Int: [Visit]] = [:]
         for visit in visits {

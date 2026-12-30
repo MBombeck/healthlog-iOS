@@ -7,7 +7,8 @@ import SwiftUI
 /// slots by position (Cmd-3, the Log slot, is Cmd-N, so it is not listed
 /// twice), Cmd-R refreshes the page on screen, Cmd-, opens Settings. Esc and
 /// Cmd-. in sheets come from the system through each sheet's
-/// `.cancellationAction`. There is no Cmd-F: no page of the app has a search.
+/// `.cancellationAction`. Cmd-F opens the search over the record; it stands
+/// here alone, because the menu bar's Edit menu has a Find of the system.
 struct ShellKeyCommands: View {
     let router: AppRouter
 
@@ -31,6 +32,13 @@ struct ShellKeyCommands: View {
                 router.requestRefresh()
             }
             .keyboardShortcut("r", modifiers: .command)
+
+            if router.shellLayout.search {
+                Button("search.title", systemImage: HLTabHeaderAction.searchSymbol) {
+                    router.requestSearch()
+                }
+                .keyboardShortcut("f", modifiers: .command)
+            }
 
             Button(ShellKeyCommands.settingsTitle, systemImage: ShellKeyCommands.settingsSymbol) {
                 router.requestSettings()
@@ -85,7 +93,7 @@ extension FocusedValues {
 /// a "Go" menu the bar tabs (Cmd-1 to Cmd-5), "View" the refresh (Cmd-R),
 /// the app menu Settings (Cmd-,) in place of the system's entry, which would
 /// leave the app for the system's Settings.
-/// The same entries as ``ShellKeyCommands``, which keeps them working where
+/// The same entries as ``ShellKeyCommands`` but for the search, which keeps them working where
 /// there is no menu bar; the menu bar shows what the keyboard can do.
 struct ShellCommands: Commands {
     @FocusedValue(\.hlShellRouter) private var router

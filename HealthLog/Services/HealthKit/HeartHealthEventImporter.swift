@@ -353,6 +353,8 @@ import Foundation
             guard await moduleAllows(unit) else { return .disabled }
             await establishCursorPartitionIfNeeded(unit, requiring: lease)
 
+            guard await startOverAfterDataReset(unit, requiring: lease) else { return .failed }
+
             let anchor = await committedAnchor(for: unit, requiring: lease)
             do {
                 // Fence 1 of 3 — before the query.
@@ -362,6 +364,9 @@ import Foundation
                 // read must not let this page reach the wire under the new owner.
                 try lease.requireCurrent()
                 let page = await transmitPage(result, of: unit, requiring: lease)
+                // Not allowed yet answers like nothing recorded: start over next
+                // time instead of stepping past the years before.
+                guard HealthReadProof.keepsAnchor(read: page.postedCount, deleted: 0, isFirst: anchor == nil) else { return .succeeded }
                 return await commitAnchor(result.newAnchor, for: unit, page: page, requiring: lease)
             } catch let refusal as HealthSyncLeaseRefusal {
                 return refusal == .cancelled ? .deferred : .expired
@@ -576,6 +581,19 @@ import Foundation
                 requiring: lease
             )
             migratedPartitions.insert(key.storageKey)
+        }
+
+        /// After a data reset the server has none of these events: read from the
+        /// beginning. `false` when that could not be noted.
+        private func startOverAfterDataReset(_ unit: EventSweepUnit, requiring lease: HealthSyncAuthenticatedLease) async -> Bool {
+            guard let reset = HealthDataResetResync.owed(
+                by: .heartHealthEvents, part: unit.key, ownerID: lease.ownerID, defaults: defaults
+            ) else { return true }
+            if let cursors, let key = Self.cursorKey(for: lease, unit: unit),
+               await (try? cursors.resetCursorOnce(reset.id, for: key, requiring: lease)) == nil { return false }
+            defaults.removeObject(forKey: anchorKey(for: unit))
+            reset.settle()
+            return true
         }
 
         /// The anchor this account's partition committed for one type, or the

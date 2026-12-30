@@ -136,7 +136,7 @@ enum HLReadingHeroStyle {
         for date: Date,
         hasTime: Bool = true,
         now: Date = .now,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         defaults: UserDefaults = .standard
     ) -> String {
         var format = Date.FormatStyle(

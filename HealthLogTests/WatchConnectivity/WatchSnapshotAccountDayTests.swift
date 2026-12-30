@@ -48,6 +48,7 @@ struct WatchSnapshotAccountDayTests {
 
         #expect(snap.recentMoodScore == nil)
         #expect(snap.moodCountToday == 0)
+        #expect(snap.timeZoneIdentifier == "Europe/Berlin", "the wrist names times in the account's zone")
     }
 
     @Test("The device zone alone would have counted it")

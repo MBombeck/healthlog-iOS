@@ -93,7 +93,7 @@ extension AppContainer {
             keychain: keychain,
             pinner: pinner,
             sessionConfiguration: apiSessionConfiguration,
-            onUnauthorized: { await ref.invoke() }
+            onUnauthorized: { await ref.announce() }
         )
         // SwiftData-backed Outbox. Der G-9-Ladder versucht zuerst den
         // persistenten Store, schiebt einen korrupten beiseite (nie `rm`), und

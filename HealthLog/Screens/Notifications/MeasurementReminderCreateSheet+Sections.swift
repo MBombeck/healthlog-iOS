@@ -182,9 +182,9 @@ extension MeasurementReminderCreateSheet {
             .accessibilityIdentifier("MeasurementReminderCreateSheet.anchorToggle")
 
             if useAnchorDate {
-                DatePicker(
+                HLDatePicker(
                     selection: $anchorDate,
-                    displayedComponents: .date
+                    kind: .day
                 ) {
                     HLRowTitle("reminders.create.anchor.label")
                 }

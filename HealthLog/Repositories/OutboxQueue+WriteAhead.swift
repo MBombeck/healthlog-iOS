@@ -135,6 +135,7 @@ extension OutboxQueue {
             .updateLab, .restoreLabs, .updateBiomarker,
             .updateIllnessEpisode, .restoreIllnessEpisode, .resolveIllnessEpisode, .upsertIllnessDayLog,
             .updateAllergy, .updateFamilyHistory, .updateCustomMetric, .updateCustomMetricEntry,
+            .tickVisitQuestion,
             .coachAboutMeAdopt, .coachAboutMeDismissQuestion
         ])
 
@@ -144,6 +145,12 @@ extension OutboxQueue {
     /// folds a second delivery onto the slot. Every other write follows
     /// ``SystemBudget``.
     static let takeKinds: Set<Operation.Kind> = [.takeMedication, .logMedicationIntake]
+
+    /// **What a person typed is never dropped.** These writes hold words that
+    /// stand nowhere else. A cancelled send keeps its row as for a dose, and a
+    /// refusal sets the row aside instead of removing it, so the page can show
+    /// the words and send them again (``keepTypedText(_:after:)``).
+    static let typedTextKinds: Set<Operation.Kind> = [.addVisitQuestion]
 
     /// **Write-ahead**: the write is on disk before the request leaves, so no
     /// point in time exists at which it is neither stored nor sent.
@@ -200,21 +207,32 @@ extension OutboxQueue {
     /// its "sent, unconfirmed" note and goes again only while the server's
     /// idempotency cache still knows the key, so no reading, mood or record
     /// is booked twice. Outside the budget a cancelled write drops its row
-    /// as in step 5, except a dose (``takeKinds``), which is kept everywhere.
+    /// as in step 5, except a dose (``takeKinds``) and typed words
+    /// (``typedTextKinds``), which are kept everywhere.
     func writeAhead<Result: Sendable>(
         _ op: Operation,
         now: Date = .now,
         send: @Sendable () async throws -> Result
     ) async throws -> Result {
+        // The record this write is about is still on its way: sent now, it
+        // would name an id no server knows. Queued behind the create instead,
+        // which is the same "queued" a write without a connection reports.
+        if let entity = ProvisionalReference.first(in: op.payload) {
+            try await enqueueBehindCreate(op, of: entity)
+            throw HLError.offline
+        }
         let targets = op.targets
         beginLiveSend(op, targets: targets)
         defer { endLiveSend(op.id) }
         // Read once, before the send: the context of the caller. A dose is
         // kept whoever cancels (``takeKinds``).
-        let keepsRowWhenCancelled = SystemBudget.isRunning || Self.takeKinds.contains(op.kind)
+        let isOutsideTheApp = SystemBudget.isRunning
+        let keepsRowWhenCancelled = isOutsideTheApp || Self.takeKinds.contains(op.kind)
+            || Self.typedTextKinds.contains(op.kind)
         let heldToWindow = !Self.resendSafeAtAnyAge.contains(op.kind)
+        let notesSend = heldToWindow || Self.notesSendForUndo(op.kind)
         var row = op
-        if heldToWindow { row.lastError = OutboxReplayService.unconfirmedMarker(op, now: now) }
+        if notesSend { row.lastError = OutboxReplayService.unconfirmedMarker(op, now: now) }
         let seenAtStart = broadcastGeneration
         var persisted = false
         do {
@@ -226,6 +244,7 @@ extension OutboxQueue {
             HLLog.outbox.error("Write-ahead enqueue failed: \(LogSanitizer.redact(String(describing: error)))")
         }
         if persisted, await mustWaitItsTurn(op, targets: targets) {
+            await clearSendNote(op.id, when: notesSend && !heldToWindow)
             endLiveSend(op.id)
             await broadcast()
             requestReplay()
@@ -235,15 +254,13 @@ extension OutboxQueue {
             let result = try await send()
             if persisted { await settleLanded(op.id, seenAtStart: seenAtStart) }
             await dropOvertaken(by: op)
+            await dropGivenUpDoses(before: op)
             return result
         } catch let err as HLError where err.shouldPersistToOutbox {
             guard persisted else { throw HLError.notPersisted(String(describing: err)) }
             // Never left the device: an ordinary queued row. A failed clear
             // leaves the note on, which only ever holds a row back.
-            if heldToWindow, !Self.mayHaveLeftTheDevice(err, kind: op.kind) {
-                let id = op.id
-                try? await mutateStore(named: "outbox.clearLastError") { try await $0.clearLastError(id: id) }
-            }
+            await clearSendNote(op.id, when: notesSend && !Self.mayHaveLeftTheDevice(err, kind: op.kind))
             await broadcast()
             throw err
         } catch {
@@ -252,12 +269,45 @@ extension OutboxQueue {
                 await broadcast()
                 throw HLError.network(.writeCancelled)
             }
+            if persisted, Self.typedTextKinds.contains(op.kind) || (isOutsideTheApp && Self.isRefusedDose(op, error)) {
+                throw await keepTypedText(op, after: error)
+            }
             if persisted {
                 try? await removeUnannounced(id: op.id)
                 if broadcastGeneration != seenAtStart { await broadcast() }
             }
             throw error
         }
+    }
+
+    /// A dose answered outside the app (a banner, a widget, the Lock Screen,
+    /// the watch) that the server refused, or whose answer could not be read.
+    /// Nobody is looking at the app, so the row is set aside instead of
+    /// removed, and Home can name the dose (``unsentEntries(maxAttempts:)``).
+    private static func isRefusedDose(_ op: Operation, _ error: any Error) -> Bool {
+        guard takeKinds.contains(op.kind) else { return false }
+        return switch error as? HLError {
+        case .server?, .decoding?: true
+        default: false
+        }
+    }
+
+    /// A write of ``typedTextKinds`` whose first send failed for good, and the
+    /// error its caller gets. An answer that could not be read leaves the row
+    /// waiting with its note, a refusal sets it aside.
+    private func keepTypedText(_ op: Operation, after error: any Error) async -> any Error {
+        if case HLError.decoding = error {
+            await broadcast()
+            return HLError.network(.writeCancelled)
+        }
+        do {
+            try await markDeadLetter(id: op.id, lastError: LogSanitizer.redact(String(describing: error)))
+        } catch {
+            // Still a live row then, under its key: the replay meets the same
+            // answer and sets it aside.
+            HLLog.outbox.error("Refused write not set aside: \(LogSanitizer.redact(String(describing: error)))")
+        }
+        return error
     }
 
     /// A send cancelled with its task: by the system (an intent or a
@@ -274,7 +324,28 @@ extension OutboxQueue {
     /// (``OutboxReplayService/mayHaveLanded(_:kind:)``): a cut-off request
     /// stops its pass there and leaves the row as it was.
     private static func mayHaveLeftTheDevice(_ error: HLError, kind: Operation.Kind) -> Bool {
-        error == .network(.writeCancelled) || OutboxReplayService.mayHaveLanded(error, kind: kind)
+        // 504: the proxy handed the request on and got no answer in time. Any
+        // 5xx for the kinds of ``OutboxReplayService/sendNotedKinds``.
+        if case .server(504, _, _) = error, notesSendForUndo(kind) { return true }
+        return error == .network(.writeCancelled) || OutboxReplayService.mayHaveLanded(error, kind: kind)
+    }
+
+    /// Kinds that go out again at any age and still note a first send without
+    /// an answer: an undo asks ``withdrawPending(acceptingMaybeLanded:where:)``
+    /// whether the server may have the write. Without the note a change that
+    /// timed out counted as never sent, and its undo told the server nothing.
+    /// The replay holds none of them back for it (``resendSafeAtAnyAge``).
+    private static func notesSendForUndo(_ kind: Operation.Kind) -> Bool {
+        resendSafeAtAnyAge.contains(kind) && !OutboxReplayService.externalIdDedupedKinds.contains(kind)
+    }
+
+    private func clearSendNote(_ id: UUID, when neverLeft: Bool) async {
+        guard neverLeft else { return }
+        await setLastError(nil, id: id)
+    }
+
+    func setLastError(_ note: String?, id: UUID) async {
+        try? await mutateStore(named: "outbox.setLastError") { try await $0.setLastError(note, id: id) }
     }
 
     /// The server has the write: the row goes. A row that cannot be removed

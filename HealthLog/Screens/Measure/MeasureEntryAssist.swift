@@ -135,7 +135,7 @@ enum GlucoseContextDefault {
     /// Glucose readings the web looks through (`use-entry-recall.ts:14`).
     static let historyWindow = 20
 
-    static func context(at date: Date, history: [Measurement], calendar: Calendar = .current) -> GlucoseContext {
+    static func context(at date: Date, history: [Measurement], calendar: Calendar = .person) -> GlucoseContext {
         let readings = history.filter { $0.kind == .glucose }.prefix(historyWindow)
         for reading in readings {
             guard let context = reading.glucoseContext else { continue }

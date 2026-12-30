@@ -1,0 +1,4 @@
+{
+  "method": "GET",
+  "path": "/api/measurements/series?kinds=steps%2Cweight&days=7"
+}

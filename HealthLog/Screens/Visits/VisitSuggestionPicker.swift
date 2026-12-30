@@ -72,7 +72,7 @@ private struct VisitSuggestionsReader: ViewModifier {
     @Environment(\.appContainer) private var container
 
     func body(content: Content) -> some View {
-        content.task(id: day.map { Calendar.current.startOfDay(for: $0) }) { await ask() }
+        content.task(id: day.map { Calendar.person.startOfDay(for: $0) }) { await ask() }
     }
 
     private func ask() async {

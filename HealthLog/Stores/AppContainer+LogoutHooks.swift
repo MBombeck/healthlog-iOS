@@ -64,37 +64,33 @@ extension AppContainer {
         // the auth phase + wipe the auth-bundle keychain entries, which
         // live in HealthLogCore and don't have AppContainer visibility.
         let storeForBridge = authStore
-        unauthorizedRef.set { [weak self, weak storeForBridge] in
-            // Eligibility probe FIRST, without publishing anything.
-            // Only an active session (`.authenticated` / `.authenticating`)
-            // with no deletion reconciliation owning the account boundary is
-            // torn down. A web-deletion reconciliation's stronger
-            // `.accountDeleted` cascade owns cleanup; starting `.tokenExpired`
-            // here would expose the login UI and let a replacement session
-            // race the still-running deletion wipe. Deliberately NO account-
-            // boundary acquisition here: the bridge can fire re-entrantly
-            // from network calls made WHILE `login()`/`logout()` hold the
-            // boundary, and queueing would deadlock the very call that
-            // surfaced the 401.
-            guard await storeForBridge?.shouldBeginUnauthorizedTeardown() ?? false else { return }
-            // In a task of its own: the 401 may have come up inside a load the
-            // cascade cancels (``OutlivingLoads``, a shared read), and the
-            // wipes below must not run in a cancelled task.
-            await Task {
-                // Shared cascade FIRST (invalidate lease → cancel/drain owned
-                // tasks → reason-specific clears). Captures `self` weakly — if the
-                // container is torn down between the 401 and the cleanup hop, the
-                // wipe simply no-ops.
-                await self?.performFullLocalLogout(reason: .tokenExpired)
-                // Phase + atomic auth-bundle keychain wipe + AWAITED HK-anchor
-                // cleanup, then the terminal publication — deliberately LAST, so
-                // no login surface exists (and no replacement admission can
-                // begin) until every cleanup stage above has completed. This
-                // stays outside `performFullLocalLogout` because phase
-                // transitions are AuthStore's concern.
-                _ = await storeForBridge?.handleUnauthorized()
-            }.value
-        }
+        // Eligibility probe FIRST, without publishing anything.
+        // Only an active session (`.authenticated` / `.authenticating`)
+        // with no deletion reconciliation owning the account boundary is
+        // torn down. A web-deletion reconciliation's stronger
+        // `.accountDeleted` cascade owns cleanup; starting `.tokenExpired`
+        // here would expose the login UI and let a replacement session
+        // race the still-running deletion wipe. Deliberately NO account-
+        // boundary acquisition here: the bridge can fire re-entrantly
+        // from network calls made WHILE `login()`/`logout()` hold the
+        // boundary, and queueing would deadlock the very call that
+        // surfaced the 401.
+        unauthorizedRef.set(endsSession: { [weak storeForBridge] in
+            await storeForBridge?.shouldBeginUnauthorizedTeardown() ?? false
+        }, { [weak self, weak storeForBridge] in
+            // Shared cascade FIRST (invalidate lease → cancel/drain owned
+            // tasks → reason-specific clears). Captures `self` weakly — if the
+            // container is torn down between the 401 and the cleanup hop, the
+            // wipe simply no-ops.
+            await self?.performFullLocalLogout(reason: .tokenExpired)
+            // Phase + atomic auth-bundle keychain wipe + AWAITED HK-anchor
+            // cleanup, then the terminal publication — deliberately LAST, so
+            // no login surface exists (and no replacement admission can
+            // begin) until every cleanup stage above has completed. This
+            // stays outside `performFullLocalLogout` because phase
+            // transitions are AuthStore's concern.
+            _ = await storeForBridge?.handleUnauthorized()
+        })
 
         // Account-Deletion-Cleanup-Hook: wird vom `AuthStore.deleteAccount`
         // NACH dem erfolgreichen Server-DELETE + Keychain-Wipe aufgerufen,
@@ -155,6 +151,7 @@ extension AppContainer {
             seizuresStore,
             imagingStore,
             visitsStore,
+            recordSearchStore,
             practitionersStore,
             vaccinationsStore,
             documentsStore,

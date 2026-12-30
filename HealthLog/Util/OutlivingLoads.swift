@@ -5,7 +5,9 @@ import Foundation
 /// SwiftUI cancels a `.task` when its view leaves the screen. A person who
 /// looked into Insights for a second and went back threw away every request
 /// on the wire, and the next look sent them all again. Such a load runs here
-/// instead, in a task of its own (`hlFreshTask(outlivesView:)`).
+/// instead, in a task of its own (`hlFreshTask(outlivesView:)`), and so does
+/// the work of a foreground pass that asks the server
+/// (``ForegroundPassPlan/WorkOwner/ownTask``).
 ///
 /// What the view's end no longer stops, the account's end must. Every sign-out,
 /// server switch, record switch and data reset calls ``cancelAll()`` before it
@@ -16,9 +18,11 @@ import Foundation
 final class OutlivingLoads {
     static let shared = OutlivingLoads()
 
-    /// The load the current task belongs to. A 401 inside one runs the
-    /// sign-out from within it, and that must not wait for itself, only for
-    /// the others.
+    /// The load the current task belongs to. A withdrawn share found inside
+    /// one empties the caches from within it (`SharingRecoveryEvent`), and
+    /// that must not wait for itself, only for the others. A 401 does not
+    /// come this way: its sign-out runs apart (``UnauthorizedHandlerRef``)
+    /// and waits for this load too.
     @TaskLocal static var current: UUID?
 
     private var running: [UUID: Task<Void, Never>] = [:]

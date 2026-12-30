@@ -262,6 +262,17 @@ struct WidgetMetricSelectionTests {
         #expect(WidgetMetricSelection.resolve(snapshot: snapshot, choice: MetricKind.weight.rawValue).reading?.formattedValue == "72")
     }
 
+    @Test("A kept glance takes the app's present name, not the one it was stored with")
+    func keptGlanceIsNamedAnew() {
+        let german = WidgetSnapshot.MetricGlance(
+            kindRaw: MetricKind.weight.rawValue, title: "Name of another language", symbol: "scalemass",
+            formattedValue: "72", unit: "kg", recordedAt: Self.now, trend: []
+        )
+        let merged = WidgetSnapshot.MetricGlance.merged(stored: [german], fresh: [], pageMayBeTruncated: true)
+        #expect(merged.map(\.title) == [String(localized: MetricKind.weight.descriptor.title)])
+        #expect(merged.first?.formattedValue == "72")
+    }
+
     @Test("A complete page is the whole truth, so a kind it lacks goes away")
     func completePageDropsMissingKind() {
         let stored = [Self.glance("weight", "72", days: [70, 71])]

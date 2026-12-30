@@ -21,9 +21,9 @@ enum MedicationDoseUnit: String, CaseIterable {
     case sachets
     case pumps
 
-    /// The unit in the reader's language, for one or for several.
-    func label(isOne: Bool) -> String {
-        String(localized: isOne ? words.one : words.other)
+    /// The unit in the language of `bundle`, for one or for several.
+    func label(isOne: Bool, bundle: Bundle = .main) -> String {
+        String(localized: isOne ? words.one : words.other, bundle: bundle)
     }
 
     private var words: (one: String.LocalizationValue, other: String.LocalizationValue) {
@@ -47,10 +47,13 @@ enum MedicationDoseUnit: String, CaseIterable {
 /// showing and sending the stored text, so a unit this build does not know
 /// survives every edit unchanged.
 enum MedicationDoseText {
-    static func shown(_ stored: String, locale: Locale = .current) -> String {
+    /// `bundle` gives the unit's language, `locale` the decimal separator. A page
+    /// in another language than the app's hands both over, as
+    /// ``DoctorReportStrings/dose(_:_:)`` does for the doctor's report.
+    static func shown(_ stored: String, locale: Locale = .current, bundle: Bundle = .main) -> String {
         guard let (amount, unit) = split(stored) else { return stored }
         // Half a tablet reads as one: "0,5 Tablette".
-        let label = unit.label(isOne: amount.value <= 1)
+        let label = unit.label(isOne: amount.value <= 1, bundle: bundle)
         let separator = locale.decimalSeparator ?? "."
         let digits = amount.text.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: ".", with: separator)
         return "\(digits)\u{00A0}\(label)"

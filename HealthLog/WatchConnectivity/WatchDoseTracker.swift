@@ -72,13 +72,34 @@ public struct WatchDoseTracker: Codable, Sendable, Equatable {
         var isWaiting: Bool {
             state == .pending && status != .snoozed
         }
+
+        /// The medication the tap was for, `nil` from an older build.
+        var medication: String? {
+            medicationID ?? dose?.medicationID
+        }
+
+        /// The dose is in the record by now. A take ends with a take only: a
+        /// dose the phone has as skipped is still one the wearer says they
+        /// took.
+        func isSettled(by settled: [WatchSettledDose]) -> Bool {
+            guard status != .snoozed, let medication, let slot = slot ?? dose?.scheduledAt else { return false }
+            let ref = WatchDoseRef(medicationID: medication, slot: slot)
+            return settled.contains { $0.dose.isSameSlot(as: ref) && ($0.isTaken || status == .skipped) }
+        }
+
+        /// A take or a skip the phone answered with "not saved".
+        var isLost: Bool {
+            state == .failed && status != .snoozed
+        }
     }
 
     /// How long a tap may wait for the phone's answer before the wrist says
     /// that it does not know (P6).
     public static let answerWait: TimeInterval = 15 * 60
-    /// How long a tap nobody answered is kept.
-    static let unansweredMaxAge: TimeInterval = 24 * 60 * 60
+    /// #386 — how long an answer can still be expected. A tap nobody
+    /// answered or saved is never forgotten by itself, however old it is; from
+    /// this age on the wearer may put an unanswered one away as well.
+    static let answerExpected: TimeInterval = 7 * 24 * 60 * 60
 
     /// The last choice per ``WatchSnapshot/Dose/id``.
     public private(set) var marks: [String: Mark] = [:]
@@ -115,11 +136,16 @@ public struct WatchDoseTracker: Codable, Sendable, Equatable {
         var kept: [String: Mark] = [:]
         for (doseID, mark) in marks {
             guard let dose = Self.dose(of: mark, id: doseID, in: doses) else {
+                // Recorded on the phone meanwhile, or there already when the
+                // tap was refused: nothing is left to say about it.
+                if mark.isSettled(by: snapshot.extras?.settledBefore ?? []) { continue }
                 // The day is over, or the snapshot is older than the tap. A
-                // tap nobody answered stays: forgetting it would offer the
-                // dose again, or hide that it may not be saved.
-                let waits = mark.isWaiting && snapshot.generatedAt.timeIntervalSince(mark.tappedAt) < Self.unansweredMaxAge
-                if waits || snapshot.generatedAt <= mark.tappedAt { kept[doseID] = mark }
+                // tap nobody answered or saved stays: forgetting it would offer
+                // the dose again, or hide that it is not in the record. One
+                // without its dose, from an older build, has no row to show.
+                let age = snapshot.generatedAt.timeIntervalSince(mark.tappedAt)
+                let waits = (mark.isWaiting || mark.isLost) && (mark.dose != nil || age < Self.answerExpected)
+                if waits || age <= 0 { kept[doseID] = mark }
                 continue
             }
             // The slot may have a row with another id by now; the choice
@@ -179,12 +205,42 @@ public struct WatchDoseTracker: Codable, Sendable, Equatable {
 
     /// The doses tapped here that the phone has not answered and that are not
     /// among `doses` any more, because the day has turned.
-    public func unanswered(besides doses: [WatchSnapshot.Dose], now: Date) -> [WatchSnapshot.Dose] {
+    public func unanswered(besides doses: [WatchSnapshot.Dose]) -> [WatchSnapshot.Dose] {
+        left(besides: doses, where: \.isWaiting)
+    }
+
+    /// The same for the ones that were not saved. Their day is over, so they
+    /// are not offered again here; the row says so until it is put away.
+    public func notSaved(besides doses: [WatchSnapshot.Dose]) -> [WatchSnapshot.Dose] {
+        left(besides: doses, where: \.isLost)
+    }
+
+    private func left(besides doses: [WatchSnapshot.Dose], where isLeft: (Mark) -> Bool) -> [WatchSnapshot.Dose] {
         let listed = Set(doses.map(\.id))
         return marks
-            .filter { !listed.contains($0.key) && $0.value.isWaiting && now.timeIntervalSince($0.value.tappedAt) < Self.unansweredMaxAge }
+            .filter { !listed.contains($0.key) && isLeft($0.value) }
             .compactMap(\.value.dose)
             .sorted { $0.scheduledAt < $1.scheduledAt }
+    }
+
+    /// Whether the wearer may put the row of a dose away: it was not saved, or
+    /// no answer is to be expected any more.
+    public func canPutAway(doseID: String, now: Date) -> Bool {
+        guard let mark = marks[doseID] else { return false }
+        return mark.isLost || (mark.isWaiting && now.timeIntervalSince(mark.tappedAt) >= Self.answerExpected)
+    }
+
+    public mutating func forget(doseID: String, now: Date) {
+        guard canPutAway(doseID: doseID, now: now) else { return }
+        marks[doseID] = nil
+    }
+
+    /// The taps a widget set to one medication may speak of (#368). One
+    /// that names no medication stays: nobody can say it was for another.
+    func showing(medicationID: String) -> WatchDoseTracker {
+        var mine = self
+        mine.marks = marks.filter { ($0.value.medication ?? medicationID) == medicationID }
+        return mine
     }
 
     /// The moments after `now` at which a tap has waited too long.
@@ -240,7 +296,7 @@ extension WatchSnapshot.Dose {
             isTaken: isTaken ?? self.isTaken, isActionable: isActionable, isInjection: isInjection, openUntil: openUntil,
             snoozedUntil: snoozedUntil,
             phase: phase, isReminded: isReminded, medicationID: medicationID, isFromDayBefore: isFromDayBefore,
-            asOf: asOf, isUnsynced: isUnsynced
+            asOf: asOf, isUnsynced: isUnsynced, takeableUntil: takeableUntil
         )
     }
 }

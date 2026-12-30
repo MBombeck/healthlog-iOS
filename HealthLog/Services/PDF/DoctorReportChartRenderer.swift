@@ -200,6 +200,7 @@ import SwiftUI
 
         private func makeChartDescriptor() -> AXChartDescriptor {
             let formatter = DateFormatter()
+            formatter.timeZone = .person
             formatter.dateStyle = .short
             let points = series.points.enumerated().map { offset, point in
                 AXPoint(x: Double(offset), y: point.value, xLabel: formatter.string(from: point.at))
@@ -209,6 +210,7 @@ import SwiftUI
                 summary: series.kind.displayName,
                 // VoiceOver reads this in the interface language, like the
                 // series names around it.
+                // swiftlint:disable:next report_language
                 xAxisTitle: String(localized: "Date"),
                 yAxisTitle: series.kind.displayName,
                 seriesName: series.kind.displayName,

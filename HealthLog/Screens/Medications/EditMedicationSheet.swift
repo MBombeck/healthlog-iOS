@@ -93,6 +93,7 @@ struct EditMedicationSheet: View {
     @State var isProcessingLifecycle = false
     @State var lifecycleError: HLError?
     @State var showEndConfirm = false
+    @State var closing = HLClosingAction()
     // Non-private so the Build 6.2 lifecycle extension can drive the save haptic.
     /// Save haptic drivers (see `AddMedicationSheet`). `saveTick`
     /// bumps on a successful/queued PUT, `saveErrorTick` on a failure.
@@ -156,7 +157,7 @@ struct EditMedicationSheet: View {
                             }
                             .simultaneousGesture(scheduleEngagement, including: .all)
                             .id(Landing.scheduleAnchor)
-                        if let nextDue = medication.nextDueAt {
+                        if let nextDue = store.settlingNextDose(of: medication).nextDueAt {
                             // Read-only display of the server-computed next reminder
                             // instant. NEVER sent on PUT — it is purely
                             // informational and already drives the local reminders.
@@ -268,7 +269,7 @@ struct EditMedicationSheet: View {
         ]
     }
 
-    private var isDirty: Bool {
+    var isDirty: Bool {
         guard let baseline else { return false }
         return baseline != formFingerprint
     }
@@ -301,9 +302,9 @@ struct EditMedicationSheet: View {
                                 times.removeAll { $0.id == row.id }
                             })
                         }
-                        DatePicker(
+                        HLDatePicker(
                             selection: bindingForTime(rowID: row.id),
-                            displayedComponents: [.hourAndMinute]
+                            kind: .clock
                         ) {
                             HLRowTitle("med.form.time.label \(idx + 1)")
                         }
@@ -597,14 +598,12 @@ extension EditMedicationSheet {
         Binding(
             get: {
                 let time = times.first(where: { $0.id == rowID })?.time ?? TimeOfDay(hour: 12, minute: 0)
-                let calendar = Calendar.current
-                let now = Date()
-                return calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: now) ?? now
+                return HLClockTime.date(hour: time.hour, minute: time.minute)
             },
             set: { newDate in
-                let comps = Calendar.current.dateComponents([.hour, .minute], from: newDate)
+                let parts = HLClockTime.parts(newDate)
                 guard let idx = times.firstIndex(where: { $0.id == rowID }) else { return }
-                times[idx].time = TimeOfDay(hour: comps.hour ?? 0, minute: comps.minute ?? 0)
+                times[idx].time = TimeOfDay(hour: parts.hour, minute: parts.minute)
             }
         )
     }

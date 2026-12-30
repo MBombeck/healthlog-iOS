@@ -1,0 +1,52 @@
+{
+  "data": {
+    "upcoming": [
+      {
+        "id": "cmy37ft6m00e017zkmem6qh0f",
+        "occurredAt": "2027-01-01T16:28:23.018Z",
+        "status": "PLANNED",
+        "kind": "SPECIALIST",
+        "practitioner": null,
+        "reason": "Annual check",
+        "outcome": null,
+        "bodySite": null,
+        "laterality": null,
+        "reminderNextDueAt": "2027-01-01T16:28:23.018Z",
+        "questions": [
+          {
+            "id": "cmy37ft7f00e317zkxrj0vw6e",
+            "text": "Can I take the tablet in the evening?",
+            "done": false
+          },
+          {
+            "id": "cmy37ft8600e517zk3b2wtlcw",
+            "text": "Is a new blood test needed?",
+            "done": false
+          }
+        ],
+        "questionsRevision": "2bf0995cf6e7b5d4",
+        "links": {
+          "documents": [],
+          "labResults": [],
+          "conditions": []
+        },
+        "createdAt": "2026-12-25T16:28:23.038Z",
+        "updatedAt": "2026-12-25T16:28:23.046Z",
+        "preparation": {
+          "from": "2026-09-26",
+          "to": "2027-01-01",
+          "basis": "default",
+          "since": null,
+          "capped": false
+        },
+        "series": null
+      }
+    ],
+    "past": []
+  },
+  "error": null,
+  "meta": {
+    "truncated": false,
+    "limit": 100
+  }
+}

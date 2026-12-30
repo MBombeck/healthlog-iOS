@@ -82,6 +82,23 @@ struct CoachCrisisGateStoreTests {
         #endif
     }
 
+    @Test("an answer held back for its dose still shows the emergency number it named")
+    func withheldEmergencyAnswerShowsCard() async {
+        let store = CoachConversationStoreTests.makeServerArmStore(.answer("Call 911 and take two tablets."))
+        await store.send("What does this value mean?")
+        #expect(store.crisisNotice?.kind == .emergency)
+        #if canImport(SpeziChat)
+            #expect(store.chat.last?.content == String(localized: "coach.filtered.refusal"))
+        #endif
+    }
+
+    @Test("an answer held back without an emergency shows no card")
+    func withheldOrdinaryAnswerShowsNoCard() async {
+        let store = CoachConversationStoreTests.makeServerArmStore(.answer("You should take two tablets."))
+        await store.send("What does this value mean?")
+        #expect(store.crisisNotice == nil)
+    }
+
     @Test("reset drops the card")
     func resetDropsCard() async {
         let store = CoachConversationStore(service: LocalLLMService())

@@ -598,7 +598,7 @@ extension MeasurementListScreen {
                 }
                 .accessibilityIdentifier("measurements.list.empty.log")
                 if vendorMonitorHint != nil {
-                    // #317: the same link as the devices screen's page.
+                    // #317: the same link as the vendor app page.
                     HLTextLink("devices.vendorApp.healthLink") { router.requestAppleHealthSettings() }
                         .accessibilityIdentifier("measurements.list.empty.vendorApp")
                 }
@@ -714,7 +714,7 @@ extension MeasurementListScreen {
                         if selects {
                             paneRow(m, paneID: paneID)
                         } else {
-                            MeasurementRow(measurement: m)
+                            MeasurementExplainedRow(measurement: m)
                         }
                     }
                     .selectionDisabled(m.isServerDerivedReadOnly)

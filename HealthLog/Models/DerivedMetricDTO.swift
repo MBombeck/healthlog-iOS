@@ -244,17 +244,35 @@ public struct DerivedMetricDTO: Codable, Sendable, Equatable {
         /// day had only a nap). Only on a null `consistency` / `timing`; kept as
         /// the raw token so an unknown one stays a silent gap, never a throw.
         public let gap: String?
+        /// The part's name in the answer's language (server 1.51, PR #2277);
+        /// `nil` on an older server. Stands for a key this build cannot name.
+        public let label: String?
 
         public init(
             key: String,
             value: Double?,
             weight: Double,
-            gap: String? = nil
+            gap: String? = nil,
+            label: String? = nil
         ) {
             self.key = key
             self.value = value
             self.weight = weight
             self.gap = gap
+            self.label = label
+        }
+
+        private enum CodingKeys: String, CodingKey { case key, value, weight, gap, label }
+
+        /// A part without a share (`temperature`, `spo2` only take points
+        /// off) may carry `null` as its weight; that must not cost the score.
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            key = try c.decode(String.self, forKey: .key)
+            value = try c.decodeIfPresent(Double.self, forKey: .value)
+            weight = try c.decodeIfPresent(Double.self, forKey: .weight) ?? 0
+            gap = try c.decodeIfPresent(String.self, forKey: .gap)
+            label = (try? c.decodeIfPresent(String.self, forKey: .label)).flatMap { $0 }
         }
     }
 

@@ -296,7 +296,7 @@ struct DoseFreshness149Tests {
         ledger.prune(recordedBefore: .distantPast, listAsOf: asOf)
         #expect(try previous.decode([PreviousEntry].self, from: Data(contentsOf: file)).count == 2)
         #expect(FileManager.default.fileExists(atPath: url.appendingPathComponent(ResolvedDoseLedger.listInstantFilename).path))
-        #expect(AppContainer.accountDoseFilenames.contains(ResolvedDoseLedger.listInstantFilename), "logout removes it with the ledger")
+        #expect(AppGroupFile.resolvedDosesListInstant.ending == .removedAtSignOut, "logout removes it with the ledger")
         // The outbox still settles the old build's own write.
         #expect(ledger.settleOwnWrite(writeKey: "key-9", landed: true))
         #expect(ledger.read().first { $0.writeKey == "key-9" }?.isAwaitingUpload == false)

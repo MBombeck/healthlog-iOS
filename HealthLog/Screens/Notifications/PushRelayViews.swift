@@ -5,9 +5,10 @@ import SwiftUI
 // server without the offer shows the screens exactly as before.
 
 /// Home: the one question for an existing account (the server offered the
-/// relay after this account signed in), the calm line about a disrupted
-/// sync, and the note after a tap the server did not confirm. Right after a
-/// sign-in the shell asks the same question as a sheet instead.
+/// relay after this account signed in) and the calm line about a disrupted
+/// sync. Right after a sign-in the shell asks the same question as a sheet
+/// instead. The note after an action that was not carried out stands above
+/// them, ``PushRelayRefusedActionSection``.
 struct PushRelayDashboardSection: View {
     @Environment(\.appContainer) private var container
 
@@ -21,9 +22,6 @@ struct PushRelayDashboardSection: View {
             }
             if relay.asksOperatorQuestion {
                 PushRelayOperatorCard(relay: relay)
-            }
-            if let action = relay.refusedAction {
-                PushRelayRefusedActionCard(action: action) { relay.refusedAction = nil }
             }
             PushRelayDegradedLine()
         }
@@ -244,8 +242,10 @@ struct PushIntakeSyncLine: View {
 
 /// **An action in a notification that was not carried out**, as the start
 /// page's one notice. The title says what did not happen, the line what to do.
+/// For a dose the button leads to it instead of only putting the notice away.
 struct PushRelayRefusedActionCard: View {
     let action: RefusedNotificationAction
+    let onAction: () -> Void
     let onClose: () -> Void
 
     static func ask(_ action: RefusedNotificationAction) -> DailyAsk {
@@ -254,7 +254,8 @@ struct PushRelayRefusedActionCard: View {
             .notice(
                 "refused_action",
                 title: String(localized: "pushRelay.refusedAction.dose.title"),
-                line: String(localized: "pushRelay.refusedAction.dose.body")
+                line: String(localized: "pushRelay.refusedAction.dose.body"),
+                actionKey: "daily.action.open"
             )
         case .snooze:
             .notice(
@@ -272,7 +273,26 @@ struct PushRelayRefusedActionCard: View {
     }
 
     var body: some View {
-        HomeNoticeCard(ask: Self.ask(action), onAction: onClose, onHide: onClose)
+        HomeNoticeCard(ask: Self.ask(action), onAction: onAction, onHide: onClose)
+    }
+}
+
+/// Home, before every other notice: something was asked for in a
+/// notification and not done, and an open dose waits for nobody.
+struct PushRelayRefusedActionSection: View {
+    /// Opens today's intakes, the page a dose is entered on.
+    let onShowIntakes: () -> Void
+    @Environment(\.appContainer) private var container
+
+    var body: some View {
+        if let relay = container?.pushRelay, let action = relay.refusedAction {
+            PushRelayRefusedActionCard(action: action) {
+                relay.refusedAction = nil
+                if action == .dose { onShowIntakes() }
+            } onClose: {
+                relay.refusedAction = nil
+            }
+        }
     }
 }
 
@@ -313,7 +333,7 @@ enum PushRelayCopy {
     /// Since when, `nil` where no start may be named.
     static func degradedSinceLabel(capability: RelayCapability, now: Date = .now) -> String? {
         guard capability.state != .ok, let since = capability.since, since <= now else { return nil }
-        return Calendar.current.isDate(since, inSameDayAs: now) ? HLTimeFormat.time(since) : HLDateFormat.dateTime(since)
+        return Calendar.person.isDate(since, inSameDayAs: now) ? HLTimeFormat.time(since) : HLDateFormat.dateTime(since)
     }
 }
 

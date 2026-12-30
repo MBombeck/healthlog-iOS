@@ -88,10 +88,16 @@ enum HLChartAxis {
         }
     }
 
+    /// The decimals of a value tick. A tick is a round number (1, 2, 2.5 or 5
+    /// times a power of ten), so it prints as it is: 36.25, never "36.2" on a
+    /// line that stands at 36.25, and 0.68 beside 0.7. Four decimals hold
+    /// every step a chart takes and drop the noise of adding steps up.
+    static let tickFractionDigits = 0 ... 4
+
     /// The words under one value tick: the chart's own, or the number.
     static func valueLabel(_ number: Double?, label: ((Double) -> String)?) -> String {
         guard let number else { return "" }
-        return label?(number) ?? HLValueFormat.number(number, fractionDigits: 0 ... 1)
+        return label?(number) ?? HLValueFormat.number(number, fractionDigits: tickFractionDigits)
     }
 
     /// The date axis for a chart plotting `dates` (``HLChartDateAxis``).

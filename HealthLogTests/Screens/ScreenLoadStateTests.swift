@@ -119,8 +119,10 @@ struct ScreenLoadStateTests {
 
     @Test("A linked record shows in a range that contains it")
     func linkedRecordPicksItsRange() {
-        #expect(PersonalRecordsScreen.bucket(showing: .year, current: .week) == .year)
-        #expect(PersonalRecordsScreen.bucket(showing: .week, current: .allTime) == .allTime)
-        #expect(PersonalRecordsScreen.bucket(showing: .month, current: .month) == .month)
+        #expect(PersonalRecordsScreen.bucket(showing: [.year, .allTime], current: .week) == .year)
+        #expect(PersonalRecordsScreen.bucket(showing: [.week, .month, .year, .allTime], current: .allTime) == .allTime)
+        #expect(PersonalRecordsScreen.bucket(showing: [.month, .year, .allTime], current: .month) == .month)
+        // This week's record from last December: "This year" does not hold it.
+        #expect(PersonalRecordsScreen.bucket(showing: [.week, .allTime], current: .year) == .week)
     }
 }

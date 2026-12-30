@@ -80,7 +80,8 @@ struct MedicationQuickIntakeSheet: View {
     private var options: MedicationQuickIntakeOptions {
         MedicationQuickIntakeOptions.resolve(
             medications: store.medications,
-            intakes: store.derivedTodayIntakes,
+            // Last evening's dose too while it can be taken.
+            intakes: store.openDosesOverMidnight() + store.derivedTodayIntakes,
             now: .now,
             // The account's zone, the one the card's "Jetzt fällig" reads.
             timeZone: store.profileTimeZone

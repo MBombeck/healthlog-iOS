@@ -43,7 +43,7 @@ struct SettingsAboutMeScreen: View {
             .navigationBarTitleDisplayMode(.inline)
             // Saving is the check mark in the bar (Z17). The page goes back
             // unless the server asked clarifying questions to show below.
-            .hlConfirmBar(saveAction, identifier: "settings.aboutMe.save", hidesUntilChanged: true)
+            .hlConfirmBarOnceChanged(saveAction, identifier: "settings.aboutMe.save")
             .task {
                 // Share the container-owned store so a question
                 // adopted from the coach chat reflects here (and vice-versa).
@@ -180,15 +180,13 @@ struct SettingsAboutMeScreen: View {
             EmptyView()
         case .saved:
             Label(String(localized: "Saved"), systemImage: "checkmark.circle.fill")
-                .font(.hlFootnote)
-                .foregroundStyle(HLColor.statusOK)
+                .hlText(.note, status: HLColor.statusOK)
         case .failed:
             Label(
                 String(localized: "Could not save — please try again."),
                 systemImage: "exclamationmark.triangle.fill"
             )
-            .font(.hlFootnote)
-            .foregroundStyle(HLColor.statusBad)
+            .hlText(.note, status: HLColor.statusBad)
         case .conflict:
             Label(String(localized: "coachContext.save.conflict"), systemImage: "arrow.triangle.2.circlepath")
                 .hlText(.footnote)
@@ -268,15 +266,13 @@ struct SettingsAboutMeScreen: View {
             EmptyView()
         case .adopted:
             Label(String(localized: "coach.questions.adopted"), systemImage: "checkmark.circle.fill")
-                .font(.hlFootnote)
-                .foregroundStyle(HLColor.statusOK)
+                .hlText(.note, status: HLColor.statusOK)
         case .dismissed:
             Label(String(localized: "coach.questions.dismissed"), systemImage: "checkmark.circle")
                 .hlText(.note)
         case .failed:
             Label(String(localized: "coach.questions.failed"), systemImage: "exclamationmark.triangle.fill")
-                .font(.hlFootnote)
-                .foregroundStyle(HLColor.statusBad)
+                .hlText(.note, status: HLColor.statusBad)
         }
     }
 

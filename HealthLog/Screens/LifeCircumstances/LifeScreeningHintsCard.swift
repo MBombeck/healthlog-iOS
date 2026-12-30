@@ -29,8 +29,7 @@ struct LifeScreeningHintsCard: View {
                 .fixedSize(horizontal: false, vertical: true)
             ForEach(hint.reasonKeys.compactMap(LifeCopy.screeningReason), id: \.self) { reason in
                 Text(verbatim: reason)
-                    .font(.hlCaption)
-                    .foregroundStyle(HLText.secondary)
+                    .hlText(.rowSubtitle)
                     .fixedSize(horizontal: false, vertical: true)
             }
             LifeSourceLink(label: hint.sourceLabel, url: hint.sourceURL)

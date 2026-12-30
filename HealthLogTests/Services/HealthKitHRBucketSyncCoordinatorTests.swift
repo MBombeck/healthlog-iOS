@@ -56,7 +56,8 @@
                 keychain: keychain,
                 clock: { ISO8601DateFormatter.fractional.date(from: "2026-06-25T12:00:00.000Z") ?? Date() },
                 // swiftlint:disable:next force_unwrapping
-                defaultsProvider: { UserDefaults(suiteName: suite)! }
+                defaultsProvider: { UserDefaults(suiteName: suite)! },
+                sentHere: .onDevice()
             )
         }
 

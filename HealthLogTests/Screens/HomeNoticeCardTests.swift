@@ -28,8 +28,24 @@
                 PushRelayConsentChangedCard.ask,
                 PushRelayCopy.degraded(capability: RelayCapability()),
                 PushRelayCopy.degraded(capability: degraded, now: date.addingTimeInterval(60)),
-                PushDeviceSignedInElsewhereNotice.ask
+                PushDeviceSignedInElsewhereNotice.ask,
+                RetiredCuffNoticeCard.question(about: cuffReadings(1), units: .standard),
+                RetiredCuffNoticeCard.question(about: cuffReadings(5), units: .standard),
+                RetiredCuffNoticeCard.whoseQuestion(),
+                UnsentEntriesNoticeCard.ask(count: 1)
             ]
+        }
+
+        private static func cuffReadings(_ count: Int) -> [RetiredCuffReading] {
+            (0 ..< count).map { index in
+                RetiredCuffReading(
+                    id: UUID(),
+                    systolic: 120 + Double(index),
+                    diastolic: 80,
+                    pulse: nil,
+                    recordedAt: date.addingTimeInterval(Double(index) * 86400)
+                )
+            }
         }
 
         /// What a swipe puts away.
@@ -39,6 +55,9 @@
                 HealthKitConnectBanner.ask(for: .partiallyGranted(missing: ["a"])),
                 HealthKitConnectBanner.ask(for: .denied),
                 MfaEnrollmentGraceCard.grace(until: date),
+                RetiredCuffNoticeCard.ask(handedOver: false, offersPath: true),
+                RetiredCuffNoticeCard.ask(handedOver: true, offersPath: true),
+                RetiredCuffNoticeCard.ask(handedOver: false, offersPath: false),
                 PushRelayOperatorCard.ask,
                 PushRelayRefusedActionCard.ask(.dose),
                 PushRelayRefusedActionCard.ask(.snooze),
@@ -65,7 +84,8 @@
         nonisolated static let labelKeys = [
             "daily.action.ok", "daily.action.open", "daily.action.reconnectShort", "daily.action.setUp",
             "daily.action.signIn", "daily.action.viewMilestone", "healthkit.newTypes.continue",
-            "admin.pushRelay.question.no", "daily.action.later", "healthkit.newTypes.notNow"
+            "admin.pushRelay.question.no", "daily.action.later", "healthkit.newTypes.notNow",
+            "daily.action.save", "daily.action.discard"
         ]
 
         @Test("what guards something stays, everything else goes with a swipe")
@@ -121,6 +141,21 @@
                 #expect(!TodayAsksPresentation.isSafety(ask))
                 #expect(TodayAskRoute.laterAction(of: ask) != nil)
             }
+        }
+
+        @Test("the question of the removed pairing shows the newest three readings and counts the rest (#316)")
+        func cuffQuestion() throws {
+            let line = try #require(RetiredCuffNoticeCard.question(about: Self.cuffReadings(5), units: .standard).body)
+            #expect(["124/80", "123/80", "122/80", "+2"].allSatisfy(line.contains))
+            #expect(!line.contains("121/80"))
+            let one = try #require(RetiredCuffNoticeCard.question(about: Self.cuffReadings(1), units: .standard).body)
+            #expect(one.contains("120/80") && !one.contains("+"))
+        }
+
+        @Test("an account that may not be the one is shown no value, time or number")
+        func whoseMonitor() {
+            let ask = RetiredCuffNoticeCard.whoseQuestion()
+            #expect((ask.title + (ask.body ?? "")).allSatisfy { !$0.isNumber })
         }
 
         @Test("the second button runs its own action")

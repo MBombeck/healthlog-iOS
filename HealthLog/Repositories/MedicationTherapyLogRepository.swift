@@ -16,15 +16,20 @@ public actor MedicationTherapyLogRepository {
     let api: APIClientProtocol
     let outbox: OutboxQueue
     let encoder: JSONEncoder
+    /// Remembers what the server offers to log, for use without a connection;
+    /// a sign-out empties it with everything else in there.
+    private let swr: SWRCoordinator?
 
     public init(
         api: APIClientProtocol,
         outbox: OutboxQueue,
-        encoder: JSONEncoder = .hlDefault
+        encoder: JSONEncoder = .hlDefault,
+        swr: SWRCoordinator? = nil
     ) {
         self.api = api
         self.outbox = outbox
         self.encoder = encoder
+        self.swr = swr
     }
 
     // MARK: - Side-effects
@@ -35,6 +40,15 @@ public actor MedicationTherapyLogRepository {
         sinceDays: Int? = nil,
         limit: Int = 50
     ) async throws -> [MedicationSideEffectDTO] {
+        try await sideEffectList(medicationID: medicationID, sinceDays: sinceDays, limit: limit).items
+    }
+
+    /// The same GET with what the server offers to log for this medication.
+    public func sideEffectList(
+        medicationID: String,
+        sinceDays: Int? = nil,
+        limit: Int = 50
+    ) async throws -> MedicationSideEffectListDTO {
         var query: [(String, String)] = [("limit", String(limit))]
         if let sinceDays {
             let from = Calendar.current.date(byAdding: .day, value: -sinceDays, to: .now) ?? .now
@@ -46,7 +60,19 @@ public actor MedicationTherapyLogRepository {
             api: api, path: "/api/medications/\(medicationID)/side-effects", query: query,
             limit: limit, ceiling: CappedListReader.sideEffectsCeiling
         )
-        return list.items
+        if let taxonomy = list.taxonomy {
+            await swr?.writeThrough(Self.taxonomyKey(medicationID), value: taxonomy)
+        }
+        return list
+    }
+
+    /// The list last read for this medication, in the language it is shown in.
+    public func rememberedTaxonomy(medicationID: String) async -> SideEffectTaxonomy? {
+        await swr?.peek(Self.taxonomyKey(medicationID), as: SideEffectTaxonomy.self)?.value
+    }
+
+    private static func taxonomyKey(_ medicationID: String) -> CacheKey {
+        .sideEffectTaxonomy(medicationID: medicationID, language: AppLanguage.current.rawValue)
     }
 
     /// POST a new side-effect log. Optimistic-write + Outbox-on-retriable.
@@ -166,6 +192,51 @@ public actor MedicationTherapyLogRepository {
         idempotencyKey: String
     ) async throws -> MedicationInventoryItemDTO {
         try await postInventory(medicationID: medicationID, body: body, idempotencyKey: IdempotencyKey(raw: idempotencyKey))
+    }
+
+    /// The containers whose create still waits to be sent, set-aside ones
+    /// included.
+    public func waitingInventoryCreates(medicationID: String) async -> [MedicationInventoryCreate] {
+        let rows = await outbox.snapshot + outbox.deadLetteredOperations
+        return rows.compactMap { Self.queuedCreate($0, medicationID: medicationID) }
+    }
+
+    /// The containers with a change or a removal that still waits to be sent:
+    /// what the server says of them is older than what the device knows.
+    public func inventoryItemsWithWaitingChanges(medicationID: String) async -> Set<String> {
+        let ids = await outbox.snapshot.compactMap { op -> String? in
+            switch op.kind {
+            case .updateMedicationInventory:
+                let change = try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.UpdateMedicationInventory.self, from: op.payload)
+                return change?.medicationId == medicationID ? change?.itemId : nil
+            case .deleteMedicationInventory:
+                let removal = try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.DeleteMedicationInventory.self, from: op.payload)
+                return removal?.medicationId == medicationID ? removal?.itemId : nil
+            default:
+                return nil
+            }
+        }
+        return Set(ids)
+    }
+
+    /// Takes back a container that still waits to be sent; `false` when none
+    /// waits, or when it is going out or may already have arrived.
+    public func withdrawInventoryItem(
+        medicationID: String,
+        where isWanted: @Sendable (MedicationInventoryCreate) -> Bool
+    ) async -> Bool {
+        let outcome = await outbox.withdrawPending(acceptingMaybeLanded: false) { op in
+            Self.queuedCreate(op, medicationID: medicationID).map(isWanted) ?? false
+        }
+        if case .withdrawn = outcome { return true }
+        return false
+    }
+
+    private static func queuedCreate(_ op: OutboxQueue.Operation, medicationID: String) -> MedicationInventoryCreate? {
+        guard op.kind == .createMedicationInventory,
+              let queued = try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.CreateMedicationInventory.self, from: op.payload),
+              queued.medicationId == medicationID else { return nil }
+        return queued.body
     }
 
     /// PATCH a pen/vial (mark first-use / used-up / edit expiry / notes).

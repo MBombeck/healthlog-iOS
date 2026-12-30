@@ -28,7 +28,7 @@ struct BaselineProfileStep: View {
     @State private var displayName = ""
     @State private var heightCm = ""
     @State private var hasDateOfBirth = false
-    @State private var dateOfBirth = Date.now
+    @State private var dateOfBirth = ProfileFormState.defaultBirthday()
     @State private var gender: GenderOption = .unspecified
     @State private var isSaving = false
     @State private var appeared = false
@@ -160,12 +160,9 @@ struct BaselineProfileStep: View {
                     Toggle(String(localized: "Set date of birth"), isOn: $hasDateOfBirth)
                         .accessibilityIdentifier("onboarding.baselineProfile.hasDateOfBirth")
                     if hasDateOfBirth {
-                        DatePicker(
-                            String(localized: "Date of birth"),
-                            selection: $dateOfBirth,
-                            in: minBirthDate ... .now,
-                            displayedComponents: .date
-                        )
+                        HLDatePicker(day: $dateOfBirth, in: CalendarDay.past()) {
+                            Text(String(localized: "Date of birth"))
+                        }
                         .accessibilityIdentifier("onboarding.baselineProfile.dateOfBirth")
                     }
                     Divider().opacity(0.4)
@@ -218,13 +215,9 @@ struct BaselineProfileStep: View {
             heightCm = profile.heightCmRounded.map(String.init) ?? ""
             gender = GenderOption(serverValue: profile.gender)
             if let dob = profile.dateOfBirth {
-                dateOfBirth = CalendarDate.birthDay(ofStored: dob)
+                dateOfBirth = CalendarDay(birthday: dob)
                 hasDateOfBirth = true
-            } else {
-                dateOfBirth = defaultBirthDate
             }
-        } else {
-            dateOfBirth = defaultBirthDate
         }
         hydrated = true
     }
@@ -310,16 +303,6 @@ struct BaselineProfileStep: View {
         guard !trimmed.isEmpty else { return .blank }
         guard let parsed = Int(trimmed), (50 ... 300).contains(parsed) else { return .invalid }
         return .valid(parsed)
-    }
-
-    // MARK: - Date bounds
-
-    private var minBirthDate: Date {
-        DateComponents(calendar: .current, year: 1900, month: 1, day: 1).date ?? .distantPast
-    }
-
-    private var defaultBirthDate: Date {
-        Calendar.current.date(byAdding: .year, value: -30, to: .now) ?? .now
     }
 
     // MARK: - Entrance

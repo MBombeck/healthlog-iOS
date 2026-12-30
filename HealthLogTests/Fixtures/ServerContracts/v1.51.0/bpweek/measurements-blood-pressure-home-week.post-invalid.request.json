@@ -1,0 +1,6 @@
+{
+  "startDay": "today",
+  "morningHour": 12,
+  "eveningHour": 20,
+  "reminders": true
+}

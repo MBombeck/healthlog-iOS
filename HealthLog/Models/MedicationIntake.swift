@@ -55,6 +55,14 @@ public struct MedicationIntake: Codable, Sendable, Identifiable, Hashable {
         case state, takenLate, dueAt, overdueSince, slotInstant, missedAfter
     }
 
+    /// The row as shown, for one whose version on the server is another by now.
+    var withoutVersion: MedicationIntake {
+        MedicationIntake(
+            id: id, medicationId: medicationId, scheduledAt: scheduledAt, takenAt: takenAt, status: status, snoozedUntil: snoozedUntil,
+            takenVia: takenVia, idempotencyKey: idempotencyKey, doseState: doseState
+        )
+    }
+
     /// Tolerant for everything 1.49.0 adds: a missing or mistyped new field is
     /// `nil` and never costs the row. The resolved dose state comes flat on
     /// the row (`state`, `takenLate`, `dueAt`, `overdueSince`, `slotInstant`;

@@ -50,7 +50,6 @@ struct SymptomEventSheet: View {
     @State private var note: String
     @State private var isWorking = false
     @State private var errorText: String?
-    @State private var showDiscardConfirm = false
     /// Each symptom's last intensity, read once when logging (#191 QoL).
     @State private var lastIntensities: [String: Int] = [:]
     /// The symptoms picked when logging, each with its intensity (#45).
@@ -58,7 +57,9 @@ struct SymptomEventSheet: View {
     /// Own symptoms added from here, offered after the ones the page came with.
     @State private var added: [SymptomDefinition] = []
     @State private var showAddSymptom = false
-    private let initialDraft: Draft
+    /// The page as it opened. State, not a constant: a new entry starts at
+    /// the present moment, and the parent's next pass would start another.
+    @State private var initialDraft: Draft
 
     static let noteLimit = 500
 
@@ -71,17 +72,6 @@ struct SymptomEventSheet: View {
         var note: String
         /// Logging only: the picked symptoms and their intensities.
         var picks = SymptomPicks()
-    }
-
-    /// What a tap on back does: the same rule as the leading button of an
-    /// editor sheet.
-    nonisolated static func backStep(initial: Draft, current: Draft, isWorking: Bool) -> HLSheetBar.CloseStep {
-        HLSheetBar.closeStep(isDirty: initial != current, isBusy: isWorking)
-    }
-
-    /// Whether the system back button and its swipe give way to the asking one.
-    nonisolated static func holdsBack(initial: Draft, current: Draft, isWorking: Bool) -> Bool {
-        backStep(initial: initial, current: current, isWorking: isWorking) != .leaves
     }
 
     init(
@@ -116,7 +106,7 @@ struct SymptomEventSheet: View {
                 note: event.note ?? ""
             )
         }
-        initialDraft = draft
+        _initialDraft = State(initialValue: draft)
         _definitionId = State(initialValue: draft.definitionId)
         _intensity = State(initialValue: draft.intensity)
         _occurredAt = State(initialValue: draft.occurredAt)
@@ -134,10 +124,6 @@ struct SymptomEventSheet: View {
             note: note,
             picks: picks
         )
-    }
-
-    private var holdsBack: Bool {
-        Self.holdsBack(initial: initialDraft, current: currentDraft, isWorking: isWorking)
     }
 
     private var editedEvent: SymptomEvent? {
@@ -193,10 +179,10 @@ struct SymptomEventSheet: View {
                     }
                 }
                 Section {
-                    DatePicker(
+                    HLDatePicker(
                         selection: $occurredAt,
-                        in: ...Date.now,
-                        displayedComponents: [.date, .hourAndMinute]
+                        max: Date.now,
+                        kind: .moment(stored: editedEvent?.occurredDate)
                     ) {
                         HLRowTitle("symptoms.field.when")
                     }
@@ -227,28 +213,17 @@ struct SymptomEventSheet: View {
         .hlPageMargins()
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .navigationBarBackButtonHidden(holdsBack)
-        .hlDiscardGuard(
-            isDirty: initialDraft != currentDraft,
-            isSaving: isWorking,
-            isPresented: $showDiscardConfirm,
-            onDiscard: { dismiss() }
-        )
-        .toolbar {
-            if holdsBack {
-                ToolbarItem(placement: .topBarLeading) {
-                    // The system back cannot ask first. While input is open the
-                    // page is left like a form, with the cross, which asks; it
-                    // is gone once there is nothing to lose.
-                    Button(HLControlWord.cancel.key, systemImage: "xmark", action: goBack)
-                        .disabled(isWorking)
-                        .accessibilityIdentifier("symptoms.edit.back")
-                }
-            }
-        }
         // A pushed page has no sheet bar of its own: the check mark of every
         // sheet stands at the trailing edge and the page goes back once saved.
-        .hlConfirmBar(Self.confirmAction(isEnabled: canSave) { await save() }, identifier: Self.saveIdentifier)
+        // While input is open the page is left like a form, with the cross,
+        // which asks.
+        .hlConfirmBar(
+            Self.confirmAction(isEnabled: canSave) { await save() },
+            identifier: Self.saveIdentifier,
+            backIdentifier: "symptoms.edit.back",
+            isDirty: initialDraft != currentDraft,
+            isBusy: isWorking
+        )
         .task { await loadLastIntensities() }
         .sheet(isPresented: $showAddSymptom) {
             SymptomDefinitionSheet(target: .create) { label, icon in await addSymptom(label: label, icon: icon) }
@@ -326,14 +301,6 @@ struct SymptomEventSheet: View {
             )
             .disabled(isWorking)
             .accessibilityIdentifier("symptoms.edit.delete")
-        }
-    }
-
-    private func goBack() {
-        switch Self.backStep(initial: initialDraft, current: currentDraft, isWorking: isWorking) {
-        case .locked: break
-        case .asksFirst: showDiscardConfirm = true
-        case .leaves: dismiss()
         }
     }
 

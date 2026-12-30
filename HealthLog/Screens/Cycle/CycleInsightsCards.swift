@@ -27,8 +27,9 @@ struct CycleInsightsSection: View {
                     if let headline = Self.standaloneHeadline(insights) {
                         CycleInsightHeadlineCard(row: headline)
                     }
-                    if !insights.rows.isEmpty {
-                        CyclePhaseVitalRows(rows: insights.rows)
+                    let rows = insights.rows.filter { CycleInsightFormatting.metricLabel($0.metricKey) != nil }
+                    if !rows.isEmpty {
+                        CyclePhaseVitalRows(rows: rows)
                     }
                     if !insights.symptomPatterns.isEmpty {
                         CycleSymptomPatternCard(
@@ -52,6 +53,7 @@ struct CycleInsightsSection: View {
     /// line word for word.
     static func standaloneHeadline(_ insights: CycleInsightsDTO) -> CyclePhaseMetricRow? {
         guard let headline = insights.headline,
+              CycleInsightFormatting.metricLabel(headline.metricKey) != nil,
               !insights.rows.contains(where: { $0.id == headline.id }) else { return nil }
         return headline
     }
@@ -68,7 +70,7 @@ private struct CycleInsightHeadlineCard: View {
         // type, the comparison follows as body text.
         HLCard {
             VStack(alignment: .leading, spacing: HLSpace.sm) {
-                HLRowTitle(Text(verbatim: CycleInsightFormatting.metricLabel(row.metricKey)))
+                HLRowTitle(Text(verbatim: CycleInsightFormatting.metricLabel(row.metricKey) ?? ""))
                 Text(CycleInsightFormatting.comparison(row, units: units))
                     .font(.hlSubhead)
                     .foregroundStyle(HLText.secondary)
@@ -90,7 +92,7 @@ private struct CyclePhaseVitalRows: View {
         HLCard(layout: .rows) {
             ForEach(rows) { row in
                 HLRow(
-                    title: Text(verbatim: CycleInsightFormatting.metricLabel(row.metricKey)),
+                    title: Text(verbatim: CycleInsightFormatting.metricLabel(row.metricKey) ?? ""),
                     detail: CycleInsightFormatting.rowDetail(row, units: units),
                     value: Text(verbatim: CycleInsightFormatting.delta(row, units: units))
                 )
@@ -182,13 +184,9 @@ private struct CycleSymptomPatternCard: View {
 }
 
 enum CycleInsightFormatting {
-    static func metricLabel(_ key: String) -> String {
-        let localizationKey = "cycle.insights.metric.\(key)"
-        let value = String(localized: String.LocalizationValue(localizationKey))
-        guard value == localizationKey else { return value }
-        return key
-            .replacingOccurrences(of: "([a-z])([A-Z])", with: "$1 $2", options: .regularExpression)
-            .capitalized
+    /// `nil` for a metric this build cannot name; its worked-out row is left out.
+    static func metricLabel(_ key: String) -> String? {
+        ServerName.shown(own: ServerName.catalog("cycle.insights.metric.\(key)"), label: nil)
     }
 
     static func comparison(_ row: CyclePhaseMetricRow, units: UnitPreferences) -> String {

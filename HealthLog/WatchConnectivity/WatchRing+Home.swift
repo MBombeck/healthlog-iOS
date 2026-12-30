@@ -16,8 +16,8 @@ extension WatchRing {
         var tiles = TodayScoreRowPresentation.tiles(
             digest: digest, morning: morning, shortLabels: shortLabels, heroRings: heroRings, isModuleEnabled: isModuleEnabled
         )
+        let onHome = Set(tiles.map(\.id))
         if heroRings, morning?.heroRings != nil {
-            let onHome = Set(tiles.map(\.id))
             let others = HeroRingChoice.catalogue.filter { $0 != .cycle && !onHome.contains(TodayScoreTile.Score($0)) }
             tiles += TodayScoreRowPresentation.chosenTiles(
                 others, digest: digest, scores: morning?.scores, shortLabels: shortLabels
@@ -33,7 +33,9 @@ extension WatchRing {
                 fraction: tile.fraction,
                 band: tile.tone.band?.wireToken,
                 day: morning?.scores?.score(ring)?.ring.asOfDay ?? day,
-                isStale: tile.isStale
+                isStale: tile.isStale,
+                isOnHome: onHome.contains(tile.id),
+                readDay: day
             )
         }
     }

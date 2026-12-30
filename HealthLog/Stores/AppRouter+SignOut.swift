@@ -15,6 +15,7 @@ extension AppRouter {
         morePath = .init()
         sectionPaths = [:]
         focusedVisitId = nil
+        isSidebarSearchPresented = false
         timeline.reset()
     }
 }

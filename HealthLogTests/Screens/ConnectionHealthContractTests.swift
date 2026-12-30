@@ -1,5 +1,5 @@
 // App-target symbols (`ConnectionHealthPresentation`, `HKServerSyncHealthSummary`,
-// `WithingsStatus`) — not in the SPM library.
+// `ConnectionStatus`) — not in the SPM library.
 #if !SWIFT_PACKAGE
 
     import Foundation
@@ -56,7 +56,7 @@
         @Test("a malformed health object reads as absent; the status still decodes")
         func malformedHealthIsAbsent() throws {
             let oauth = try JSONDecoder.hlDefault.decode(
-                OAuthIntegrationStatus.self,
+                ConnectionStatus.self,
                 from: Data(#"{ "connected": true, "health": "broken" }"#.utf8)
             )
             #expect(oauth.connected)
@@ -76,7 +76,7 @@
               "health": { "state": "limited", "reason": "permission_limited", "since": null,
                           "action": "reconnect", "unavailable": [ { "item": "activity", "cause": "permission" } ] } }
             """#.utf8)
-            let status = try JSONDecoder.hlDefault.decode(WithingsStatus.self, from: json)
+            let status = try JSONDecoder.hlDefault.decode(ConnectionStatus.self, from: json)
             #expect(status.health?.state == .limited)
             #expect(status.health?.unavailable.first?.item == "activity")
             // `limited` with a reconnect action is not a broken connection.
@@ -143,7 +143,6 @@
             #expect(Self.kind(reauth.pill) == "error")
             #expect(working.showsDetail == false, "a healthy connection is said by the pill alone")
             #expect(delayed.showsDetail)
-            #expect(reauth.action(supported: [.reconnect]) == .reconnect)
         }
 
         @Test("an unknown state is neutral, never red")
@@ -151,17 +150,6 @@
             let presentation = ConnectionHealthPresentation(health: .init(state: .unknown("x"), reason: .unknown("y")))
             #expect(Self.kind(presentation.pill) == "unknown")
             #expect(presentation.needsAttention == false)
-        }
-
-        @Test("at most one button, and only for an action the surface can carry out")
-        func actionNeedsSupport() {
-            let resume = ConnectionHealthPresentation(
-                health: .init(state: .actionRequired, reason: .pausedAfterErrors, action: .resume)
-            )
-            #expect(resume.action(supported: [.reconnect]) == nil, "no resume route, no button")
-            #expect(resume.action(supported: [.reconnect, .resume]) == .resume)
-            let none = ConnectionHealthPresentation(health: .init(state: .degraded, reason: .providerErrors))
-            #expect(none.action(supported: [.reconnect, .resume]) == nil)
         }
 
         @Test("one sentence per reason, each one in the catalog in German and English")
@@ -203,9 +191,9 @@
         @Test("resume posts to the provider's resume route; providers without one, retired Fitbit included, send nothing")
         func resumeRoutes() async throws {
             let api = PathRecordingAPI()
-            try await OAuthIntegrationRepository(api: api, provider: .fitbit).resume()
-            try await OAuthIntegrationRepository(api: api, provider: .oura).resume()
-            try await WithingsRepository(api: api).resume()
+            try await ConnectionRepository(api: api, provider: .fitbit).resume()
+            try await ConnectionRepository(api: api, provider: .oura).resume()
+            try await ConnectionRepository(api: api, provider: .withings).resume()
             #expect(api.paths == ["/api/integrations/withings/resume"])
         }
 

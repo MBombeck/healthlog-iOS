@@ -47,19 +47,16 @@ public struct HLScoreRing: View {
     /// VoiceOver label for the combined element (framed: "Readiness 84 of 100,
     /// good"). When `nil`, falls back to `value`.
     private let accessibilityLabelOverride: String?
-    /// Centre-value font scales with Dynamic Type (mirrors `HLRing.fontRatio`),
-    /// so the hero number grows with the Large setting instead of shrinking in
-    /// the ring.
-    @ScaledMetric(relativeTo: .title) private var fontRatio: CGFloat = 0.22
     /// The compact value role at the reader's text size (17 pt at Large):
     /// the least the centre value is set in, so it never reads smaller than
     /// the label under the ring.
     @ScaledMetric(relativeTo: .body) private var compactValueSize: CGFloat = 17
 
-    /// The centre value's size: it grows with the ring, but never below the
-    /// compact value role. Pure, so the floor is tested without a host.
-    nonisolated static func centreValueSize(side: CGFloat, scaledRatio: CGFloat, compactSize: CGFloat) -> CGFloat {
-        max(compactSize, side * scaledRatio)
+    /// The centre value's size: it grows with the ring
+    /// (``HLRing/valueRatio``), but never below the compact value role. Pure,
+    /// so the floor is tested without a host.
+    nonisolated static func centreValueSize(side: CGFloat, compactSize: CGFloat) -> CGFloat {
+        max(compactSize, side * HLRing.valueRatio)
     }
 
     /// Centre-value scale floor. A 2-digit number sits at full size; the floor
@@ -169,7 +166,7 @@ public struct HLScoreRing: View {
         VStack(spacing: HLSpace.xxs) {
             if let value {
                 Text(value)
-                    .font(.hlMetric(Self.centreValueSize(side: side, scaledRatio: fontRatio, compactSize: compactValueSize)))
+                    .font(.hlMetric(Self.centreValueSize(side: side, compactSize: compactValueSize)))
                     .foregroundStyle(HLText.primary)
                     .monospacedDigit()
                     // A 3-digit score ("100") otherwise wraps to two lines inside

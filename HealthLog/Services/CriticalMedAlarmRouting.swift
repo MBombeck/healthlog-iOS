@@ -46,9 +46,17 @@ enum CriticalMedAlarmRouting {
     /// monthly / everyNMonths / yearly / rolling / oneShot have no clean
     /// AlarmKit `Recurrence`, so they schedule a single `.fixed` alarm at the
     /// engine's next occurrence and re-arm on each reconcile / intake.
+    ///
+    /// A `.fixed` alarm rings `at` on the phone's clock, like the weekly ones,
+    /// and carries the server's `slot` it rings for
+    /// (``MedicationReminderClock``).
     enum PlannedAlarm: Equatable, Hashable {
         case weekly(AlarmSlot)
-        case fixed(at: Date)
+        case fixed(at: Date, slot: Date)
+
+        var isWeekly: Bool {
+            if case .weekly = self { true } else { false }
+        }
     }
 
     /// Whether a medication is eligible for the AlarmKit critical-alarm
@@ -149,19 +157,25 @@ enum CriticalMedAlarmRouting {
     ///
     /// `timeZone` is the account zone (the recurrence engine's day); weekly
     /// alarms fire on the device's wall clock (`deviceTimeZone`), the way
-    /// AlarmKit's relative schedules do.
+    /// AlarmKit's relative schedules do. `travels` are the phone's last trips:
+    /// a dose one of them skipped gets a single alarm
+    /// (``MedicationReminderClock/skippedDoses(after:entry:context:now:)``).
     static func plannedAlarms(
         for medication: Medication,
         now: Date = .now,
         timeZone: TimeZone = .current,
         resolvedSlots: [MedicationReminderCompletion.ResolvedSlot] = [],
-        deviceTimeZone: TimeZone = .current
+        deviceTimeZone: TimeZone = .current,
+        travels: [MedicationReminderClock.Travel] = []
     ) -> [PlannedAlarm] {
+        let clock = MedicationReminderClock(account: timeZone, device: deviceTimeZone, travels: travels)
+        let accountNow = clock.slot(ringing: now)
         let resolved = resolvedSlots.filter { $0.medicationId == medication.id }
-        let isResolved: (Date) -> Bool = { start in
+        let isResolved: (Date) -> Bool = { slot in
             !resolved.isEmpty && MedicationReminderCompletion.occurrenceIsResolved(
                 medicationId: medication.id,
-                start: start,
+                start: slot,
+                plannedSlot: slot,
                 slots: resolved,
                 deviceTimeZone: deviceTimeZone,
                 accountTimeZone: timeZone
@@ -176,19 +190,43 @@ enum CriticalMedAlarmRouting {
         // A weekly-recurring alarm has no first or last day; a course that
         // has not started yet, or ends soon, arms its next occurrence instead.
         let repeats = MedicationRecurrenceEngine.repeatingRuleFits(
-            context: context, now: now, endHorizon: repeatingAlarmEndHorizon
+            context: context, now: accountNow, endHorizon: repeatingAlarmEndHorizon
         )
         for entry in medication.schedule.entries {
+            let next = { nextFixed(entry: entry, context: context, now: now, clock: clock, isResolved: isResolved) }
             if !repeats, entry.cadence.armsWeeklyAlarm {
-                appendFixed(entry: entry, context: context, now: now, isResolved: isResolved, into: &planned)
+                planned += next()
             } else {
-                appendPlanned(entry: entry, context: context, now: now, isResolved: isResolved, into: &planned)
+                let before = planned.count
+                appendPlanned(entry: entry, nextFixed: next, into: &planned)
+                // A weekly alarm cannot ring for a dose the phone flew past.
+                if planned.dropFirst(before).contains(where: \.isWeekly) {
+                    planned += clock.skippedDoses(after: now, entry: entry, context: context, now: now)
+                        .filter { !isResolved($0.slot) }
+                        .map { .fixed(at: $0.rings, slot: $0.slot) }
+                }
             }
         }
-        guard !resolved.isEmpty else { return planned }
-        return planned.flatMap { plan -> [PlannedAlarm] in
+        guard !resolved.isEmpty else { return separated(planned) }
+        return separated(planned.flatMap { plan -> [PlannedAlarm] in
             guard case let .weekly(slot) = plan else { return [plan] }
-            return suspendingResolved(slot, now: now, deviceTimeZone: deviceTimeZone, isResolved: isResolved)
+            return suspendingResolved(slot, now: now, clock: clock, isResolved: isResolved)
+        })
+    }
+
+    /// Two doses that ring at one instant (after a trip, a skipped one and the
+    /// regular one of another entry) get a minute between them: a single alarm
+    /// is named by its instant, and one would replace the other.
+    private static func separated(_ planned: [PlannedAlarm]) -> [PlannedAlarm] {
+        var slots: [Date: Date] = [:]
+        return planned.map { plan in
+            guard case let .fixed(at, slot) = plan else { return plan }
+            var ring = at
+            while let other = slots[ring], other != slot {
+                ring += 60
+            }
+            slots[ring] = slot
+            return .fixed(at: ring, slot: slot)
         }
     }
 
@@ -209,11 +247,11 @@ enum CriticalMedAlarmRouting {
     static func suspendingResolved(
         _ slot: AlarmSlot,
         now: Date,
-        deviceTimeZone: TimeZone,
+        clock: MedicationReminderClock,
         isResolved: (Date) -> Bool
     ) -> [PlannedAlarm] {
         var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = deviceTimeZone
+        calendar.timeZone = clock.device
         let allDays = (0 ... 6).compactMap(Weekday.init(rawValue:))
         var remaining = slot.weekdays.isEmpty ? allDays : slot.weekdays
         var nextWeek: [PlannedAlarm] = []
@@ -223,9 +261,10 @@ enum CriticalMedAlarmRouting {
                   occurrence > now,
                   let weekday = Weekday(rawValue: calendar.component(.weekday, from: occurrence) - 1),
                   remaining.contains(weekday),
-                  isResolved(occurrence) else { continue }
+                  isResolved(clock.slot(ringing: occurrence)) else { continue }
             remaining.removeAll { $0 == weekday }
-            nextWeek.append(.fixed(at: calendar.date(byAdding: .day, value: 7, to: occurrence) ?? occurrence))
+            let ring = calendar.date(byAdding: .day, value: 7, to: occurrence) ?? occurrence
+            nextWeek.append(.fixed(at: ring, slot: clock.slot(ringing: ring)))
         }
         guard !nextWeek.isEmpty else { return [.weekly(slot)] }
         guard remaining.isEmpty else {
@@ -238,9 +277,7 @@ enum CriticalMedAlarmRouting {
     /// pre-R1 mapping, unchanged).
     private static func appendPlanned(
         entry: ScheduleEntry,
-        context: MedicationRecurrenceEngine.Context,
-        now: Date,
-        isResolved: (Date) -> Bool,
+        nextFixed: () -> [PlannedAlarm],
         into planned: inout [PlannedAlarm]
     ) {
         switch entry.cadence {
@@ -254,7 +291,7 @@ enum CriticalMedAlarmRouting {
             if interval <= 1 {
                 appendWeeklySlots(entry: entry, days: days, into: &planned)
             } else {
-                appendFixed(entry: entry, context: context, now: now, isResolved: isResolved, into: &planned)
+                planned += nextFixed()
             }
         case let .legacy(days, intervalWeeks):
             if let days, !days.isEmpty, intervalWeeks <= 1 {
@@ -264,13 +301,13 @@ enum CriticalMedAlarmRouting {
                     planned.append(.weekly(AlarmSlot(hour: time.hour, minute: time.minute, weekdays: [])))
                 }
             } else {
-                appendFixed(entry: entry, context: context, now: now, isResolved: isResolved, into: &planned)
+                planned += nextFixed()
             }
         case .monthly, .everyNMonths, .yearly, .rolling, .oneShot, .cyclic:
             // Cyclic on/off-weeks has no clean AlarmKit Recurrence → arm a
             // single `.fixed` alarm at the next on-week occurrence,
             // re-armed on reconcile / intake. Off-weeks yield no alarm.
-            appendFixed(entry: entry, context: context, now: now, isResolved: isResolved, into: &planned)
+            planned += nextFixed()
         case .asNeeded:
             // PRN / as-needed — never arms a critical alarm.
             break
@@ -295,26 +332,20 @@ enum CriticalMedAlarmRouting {
     /// One `.fixed` alarm at the entry's next occurrence. A resolved
     /// occurrence (#188 (5)) is passed over for the one after it; bounded, a
     /// cadence cannot have more resolved occurrences ahead than today's few.
-    private static func appendFixed(
+    private static func nextFixed(
         entry: ScheduleEntry,
         context: MedicationRecurrenceEngine.Context,
         now: Date,
-        isResolved: (Date) -> Bool,
-        into planned: inout [PlannedAlarm]
-    ) {
+        clock: MedicationReminderClock,
+        isResolved: (Date) -> Bool
+    ) -> [PlannedAlarm] {
         var after = now
-        for _ in 0 ..< 4 {
-            guard let next = MedicationRecurrenceEngine.nextOccurrence(
-                after: after,
-                entry: entry,
-                context: context
-            ) else { return }
-            guard isResolved(next.at) else {
-                planned.append(.fixed(at: next.at))
-                return
-            }
-            after = next.at
+        for _ in 0 ..< 6 {
+            guard let next = clock.nextDose(after: after, entry: entry, context: context, now: now) else { return [] }
+            guard isResolved(next.slot) else { return [.fixed(at: next.rings, slot: next.slot)] }
+            after = next.rings
         }
+        return []
     }
 
     /// Deterministic UUID for `medicationId + index`, via a UUIDv5-style
@@ -341,7 +372,7 @@ enum CriticalMedAlarmRouting {
         case let .weekly(slot):
             let days = slot.weekdays.map { String($0.rawValue) }.joined(separator: ",")
             return UUIDv5.named("\(medicationID)#alarm#w\(slot.hour):\(slot.minute)#\(days)")
-        case let .fixed(fireDate):
+        case let .fixed(fireDate, _):
             return UUIDv5.named("\(medicationID)#alarm#f\(Int(fireDate.timeIntervalSince1970))")
         }
     }
@@ -398,6 +429,9 @@ enum CriticalMedAlarmRouting {
         let medicationId: String
         /// The occurrence the alarm fired for, an instant on the device clock.
         let occurrence: Date
+        /// The slot a single alarm rang for; `nil` for a weekly one and in a
+        /// note of an older build.
+        var accountSlot: Date?
     }
 
     /// The occurrence an alarm action stands for: the latest instant at or
@@ -437,6 +471,7 @@ enum CriticalMedAlarmRouting {
             MedicationReminderCompletion.occurrenceIsResolved(
                 medicationId: snooze.medicationId,
                 start: snooze.occurrence,
+                plannedSlot: snooze.accountSlot,
                 slots: resolvedSlots,
                 deviceTimeZone: deviceTimeZone,
                 accountTimeZone: accountTimeZone

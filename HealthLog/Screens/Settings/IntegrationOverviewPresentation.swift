@@ -55,7 +55,6 @@ enum IntegrationOverviewPresentation {
 
     private static let symbols: [String: String] = [
         "apple-health": "heart.fill",
-        // The Health Connect chip's symbol (`SourcesChipStrip`).
         "health-connect-app": "link.circle.fill",
         "withings": "scalemass.fill",
         "whoop": "bolt.heart.fill",
@@ -134,7 +133,7 @@ enum IntegrationOverviewPresentation {
         return .never
     }
 
-    static func metaLine(_ item: IntegrationOverviewItem, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func metaLine(_ item: IntegrationOverviewItem, now: Date = .now, calendar: Calendar = .person) -> String {
         switch meta(item) {
         case let .reason(reason):
             reasonLine(reason) ?? ""
@@ -146,7 +145,7 @@ enum IntegrationOverviewPresentation {
     }
 
     /// "heute, 08:00", "gestern, 08:00", else the date and the time.
-    static func when(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func when(_ date: Date, now: Date = .now, calendar: Calendar = .person) -> String {
         let time = HLTimeFormat.time(date)
         if calendar.isDate(date, inSameDayAs: now) {
             return String(localized: "integration.overview.when.today \(time)")

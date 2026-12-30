@@ -1,0 +1,8 @@
+{
+  "data": null,
+  "error": "A blood pressure week is already running",
+  "meta": {
+    "errorCode": "bpHomeWeek.alreadyActive",
+    "requestId": "7213150f-7aed-4ff7-ae29-83132f8664d6"
+  }
+}

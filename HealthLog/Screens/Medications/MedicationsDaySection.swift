@@ -33,6 +33,7 @@ struct MedicationsDaySection: View {
             let rows = Self.timeline(AnstehendeEinnahmenSheet.makeSnapshot(
                 todayIntakes: store.derivedTodayIntakes,
                 medications: medications,
+                earlier: store.openDosesOverMidnight(),
                 now: .now
             ).rows)
             HLPageFlow {

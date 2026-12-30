@@ -57,15 +57,13 @@ extension AppleHealthIntegrationDetailScreen {
                     ProgressView().controlSize(.mini)
                 case .done:
                     Label(String(localized: "settings.cycle.purge.done"), systemImage: "checkmark.circle.fill")
-                        .font(.hlFootnote)
-                        .foregroundStyle(HLColor.statusOK)
+                        .hlText(.note, status: HLColor.statusOK)
                 case .failed:
                     Label(
                         String(localized: "settings.cycle.purge.failed"),
                         systemImage: "exclamationmark.triangle.fill"
                     )
-                    .font(.hlFootnote)
-                    .foregroundStyle(HLColor.statusBad)
+                    .hlText(.note, status: HLColor.statusBad)
                 }
             }
         }

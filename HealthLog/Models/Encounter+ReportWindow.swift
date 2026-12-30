@@ -34,8 +34,8 @@ public struct ReportWindow: Equatable, Hashable, Sendable {
     /// after `now` or a day does not exist in `calendar`.
     public func interval(calendar: Calendar, now: Date) -> DateInterval? {
         guard let fromParts = Self.dayComponents(from), let toParts = Self.dayComponents(to),
-              let start = calendar.date(from: fromParts),
-              let lastDay = calendar.date(from: toParts),
+              let start = calendar.wireDays.date(from: fromParts),
+              let lastDay = calendar.wireDays.date(from: toParts),
               let afterLast = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: lastDay)) else { return nil }
         let startOfFirst = calendar.startOfDay(for: start)
         let end = min(afterLast, now)

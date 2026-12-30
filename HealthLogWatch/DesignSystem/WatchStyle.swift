@@ -31,14 +31,14 @@ struct WatchMoodLevel: Identifiable {
         [
             WatchMoodLevel(score: 5, title: "Great"),
             WatchMoodLevel(score: 4, title: "Good"),
-            WatchMoodLevel(score: 3, title: "Okay"),
+            WatchMoodLevel(score: 3, title: "mood.score.ok"),
             WatchMoodLevel(score: 2, title: "Bad"),
-            WatchMoodLevel(score: 1, title: "Lousy")
+            WatchMoodLevel(score: 1, title: "Awful")
         ]
     }
 
     static func title(for score: Int) -> LocalizedStringKey {
-        all.first { $0.score == score }?.title ?? "Okay"
+        all.first { $0.score == score }?.title ?? "mood.score.ok"
     }
 
     /// Canonical score → mood-icon asset name. Mirrors the phone's

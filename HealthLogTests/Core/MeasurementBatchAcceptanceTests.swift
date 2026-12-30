@@ -96,7 +96,11 @@ struct MeasurementBatchAcceptanceTests {
             "malformed_hr_bucket_id",
             "malformed_day_total_id",
             // Server 1.51.0 (#218): kept out of the sync by the person.
-            MeasurementBatchAcceptance.Reason.excluded
+            MeasurementBatchAcceptance.Reason.excluded,
+            // Server 1.51.0: a day total that names no total it replaces.
+            "lower_than_stored",
+            // Server 1.51.0: the database refuses this one entry.
+            "unwritable"
         ])
         for reason in allowlist {
             #expect(
@@ -134,7 +138,9 @@ struct MeasurementBatchAcceptanceTests {
         "hour_bucket_unsupported_type",
         "hour_bucket_too_old",
         "stale",
-        "deleted_in_healthlog"
+        "lower_than_stored",
+        "deleted_in_healthlog",
+        "unwritable"
     ]
 
     @Test("M1: every skip reason of the server schema (1.51.0) is classified terminal")

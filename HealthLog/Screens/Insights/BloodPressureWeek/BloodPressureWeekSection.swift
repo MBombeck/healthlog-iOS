@@ -6,7 +6,8 @@ import SwiftUI
 /// under "Advanced" (``BloodPressureWeekOption``).
 struct BloodPressureWeekSection: View {
     let model: BloodPressureWeekModel
-    let mayChange: Bool
+    /// Whether the reader may log the readings the week asks for.
+    let mayLog: Bool
     /// Reads the week again after the capture sheet.
     let reload: @MainActor () async -> Void
 
@@ -23,7 +24,7 @@ struct BloodPressureWeekSection: View {
                             .monospacedDigit()
                     }
                 }
-                BloodPressureWeekCard(week: week, onCapture: mayChange ? { isCapturing = true } : nil)
+                BloodPressureWeekCard(week: week, onCapture: mayLog ? { isCapturing = true } : nil)
                 if week.hasReadings {
                     HLLinkButton("bpWeek.readings", destination: { BloodPressureWeekReadingsPage(week: week) })
                         .accessibilityIdentifier("bpWeek.readings")
@@ -62,7 +63,7 @@ struct BloodPressureWeekOption: View {
         .accessibilityIdentifier(model.canStart ? "bpWeek.option.start" : "bpWeek.option.end")
         .sheet(isPresented: $isStarting) {
             BloodPressureWeekStartSheet { start, key in
-                guard let api = container?.api else { return false }
+                guard let api = container?.api else { return .failed }
                 return await model.start(start, idempotencyKey: key, with: BloodPressureWeekRepository(api: api))
             }
         }
@@ -121,10 +122,20 @@ extension InsightsMetricScreen {
         BloodPressureWeekGate.isOpen(kind: kind, featureKeys: serverFeatureKeys)
     }
 
-    /// Whether the reader may start, end and log for the week.
+    /// Whether the reader may start and end the week.
     var mayChangeBloodPressureWeek: Bool {
-        guard let authStore, case let .authenticated(user) = authStore.phase else { return true }
-        return BloodPressureWeekGate.mayChange(active: user.accountAccess.active)
+        BloodPressureWeekGate.mayChange(active: activeRecordAccess)
+    }
+
+    /// Whether the reader may log a reading for it.
+    var mayLogBloodPressure: Bool {
+        BloodPressureWeekGate.mayLog(active: activeRecordAccess)
+    }
+
+    /// The grant to a shared record; `nil` for the reader's own.
+    private var activeRecordAccess: AccountAccessEntry? {
+        guard let authStore, case let .authenticated(user) = authStore.phase else { return nil }
+        return user.accountAccess.active
     }
 
     /// Returns whether the read arrived (``LoadFreshness``).

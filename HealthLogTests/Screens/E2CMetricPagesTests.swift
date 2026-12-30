@@ -243,7 +243,7 @@ struct E2CMetricPagesTests {
                 sparklineValues: [],
                 peakIndex: nil,
                 previousValue: nil,
-                bucket: .month,
+                buckets: [.month, .year, .allTime],
                 impressiveness: 0
             )
         }

@@ -133,6 +133,9 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         /// skipped so far. Taken back or given up, it is open again
         /// (``WatchSnapshot/resolving(_:)``).
         public internal(set) var isUnsynced: Bool?
+        /// The last moment the dose can still be taken; past ``openUntil`` it
+        /// is overdue until then. `nil` from an older phone build.
+        public let takeableUntil: Date?
 
         /// The ``phase`` of a snoozed dose.
         public static let snoozedPhase = "snoozed"
@@ -152,8 +155,10 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
             medicationID: String? = nil,
             isFromDayBefore: Bool? = nil,
             asOf: Date? = nil,
-            isUnsynced: Bool? = nil
+            isUnsynced: Bool? = nil,
+            takeableUntil: Date? = nil
         ) {
+            self.takeableUntil = takeableUntil
             self.asOf = asOf
             self.isUnsynced = isUnsynced
             self.isFromDayBefore = isFromDayBefore
@@ -254,7 +259,7 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
     /// Today's actionable + recently-acted doses, soonest-first.
     public internal(set) var doses: [Dose]
     /// Today's total scheduled count (for the "x/y" compliance line).
-    public let scheduledCount: Int
+    public internal(set) var scheduledCount: Int
     /// Doses already taken today.
     public internal(set) var takenCount: Int
     /// Most-recent mood score 1…5 logged *today*, or `nil` if none today.
@@ -309,6 +314,10 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
     /// #366 — what the watch widgets can be set to, and the next day's
     /// doses. `nil` from an older phone build.
     public internal(set) var extras: WatchSnapshotExtras?
+    /// The zone of the profile (HealthLog #2279), so wrist and phone name a
+    /// dose by the same time. `nil` from an older phone build: the watch then
+    /// shows its own clock, as before.
+    public let timeZoneIdentifier: String?
 
     public init(
         doses: [Dose],
@@ -327,8 +336,10 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         dosesAsOf: Date? = nil,
         ownerHash: String? = nil,
         nextDoseID: String? = nil,
-        extras: WatchSnapshotExtras? = nil
+        extras: WatchSnapshotExtras? = nil,
+        timeZoneIdentifier: String? = nil
     ) {
+        self.timeZoneIdentifier = timeZoneIdentifier
         self.extras = extras
         self.nextDoseID = nextDoseID
         self.ownerHash = ownerHash
@@ -383,6 +394,7 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         ownerHash = (try? c.decodeIfPresent(String.self, forKey: .ownerHash)).flatMap { $0 }
         nextDoseID = (try? c.decodeIfPresent(String.self, forKey: .nextDoseID)).flatMap { $0 }
         extras = (try? c.decodeIfPresent(WatchSnapshotExtras.self, forKey: .extras)).flatMap { $0 }
+        timeZoneIdentifier = (try? c.decodeIfPresent(String.self, forKey: .timeZoneIdentifier)).flatMap { $0 }
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -407,12 +419,13 @@ public struct WatchSnapshot: Codable, Sendable, Equatable {
         try c.encodeIfPresent(ownerHash, forKey: .ownerHash)
         try c.encodeIfPresent(nextDoseID, forKey: .nextDoseID)
         try c.encodeIfPresent(extras, forKey: .extras)
+        try c.encodeIfPresent(timeZoneIdentifier, forKey: .timeZoneIdentifier)
     }
 
     private enum CodingKeys: String, CodingKey {
         case doses, scheduledCount, takenCount, recentMoodScore, moodCountToday, signedIn, canLog
         case healthScore, latestMeasurement, glucoseUnit, weightUnit, bloodPressureUnit, snoozeMinutes, generatedAt, dosesAsOf, ownerHash,
-             nextDoseID, extras
+             nextDoseID, extras, timeZoneIdentifier
     }
 
     /// Fraction taken, clamped `0...1`. A day with no scheduled doses reads

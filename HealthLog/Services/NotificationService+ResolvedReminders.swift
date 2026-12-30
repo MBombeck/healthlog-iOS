@@ -26,7 +26,8 @@ import Foundation
             // 1.7: only entries newer than the store's last server answer;
             // the store's rows already carry everything older.
             let store = medicationsStoreAccessor?()
-            var doses = ResolvedDoseLedger().entries(recordedAfter: store?.doseConfirmation.asOf)
+            var doses = (store?.ledgerDoses ?? ResolvedDoseLedger().read())
+                .filter { $0.speaks(after: store?.doseConfirmation.asOf) }
             if let store {
                 doses += AppContainer.resolvedDoses(of: store.allResolvedSlots)
             }
@@ -37,25 +38,7 @@ import Foundation
         /// elsewhere. Nothing was recorded; a local confirmation says when the
         /// first dose was taken, since the app is not on screen to say it.
         func confirmAlreadyTaken(_ already: MedicationAlreadyTaken, medicationId: String? = nil) async {
-            let content = UNMutableNotificationContent()
-            content.title = String(localized: "med.already_taken.title")
-            content.body = already.message
-            content.interruptionLevel = .passive
-            NotificationGrouping.apply(to: content, eventType: MedicationIntakeRecordedPush.eventType, medicationId: medicationId)
-            // Hide content in notifications: no time, no source in the store.
-            NotificationContentPrivacy.apply(to: content, kind: .healthData)
-            let request = UNNotificationRequest(
-                identifier: "med-already-taken-\(UUID().uuidString)",
-                content: content,
-                trigger: nil
-            )
-            do {
-                try await addLocalNotification(request)
-            } catch {
-                HLLog.notifications.error(
-                    "med.taken: already-taken confirmation failed err=\(LogSanitizer.redact(String(describing: error)), privacy: .public)"
-                )
-            }
+            await MedicationActionNotice.tell(.alreadyTaken(already), medicationId: medicationId)
         }
     }
 #endif

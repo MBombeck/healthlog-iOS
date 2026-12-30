@@ -117,10 +117,9 @@ public final class LifeCircumstancesStore {
     /// answers back; `nil` means from now. Returns `true` when every write
     /// went through.
     @discardableResult
-    public func save(_ key: LifeSectionKey, validFrom: Date? = nil, calendar: Calendar = .current) async -> Bool {
+    public func save(_ key: LifeSectionKey, validFrom: CalendarDay? = nil) async -> Bool {
         guard savingSection == nil, let section = payload?.section(key), let draft = draft(key) else { return false }
-        let day = validFrom.map { Self.dayString($0, calendar: calendar) }
-        let writes = draft.writes(against: section, validFrom: day)
+        let writes = draft.writes(against: section, validFrom: validFrom?.key)
         guard !writes.isEmpty else { return true }
         savingSection = key
         sectionErrors[key] = nil
@@ -146,12 +145,6 @@ public final class LifeCircumstancesStore {
         draftBase[key] = nil
         await reload()
         return true
-    }
-
-    /// `YYYY-MM-DD` of `date` in `calendar`'s zone.
-    nonisolated static func dayString(_ date: Date, calendar: Calendar) -> String {
-        let parts = calendar.dateComponents([.year, .month, .day], from: date)
-        return String(format: "%04d-%02d-%02d", parts.year ?? 0, parts.month ?? 0, parts.day ?? 0)
     }
 
     /// The section's editable answers; built from the server when none exist.

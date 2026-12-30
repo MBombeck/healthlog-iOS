@@ -77,7 +77,7 @@ enum LatestValue {
         units: UnitPreferences,
         stored: [WidgetSnapshot.MetricGlance],
         now: Date = .now,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> Reading? {
         guard let newest = rows.max(by: { $0.recordedAt < $1.recordedAt }),
               let fresh = WidgetSnapshot.MetricGlance.makeAll(from: rows, units: units, calendar: calendar)
@@ -101,33 +101,14 @@ enum LatestValue {
         entries: [CustomMetricEntryDTO],
         metric: CustomMetricEntity,
         now: Date = .now,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> Reading? {
-        typealias Point = WidgetSnapshot.MetricGlance.TrendPoint
-        let dated = entries.compactMap { entry -> (unit: String, point: Point)? in
-            guard let value = entry.value, value.isFinite,
-                  let at = APNsPayload.parseISO8601(entry.measuredAt) else { return nil }
-            return (entry.unit, Point(date: at, value: value))
-        }.sorted { $0.point.date < $1.point.date }
-        guard let newest = dated.last else { return nil }
-        // Later readings overwrite earlier ones, so each day keeps its last.
-        var byDay: [Date: Point] = [:]
-        // A renamed unit starts a new line: old values are on another scale.
-        for item in dated where item.unit == newest.unit {
-            byDay[calendar.startOfDay(for: item.point.date)] = item.point
-        }
-        let glance = WidgetSnapshot.MetricGlance(
-            kindRaw: metric.id,
-            title: title(of: metric),
-            symbol: "slider.horizontal.3",
-            formattedValue: CustomMetricFormat.number(newest.point.value, decimals: metric.decimals),
-            unit: newest.unit,
-            recordedAt: newest.point.date,
-            trend: byDay.values.sorted { $0.date < $1.date }
-        )
+        guard let newest = WidgetSnapshot.MetricGlance.own(
+            id: metric.id, name: title(of: metric), decimals: metric.decimals, entries: entries, calendar: calendar
+        ) else { return nil }
         return Reading(
-            glance: glance.lastDays(trendDays, now: now, calendar: calendar),
-            value: newest.point.value,
+            glance: newest.glance.lastDays(trendDays, now: now, calendar: calendar),
+            value: newest.value,
             diastolic: nil
         )
     }
@@ -141,7 +122,7 @@ enum LatestValue {
         stored: [WidgetSnapshot.MetricGlance],
         isLocked: Bool,
         now: Date = .now,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> WidgetSnapshot.MetricGlance? {
         reading(rows: [measurement], units: units, stored: isLocked ? [] : stored, now: now, calendar: calendar)?.glance
     }
@@ -194,7 +175,7 @@ extension LatestValue.Outcome {
         case let .found(reading):
             let glance = reading.glance
             let shown = glance.unit.isEmpty ? glance.formattedValue : "\(glance.formattedValue) \(glance.unit)"
-            let time = glance.recordedAt.formatted(date: .long, time: .shortened)
+            let time = glance.recordedAt.formatted(Date.FormatStyle(date: .long, time: .shortened, timeZone: .person))
             return LocalizedStringResource(
                 "intents.latestValue.answer",
                 defaultValue: "\(glance.title): \(shown), \(time).",

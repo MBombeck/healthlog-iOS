@@ -158,11 +158,16 @@ public final class InsightsLayoutStore {
     private func persist(_ layoutToSave: InsightsLayout, rollbackTo previous: InsightsLayout) async {
         writeCache(layoutToSave)
         do {
-            let saved = try await repo.update(layoutToSave)
-            layout = saved
-            lastUpdatedAt = Date()
+            switch try await WriteDelivery.of({ try await repo.update(layoutToSave) }) {
+            case let .sent(saved):
+                layout = saved
+                lastUpdatedAt = Date()
+                writeCache(saved)
+            case .queued:
+                // It goes out by itself: the order stays as arranged.
+                break
+            }
             error = nil
-            writeCache(saved)
         } catch let err as HLError {
             layout = previous
             writeCache(previous)

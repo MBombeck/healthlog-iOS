@@ -93,6 +93,7 @@ extension MedicationsStore {
     /// Only adds resolved slots, so a wake without a server answer can only
     /// suspend an alarm or reminder, never arm one for a dose already taken.
     func adoptStoredResolvedSlots(now: Date = .now) {
+        dropAnsweredReopenings() // before the planners as well
         guard !beyondToday.adoptedStored, let ledger = beyondTodayLedger else { return }
         beyondToday.adoptedStored = true
         let stored = ledger.read(now: now)
@@ -101,8 +102,29 @@ extension MedicationsStore {
             beyondToday.readAt[slot.medicationId] == nil && !beyondToday.slots.contains(slot)
         }
         guard !adopted.isEmpty else { return }
+        for slot in adopted {
+            beyondToday.notedAt[slot] = slot.notedAt
+        }
         beyondToday.slots += adopted
     }
+
+    /// What the reminders of doses taken back are put back by
+    /// (``MedicationReminderReopen``). A dose of today without a row opens only
+    /// against today's list, one of a later day only against the slots the last
+    /// process kept, and none in a wake that knows neither.
+    func knownForReopening(now: Date = .now) -> MedicationReminderReopen.Known {
+        adoptStoredResolvedSlots(now: now)
+        let calendar = MedicationDueRule.calendar(timeZone: profileTimeZone)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+        return MedicationReminderReopen.Known(
+            today: derivedTodayIntakes, resolved: allResolvedSlots, done: plannerResolvedSlots,
+            medications: dueMedications.filter(MedicationReminderDeliveryPolicy.plansLocalReminder(for:)),
+            opensFrom: wakeReconcileRemovesOnly ? nil : (hasListOfToday ? now.addingTimeInterval(-Self.reopenLookBack) : tomorrow)
+        )
+    }
+
+    /// A phone west of the account's zone rings after the slot's own instant.
+    private nonisolated static let reopenLookBack: TimeInterval = 26 * 60 * 60
 
     /// **#366 — today's own list decides about its doses.** A dose logged
     /// in the form is noted here, and nothing took the note back when the take

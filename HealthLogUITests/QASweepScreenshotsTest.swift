@@ -21,7 +21,7 @@ import XCTest
 ///   `UICTContentSizeCategoryAccessibilityXXXL`, the largest).
 /// - `HL_SWEEP_DISPLAY` — names the display of the run (``SweepDisplay``): the
 ///   PNGs land in `HL_SWEEP_OUT/<display>`, a name ending in `-ax5` launches at
-///   the largest text size, `portrait` or `landscape` in it sets the device
+///   the largest text size (`-ax3` at the third accessibility size), `portrait` or `landscape` in it sets the device
 ///   orientation, and a named display is light unless it ends in `-dark`. The explicit variables below still win.
 /// - `HL_SWEEP_APPEARANCE` — `light` launches with the app's light
 ///   appearance (Settings → Aussehen); the default is the app's dark one.
@@ -65,13 +65,14 @@ final class QASweepScreenshotsTest: XCTestCase {
     }
 
     var isXXL: Bool {
-        env["HL_SWEEP_XXL"] == "1" || display.isAX5
+        env["HL_SWEEP_XXL"] == "1" || display.isAX5 || display.isAX3
     }
 
     /// The content size category of an `isXXL` launch.
     var xxlCategory: String {
-        env["HL_SWEEP_XXL_SIZE"]
-            ?? (display.isAX5 ? "UICTContentSizeCategoryAccessibilityXXXL" : "UICTContentSizeCategoryAccessibilityXXL")
+        if let explicit = env["HL_SWEEP_XXL_SIZE"] { return explicit }
+        if display.isAX5 { return "UICTContentSizeCategoryAccessibilityXXXL" }
+        return display.isAX3 ? "UICTContentSizeCategoryAccessibilityXL" : "UICTContentSizeCategoryAccessibilityXXL"
     }
 
     var app = XCUIApplication()
@@ -292,7 +293,7 @@ final class QASweepScreenshotsTest: XCTestCase {
         guard openSettings() else { return }
         shotPair("06-settings-hub")
         let hub = [
-            "account", "notifications", "dashboard", "integrations", "devices", "siri", "mcp",
+            "account", "notifications", "dashboard", "integrations", "siri", "widgets", "mcp",
             "apiTokens", "sources", "ai", "serverSync", "export", "healthScore", "modules", "advanced", "about"
         ]
         for row in hub {
@@ -469,6 +470,7 @@ final class QASweepScreenshotsTest: XCTestCase {
         settle(8)
         dismissOverlays()
         answerHealthAccess()
+        bringWindowToDisplay()
     }
 }
 

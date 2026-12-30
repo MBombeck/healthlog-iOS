@@ -101,6 +101,21 @@ enum TodayAskRoute: Equatable {
         }
     }
 
+    /// `ask` without a snooze that could do nothing: `canSnooze` says it of the
+    /// medication's dose. Last evening's has no row of today to hold it, and
+    /// the medication's page offers none either.
+    static func offered(_ ask: DailyAsk, canSnooze: (String) -> Bool) -> DailyAsk {
+        let actions = ask.actions.filter { action in
+            guard case let .snoozeDose(id) = resolve(action) else { return true }
+            return canSnooze(id)
+        }
+        guard actions.count != ask.actions.count else { return ask }
+        return DailyAsk(
+            kind: ask.kind, tier: ask.tier, itemKey: ask.itemKey, title: ask.title, body: ask.body,
+            subject: ask.subject, actions: actions, learnMore: ask.learnMore
+        )
+    }
+
     /// The night a `sleep_rating` ask asks about: the wake day its key names
     /// (`sleep_rating:<today>`), else today in the profile zone. The server
     /// takes the rating for that day, the web sends the same.
@@ -195,8 +210,8 @@ enum TodayHomeD {
     /// with the ask card takes.
     private static func gate(of kind: HeroItemKind) -> ServerFeatureKey? {
         switch kind {
-        case .featureOffer: .dailyAskEmergencyWallet
-        case .sleepRating: .sleepNightRating
+        case .featureOffer: ServerFeatureKey.dailyAskEmergencyWallet
+        case .sleepRating: ServerFeatureKey.sleepNightRating
         default: nil
         }
     }

@@ -68,8 +68,12 @@ public enum WidgetMetricSelection {
             } ?? []
             return Resolved(reading: latest, trend: trend, followsLatest: true)
         }
-        guard let glance = snapshot.metricGlances.first(where: { $0.kindRaw == kindRaw }) else {
-            return Resolved(reading: nil, trend: [], followsLatest: false)
+        let glances = snapshot.metricGlances + snapshot.personalGlances
+        guard let glance = glances.first(where: { $0.kindRaw == kindRaw }) else {
+            // The list is capped; the newest reading of all may still be it.
+            // Any other metric stays away: a missing one says so (#369).
+            let latest = snapshot.latestMeasurement
+            return Resolved(reading: latest?.kindRaw == kindRaw ? latest : nil, trend: [], followsLatest: false)
         }
         return Resolved(reading: glance.latest, trend: glance.trend, followsLatest: false)
     }
@@ -85,90 +89,30 @@ public enum WidgetMetricSelection {
     /// look. The sizes with room for it draw it whenever a trend is known,
     /// for "Zuletzt erfasst" too (#378): one number alone left them empty.
     /// The circular and inline accessories have no room for one.
-    public static func drawsTrend(in family: TrendFamily, resolved: Resolved) -> Bool {
-        guard resolved.drawsTrend else { return false }
+    ///
+    /// `look` is the person's own word on it (#369): "value only" never
+    /// draws the line, "with trend" draws it in every size with room for one.
+    static func drawsTrend(in family: TrendFamily, resolved: Resolved, look: WidgetValueLook = .automatic) -> Bool {
+        guard resolved.drawsTrend, look != .valueOnly else { return false }
         switch family {
-        case .small, .accessoryRectangular: return !resolved.followsLatest
+        case .small, .accessoryRectangular: return look == .withTrend || !resolved.followsLatest
         case .medium, .large, .extraLarge: return true
         case .accessoryCircular, .accessoryInline: return false
         }
     }
 
-    public struct CurveSegment: Equatable, Sendable {
-        public let control1: (x: Double, y: Double)
-        public let control2: (x: Double, y: Double)
-        public let end: (x: Double, y: Double)
+    public typealias CurveSegment = WidgetTrendCurve.Segment
 
-        public static func == (lhs: Self, rhs: Self) -> Bool {
-            lhs.control1 == rhs.control1 && lhs.control2 == rhs.control2 && lhs.end == rhs.end
-        }
-    }
-
-    /// Cubic Bezier segments of the monotone interpolant (Fritsch and Carlson)
-    /// through `points`, which must run left to right. Between two points the
-    /// curve stays inside the range of those two points' `y`, so it cannot
-    /// swing past a reading. Points that do not advance in `x` are joined by a
-    /// flat tangent.
+    /// ``WidgetTrendCurve/segments(_:)``.
     public static func monotoneSegments(_ points: [(x: Double, y: Double)]) -> [CurveSegment] {
-        let n = points.count
-        guard n >= 2 else { return [] }
-        let dx = (0 ..< n - 1).map { points[$0 + 1].x - points[$0].x }
-        let secant = (0 ..< n - 1).map { dx[$0] > 0 ? (points[$0 + 1].y - points[$0].y) / dx[$0] : 0 }
-        var slope = [Double](repeating: 0, count: n)
-        slope[0] = secant[0]
-        slope[n - 1] = secant[n - 2]
-        if n > 2 {
-            for k in 1 ..< n - 1 {
-                slope[k] = secant[k - 1] * secant[k] <= 0 ? 0 : (secant[k - 1] + secant[k]) / 2
-            }
-        }
-        for k in 0 ..< n - 1 {
-            if secant[k] == 0 {
-                slope[k] = 0
-                slope[k + 1] = 0
-                continue
-            }
-            let alpha = slope[k] / secant[k]
-            let beta = slope[k + 1] / secant[k]
-            if alpha < 0 { slope[k] = 0 }
-            if beta < 0 { slope[k + 1] = 0 }
-            let sum = alpha * alpha + beta * beta
-            if sum > 9 {
-                let tau = 3 / sum.squareRoot()
-                slope[k] = tau * alpha * secant[k]
-                slope[k + 1] = tau * beta * secant[k]
-            }
-        }
-        return (0 ..< n - 1).map { k in
-            let h = dx[k]
-            return CurveSegment(
-                control1: (points[k].x + h / 3, points[k].y + slope[k] * h / 3),
-                control2: (points[k + 1].x - h / 3, points[k + 1].y - slope[k + 1] * h / 3),
-                end: points[k + 1]
-            )
-        }
+        WidgetTrendCurve.segments(points)
     }
 
-    /// The line a trend draws: points scaled into `0...1` on both axes, so a
-    /// flat series sits in the middle instead of dividing by zero. Fewer than
-    /// two points give no line.
+    /// ``WidgetTrendCurve/normalized(_:)`` of a stored trend.
     public static func normalized(
         _ trend: [WidgetSnapshot.MetricGlance.TrendPoint]
     ) -> [(x: Double, y: Double)] {
-        let points = trend.filter(\.value.isFinite)
-        guard points.count >= 2,
-              let lo = points.map(\.value).min(),
-              let hi = points.map(\.value).max() else { return [] }
-        let span = hi - lo
-        let t0 = points[0].date.timeIntervalSinceReferenceDate
-        let tSpan = points[points.count - 1].date.timeIntervalSinceReferenceDate - t0
-        return points.enumerated().map { index, point in
-            let x = tSpan > 0
-                ? (point.date.timeIntervalSinceReferenceDate - t0) / tSpan
-                : Double(index) / Double(points.count - 1)
-            let y = span > 0 ? (point.value - lo) / span : 0.5
-            return (x, y)
-        }
+        WidgetTrendCurve.normalized(trend.map { (at: $0.date, value: $0.value) })
     }
 }
 
@@ -179,7 +123,7 @@ public extension WidgetSnapshot.MetricGlance {
     static func makeAll(
         from recent: [Measurement],
         units: UnitPreferences = .standard,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         maxKinds: Int = 40,
         maxPoints: Int = 14
     ) -> [WidgetSnapshot.MetricGlance] {
@@ -254,12 +198,15 @@ public extension WidgetSnapshot.MetricGlance {
     /// other kind. A complete page is the whole truth: a kind it lacks has no
     /// readings left and goes away. For a kind on both sides the trend days are
     /// united, the page's reading winning for a day both know.
+    ///
+    /// A kept kind is named anew: its stored name is in the language the app
+    /// had when it was written, and a rare kind may not be on the page again.
     static func merged(
         stored: [WidgetSnapshot.MetricGlance],
         fresh: [WidgetSnapshot.MetricGlance],
         pageMayBeTruncated: Bool,
         discarding: Set<String> = [],
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         maxKinds: Int = 40,
         maxPoints: Int = 14
     ) -> [WidgetSnapshot.MetricGlance] {
@@ -279,7 +226,13 @@ public extension WidgetSnapshot.MetricGlance {
             )
         }
         let freshKinds = Set(fresh.map(\.kindRaw))
-        result += stored.filter { !freshKinds.contains($0.kindRaw) }
+        result += stored.filter { !freshKinds.contains($0.kindRaw) }.map { kept in
+            let title = MetricKind(rawValue: kept.kindRaw).map { String(localized: $0.descriptor.title) }
+            return WidgetSnapshot.MetricGlance(
+                kindRaw: kept.kindRaw, title: title ?? kept.title, symbol: kept.symbol,
+                formattedValue: kept.formattedValue, unit: kept.unit, recordedAt: kept.recordedAt, trend: kept.trend
+            )
+        }
         return Array(result.sorted { $0.recordedAt > $1.recordedAt }.prefix(maxKinds))
     }
 }

@@ -40,6 +40,7 @@ import SwiftUI
 struct SettingsHKSyncDiagnosticsScreen: View {
     @State var diagnostics = HKSyncDiagnostics.shared
     @Environment(HKReadinessStore.self) private var hkReadiness
+    @Environment(SyncStateStore.self) var syncState
     /// Zugriff auf `settingsRepo` für den frischen
     /// `GET /api/integrations/healthkit`. `internal`, damit die
     /// `+ServerHealth`-Extension (file_length-Disziplin) sie lesen kann.

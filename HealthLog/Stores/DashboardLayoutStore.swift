@@ -180,6 +180,7 @@ public final class DashboardLayoutStore {
                 widgets: flipped,
                 selectedScoreRings: existing.selectedScoreRings,
                 heroRingOrder: existing.heroRingOrder,
+                heroRingsVersion: existing.heroRingsVersion,
                 // Carried through for the same reason as the two ring
                 // fields: the migration's `merged != loaded` check must not
                 // register a difference just because an additive field was
@@ -213,6 +214,7 @@ public final class DashboardLayoutStore {
             widgets: flipped + appended,
             selectedScoreRings: existing.selectedScoreRings,
             heroRingOrder: existing.heroRingOrder,
+            heroRingsVersion: existing.heroRingsVersion,
             enabledHeroItemKinds: existing.enabledHeroItemKinds,
             todayCardVisible: existing.todayCardVisible,
             tilesExpanded: existing.tilesExpanded,

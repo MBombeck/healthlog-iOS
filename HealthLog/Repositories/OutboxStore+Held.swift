@@ -32,6 +32,15 @@ extension OutboxStore {
         return true
     }
 
+    /// Whether a marker keeps the row as it is. An unconfirmed row of a kind
+    /// that may go out again at any age is only waiting (a dose, an edit).
+    private func isKept(_ row: OutboxOperation, markers: [String]) -> Bool {
+        guard let note = row.lastError, markers.contains(where: note.hasPrefix) else { return false }
+        guard OutboxReplayService.unconfirmedSince(note) != nil,
+              let kind = OutboxQueue.Operation.Kind(rawValue: row.kindRaw) else { return true }
+        return !OutboxQueue.resendSafeAtAnyAge.contains(kind)
+    }
+
     /// **The update path from 1.2.0.** Up to 1.2.0 a timeout or a
     /// lost connection counted against the retry budget like any other
     /// retriable failure, and a row whose budget ran out was held, unsent, for
@@ -46,7 +55,7 @@ extension OutboxStore {
             predicate: #Predicate { $0.attempts >= threshold && !$0.deadLettered }
         )
         let due = try modelContext.fetch(descriptor).filter { row in
-            !row.delivered && !markers.contains { row.lastError?.hasPrefix($0) ?? false }
+            !row.delivered && !isKept(row, markers: markers)
         }
         guard !due.isEmpty else { return 0 }
         for row in due {
@@ -69,7 +78,7 @@ extension OutboxStore {
         )
         let due = try modelContext.fetch(descriptor).filter { row in
             row.ownerUserID == owner && !row.delivered
-                && !markers.contains { row.lastError?.hasPrefix($0) ?? false }
+                && !isKept(row, markers: markers)
         }
         guard !due.isEmpty else { return 0 }
         for row in due {

@@ -228,24 +228,24 @@ struct VaccinationsTests {
         let utc = Self.utc
         var draft = VaccinationDraft(dose: nil, calendar: utc, now: Self.noon("2026-12-12"))
         draft.choice = .catalog("influenza")
-        draft.lotExpiry = Self.noon("2027-06-30")
+        draft.lotExpiry = CalendarDay("2027-06-30")
         let without = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
-            #require(draft.createBody(expiryKey: nil, calendar: utc, dateOnly: true))
+            #require(draft.createBody(expiryKey: nil, dateOnly: true))
         )) as? [String: Any]
         #expect(without?.keys.contains("lotExpiresOn") == false)
         let with = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
-            #require(draft.createBody(expiryKey: "lotExpiresOn", calendar: utc, dateOnly: true))
+            #require(draft.createBody(expiryKey: "lotExpiresOn", dateOnly: true))
         )) as? [String: Any]
         #expect(with?["lotExpiresOn"] as? String == "2027-06-30")
         #expect(with?["occurredAt"] as? String == "2026-12-12")
 
         let dose = try JSONDecoder.hlDefault.decode(Vaccination.self, from: Data(Self.dose151(expiry: "2027-08-31").utf8))
-        var edit = VaccinationDraft(dose: dose, calendar: utc)
-        let untouched = try #require(edit.patch(for: dose, expiryKey: "lotExpiresOn", calendar: utc))
+        var edit = VaccinationDraft(dose: dose)
+        let untouched = try #require(edit.patch(for: dose, expiryKey: "lotExpiresOn"))
         #expect(untouched.isEmpty)
         edit.lotExpiry = nil
         let cleared = try JSONSerialization.jsonObject(with: JSONEncoder().encode(
-            #require(edit.patch(for: dose, expiryKey: "lotExpiresOn", calendar: utc))
+            #require(edit.patch(for: dose, expiryKey: "lotExpiresOn"))
         )) as? [String: Any]
         #expect(cleared?.keys.sorted() == ["lotExpiresOn"])
         #expect(cleared?["lotExpiresOn"] is NSNull)
@@ -262,10 +262,9 @@ struct VaccinationsTests {
         draft.lotNumber = "  AB12 "
         draft.doseNumber = 4
         draft.note = "\n"
-        let body = try #require(draft.createBody(expiryKey: nil, calendar: Self.utc, dateOnly: true))
-        let preview = draft.preview(of: nil, id: "pending-1", customVaccines: [], practitioners: [], expiryKey: nil, calendar: Self.utc)
-        let key = IdempotencyKey()
-        let created = await store.create(body, preview: preview, idempotencyKey: key)
+        let body = try #require(draft.createBody(expiryKey: nil, dateOnly: true))
+        let preview = draft.preview(of: nil, id: "pending-1", customVaccines: [], practitioners: [], expiryKey: nil)
+        let created = await store.create(body, preview: preview, attempt: CreateAttempt())
         #expect(created?.id == "vac_new")
         #expect(store.vaccinations.map(\.id) == ["vac_new", "vac_flu", "vac_old"])
         #expect(store.vaccination(id: "pending-1") == nil)
@@ -291,7 +290,7 @@ struct VaccinationsTests {
         let created = await store.create(
             body,
             preview: draft.preview(of: nil, id: "pending-2", customVaccines: [], practitioners: [], expiryKey: nil),
-            idempotencyKey: IdempotencyKey()
+            attempt: CreateAttempt()
         )
         #expect(created == nil)
         #expect(store.vaccinations == before)
@@ -308,7 +307,7 @@ struct VaccinationsTests {
         let created = await store.create(
             VaccinationCreate(occurredAt: "2099-01-01"),
             preview: Vaccination(id: "pending-3", occurredAt: "2099-01-01"),
-            idempotencyKey: IdempotencyKey()
+            attempt: CreateAttempt()
         )
         #expect(created == nil)
         #expect(store.vaccination(id: "pending-3") == nil)
@@ -321,12 +320,12 @@ struct VaccinationsTests {
         let flu = try #require(store.vaccination(id: "vac_flu"))
         let answer = #"{"data":{"id":"vac_flu","occurredAt":"2026-10-14T12:00:00.000Z","antigenSlug":"influenza","lotNumber":"FL9999"},"error":null}"#
         let seen = Self.serve(write: (200, answer))
-        var draft = VaccinationDraft(dose: flu, calendar: Self.utc)
+        var draft = VaccinationDraft(dose: flu)
         draft.lotNumber = "FL9999"
         draft.site = nil
-        let patch = try #require(draft.patch(for: flu, expiryKey: nil, calendar: Self.utc))
+        let patch = try #require(draft.patch(for: flu, expiryKey: nil))
         let updated = await store.update(flu, patch, preview: draft.preview(
-            of: flu, id: flu.id, customVaccines: [], practitioners: [], expiryKey: nil, calendar: Self.utc
+            of: flu, id: flu.id, customVaccines: [], practitioners: [], expiryKey: nil
         ))
         #expect(updated?.lotNumber == "FL9999")
         #expect(store.vaccination(id: "vac_flu")?.lotNumber == "FL9999")
@@ -406,7 +405,7 @@ struct VaccinationsTests {
         let seen = Self.serve()
         let flu = try #require(store.vaccination(id: "vac_flu"))
         let before = store.vaccinations
-        #expect(await store.create(VaccinationCreate(occurredAt: "2026-12-01"), preview: flu, idempotencyKey: IdempotencyKey()) == nil)
+        #expect(await store.create(VaccinationCreate(occurredAt: "2026-12-01"), preview: flu, attempt: CreateAttempt()) == nil)
         var draft = VaccinationDraft(dose: flu)
         draft.lotNumber = "X"
         let patch = try #require(draft.patch(for: flu, expiryKey: nil))

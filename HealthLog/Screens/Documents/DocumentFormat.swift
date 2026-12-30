@@ -30,7 +30,7 @@ enum DocumentFormat {
     /// (``CalendarDate``); noon UTC in the device zone was the next day from
     /// UTC+12 on. An instant (the upload time a dateless document falls back
     /// to) shows on its day in the device zone.
-    static func mediumDate(_ raw: String, calendar: Calendar = .current) -> String {
+    static func mediumDate(_ raw: String, calendar: Calendar = .person) -> String {
         if raw.count == 10 {
             return HLDateFormat.calendarDate(raw, calendar: calendar)
         }

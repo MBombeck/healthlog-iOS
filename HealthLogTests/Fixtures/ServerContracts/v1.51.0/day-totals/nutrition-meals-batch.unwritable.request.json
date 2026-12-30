@@ -1,0 +1,28 @@
+{
+  "meals": [
+    {
+      "externalId": "impossible",
+      "occurredAt": "2026-12-23T12:30:00.000Z",
+      "name": "Lentil soup",
+      "mealType": "lunch",
+      "nutrients": {
+        "protein": {
+          "amount": 13,
+          "unit": "g"
+        }
+      }
+    },
+    {
+      "externalId": "its-neighbour",
+      "occurredAt": "2026-12-23T12:30:00.000Z",
+      "name": "Lentil soup",
+      "mealType": "lunch",
+      "nutrients": {
+        "energy": {
+          "amount": 520,
+          "unit": "kcal"
+        }
+      }
+    }
+  ]
+}

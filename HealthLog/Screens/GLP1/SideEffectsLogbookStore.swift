@@ -20,6 +20,9 @@ public final class SideEffectsLogbookStore {
     public private(set) var entries: [SideEffectEntrySnapshot] = []
     public private(set) var error: HLError?
     public private(set) var isLoading: Bool = false
+    /// What the server offers to log for this medication (#302); the last
+    /// known list while there is no connection.
+    public private(set) var taxonomy: SideEffectTaxonomy?
 
     private let repo: GLP1LocalRepository
     /// Non-nil → mirror writes +
@@ -51,10 +54,12 @@ public final class SideEffectsLogbookStore {
             )
             // Reconcile against the server (cache-first, then refresh).
             if let serverRepo {
-                let remote = try await serverRepo.sideEffects(
+                if taxonomy == nil { taxonomy = await serverRepo.rememberedTaxonomy(medicationID: medicationID) }
+                let remote = try await serverRepo.sideEffectList(
                     medicationID: medicationID, sinceDays: windowDays
                 )
-                entries = await reconcile(local: entries, remote: remote)
+                taxonomy = remote.taxonomy
+                entries = await reconcile(local: entries, remote: remote.items)
             }
         } catch let err as HLError {
             error = err
@@ -70,7 +75,7 @@ public final class SideEffectsLogbookStore {
     @discardableResult
     public func log(
         loggedAt: Date,
-        kind: SideEffectKind,
+        entry: String,
         severity: Int,
         note: String?
     ) async -> HLError? {
@@ -80,7 +85,7 @@ public final class SideEffectsLogbookStore {
             inserted = try await repo.addSideEffect(
                 medicationID: medicationID,
                 loggedAt: loggedAt,
-                kind: kind,
+                entry: entry,
                 severity: severity,
                 note: note
             )
@@ -88,15 +93,12 @@ public final class SideEffectsLogbookStore {
             return PenInventoryStore.hlError(error)
         }
         // Mirror to the server (Outbox-on-failure inside the repo).
-        // The sentinel has no taxonomy entry, so there is
-        // nothing to mirror. It only ever arrives by hydrating a server row
-        // this build could not map, which means the server already holds it.
-        if let serverRepo, let entry = kind.serverEntry {
+        if let serverRepo {
             let body = MedicationSideEffectCreate(
                 entry: entry,
                 severity: severity,
                 occurredAt: loggedAt,
-                notes: note
+                notes: inserted.note
             )
             do {
                 let created = try await serverRepo.createSideEffect(medicationID: medicationID, body: body)
@@ -156,7 +158,7 @@ public final class SideEffectsLogbookStore {
     private func serverID(ofEntry id: String, loaded: SideEffectEntrySnapshot?) async -> String? {
         if let stored = try? await repo.sideEffectServerID(localID: id) { return stored }
         if let known = loaded?.serverID { return known }
-        guard let serverRepo, let loaded, let entry = loaded.kind?.serverEntry else { return nil }
+        guard let serverRepo, let loaded, let entry = loaded.serverEntry else { return nil }
         let withdrawn = await serverRepo.withdrawSideEffect(
             medicationID: medicationID,
             entry: entry,
@@ -172,7 +174,7 @@ public final class SideEffectsLogbookStore {
     /// The server's copy of an entry this device logged: same symptom, same
     /// severity, same time (the wire keeps whole seconds).
     private static func isSame(_ row: MedicationSideEffectDTO, as entry: SideEffectEntrySnapshot) -> Bool {
-        row.entry == entry.kind?.serverEntry && max(1, min(5, row.severity)) == entry.likertSeverity
+        row.entry == entry.serverEntry && max(1, min(5, row.severity)) == entry.likertSeverity
             && abs(row.occurredAt.timeIntervalSince(entry.loggedAt)) < 1
     }
 
@@ -187,34 +189,45 @@ public final class SideEffectsLogbookStore {
     ) async -> [SideEffectEntrySnapshot] {
         var knownServerIDs = Set(local.compactMap(\.serverID))
         var merged = local
-        for (index, entry) in local.enumerated() where entry.serverID == nil {
-            guard let row = remote.first(where: { !knownServerIDs.contains($0.id) && Self.isSame($0, as: entry) }) else { continue }
+        let waiting = local.indices.filter { local[$0].serverID == nil }
+        let arrived = remote.filter { !knownServerIDs.contains($0.id) }
+        for pair in OfflineEntryMatch.pairs(waiting, arrived, isSame: { Self.isSame($1, as: local[$0]) }) {
+            let index = waiting[pair.local], row = arrived[pair.remote]
             knownServerIDs.insert(row.id)
-            merged[index] = entry.mirrored(as: row.id)
-            try? await repo.setSideEffectServerID(localID: entry.id, serverID: row.id)
+            merged[index] = local[index].mirrored(as: row.id)
+            try? await repo.setSideEffectServerID(localID: local[index].id, serverID: row.id)
         }
         for row in remote where !knownServerIDs.contains(row.id) {
-            merged.append(
-                SideEffectEntrySnapshot(
-                    id: row.id,
-                    medicationID: medicationID,
-                    loggedAt: row.occurredAt,
-                    // Was `?? .nausea`: an entry this build cannot
-                    // map is the one thing it is certainly NOT, a symptom the
-                    // person named.
-                    kindRaw: SideEffectKind.from(serverEntry: row.entry).rawValue,
-                    severity: max(1, min(5, row.severity)),
-                    note: row.notes,
-                    createdAt: row.createdAt ?? row.occurredAt,
-                    serverID: row.id
-                )
+            var entry = SideEffectEntrySnapshot(
+                id: row.id,
+                medicationID: medicationID,
+                loggedAt: row.occurredAt,
+                // As sent: an entry this build cannot map stays itself
+                // and is shown under the server's name for it.
+                kindRaw: row.entry,
+                severity: max(1, min(5, row.severity)),
+                note: row.notes,
+                createdAt: row.createdAt ?? row.occurredAt,
+                serverID: row.id,
+                entryLabel: row.entryLabel
             )
+            entry.noteUnreadable = row.notesUnreadable == true
+            merged.append(entry)
         }
         merged.sort { $0.loggedAt > $1.loggedAt }
         return merged
     }
 
     // MARK: - Derived data
+
+    /// The name of an entry: the server's, on the row or in its list, else the
+    /// app's own word for it.
+    func label(for entry: SideEffectEntrySnapshot) -> String {
+        if let label = entry.entryLabel, !label.isEmpty { return label }
+        if let kind = entry.kind { return SideEffectsLogbookSection.kindLabel(kind) }
+        return taxonomy?.entry(entry.kindRaw)?.label
+            ?? SideEffectsLogbookSection.kindLabel(.from(serverEntry: entry.kindRaw))
+    }
 
     /// Per-kind aggregate row used by the summary chips.
     public struct SummaryRow: Sendable, Hashable, Identifiable {
@@ -246,9 +259,10 @@ public final class SideEffectsLogbookStore {
         for entry in entries {
             // The chips name a dominant SYMPTOM and colour it by
             // weighted severity. The sentinel is not a symptom (two rows on it
-            // may be two different taxonomy entries), so it gets no chip; the
-            // rows themselves stay in the day list below, labelled honestly.
-            guard let kind = entry.kind, kind != .unknown else { continue }
+            // may be two different taxonomy entries), and two rows on "other"
+            // are two different things, so neither gets a chip; the rows
+            // themselves stay in the day list below, labelled honestly.
+            guard let kind = entry.kind, kind != .unknown, kind != .other else { continue }
             let prev = counts[kind] ?? (0, 0)
             counts[kind] = (prev.count + 1, prev.weight + entry.likertSeverity)
         }
@@ -261,7 +275,7 @@ public final class SideEffectsLogbookStore {
     /// per-day list renderer so the section can group "today / yesterday
     /// / earlier" without per-row date headers.
     public var entriesByDay: [DayGroup] {
-        let calendar = Calendar.current
+        let calendar = Calendar.person
         let buckets = Dictionary(grouping: entries) { entry in
             calendar.startOfDay(for: entry.loggedAt)
         }

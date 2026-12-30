@@ -46,7 +46,7 @@ public enum SyncTrigger: String, Codable, Sendable, CaseIterable, Equatable {
 /// ## Warum ein ambienter Kontext statt eines Parameters
 ///
 /// Die Batch-POSTs entstehen tief in der Pipeline (SpeziHealthKit-Observer,
-/// Stats-Coordinator, HR-Bucket-Coordinator, Device-Forwarder, Outbox). Keiner
+/// Stats-Coordinator, HR-Bucket-Coordinator, Outbox). Keiner
 /// dieser Aufrufer *weiß*, warum er gerade läuft — das weiß nur die Stelle, die
 /// den Sweep angestoßen hat (BGTask-Handler, Push-Handler, Foreground-Pfad).
 /// Einen Parameter durch fünf Ebenen zu fädeln hieße, ihn an jeder Verzweigung

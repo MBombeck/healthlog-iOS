@@ -11,8 +11,11 @@ Two checks:
   * Copy (`--copy`, or by default when the web checkout is present): the copy
     still equals the glossary at the web ref. The web repository is looked up
     at $HL_WEB_REPO (default ~/Projects/HealthLog), the ref at $HL_WEB_GLOSSARY_REF
-    (default origin/release/v1.50.0). Without a checkout the check is skipped,
-    so CI without the web repository stays green. `--update` rewrites the copy.
+    (default release 1.50.0: its branch, or its tag once the branch is gone).
+    Without a checkout the check is skipped, so CI without the web repository
+    stays green. A checkout without the ref fails: the branch of a finished
+    release is deleted, and for weeks this check compared nothing and said so
+    in one line nobody read. `--update` rewrites the copy.
   * Catalogs (always): no app value uses a retired synonym (`forbidden`, with
     `keys` read as a key prefix, as on the web), and every anchor key carries
     its concept's term. Anchors are the web's own keys where the app shares
@@ -39,6 +42,7 @@ from l10n_common import L10N_DIR, REPO_ROOT, leaves, load_languages, read_catalo
 COPY = os.path.join(L10N_DIR, "web-glossary.json")
 PARITY = os.path.join(REPO_ROOT, "HealthLogTests", "Resources", "ParityGlossary.json")
 WEB_PATH = "src/lib/i18n/glossary.json"
+WEB_RELEASE = "1.50.0"
 
 
 def forbidden_pattern(entry) -> tuple[re.Pattern, dict]:
@@ -57,16 +61,18 @@ def same_term(have: str, want: str) -> bool:
 
 def check_copy(update: bool) -> list[str]:
     repo = os.path.expanduser(os.environ.get("HL_WEB_REPO", "~/Projects/HealthLog"))
-    ref = os.environ.get("HL_WEB_GLOSSARY_REF", "origin/release/v1.50.0")
+    wanted = os.environ.get("HL_WEB_GLOSSARY_REF")
     if not os.path.isdir(os.path.join(repo, ".git")):
         print(f"web glossary copy: skipped, no web checkout at {repo}")
         return []
-    shown = subprocess.run(
-        ["git", "-C", repo, "show", f"{ref}:{WEB_PATH}"], capture_output=True, text=True
-    )
-    if shown.returncode != 0:
-        print(f"web glossary copy: skipped, {ref}:{WEB_PATH} not found in {repo}")
-        return []
+    for ref in [wanted] if wanted else [f"origin/release/v{WEB_RELEASE}", f"v{WEB_RELEASE}"]:
+        shown = subprocess.run(
+            ["git", "-C", repo, "show", f"{ref}:{WEB_PATH}"], capture_output=True, text=True
+        )
+        if shown.returncode == 0:
+            break
+    else:
+        return [f"{ref}:{WEB_PATH} not found in {repo}; fetch, or name the current ref in HL_WEB_GLOSSARY_REF"]
     with open(COPY, encoding="utf-8") as handle:
         ours = handle.read()
     if ours == shown.stdout:

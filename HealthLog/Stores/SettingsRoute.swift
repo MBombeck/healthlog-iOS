@@ -29,6 +29,12 @@ enum SettingsRoute: Hashable {
     /// hand over the upload switch itself instead of describing where it lives
     /// (UI-Standard R4 — Wegweiser werden Absprünge).
     case appleHealthDetail
+    /// Settings → Integrationen → blood pressure monitors with a vendor app.
+    /// Pushed by ``AppRouter/requestVendorMonitor()`` from the notice about
+    /// the removed Bluetooth pairing (#316).
+    case vendorMonitor
+    /// The entries that were not sent, from the notice on Home (#390).
+    case unsentEntries
     /// Settings → Sicherheit, the push path `/settings/security` of a
     /// security alert. Pushed by ``AppRouter/applyMoreStackRoute(_:)``.
     case security
@@ -52,27 +58,48 @@ enum SettingsRoute: Hashable {
     case modules
 }
 
-/// One provider page under Settings › Integrations.
+/// One provider page under Settings › Integrations, in the order of the list
+/// (the server's).
 enum IntegrationRoute: Hashable, CaseIterable {
     case withings
     case whoop
+    case googleHealth
+    case garmin
     case oura
     case polar
     case fitbit
     case strava
     case nightscout
+    case dawarich
+
+    /// The connection behind the page; `nil` for WHOOP, which has a page of
+    /// its own.
+    var provider: ConnectionProvider? {
+        switch self {
+        case .withings: .withings
+        case .whoop: nil
+        case .oura: .oura
+        case .polar: .polar
+        case .fitbit: .fitbit
+        case .strava: .strava
+        case .nightscout: .nightscout
+        case .googleHealth: .googleHealth
+        case .garmin: .garmin
+        case .dawarich: .dawarich
+        }
+    }
+
+    /// The server's key.
+    private var source: String {
+        provider?.rawValue ?? "whoop"
+    }
 
     /// The page of a server connection key (`/settings/integrations#oura`);
     /// `nil` for a source without a page of its own here.
     init?(source: String) {
-        switch source {
-        case "withings": self = .withings
-        case "whoop": self = .whoop
-        case "oura": self = .oura
-        case "polar": self = .polar
-        case "strava": self = .strava
-        case "nightscout": self = .nightscout
-        default: return nil
-        }
+        // Fitbit is gone from the server's keys (1.48.0).
+        let pages = Self.allCases.filter { $0 != .fitbit }
+        guard let page = pages.first(where: { $0.source == source }) else { return nil }
+        self = page
     }
 }

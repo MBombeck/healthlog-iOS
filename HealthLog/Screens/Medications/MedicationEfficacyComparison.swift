@@ -112,7 +112,7 @@ struct MedicationEfficacyComparison: Equatable {
     }
 
     static func format(_ value: Double, unit: String?) -> String {
-        let number = HLValueFormat.number(value, fractionDigits: 0 ... 1)
+        let number = RecordedNumber.statisticText(value, fractionDigits: 1)
         if let unit, !unit.isEmpty { return "\(number) \(unit)" }
         return number
     }

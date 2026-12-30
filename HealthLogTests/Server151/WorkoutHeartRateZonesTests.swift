@@ -22,7 +22,7 @@ struct WorkoutHeartRateZonesTests {
         return defaults
     }
 
-    @Test("numbered from the lowest up, open at both ends, whole beats and seconds")
+    @Test("numbered from the lowest up, open at both ends, whole seconds")
     func reading() throws {
         let zones = try #require(Self.zones([60.4, 0, 12.6]))
         #expect(zones.zones == [
@@ -34,6 +34,28 @@ struct WorkoutHeartRateZonesTests {
         #expect(Self.zones([]) == nil)
         #expect(Self.zones([10, -1, 0]) == nil)
         #expect(Self.zones([10, .nan, 0]) == nil)
+        // HealthKit's exact limits, one decimal kept; a limit of 0 is none.
+        let exact = WorkoutHeartRateZones(source: .system, readings: [
+            .init(low: 0, high: 136.84, seconds: 5), .init(low: 136.84, high: 147.6, seconds: 0), .init(low: 147.6, high: nil, seconds: 0)
+        ])
+        #expect(exact?.zones.first == .init(zone: 1, lowBpm: nil, highBpm: 136.8, seconds: 5))
+    }
+
+    @Test("zones the server would refuse stay here, the workout goes out without them")
+    func refusedShapes() throws {
+        let on = try Self.defaults([WorkoutHeartRateZones.capability])
+        func sendable(_ limits: [(Double?, Double?)], seconds: Int = 60) -> Bool {
+            WorkoutHeartRateZones(source: .app, zones: limits.enumerated().map { index, limit in
+                .init(zone: index + 1, lowBpm: limit.0, highBpm: limit.1, seconds: seconds)
+            }).sendable(defaults: on) != nil
+        }
+        #expect(sendable([(nil, 110), (110, 120), (120, nil)]))
+        #expect(sendable([(nil, 110), (112, 120), (125, 300)]))
+        #expect(sendable([(nil, 110), (110, 110), (110, nil)]), "narrow zones that round to one limit are allowed")
+        #expect(!sendable([(nil, 110), (105, 120), (120, nil)]))
+        #expect(!sendable([(120, nil), (110, 120), (nil, 110)]))
+        #expect(!sendable([(nil, 110), (110, 120), (120, 301)]))
+        #expect(!sendable([(nil, 110), (110, 120), (120, nil)], seconds: 604_801))
     }
 
     @Test("sent only with the key, and only in Apple's three to nine zones")
@@ -74,7 +96,7 @@ struct WorkoutHeartRateZonesTests {
         let first = try #require((wire["zones"] as? [[String: Any]])?.first)
         #expect(first["zone"] as? Int == 1)
         #expect(first["seconds"] as? Int == 60)
-        #expect(first["highBpm"] as? Int == 110)
+        #expect(first["highBpm"] as? Double == 110)
         #expect(first["lowBpm"] == nil)
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
@@ -114,23 +136,37 @@ struct WorkoutHeartRateZonesTests {
         #expect(WorkoutDetailView.zonesOrigin(from: workout, apple: apple) == "workout.zones.origin.user")
     }
 
-    @Test("nine zones from the server take nine places on the ramp")
+    private static func served(_ zones: String) throws -> WorkoutListEntryDTO {
+        try JSONDecoder.hlDefault.decode(WorkoutListEntryDTO.self, from: Data(#"""
+        {"id":"w-1","sportType":"running","startedAt":"2026-12-01T07:00:00Z","endedAt":"2026-12-01T07:30:00Z",
+         "durationSec":1800,"source":"APPLE_HEALTH","externalId":"hk-1","zones":\#(server),"heartRateZones":\#(zones)}
+        """#.utf8))
+    }
+
+    @Test("Apple's zones from the server stand where the phone has none, up to nine of them")
     func serverNine() throws {
-        let bands = (1 ... 9).map { #"{"zone":\#($0),"lowBpm":null,"highBpm":null,"seconds":60}"# }.joined(separator: ",")
-        let workout = try Self.detail(#"{"model":"apple","source":"system","zones":[\#(bands)]}"#)
+        let bands = (1 ... 9).map { #"{"zone":\#($0),"seconds":60}"# }.joined(separator: ",")
+        let workout = try Self.served(#"{"source":"system","zones":[\#(bands)]}"#)
         let shown = WorkoutDetailView.resolvedZones(from: workout, apple: nil)
         #expect(shown.count == 9)
         #expect(Set(shown.compactMap(\.ramp)).count == 9)
         #expect(WorkoutDetailView.zonesOrigin(from: workout, apple: nil) == "workout.zones.origin.system")
-        let unknown = try Self.detail(#"{"model":"apple","source":"watch","zones":[\#(bands)]}"#)
-        #expect(unknown.zones?.zones.count == 9)
-        #expect(unknown.zones?.source == nil)
+    }
+
+    @Test("no zones and zones this build cannot read leave the server's own, and the workout stays")
+    func unreadable() throws {
+        for zones in ["null", #"{"source":"watch","zones":[]}"#, #""later""#] {
+            let workout = try Self.served(zones)
+            #expect(workout.heartRateZones == nil)
+            #expect(WorkoutDetailView.resolvedZones(from: workout, apple: nil).map(\.index) == [1, 2, 4, 5])
+            #expect(WorkoutDetailView.zonesOrigin(from: workout, apple: nil) == nil)
+        }
     }
 
     @Test("three zones from Apple Health look the same from the server as from the phone")
     func serverThree() throws {
-        let bands = (1 ... 3).map { #"{"zone":\#($0),"lowBpm":null,"highBpm":null,"seconds":60}"# }.joined(separator: ",")
-        let workout = try Self.detail(#"{"model":"apple","source":"user","zones":[\#(bands)]}"#)
+        let bands = (1 ... 3).map { #"{"zone":\#($0),"seconds":60}"# }.joined(separator: ",")
+        let workout = try Self.served(#"{"source":"user","zones":[\#(bands)]}"#)
         let apple = try #require(Self.zones([60, 60, 60]))
         let fromServer = WorkoutDetailView.resolvedZones(from: workout, apple: nil)
         #expect(fromServer.map(\.ramp) == [1, 3, 5])

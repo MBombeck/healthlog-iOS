@@ -242,12 +242,12 @@ final class LocalLLMBox {
         ///
         /// **Why a Spezi-scoped extension instead of an inline call in
         /// `AppContainer.init`?** Mirrors the
-        /// `AppContainer+SpeziDevices.swift` rationale verbatim: the
+        /// `AppContainer+SpeziStandard.swift` rationale verbatim: the
         /// `@_spi(APISupport) import Spezi` + the SpeziLLM product would
         /// leak into the main `AppContainer.swift` file. Isolating the
         /// attach logic here keeps the SpeziLLM dependency surface
-        /// explicit + grep-able + parallel to the SpeziDevices /
-        /// SpeziStandard attachments.
+        /// explicit + grep-able + parallel to the SpeziStandard
+        /// attachment.
         ///
         /// **G.3 status:** still a no-op for the LLMRunner resolve.
         /// G.3 wires the FoundationModels path via
@@ -262,8 +262,7 @@ final class LocalLLMBox {
         /// `AppContainer.init` finishes initializing all stored
         /// properties (Swift's flow-sensitive init analysis disallows
         /// `self`-method-calls until every stored property is set),
-        /// matching the `attachSpeziStandardUploader` /
-        /// `resolveSpeziDevicesIfAvailable` patterns.
+        /// matching the `attachSpeziStandardUploader` pattern.
         ///
         /// Idempotent — safe to call multiple times; the inner Task only
         /// reads the module reference + logs.

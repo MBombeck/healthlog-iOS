@@ -54,6 +54,10 @@ struct SideEffectTaxonomyM10Tests {
     func namesAreDistinct() {
         let names = SideEffectKind.pickerCases(headacheOffered: true).map { SideEffectsLogbookSection.kindLabel($0) }
         #expect(Set(names).count == 22)
+        // Server 1.51.0: known by name, in no built-in group.
+        let general: [SideEffectKind] = [.skinReaction, .other]
+        #expect(Set(names + general.map { SideEffectsLogbookSection.kindLabel($0) }).count == 24)
+        #expect(SideEffectKind.pickerCases(headacheOffered: true).allSatisfy { !general.contains($0) })
         #expect(!names.contains(SideEffectsLogbookSection.kindLabel(.unknown)))
     }
 

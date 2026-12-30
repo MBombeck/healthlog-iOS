@@ -122,7 +122,7 @@ struct InsightsChartExtras: View {
 
     /// The chart's window on the day axis: the first day's start to the end of today.
     private var chartWindow: ClosedRange<Date> {
-        let calendar = Calendar.current
+        let calendar = Calendar.person
         let window = ChartDetailStore.partOfDayWindow(days: store.range.rawValue, now: .now, calendar: calendar)
         let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: window.to)) ?? window.to
         return window.from ... end

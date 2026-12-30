@@ -128,9 +128,9 @@ struct WidgetDoseOutcomeTests {
         ) == .record(dose))
     }
 
-    @Test("no snapshot or no dose → nothing to record")
-    func noDose() {
-        #expect(MarkNextDoseTakenIntent.decide(snapshot: nil, outcome: nil, now: generatedAt) == .noDose)
+    @Test("without a snapshot nobody can say that nothing is due")
+    func noSnapshot() {
+        #expect(MarkNextDoseTakenIntent.decide(snapshot: nil, outcome: nil, now: generatedAt) == .stale)
     }
 
     // MARK: - Intents end to end

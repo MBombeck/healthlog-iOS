@@ -5,7 +5,7 @@ import Foundation
 public extension WidgetSnapshotWriter {
     /// The rings of the Home score row. An unchanged row still writes once a
     /// day, because the day of the read tells today's value from yesterday's.
-    func refreshRings(_ rings: [WidgetRingGlance], calendar: Calendar = .current) {
+    func refreshRings(_ rings: [WidgetRingGlance], calendar: Calendar = .person) {
         enqueueWrite(failureNote: "widget-snapshot ring write failed") { snapshot in
             let current = snapshot ?? .placeholder
             let isSame = current.rings.count == rings.count
@@ -23,7 +23,7 @@ public extension WidgetSnapshotWriter {
     func refreshSteps(
         _ steps: WidgetStepsGlance?,
         goalIsKnown: Bool,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) {
         enqueueWrite(failureNote: "widget-snapshot steps write failed") { snapshot in
             let current = snapshot ?? .placeholder

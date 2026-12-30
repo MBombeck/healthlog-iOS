@@ -12,7 +12,8 @@ extension MeasurementsRepository {
     func storedSeries(kind: MetricKind, days: Int) async -> Cached<MeasurementSeries>? {
         let days = Self.clampDays(days)
         guard let swr, MeasurementSeriesWindows.isCached(days) else { return nil }
-        return await swr.peek(.measurementSeries(kind: kind, days: days), as: MeasurementSeries.self)
+        guard let stored = await swr.peek(.measurementSeries(kind: kind, days: days), as: MeasurementSeries.self) else { return nil }
+        return Cached(value: stored.value.onDeviceDays(), updatedAt: stored.updatedAt)
     }
 
     /// The stored answer of ``recent(kind:limit:)``, by the same routing.

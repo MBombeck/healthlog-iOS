@@ -183,14 +183,20 @@ struct ClinicalLabBatchOutcome: Sendable, Equatable {
     var inserted = 0
     var duplicate = 0
     var skipped = 0
-    /// Failed for good (`missing_unit`, `unit_mismatch`, `text_too_long`, or
-    /// a reason this build does not know): the same record would fail again.
+    /// Failed for good (``finalFailureReasons``): the same record would fail
+    /// again.
     var failed = 0
-    /// `write_failed`, or no answer for the record at all: sent again.
+    /// `write_failed`, a reason this build does not know, or no answer for the
+    /// record at all: sent again.
     var resend: [UUID] = []
 
-    /// Reads one response against the batch it answers. Only `write_failed`
-    /// is transient (contract §3); `duplicate` is done, like `inserted`.
+    /// `FHIR_LAB_FAILURE_REASONS` of server 1.51.0 without `write_failed`.
+    static let finalFailureReasons: Set<String> = [
+        "missing_unit", "unit_mismatch", "marker_unit_unset", "text_too_long", MeasurementBatchAcceptance.Reason.unwritable
+    ]
+
+    /// Reads one response against the batch it answers. `duplicate` is done,
+    /// like `inserted`.
     static func classify(_ response: ClinicalLabBatchResponse, batch: [ClinicalLabRecord]) -> Self {
         var outcome = Self()
         var answered = Set<Int>()
@@ -200,8 +206,8 @@ struct ClinicalLabBatchOutcome: Sendable, Equatable {
             case "inserted": outcome.inserted += 1
             case "duplicate": outcome.duplicate += 1
             case "skipped": outcome.skipped += 1
-            case "failed" where result.reason == "write_failed": outcome.resend.append(batch[result.index].sampleID)
-            default: outcome.failed += 1
+            case "failed" where result.reason.map(finalFailureReasons.contains) ?? false: outcome.failed += 1
+            default: outcome.resend.append(batch[result.index].sampleID)
             }
         }
         for index in batch.indices where !answered.contains(index) {
@@ -279,6 +285,13 @@ struct ClinicalLabRecordCursorStore: Sendable {
         guard let data = defaults.data(forKey: Self.key(owner: owner)),
               let cursor = try? JSONDecoder().decode(ClinicalLabRecordCursor.self, from: data) else { return ClinicalLabRecordCursor() }
         return cursor
+    }
+
+    /// After a data reset the server has no lab result: read from the beginning.
+    func startOverAfterDataReset(owner: String) {
+        guard let reset = HealthDataResetResync.owed(by: .clinicalLabRecords, ownerID: owner, defaults: defaults) else { return }
+        clear(owner: owner)
+        reset.settle()
     }
 
     /// Sign-out: the leaving account's position in the device's records.

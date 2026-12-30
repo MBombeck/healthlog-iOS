@@ -84,6 +84,21 @@ struct HealthSampleSplitState: Codable, Sendable, Equatable {
     /// that meets only folded pages goes on, because below the server's
     /// oldest reading it holds nothing and would insert every sample.
     var serverOldestReading: Date?
+    /// Whether a sample another app or device recorded was ever read here.
+    /// HealthKit answers a type the person has not allowed like an empty one,
+    /// so a walk that ended without one is done only until something shows up
+    /// (``HealthReadProof``). HealthLog's own samples prove nothing: an app
+    /// reads those without the permission. `nil` in a state 1.7.3 or older
+    /// wrote, which cannot tell and counts as proven until the person asks for
+    /// everything again.
+    var foreignSeen: Bool?
+
+    /// Reads down again from `now`: what was recorded before the permission
+    /// came, and what the live stream stepped over while it was missing.
+    mutating func reopenHistory(from now: Date) {
+        historyEnd = max(now, liveStart)
+        historyEndInclusive = false
+    }
 
     /// The window's lower bound for this partition: the pinned one, never
     /// later than the bound the caller passes. "Alle" (and no choice yet)
@@ -396,7 +411,8 @@ extension DurableHealthCursorStore {
             legacyLegActive: isUpgrade,
             fullCatchUp: false,
             updatedAt: currentTime(),
-            windowFloor: cutoff == .distantPast ? nil : cutoff
+            windowFloor: cutoff == .distantPast ? nil : cutoff,
+            foreignSeen: false
         )
         try lease.requireCurrent()
         guard writeSiblingVerified(state, suffix: Self.splitSuffix, for: key) else {
@@ -467,6 +483,7 @@ extension DurableHealthCursorStore {
         page outcome: HealthSyncPageOutcome,
         reachedBack end: Date,
         inclusive: Bool,
+        foreignSeen: Bool = false,
         readFrom predecessor: HealthSampleSplitState,
         for key: HealthSyncCursorKey,
         requiring lease: HealthSyncAuthenticatedLease
@@ -489,6 +506,7 @@ extension DurableHealthCursorStore {
         let written = updateSplit(for: key, requiring: lease) { state in
             state.historyEnd = end
             state.historyEndInclusive = inclusive
+            if foreignSeen { state.foreignSeen = true }
         }
         return written ? .commit : .hold(reason: .retryPersistenceFailed)
     }

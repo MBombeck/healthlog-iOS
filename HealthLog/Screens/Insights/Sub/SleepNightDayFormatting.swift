@@ -42,7 +42,7 @@ enum SleepNightDay {
     ///
     /// - Returns: `nil` for a malformed key — callers omit the date rather
     ///   than printing a guess.
-    static func localAnchor(forDayKey dayKey: String, calendar: Calendar = .current) -> Date? {
+    static func localAnchor(forDayKey dayKey: String, calendar: Calendar = .person) -> Date? {
         let parts = dayKey.split(separator: "-")
         guard parts.count == 3,
               let year = Int(parts[0]),
@@ -56,7 +56,7 @@ enum SleepNightDay {
         // gregorian calendar resolves a non-existent local midnight (spring
         // DST transitions in a few zones) forward on its own, so the digits
         // still land on the intended calendar day.
-        return calendar.date(from: components)
+        return calendar.wireDays.date(from: components)
     }
 
     /// The wake-day key of a decoded session.
@@ -73,7 +73,7 @@ enum SleepNightDay {
     ///
     /// This is what the summary card renders; the navigation header resolves
     /// the identical value from the same key, which is the whole point.
-    static func displayDate(for session: SleepSession, calendar: Calendar = .current) -> Date? {
+    static func displayDate(for session: SleepSession, calendar: Calendar = .person) -> Date? {
         localAnchor(forDayKey: dayKey(for: session), calendar: calendar)
     }
 
@@ -81,7 +81,7 @@ enum SleepNightDay {
     ///
     /// - Parameter timeZone: injectable for tests; production always passes
     ///   the device zone.
-    static func labelStyle(timeZone: TimeZone = .current) -> Date.FormatStyle {
+    static func labelStyle(timeZone: TimeZone = .person) -> Date.FormatStyle {
         Date.FormatStyle(date: .abbreviated, time: .omitted, timeZone: timeZone)
     }
 
@@ -93,7 +93,7 @@ enum SleepNightDay {
     /// screen paints.
     static func label(
         forDayKey dayKey: String,
-        timeZone: TimeZone = .current,
+        timeZone: TimeZone = .person,
         locale: Locale = .current
     ) -> String? {
         var calendar = Calendar(identifier: .gregorian)
@@ -129,7 +129,7 @@ enum SleepDurationFormat {
     /// `Date` would drag a timezone into a number that has none, so the
     /// formatting is done on the digits directly, via a fixed local-midnight
     /// anchor so the locale still decides 24 h vs AM/PM.
-    static func clockTime(minutesOfDay: Int, calendar: Calendar = .current) -> String {
+    static func clockTime(minutesOfDay: Int, calendar: Calendar = .person) -> String {
         let normalized = ((minutesOfDay % 1440) + 1440) % 1440
         var components = DateComponents()
         components.hour = normalized / 60

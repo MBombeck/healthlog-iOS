@@ -1,0 +1,119 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "series": [
+        {
+          "kind": "steps",
+          "unit": "steps",
+          "points": [
+            {
+              "id": "cmy1e4hs0000jonzk17rzy9wu",
+              "at": "2026-12-21T08:00:00.000Z",
+              "value": 4100,
+              "secondary": null
+            },
+            {
+              "id": "cmy1e4hs0000konzkl38ey0eq",
+              "at": "2026-12-21T16:00:00.000Z",
+              "value": 3340,
+              "secondary": null
+            },
+            {
+              "id": "cmy1e4hs0000nonzkdlba24g8",
+              "at": "2026-12-22T12:00:00.000Z",
+              "value": 8000,
+              "secondary": null
+            },
+            {
+              "id": "cmy1e4hs0000oonzk63ka2qlc",
+              "at": "2026-12-23T08:00:00.000Z",
+              "value": 3200,
+              "secondary": null
+            },
+            {
+              "id": "cmy1e4hs0000ponzk0bpa18so",
+              "at": "2026-12-23T17:00:00.000Z",
+              "value": 5012,
+              "secondary": null
+            },
+            {
+              "id": "cmy1e4hs0000qonzkha5lxg1s",
+              "at": "2026-12-24T07:00:00.000Z",
+              "value": 1840,
+              "secondary": null
+            }
+          ],
+          "dayTotals": [
+            {
+              "day": "2026-12-21",
+              "value": 7440,
+              "source": "APPLE_HEALTH"
+            },
+            {
+              "day": "2026-12-22",
+              "value": 8000,
+              "source": "GARMIN"
+            },
+            {
+              "day": "2026-12-23",
+              "value": 8212,
+              "source": "APPLE_HEALTH"
+            },
+            {
+              "day": "2026-12-24",
+              "value": 1840,
+              "source": "APPLE_HEALTH"
+            }
+          ],
+          "direction": {
+            "direction": "up-good",
+            "targetPosition": null,
+            "basis": "metric_default"
+          },
+          "change": {
+            "from": 7440,
+            "to": 8212,
+            "delta": 772,
+            "sentiment": "positive"
+          },
+          "referenceLines": [],
+          "stats": {
+            "mean": 4248.67,
+            "min": 1840,
+            "max": 8000,
+            "stdDev": 1932.37,
+            "count": 6
+          }
+        },
+        {
+          "kind": "weight",
+          "unit": "kg",
+          "points": [
+            {
+              "id": "cmy1e4hs0000ronzkvwutwusi",
+              "at": "2026-12-23T06:30:00.000Z",
+              "value": 72.4,
+              "secondary": null
+            }
+          ],
+          "direction": {
+            "direction": "up-bad",
+            "targetPosition": null,
+            "basis": "metric_default"
+          },
+          "change": null,
+          "referenceLines": [],
+          "stats": {
+            "mean": 72.4,
+            "min": 72.4,
+            "max": 72.4,
+            "stdDev": 0,
+            "count": 1
+          }
+        }
+      ]
+    },
+    "error": null
+  }
+}

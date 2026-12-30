@@ -189,21 +189,24 @@ public actor GLP1LocalRepository {
         )
     }
 
+    /// `entry` is the server's name for it, kept as it is. The note is cut to
+    /// what the server takes, so the entry cannot be refused over its length
+    /// once it is sent.
     public func addSideEffect(
         medicationID: String,
         loggedAt: Date,
-        kind: SideEffectKind,
+        entry: String,
         severity: Int,
         note: String?
     ) async throws -> SideEffectEntrySnapshot {
         let id = UUID().uuidString
         let clampedSeverity = max(1, min(5, severity))
-        let cleanedNote = sanitizeNote(note)
+        let cleanedNote = sanitizeNote(note)?.limited(toUTF16: SideEffectTaxonomy.noteLimit)
         try await store().insertSideEffect(
             id: id,
             medicationID: medicationID,
             loggedAt: loggedAt,
-            kindRaw: kind.rawValue,
+            kindRaw: entry,
             severity: clampedSeverity,
             note: cleanedNote
         )
@@ -211,7 +214,7 @@ public actor GLP1LocalRepository {
             id: id,
             medicationID: medicationID,
             loggedAt: loggedAt,
-            kindRaw: kind.rawValue,
+            kindRaw: entry,
             severity: clampedSeverity,
             note: cleanedNote,
             createdAt: .now

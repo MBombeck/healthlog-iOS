@@ -4,7 +4,7 @@ import SwiftUI
 ///
 /// **v0.11 Settings-IA-Restructure:** `SettingsIntegrationsScreen` listet
 /// Integrationen jetzt uniform als je eine Nav-Row → eigene Detailseite
-/// (wie Withings via `WithingsIntegrationScreen`). Diese Seite hostet alles
+/// (wie die übrigen Quellen über ``ConnectionScreen``). Diese Seite hostet alles
 /// Apple-Health-Spezifische:
 ///
 /// 1. **Verbindung** — Status-Pill + Connect + Sync-now (aus dem früheren

@@ -1,0 +1,58 @@
+{
+  "data": {
+    "id": "cm0example0000000000000061",
+    "sportType": "running",
+    "startedAt": "2026-12-20T08:00:00.000Z",
+    "endedAt": "2026-12-20T08:45:00.000Z",
+    "durationSec": 2700,
+    "source": "APPLE_HEALTH",
+    "externalId": "5B0E2C2A-0000-4000-8000-000000000003",
+    "canonicalId": "cm0example0000000000000061",
+    "zones": {
+      "model": "tanaka",
+      "hrMax": 180,
+      "zones": [
+        {
+          "zone": 1,
+          "lowBpm": 90,
+          "highBpm": 108,
+          "seconds": 2700
+        }
+      ]
+    },
+    "heartRateZones": {
+      "source": "user",
+      "zones": [
+        {
+          "zone": 1,
+          "highBpm": 136.8,
+          "seconds": 310
+        },
+        {
+          "zone": 2,
+          "lowBpm": 136.8,
+          "highBpm": 147.6,
+          "seconds": 820
+        },
+        {
+          "zone": 3,
+          "lowBpm": 147.6,
+          "highBpm": 158.4,
+          "seconds": 940
+        },
+        {
+          "zone": 4,
+          "lowBpm": 158.4,
+          "highBpm": 169.2,
+          "seconds": 510
+        },
+        {
+          "zone": 5,
+          "lowBpm": 169.2,
+          "seconds": 120
+        }
+      ]
+    }
+  },
+  "error": null
+}

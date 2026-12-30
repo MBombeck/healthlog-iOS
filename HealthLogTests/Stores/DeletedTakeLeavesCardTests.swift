@@ -80,7 +80,11 @@
             try? keychain.setString("token", forKey: KeychainKey.authToken)
             let environment = AppEnvironment(baseURL: session.baseURL, bundleID: "dev.healthlog.app", appVersion: "1.7.0", buildNumber: "1")
             let api = APIClient(environment: environment, keychain: keychain, sessionConfiguration: session.configuration)
-            let repo = try MedicationsRepository(api: api, outbox: OutboxQueue(inMemory: true))
+            let repo = try MedicationsRepository(
+                api: api,
+                outbox: OutboxQueue(inMemory: true),
+                capabilitySuite: MedicationsRepository.checksDeletes
+            )
             let store = MedicationsStore(repo: repo)
             store.resolvedDoseLedger = ledger
             return store
@@ -117,7 +121,12 @@
             var changes = 0
             store.onIntakesDidChange = { changes += 1 }
 
-            let outcome = await store.deleteIntake(medicationId: Self.medicationID, eventId: Self.eventID, slotAt: Self.slot)
+            let outcome = await store.deleteIntake(
+                medicationId: Self.medicationID,
+                eventId: Self.eventID,
+                seen: .versionTwo,
+                slotAt: Self.slot
+            )
 
             #expect(outcome == .success)
             #expect(!store.todayIntakes.contains { $0.medicationId == Self.medicationID && $0.status == .taken })

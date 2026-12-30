@@ -15,10 +15,14 @@ extension OutboxReplayService {
     /// window: rapid replay triggers (a foreground edge and a reachability edge
     /// seconds apart) must not burn several attempts within minutes.
     ///
+    /// A row the server does not list the feature for waits too: it stays for
+    /// the server that knows it (``OutboxQueue/Operation/requiredFeature``).
+    ///
     /// And while the server's rate-limit hold runs, no row is sent at
     /// all: the bucket is shared, so every row would meet the same 429.
     func isOnHoldThisPass(_ op: OutboxQueue.Operation, now: Date) -> Bool {
         if isRateLimitHeld(now: now) { return true }
+        if let feature = op.requiredFeature, !isFeatureOpen(feature) { return true }
         if op.attempts >= maxAttempts { return true }
         if let last = op.lastAttemptAt { return now.timeIntervalSince(last) < attemptBackoff }
         return false
@@ -57,7 +61,7 @@ extension OutboxReplayService {
         guard isCurrentRun(generation) else {
             return await onSupersededDelivery(op, createdServerId: createdServerId)
         }
-        if let serverId = createdServerId, let optimisticId = Self.remapKey(of: op) {
+        if let serverId = createdServerId, let optimisticId = op.ownProvisionalID {
             idRemap[optimisticId] = serverId
             do {
                 _ = try await outbox.applyEntityRemap(from: optimisticId, to: serverId, peerID: peerRemap[serverId])
@@ -88,13 +92,6 @@ extension OutboxReplayService {
         await completeDelivery(op)
     }
 
-    /// The optimistic id a successful `create` of this row is remapped from,
-    /// or `nil` when the row carries none.
-    static func remapKey(of op: OutboxQueue.Operation) -> String? {
-        guard let optimisticId = op.clientEntityId, OutboxQueue.isProvisionalEntityID(optimisticId) else { return nil }
-        return optimisticId
-    }
-
     /// **A success that reached a superseded pass.** The pass that
     /// replaced it owns the queue and the in-pass remap, so this one never
     /// remaps. It marks the row delivered and removes it, unless the answer
@@ -103,7 +100,7 @@ extension OutboxReplayService {
     /// idempotency key and remaps from its own answer. Delivered without the
     /// remap, those dependents would go out against the optimistic id.
     func onSupersededDelivery(_ op: OutboxQueue.Operation, createdServerId: String?) async {
-        guard createdServerId == nil || Self.remapKey(of: op) == nil else {
+        guard createdServerId == nil || op.ownProvisionalID == nil else {
             return onSuperseded(op)
         }
         deliveredIDs.insert(op.id)
@@ -133,6 +130,7 @@ extension OutboxReplayService {
             try await outbox.remove(id: op.id)
             deliveredIDs.remove(op.id)
             await outbox.dropOvertaken(by: op)
+            await outbox.dropGivenUpDoses(before: op)
         } catch {
             let sanitized = LogSanitizer.redact(String(describing: error))
             // Kind is public operator state; even sanitized error text stays private.
@@ -156,32 +154,33 @@ extension OutboxReplayService {
         if case let .rateLimited(retryAfter) = err { return onRateLimited(op, retryAfter: retryAfter) }
         if err.isServerKeyMismatch { return onServerKeyMismatch(op) }
         rerun.failedThisPass = true
+        // 1.4 (S3) — when the request went out, the server may have stored it
+        // before the answer was lost: "sent, unconfirmed", like an unreadable
+        // 2xx, so the 23-hour window holds.
+        let unconfirmed = Self.mayHaveLanded(err, kind: op.kind)
         let sanitized = Self.lastErrorKeepingUnconfirmed(op, LogSanitizer.redact(err.localizedDescription))
+        let note = unconfirmed ? Self.unconfirmedMarker(op, now: now) : sanitized
         // A timeout or a lost connection is the network's fault,
         // not the write's. Counted, it pushed rows over budget within one bad
         // background window, and an over-budget row waited unsent for the
         // seven days before the dead-letter sweep. Stamped only, it goes out
         // again after its back-off, on every pass until it lands.
         if err.isTransientConnectivity {
-            // 1.4 (S3) — and when the request went out, the server may have
-            // stored it before the answer was lost: "sent, unconfirmed", like
-            // an unreadable 2xx, so the 23-hour window holds.
-            let unconfirmed = Self.mayHaveLanded(err, kind: op.kind)
-            let note = unconfirmed ? Self.unconfirmedMarker(op, now: now) : sanitized
             try? await outbox.touchAttempt(id: op.id, lastError: note)
             // swiftlint:disable:next hllog_public_privacy_interpolation
             HLLog.outbox.warning(
                 "Op \(op.kind.rawValue, privacy: .public) retriable (connectivity, unconfirmed \(unconfirmed, privacy: .public), attempt not counted): \(sanitized, privacy: .private)"
             )
         } else if degraded, err.is5xxOrRateLimited {
-            try? await outbox.touchAttempt(id: op.id, lastError: sanitized)
+            try? await outbox.touchAttempt(id: op.id, lastError: note)
             // Kind is public operator state; even sanitized error text remains private.
             // swiftlint:disable:next hllog_public_privacy_interpolation
             HLLog.outbox.warning(
                 "Op \(op.kind.rawValue, privacy: .public) retriable (server degraded — attempt not counted): \(sanitized, privacy: .private)"
             )
         } else {
-            try? await outbox.incrementAttempts(id: op.id, lastError: sanitized)
+            try? await outbox.incrementAttempts(id: op.id, lastError: note)
+            await onDoseRetriesSpent(op)
             // Kind is public operator state; even sanitized error text remains private.
             // swiftlint:disable:next hllog_public_privacy_interpolation
             HLLog.outbox.warning("Op \(op.kind.rawValue, privacy: .public) retriable: \(sanitized, privacy: .private)")
@@ -216,6 +215,7 @@ extension OutboxReplayService {
             // swiftlint:disable:next hllog_public_privacy_interpolation
             HLLog.outbox.info("Op \(op.kind.rawValue, privacy: .public) deleted in HealthLog — row dropped")
             try? await outbox.remove(id: op.id)
+            await settleOwnDose(op, landed: false)
             return false
         }
         // #6 — a lease that no longer matches the session.
@@ -272,6 +272,7 @@ extension OutboxReplayService {
             HLLog.outbox.error("Outbox dead-letter mark failed: \(LogSanitizer.redact(String(describing: error)))")
         }
         await settleOwnDose(op, landed: false)
+        await tellDoseUnsaved(op)
         await publishDiscard(.init(kind: op.kind.rawValue, reason: .payloadUnreadable))
     }
 

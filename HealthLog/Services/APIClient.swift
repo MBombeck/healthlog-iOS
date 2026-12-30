@@ -377,6 +377,10 @@ public actor APIClient: APIClientProtocol {
     private let encoder: JSONEncoder
     /// Internal for `APIClient+CredentialHost.swift`, which ends a session
     /// whose credentials were refused for the configured origin.
+    ///
+    /// Waited for, so it only decides and starts the sign-out: the sign-out
+    /// waits for the loads that send these very requests
+    /// (`UnauthorizedHandlerRef`).
     let onUnauthorized: (@Sendable () async -> Void)?
     /// Notification closure invoked when a route refuses an
     /// AI action (``AIRefusal``). AppContainer wires this to mirror the refusal
@@ -983,6 +987,9 @@ public actor APIClient: APIClientProtocol {
                     continue
                 }
 
+                // What an account asked for is not handed to the next one.
+                try RequestOwnerBinding.requireSignedIn(budget.userID, for: request.method, in: keychain)
+
                 // #301: an encoding this host cannot read goes out plain.
                 if dropsBatchGzip(after: http, data, sent: urlRequest) {
                     urlRequest = try buildURLRequest(request)
@@ -1449,6 +1456,7 @@ public actor APIClient: APIClientProtocol {
             req.setValue(request.idempotencyKey.headerValue, forHTTPHeaderField: "Idempotency-Key")
         }
 
+        DeclaredNewNames.declare(on: &req, method: request.method)
         for (key, value) in request.extraHeaders {
             req.setValue(value, forHTTPHeaderField: key)
         }
@@ -1502,6 +1510,10 @@ public actor APIClient: APIClientProtocol {
         case manage(AccountAccessSection)
         case section(AccountAccessSection)
         case wholeRecord
+        /// A question to the whole record whose words ride the body of a POST
+        /// (`requireRecordAuth("read", "record", { readOverPost: true })`): it
+        /// changes nothing, so a READ grant is enough.
+        case wholeRecordQuery
         case unclassified
 
         /// Whether the selected grant reaches this route under `method`.
@@ -1513,6 +1525,7 @@ public actor APIClient: APIClientProtocol {
             case let .manage(section): account.level == .manage && account.allows(section: section, write: true)
             case let .section(section): account.allows(section: section, write: method != .get)
             case .wholeRecord: account.allowsWholeRecord(write: method != .get)
+            case .wholeRecordQuery: account.allowsWholeRecord(write: false)
             case .unclassified: false
             }
         }
@@ -1569,8 +1582,14 @@ public actor APIClient: APIClientProtocol {
         if wholeRecordPrefixes.contains(where: { path == $0 || path.hasPrefix($0 + "/") }) {
             return .wholeRecord
         }
+        // The search over the record (#289), the one POST that only reads.
+        if path == recordSearchPath, method == .post { return .wholeRecordQuery }
         return .unclassified
     }
+
+    /// The search over the whole record (#289). Here, because the client is
+    /// compiled into the widgets as well and the search is not.
+    nonisolated static let recordSearchPath = "/api/search"
 
     /// The emergency-card routes that are about the caller, not the record
     /// (#193): everything else under `/api/emergency-card` is the
@@ -1721,7 +1740,9 @@ public actor APIClient: APIClientProtocol {
         }
         // Contract 1.49.0 §3.3 — an occupied pin names the take that holds
         // the slot under `meta`; the notice says when it was taken.
-        try IntakeWriteRefusal.throwIfPinHeldByTake(status: response.statusCode, code: envelope?.meta?.errorCode, body: data)
+        try IntakeWriteRefusal.throwIfPinHeld(
+            path: response.url?.path ?? "", status: response.statusCode, code: envelope?.meta?.errorCode, body: data
+        )
         // The routes whose 422 names its fields under `details.issues[]`.
         try Self.throwIfIssuesRefusal(path: response.url?.path ?? "", status: response.statusCode, body: data)
         // The opted-in routes whose `meta` carries detail the

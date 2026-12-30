@@ -397,7 +397,7 @@ public actor SWRCoordinator {
     ) async -> Cached<T>? {
         guard let raw else { return nil }
         guard let value: T = SWRCache.decodePayload(raw.value, key: key, as: T.self) else { return nil }
-        return Cached(value: value, updatedAt: raw.updatedAt)
+        return Cached(value: value, updatedAt: raw.updatedAt, isInAnotherLanguage: raw.isInAnotherLanguage)
     }
 
     /// Single-flight fetch + write-through for one key. Concurrent

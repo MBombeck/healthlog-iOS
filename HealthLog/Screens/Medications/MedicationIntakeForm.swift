@@ -9,7 +9,7 @@ import SwiftUI
 ///   Medication (a picker when not opened from one), Taken / Skipped (only for
 ///   a medication with dose times), Time, Dose (pre-filled with the planned
 ///   dose), and a line saying where the dose counts ("Counts for the 08:00
-///   dose"), with a switch for a take one to four hours off a dose time.
+///   dose"), with a switch for a take more than an hour off its dose.
 ///
 /// The rule is ``IntakeSlotAttribution``; the write is ``IntakeFormWrite`` on
 /// `POST /api/medications/{id}/intake` through
@@ -34,13 +34,19 @@ struct MedicationIntakeForm: View {
     /// the active list.
     var preselectedMedicationID: String?
     var presentation: Presentation = .pushed
+    /// Opened by a "Skipped" that asks first.
+    var startsWithSkip = false
+    /// The dose the form was opened from, on the card or the medication's page.
+    var openedSlot: Date?
     /// Bubbled outcome so the host can close on `.success` / `.queued`; on
     /// `.failed` the form stays with its inline error.
     let onDone: (MedicationsStore.WriteOutcome) -> Void
 
     @State private var selectedMedicationID: String = ""
     @State private var outcome: Outcome = .taken
+    @State private var hasSeeded = false
     @State private var takenAt: Date = .now
+    @State private var openedAt: Date = .now
     /// The typed dose; nil while the field shows the configured dose.
     @State private var doseOverride: String?
     /// "Count it for the 08:00 dose", on by default.
@@ -49,9 +55,9 @@ struct MedicationIntakeForm: View {
     @State private var saveError: HLError?
     @State private var saveTick = 0
     @State private var saveErrorTick = 0
-    /// The open slots of the chosen day, as the server lists them (#191);
-    /// `nil` while loading or when the ledger could not be read.
-    @State private var daySlots: [IntakeSlotAttribution.DaySlot]?
+    /// What the server said about the open slots (#191), and for which
+    /// medication and day it said it.
+    @State private var read: (key: String, day: IntakeSlotAttribution.DayRead)?
 
     /// The server caps `doseTaken` at 50 characters.
     static let doseMaxLength = 50
@@ -74,28 +80,36 @@ struct MedicationIntakeForm: View {
         MedicationDueRule.calendar(timeZone: store.profileTimeZone)
     }
 
-    /// A day without an open slot has no dose to skip; the server says
-    /// which slots exist (#191), the app never computes the cadence.
-    private var canSkip: Bool {
-        !(daySlots ?? []).isEmpty
-    }
-
     /// What the day's ledger is read for: the medication and the day.
     private var daySlotsKey: String {
         "\(selectedMedicationID)|\(calendar.startOfDay(for: takenAt).timeIntervalSince1970)"
     }
 
+    /// The read of the chosen day; an answer for the day before it is none.
+    private var day: IntakeSlotAttribution.DayRead {
+        guard let read, read.key == daySlotsKey else { return .loading }
+        return read.day
+    }
+
+    /// Which slots exist says the server (#191), the app never computes the
+    /// cadence.
+    private var chosen: IntakeFormDay {
+        IntakeFormDay(
+            medicationID: selectedMedicationID, takenAt: takenAt, read: day, calendar: calendar,
+            named: openedSlot.flatMap { slot in
+                preselectedMedicationID.map { .init(medicationID: $0, instant: slot, openedAt: openedAt) }
+            }
+        )
+    }
+
+    /// The person's choice. Only the person changes it: turned into a take
+    /// because a day had no dose to skip, "Skipped" was saved as "Taken".
     private var isSkipped: Bool {
-        canSkip && outcome == .skipped
+        outcome == .skipped
     }
 
     private var attribution: IntakeSlotAttribution {
-        IntakeSlotAttribution.resolve(
-            takenAt: takenAt,
-            daySlots: daySlots ?? [],
-            skipped: isSkipped,
-            countNear: countNear
-        )
+        chosen.attribution(skipped: isSkipped, countNear: countNear)
     }
 
     private var configuredDose: String {
@@ -117,11 +131,11 @@ struct MedicationIntakeForm: View {
     }
 
     private var isValid: Bool {
-        medication != nil
+        medication != nil && chosen.canSave(skipped: isSkipped)
     }
 
     private var isDirty: Bool {
-        outcome != .taken || doseOverride != nil || !countNear
+        outcome != (startsWithSkip ? .skipped : .taken) || doseOverride != nil || !countNear
     }
 
     /// Non-nil exactly when there is nothing to log against.
@@ -150,7 +164,7 @@ struct MedicationIntakeForm: View {
                 .navigationBarTitleDisplayMode(.inline)
                 // The page never goes back by itself: on success the host
                 // closes the whole flow in `onDone`.
-                .hlConfirmBar(action, identifier: "med.intake_form.save")
+                .hlConfirmBar(action, identifier: "med.intake_form.save", isDirty: isDirty, isBusy: isSaving)
         case .sheet:
             HLSheetScaffold(
                 "med.dose.form.title",
@@ -179,17 +193,18 @@ struct MedicationIntakeForm: View {
             doseOverride = nil
         }
         .task(id: daySlotsKey) {
-            guard !selectedMedicationID.isEmpty else { return }
-            daySlots = nil
-            daySlots = await store.daySlots(medicationId: selectedMedicationID, day: takenAt)
-            if !canSkip { outcome = .taken }
+            guard let medication else { return }
+            let key = daySlotsKey
+            let answer = await store.dayRead(for: medication, day: takenAt)
+            guard !Task.isCancelled else { return }
+            read = (key, answer)
         }
     }
 
     private var form: some View {
         Form {
             medicationSection
-            if canSkip {
+            if chosen.offersSkip || isSkipped || startsWithSkip {
                 outcomeSection
             }
             timeSection
@@ -254,20 +269,20 @@ struct MedicationIntakeForm: View {
 
     private var timeSection: some View {
         Section {
-            DatePicker(
+            HLDatePicker(
                 selection: $takenAt,
                 in: earliestAllowed ... Date.now,
-                displayedComponents: [.date, .hourAndMinute]
+                kind: .moment(stored: nil)
             ) {
                 HLRowTitle("med.intake_form.time")
             }
-            // The dose times are wall-clock times of the account's zone.
-            .environment(\.timeZone, store.profileTimeZone)
             .accessibilityIdentifier("med.intake_form.time")
         } footer: {
             // A skip has no dose field, so its line stands here.
-            if isSkipped, let line = Self.line(for: attribution) {
-                attributionLine(line)
+            if isSkipped, day != .loading {
+                attributionLine(Self.line(
+                    for: attribution, takenAt: takenAt, calendar: calendar, isDayKnown: day.slots != nil
+                ))
             }
         }
         .hlFormRowSurface()
@@ -288,8 +303,8 @@ struct MedicationIntakeForm: View {
                 Text("med.intake_form.dose_hint")
                     .hlText(.note)
                 // Without the switch the line follows the last field.
-                if attribution.nearSlot == nil, let line = Self.line(for: attribution) {
-                    attributionLine(line)
+                if attribution.nearSlot == nil, day != .loading {
+                    attributionLine(Self.line(for: attribution, takenAt: takenAt, calendar: calendar))
                 }
             }
         }
@@ -301,15 +316,13 @@ struct MedicationIntakeForm: View {
             // The title is already localised and carries the time; as a key
             // it finds no entry and is shown as it is.
             HLSettingsToggleRow(
-                title: LocalizedStringKey(Self.countNearTitle(near)),
+                title: LocalizedStringKey(Self.countNearTitle(near, takenAt: takenAt, calendar: calendar)),
                 description: nil,
                 isOn: $countNear,
                 accessibilityID: "med.intake_form.count_near"
             )
         } footer: {
-            if let line = Self.line(for: attribution) {
-                attributionLine(line)
-            }
+            attributionLine(Self.line(for: attribution, takenAt: takenAt, calendar: calendar))
         }
         .hlFormRowSurface()
     }
@@ -320,61 +333,12 @@ struct MedicationIntakeForm: View {
             .accessibilityIdentifier("med.intake_form.counts_for")
     }
 
-    // MARK: - Words
-
-    /// A dose time in the person's hour cycle.
-    static func clock(_ slot: IntakeSlotAttribution.Slot) -> String {
-        HLTimeFormat.clock(minutesAfterMidnight: slot.minutesAfterMidnight)
-    }
-
-    static func countNearTitle(_ slot: IntakeSlotAttribution.Slot) -> String {
-        String(
-            format: String(localized: "med.intake_form.count_near", defaultValue: "Count it for the %@ dose"),
-            clock(slot)
-        )
-    }
-
-    /// The attribution in words, under the fields; nil when there is nothing
-    /// to say (a skip without a dose time, which the form never offers).
-    static func line(for attribution: IntakeSlotAttribution) -> String? {
-        switch attribution {
-        case let .slot(slot):
-            String(
-                format: String(localized: "med.intake_form.counts_for", defaultValue: "Counts for the %@ dose."),
-                clock(slot)
-            )
-        case let .late(slot):
-            String(
-                format: String(localized: "med.intake_form.counts_for_late", defaultValue: "Counts for the %@ dose, as late."),
-                clock(slot)
-            )
-        case let .skip(slot):
-            String(
-                format: String(localized: "med.intake_form.skips", defaultValue: "Skips the %@ dose."),
-                clock(slot)
-            )
-        case let .extra(nearSlot?):
-            // Server 1.49.0: said before the save, with the dose it leaves open.
-            String(
-                format: String(
-                    localized: "med.intake_form.extra_dose_not_for",
-                    defaultValue: "Counts as an extra dose, not for the %@ dose."
-                ),
-                clock(nearSlot)
-            )
-        case .extra:
-            String(
-                localized: "med.intake_form.extra_dose",
-                defaultValue: "Recorded as an extra dose, outside the schedule."
-            )
-        case .noSlot:
-            nil
-        }
-    }
-
     // MARK: - Actions
 
     private func seedSelection() {
+        // Once: coming back to the page keeps what was chosen.
+        if startsWithSkip, !hasSeeded { outcome = .skipped }
+        hasSeeded = true
         if let preselectedMedicationID,
            candidates.contains(where: { $0.id == preselectedMedicationID })
         {
@@ -417,6 +381,102 @@ struct MedicationIntakeForm: View {
             saveError = err
             saveErrorTick &+= 1
             return false
+        }
+    }
+}
+
+// MARK: - Words
+
+extension MedicationIntakeForm {
+    /// A dose time in the person's hour cycle.
+    static func clock(_ slot: IntakeSlotAttribution.Slot) -> String {
+        HLTimeFormat.clock(minutesAfterMidnight: slot.minutesAfterMidnight)
+    }
+
+    /// The dose by its time, and by its day too when that is not the day of
+    /// `takenAt`: of a daily 23:30 the line read the same whether it meant last
+    /// evening's or tonight's.
+    private static func named(
+        _ slot: IntakeSlotAttribution.Slot, takenAt: Date, calendar: Calendar, _ sameDay: String, otherDay: String
+    ) -> String {
+        guard !calendar.isDate(slot.instant, inSameDayAs: takenAt) else { return String(format: sameDay, clock(slot)) }
+        let day = HLDateFormat.dayMonth(slot.instant, relativeTo: takenAt, calendar: calendar)
+        return String(format: otherDay, "\(day), \(clock(slot))")
+    }
+
+    static func countNearTitle(_ slot: IntakeSlotAttribution.Slot, takenAt: Date, calendar: Calendar) -> String {
+        named(
+            slot, takenAt: takenAt, calendar: calendar,
+            String(localized: "med.intake_form.count_near", defaultValue: "Count it for the %@ dose"),
+            otherDay: String(localized: "med.intake_form.count_near_day", defaultValue: "Count it for the dose on %@")
+        )
+    }
+
+    /// The attribution in words, under the fields. `isDayKnown`: the doses of
+    /// the day were read, so none to skip means that there is none.
+    static func line(
+        for attribution: IntakeSlotAttribution, takenAt: Date, calendar: Calendar, isDayKnown: Bool = false
+    ) -> String {
+        switch attribution {
+        case let .slot(slot):
+            named(
+                slot, takenAt: takenAt, calendar: calendar,
+                String(localized: "med.intake_form.counts_for", defaultValue: "Counts for the %@ dose."),
+                otherDay: String(localized: "med.intake_form.counts_for_day", defaultValue: "Counts for the dose on %@.")
+            )
+        case let .late(slot) where slot.instant > takenAt:
+            named(
+                slot, takenAt: takenAt, calendar: calendar,
+                String(localized: "med.intake_form.counts_for_early", defaultValue: "Counts for the %@ dose, taken early."),
+                otherDay: String(
+                    localized: "med.intake_form.counts_for_early_day", defaultValue: "Counts for the dose on %@, taken early."
+                )
+            )
+        case let .late(slot):
+            named(
+                slot, takenAt: takenAt, calendar: calendar,
+                String(localized: "med.intake_form.counts_for_late", defaultValue: "Counts for the %@ dose, as late."),
+                otherDay: String(localized: "med.intake_form.counts_for_late_day", defaultValue: "Counts for the dose on %@, as late.")
+            )
+        case let .skip(slot):
+            named(
+                slot, takenAt: takenAt, calendar: calendar,
+                String(localized: "med.intake_form.skips", defaultValue: "Skips the %@ dose."),
+                otherDay: String(localized: "med.intake_form.skips_day", defaultValue: "Skips the dose on %@.")
+            )
+        case let .extra(nearSlot?):
+            // Server 1.49.0: said before the save, with the dose it leaves open.
+            named(
+                nearSlot, takenAt: takenAt, calendar: calendar,
+                String(
+                    localized: "med.intake_form.extra_dose_not_for",
+                    defaultValue: "Counts as an extra dose, not for the %@ dose."
+                ),
+                otherDay: String(
+                    localized: "med.intake_form.extra_dose_not_for_day",
+                    defaultValue: "Counts as an extra dose, not for the dose on %@."
+                )
+            )
+        case .extra:
+            String(
+                localized: "med.intake_form.extra_dose",
+                defaultValue: "Recorded as an extra dose, outside the schedule."
+            )
+        case .noSlot where isDayKnown:
+            String(
+                localized: "med.intake_form.nothing_to_skip",
+                defaultValue: "There is no open intake to skip at this time. Choose another day or time."
+            )
+        case .noSlot:
+            String(
+                localized: "med.intake_form.skip_unknown",
+                defaultValue: "The doses for this day can't be loaded right now, so none can be skipped here."
+            )
+        case .unresolved:
+            String(
+                localized: "med.intake_form.unresolved",
+                defaultValue: "Will be counted for the matching dose once it has been sent."
+            )
         }
     }
 }

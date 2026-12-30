@@ -250,7 +250,7 @@ struct BiomarkerDetailScreen: View {
     /// The citation topic for this marker: the resolved catalogue slug when the
     /// analyte name maps to one, else the shared lab reference-range topic.
     private var sourcesTopic: MedicalSourceTopic {
-        if let slug = BiomarkerExplainer.slug(forName: marker?.name ?? analyte) {
+        if let slug = BiomarkerExplainer.slug(ofMarkerNamed: marker?.name ?? analyte) {
             return .labBiomarker(slug)
         }
         return .labReferenceRanges
@@ -499,7 +499,7 @@ extension BiomarkerDetailScreen {
         let name = marker?.name ?? analyte
         // The citation topic: the catalogue slug when the name maps to one,
         // else the shared lab reference-range topic.
-        let topic: MedicalSourceTopic = BiomarkerExplainer.slug(forName: name).map { .labBiomarker($0) } ?? .labReferenceRanges
+        let topic: MedicalSourceTopic = BiomarkerExplainer.slug(ofMarkerNamed: name).map { .labBiomarker($0) } ?? .labReferenceRanges
         return HLInfoContent(
             title: displayName(marker: marker, analyte: analyte),
             identifier: "biomarker.detail.info.sheet",

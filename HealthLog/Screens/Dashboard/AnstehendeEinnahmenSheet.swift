@@ -65,7 +65,8 @@ struct AnstehendeEinnahmenSheet: View {
     var body: some View {
         let snapshot = Self.makeSnapshot(
             todayIntakes: store.derivedTodayIntakes,
-            medications: store.medications,
+            medications: store.dueMedications,
+            earlier: store.openDosesOverMidnight(now: now()),
             now: now()
         )
         // A sheet that only shows something: the close button, nothing to
@@ -78,6 +79,7 @@ struct AnstehendeEinnahmenSheet: View {
                     emptyState
                 } else {
                     subtitle(for: snapshot)
+                    HLZoneNote()
                     rows(for: snapshot)
                 }
             }
@@ -202,8 +204,8 @@ private struct IntakeRow: View {
     @State private var pulseTick: Int = 0
 
     var body: some View {
-        // Name, then dose and time on one detail line; the time turns red
-        // when the server flags the dose as overdue.
+        // Name, then dose and time on one detail line; an overdue dose says so
+        // there and turns amber.
         HLRowLayout(title: Text(row.medication.name), subtitle: detail) {
             trailing
         } leading: {
@@ -211,12 +213,27 @@ private struct IntakeRow: View {
         }
         .accessibilityIdentifier("dashboard.intakesSheet.row.\(row.intake.id)")
         .accessibilityElement(children: .combine)
-        .accessibilityHint(Text(LocalizedStringKey("dashboard.intakesSheet.row.hint")))
+        // Only a row that can be marked says how.
+        .accessibilityHint(
+            presentation.isActionable && !unconfirmed ? Text(LocalizedStringKey("dashboard.intakesSheet.row.hint")) : Text(verbatim: "")
+        )
+    }
+
+    /// The one reading of the row's state: glyph, colour, word and tap.
+    private var presentation: AnstehendeEinnahmenSheet.TrailingPresentation {
+        .resolve(
+            status: row.intake.status,
+            isFutureScheduled: row.isFutureTaken,
+            takenLate: row.intake.doseState?.takenLate == true,
+            isOverdue: row.isOverdue && !unconfirmed && !stale
+        )
     }
 
     private var detail: Text {
-        let time = Text(row.scheduledLabel)
-            .foregroundStyle(row.isOverdue && !unconfirmed && !stale ? HLColor.statusWarn : HLText.secondary)
+        var time = Text(row.scheduledLabel).foregroundStyle(presentation.isOverdue ? HLColor.statusWarn : HLText.secondary)
+        if let word = presentation.word {
+            time = Text("\(time), \(Text(verbatim: word.title).foregroundStyle(presentation.tintColor))")
+        }
         let dose = row.medication.shownDose.trimmingCharacters(in: .whitespacesAndNewlines)
         let base = dose.isEmpty ? time : Text("\(Text(verbatim: dose)), \(time)")
         // #191: the snooze holding this dose, from the today row.
@@ -233,14 +250,7 @@ private struct IntakeRow: View {
     /// branch is a static read-only status indicator.
     @ViewBuilder
     private var trailing: some View {
-        let presentation = AnstehendeEinnahmenSheet.TrailingPresentation.resolve(
-            status: row.intake.status,
-            isFutureScheduled: row.isFutureTaken,
-            takenLate: row.intake.doseState?.takenLate == true,
-            isOverdue: row.isOverdue && !unconfirmed && !stale
-        )
-        switch row.intake.status {
-        case .pending, .snoozed:
+        if presentation.isActionable {
             Button(action: handleMark) {
                 // The status glyph in status colour, with the spray on
                 // success, the same size as the mark on the medication card:
@@ -264,7 +274,7 @@ private struct IntakeRow: View {
             .opacity(unconfirmed ? 0.5 : 1)
             .accessibilityIdentifier("dashboard.intakesSheet.action.\(row.intake.id)")
             .accessibilityLabel(Text(LocalizedStringKey(presentation.accessibilityLabelKey)))
-        default:
+        } else {
             Image(systemName: presentation.symbolName)
                 .font(.hlIcon(MedicationQuickMarkButton.symbolSize, weight: .regular))
                 .foregroundStyle(presentation.tintColor)
@@ -272,6 +282,8 @@ private struct IntakeRow: View {
                 // tappable glyph above.
                 .frame(width: HLHitTarget.minimum, height: HLHitTarget.minimum)
                 .accessibilityLabel(Text(LocalizedStringKey(presentation.accessibilityLabelKey)))
+                // Where the detail line has the word, once is enough.
+                .accessibilityHidden(presentation.word != nil)
         }
     }
 
@@ -304,6 +316,16 @@ extension AnstehendeEinnahmenSheet {
         let symbolName: String
         let tint: HLTrailingTint
         let accessibilityLabelKey: String
+        /// The state's word on the detail line, where the glyph alone does not
+        /// tell it apart: overdue and taken late differ from their neighbours
+        /// only by colour.
+        var word: MedicationDosePhase?
+        /// The dose can be marked here. Everything else only states.
+        var isActionable = false
+
+        var isOverdue: Bool {
+            word == .overdue
+        }
 
         /// - Parameter isFutureScheduled: **v0.14.1 DOSE-SAFETY.** When `true`
         ///   the intake is `.taken` but its `scheduledAt` is still in the
@@ -336,14 +358,17 @@ extension AnstehendeEinnahmenSheet {
                 return TrailingPresentation(
                     symbolName: "circle",
                     tint: isOverdue ? .statusWarn : .tertiary,
-                    accessibilityLabelKey: "dashboard.intakesSheet.action.markTaken"
+                    accessibilityLabelKey: "dashboard.intakesSheet.action.markTaken",
+                    word: isOverdue ? .overdue : nil,
+                    isActionable: true
                 )
             case .taken:
                 let look = MedicationDoseLook(phase: takenLate ? .takenLate : .taken)
                 return TrailingPresentation(
                     symbolName: look.glyph.systemName,
                     tint: takenLate ? .statusWarn : .statusOK,
-                    accessibilityLabelKey: takenLate ? "med.dose.state.taken_late" : "med.dose.state.taken"
+                    accessibilityLabelKey: takenLate ? "med.dose.state.taken_late" : "med.dose.state.taken",
+                    word: takenLate ? .takenLate : nil
                 )
             case .skipped:
                 return TrailingPresentation(
@@ -357,7 +382,8 @@ extension AnstehendeEinnahmenSheet {
                 return TrailingPresentation(
                     symbolName: "circle",
                     tint: .tertiary,
-                    accessibilityLabelKey: "dashboard.intakesSheet.action.markTaken"
+                    accessibilityLabelKey: "dashboard.intakesSheet.action.markTaken",
+                    isActionable: true
                 )
             case .missed:
                 // Server-terminal and deliberately non-interactive: a missed
@@ -371,7 +397,7 @@ extension AnstehendeEinnahmenSheet {
             case .unknown:
                 // A status this build cannot name. The row stays
                 // visible and states nothing: no Haken, no missed-red, no tap
-                // target (the view's `.pending` branch is the only one wired).
+                // target.
                 return TrailingPresentation(
                     symbolName: "questionmark.circle",
                     tint: .tertiary,
@@ -454,6 +480,9 @@ extension AnstehendeEinnahmenSheet {
         }
     }
 
+    /// `earlier`: last evening's doses that can still be taken
+    /// (``MedicationsStore/openDosesOverMidnight(now:)``).
+    ///
     /// Pure snapshot builder — joins today's intakes against the
     /// medication catalog, sorts overdue/pending first, then by scheduled
     /// time. Mirrors the same calendar-day window the standalone card
@@ -462,21 +491,23 @@ extension AnstehendeEinnahmenSheet {
     nonisolated static func makeSnapshot(
         todayIntakes: [MedicationIntake],
         medications: [Medication],
+        earlier: [MedicationIntake] = [],
         now: Date,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         serverDoseState: Bool = MedicationServerResolvedSlots.isAvailable()
     ) -> Snapshot {
         let startOfToday = calendar.startOfDay(for: now)
         let endOfToday = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday
         let medsById = Dictionary(uniqueKeysWithValues: medications.map { ($0.id, $0) })
-        let todayRows: [SheetRow] = todayIntakes
-            .filter { $0.scheduledAt >= startOfToday && $0.scheduledAt < endOfToday }
+        let today = todayIntakes.filter { $0.scheduledAt >= startOfToday && $0.scheduledAt < endOfToday }
+        let rows: [SheetRow] = (earlier + today)
             .compactMap { intake -> SheetRow? in
                 guard let med = medsById[intake.medicationId], med.countsAsActive else { return nil }
                 return SheetRow(
                     intake: intake,
                     medication: med,
-                    scheduledLabel: HLTimeFormat.time(intake.scheduledAt),
+                    scheduledLabel: intake.scheduledAt < startOfToday
+                        ? MedicationCard.relativeDateTime(intake.scheduledAt, now: now) : HLTimeFormat.time(intake.scheduledAt),
                     // Overdue is the SERVER's verdict, not ours.
                     // This used to read `intake.scheduledAt < now`, a pure
                     // client recompute of a value the server already computes
@@ -515,11 +546,12 @@ extension AnstehendeEinnahmenSheet {
                 if lr != rr { return lr < rr }
                 return lhs.intake.scheduledAt < rhs.intake.scheduledAt
             }
-        let pending = todayRows.filter { $0.intake.status == .pending }.count
+        // "Today, x of y": last evening's dose stands in the list, not in the count.
+        let counted = rows.filter { $0.intake.scheduledAt >= startOfToday }
         return Snapshot(
-            rows: todayRows,
-            pendingCount: pending,
-            totalCount: todayRows.count
+            rows: rows,
+            pendingCount: counted.filter { $0.intake.status == .pending }.count,
+            totalCount: counted.count
         )
     }
 
@@ -529,7 +561,7 @@ extension AnstehendeEinnahmenSheet {
         todayIntakes: [MedicationIntake],
         medications: [Medication],
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> Int {
         let snapshot = makeSnapshot(
             todayIntakes: todayIntakes,

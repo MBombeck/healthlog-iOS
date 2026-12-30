@@ -223,7 +223,7 @@
             await store.runHistoricalBackfillForTesting()
 
             #expect(hk.mirroredMeasurements.map(\.id).contains("web-weight-1"))
-            #expect(defaults.integer(forKey: "hl.healthkit.historicalBackfill.v.user-a") == 2)
+            #expect(defaults.integer(forKey: "hl.healthkit.historicalBackfill.v.kind.weight.user-a") == 2)
             // Ran once — a second launch is gated again.
             let requests = recorder.requestCount
             await store.runHistoricalBackfillForTesting()
@@ -349,7 +349,7 @@
             await drain.value
             await backfill.value
 
-            let prefix = "hl.healthkit.historicalBackfill.v."
+            let prefix = "hl.healthkit.historicalBackfill.v.kind.weight."
             #expect(
                 hk.mirroredMeasurements.isEmpty
                     && defaults.integer(forKey: prefix + "account-a") == 0

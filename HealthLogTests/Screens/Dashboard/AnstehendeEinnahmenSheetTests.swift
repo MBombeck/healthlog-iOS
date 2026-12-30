@@ -379,6 +379,41 @@ struct AnstehendeEinnahmenSheetTrailingPresentationTests {
         #expect(unknown.accessibilityLabelKey == "dashboard.intakesSheet.status.unknown")
     }
 
+    /// Colour is never the only sign. Two states that differ in colour differ
+    /// in glyph or in the word on the detail line.
+    @Test("every state with a colour of its own also has a glyph or a word of its own")
+    func colourIsNeverTheOnlySign() {
+        let flags = [false, true]
+        let all = [IntakeStatus.pending, .taken, .skipped, .snoozed, .missed, .unknown].flatMap { status in
+            flags.flatMap { late in
+                flags.flatMap { future in
+                    flags.map { overdue in
+                        Presentation.resolve(status: status, isFutureScheduled: future, takenLate: late, isOverdue: overdue)
+                    }
+                }
+            }
+        }
+        for one in all {
+            for other in all where one.tint != other.tint {
+                #expect(
+                    one.symbolName != other.symbolName || one.word?.title != other.word?.title,
+                    "\(one) and \(other) differ by colour only"
+                )
+            }
+        }
+        #expect(Presentation.resolve(status: .pending, isOverdue: true).word == .overdue)
+        #expect(Presentation.resolve(status: .taken, takenLate: true).word == .takenLate)
+        #expect(Presentation.resolve(status: .pending).word == nil)
+    }
+
+    @Test("only a dose still to take can be marked", arguments: [
+        (IntakeStatus.pending, true), (.snoozed, true), (.taken, false), (.skipped, false), (.missed, false), (.unknown, false)
+    ])
+    func onlyAnOpenDoseIsActionable(status: IntakeStatus, actionable: Bool) {
+        #expect(Presentation.resolve(status: status).isActionable == actionable)
+        #expect(!Presentation.resolve(status: .taken, isFutureScheduled: true).isActionable)
+    }
+
     @Test("Pending and taken never share the same symbol — the canonical Y7 invariant")
     func pendingAndTakenAreDistinct() {
         let pending = Presentation.resolve(status: .pending)

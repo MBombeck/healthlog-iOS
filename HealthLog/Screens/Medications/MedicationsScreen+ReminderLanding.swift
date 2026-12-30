@@ -21,9 +21,9 @@ struct MedicationLandingConsumer: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onChange(of: router.pendingMedicationLanding, initial: true) { _, pending in
-                guard pending != nil else { return }
-                landing = router.consumeMedicationLanding()
+            .onChange(of: router.edge(router.pendingMedicationLanding), initial: true) { _, _ in
+                guard let pending = router.consumeMedicationLanding() else { return }
+                landing = pending
             }
             .task(id: Clock(sequence: landing?.sequence, isLoaded: store.hasLoadedMedications)) {
                 guard let sequence = landing?.sequence, store.hasLoadedMedications else { return }

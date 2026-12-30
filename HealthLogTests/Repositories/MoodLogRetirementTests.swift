@@ -148,7 +148,7 @@ struct ProviderStatusAbsenceTests {
     @Test("a minimal status payload decodes with every optional absent")
     func minimalStatusDecodes() throws {
         let decoded = try JSONDecoder.hlDefault.decode(
-            OAuthIntegrationStatus.self,
+            ConnectionStatus.self,
             from: Data(#"{ "connected": false }"#.utf8)
         )
         #expect(decoded.connected == false)
@@ -162,7 +162,7 @@ struct ProviderStatusAbsenceTests {
         let json = Data(#"""
         { "connected": true, "state": "ok", "somethingTheServerAddedLater": { "nested": 1 } }
         """#.utf8)
-        let decoded = try JSONDecoder.hlDefault.decode(OAuthIntegrationStatus.self, from: json)
+        let decoded = try JSONDecoder.hlDefault.decode(ConnectionStatus.self, from: json)
         #expect(decoded.connected == true)
         #expect(decoded.health == nil)
     }
@@ -172,7 +172,7 @@ struct ProviderStatusAbsenceTests {
     @Test("a parked connection reads from health; the legacy state word alone does not")
     func parkedStateIsHonest() throws {
         let parked = try JSONDecoder.hlDefault.decode(
-            OAuthIntegrationStatus.self,
+            ConnectionStatus.self,
             from: Data(#"""
             { "connected": true, "state": "parked",
               "health": { "state": "action_required", "reason": "paused_after_errors", "action": "resume" } }
@@ -181,7 +181,7 @@ struct ProviderStatusAbsenceTests {
         #expect(parked.health?.state == .actionRequired)
 
         let legacyOnly = try JSONDecoder.hlDefault.decode(
-            OAuthIntegrationStatus.self,
+            ConnectionStatus.self,
             from: Data(#"{ "connected": true, "state": "parked" }"#.utf8)
         )
         #expect(legacyOnly.health == nil)
@@ -190,7 +190,7 @@ struct ProviderStatusAbsenceTests {
     @Test("Nightscout status tolerates the same minimal shape")
     func nightscoutMinimalDecodes() throws {
         let decoded = try JSONDecoder.hlDefault.decode(
-            NightscoutStatus.self,
+            ConnectionStatus.self,
             from: Data(#"{ "connected": false }"#.utf8)
         )
         #expect(decoded.connected == false)

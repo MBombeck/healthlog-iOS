@@ -205,7 +205,7 @@ extension MedicationsStore {
         contract.droppedTodayAnswer = false
         contract.todayListAsOf = listAsOf
         todayIntakes = Self.foldingResolvedDoses(
-            resolvedDoseLedger.read(), into: value, asOf: asOf,
+            ledgerDoses, into: value, asOf: asOf,
             listAsOf: listAsOf, reopenings: resolvedDoseLedger.reopenings()
         )
         if notify {
@@ -223,7 +223,13 @@ extension MedicationsStore {
         contract.todayListAsOf = nil
         contract.todayListDay = nil
         contract.droppedTodayAnswer = false
+        contract.changeAwaitsList = false
         contract.dayBefore = nil
+        contract.reopenedSlots = []
+        contract.lastTakeAtUndo = [:]
+        contract.waitingDeletes = []
+        contract.takesWithoutSlot = []
+        contract.undoingWriteKeys = []
         contract.doseDays?.clear()
         doseConfirmation = DoseStateConfirmation()
         forgetTodayRead()
@@ -279,6 +285,14 @@ extension MedicationsStore {
         }
     }
 
+    /// What the ledger holds, without an own take that is being undone: its
+    /// row is open already, and the ledger lets go of it only at the end.
+    /// Whatever shows or plans a dose reads this and never the ledger itself
+    /// (`LedgerReadGuardTests`).
+    var ledgerDoses: [ResolvedDose] {
+        resolvedDoseLedger.read().filter { !($0.writeKey.map(contract.undoingWriteKeys.contains) ?? false) }
+    }
+
     /// Folds the App Group ledger into the state on screen, against the
     /// instant that state matched the server. Returns whether a slot that a
     /// push reported open again turned a taken or skipped row back to open.
@@ -286,7 +300,7 @@ extension MedicationsStore {
     func foldResolvedDoseLedger(now: Date = .now) -> Bool {
         let reopenings = resolvedDoseLedger.reopenings()
         let folded = Self.foldingResolvedDoses(
-            resolvedDoseLedger.read(), into: todayIntakes, asOf: doseConfirmation.asOf,
+            ledgerDoses, into: todayIntakes, asOf: doseConfirmation.asOf,
             listAsOf: contract.todayListAsOf, reopenings: reopenings, now: now
         )
         guard folded != todayIntakes else { return false }

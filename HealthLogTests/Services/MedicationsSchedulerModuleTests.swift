@@ -30,6 +30,10 @@ import Testing
     @Suite("MedicationsSchedulerModule — pure helpers + projection")
     @MainActor
     struct MedicationsSchedulerModuleTests {
+        /// Phone and account in one zone, no trip. `MedicationReminderClock.current`
+        /// reads the trips stored on the simulator, which another run may have left.
+        private static let home = MedicationReminderClock(home: .current)
+
         // MARK: - Task ID round-trip
 
         @Test("taskID + medicationId roundtrip for cuid-shaped ids")
@@ -183,7 +187,7 @@ import Testing
         @Test("multi-weekday cadence fans out one Spezi task per (weekday × time)")
         func multiWeekdayFanOut() {
             let medication = Self.med(cadence: .weekdays([.mon, .wed, .fri]))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             // 3 weekdays × 1 time → 3 tasks (was 1 before the fix).
             #expect(projections.count == 3)
             let keys = Set(projections.map(\.slotKey))
@@ -205,7 +209,7 @@ import Testing
                 notificationsEnabled: true,
                 active: true
             )
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count == 2)
         }
 
@@ -213,7 +217,7 @@ import Testing
         func rollingOneOff() {
             let lastTaken = Date().addingTimeInterval(-2 * 86400)
             let medication = Self.med(cadence: .rolling(intervalDays: 30), lastTakenAt: lastTaken)
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             // Rolling re-anchors on each intake → only ONE forward slot exists,
             // even under the H3 pre-arm loop.
             #expect(projections.count == 1)
@@ -226,7 +230,7 @@ import Testing
         @Test("H1 — monthly cadence (day ≤ 28, unbounded) converts to a REPEATING monthly trigger")
         func monthlyConvertsToRepeating() {
             let medication = Self.med(cadence: .monthly(day: 1))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count == 1)
             // Was a one-off `.once` (recurrence nil) that the app had to re-arm;
             // now an OS-delivered repeating `.monthly` rule that survives
@@ -239,7 +243,7 @@ import Testing
         @Test("H1 — yearly cadence (stable month/day, unbounded) converts to a REPEATING yearly trigger")
         func yearlyConvertsToRepeating() {
             let medication = Self.med(cadence: .yearly(month: 6, day: 15))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count == 1)
             #expect(projections.first?.schedule.recurrence != nil)
             #expect(projections.first?.schedule.recurrence?.frequency == .yearly)
@@ -252,7 +256,7 @@ import Testing
             // (Feb/Apr/…), diverging from the server-parity clamp. Day 29–31 must
             // fall back to the engine runway instead.
             let medication = Self.med(cadence: .monthly(day: 31))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count >= 1)
             #expect(projections.allSatisfy { $0.schedule.recurrence == nil })
             #expect(projections.first?.slotKey == "e0-once-0")
@@ -261,7 +265,7 @@ import Testing
         @Test("H1 — Feb-29 yearly stays a pre-armed runway (can't repeat exactly every year)")
         func yearlyFeb29PreArmsNotRepeating() {
             let medication = Self.med(cadence: .yearly(month: 2, day: 29))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count >= 1)
             #expect(projections.allSatisfy { $0.schedule.recurrence == nil })
         }
@@ -272,7 +276,7 @@ import Testing
             // bounded schedules must ride the bounds-aware engine runway.
             let ends = Date().addingTimeInterval(400 * 86400)
             let medication = Self.med(cadence: .monthly(day: 1), endsOn: ends)
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count >= 1)
             #expect(projections.allSatisfy { $0.schedule.recurrence == nil })
             #expect(projections.first?.slotKey == "e0-once-0")
@@ -288,7 +292,7 @@ import Testing
             // phase-correct `nextOccurrence` — now as a RUNWAY of several future
             // one-offs (was a single one-off) so a backgrounded app keeps a queue.
             let medication = Self.med(cadence: .everyNWeeks(interval: 2, days: [.wed]))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             // Biweekly over the 8-week pre-arm horizon → at least 2 occurrences,
             // and (R5) never more than the horizon holds: four biweekly doses
             // plus the immediate next one.
@@ -303,7 +307,7 @@ import Testing
         @Test("H3 — everyNMonths(interval>1) pre-arms a runway (no Spezi factory for it)")
         func everyNMonthsPreArmsRunway() {
             let medication = Self.med(cadence: .everyNMonths(interval: 3, day: 10))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count >= 1)
             #expect(projections.allSatisfy { $0.schedule.recurrence == nil })
             #expect(projections.first?.slotKey == "e0-once-0")
@@ -312,7 +316,7 @@ import Testing
         @Test("H3 — cyclic on/off-weeks pre-arms a runway of on-week one-offs")
         func cyclicPreArmsRunway() {
             let medication = Self.med(cadence: .cyclic(weeksOn: 3, weeksOff: 1))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count >= 2)
             #expect(projections.count <= MedicationReminderRunway.notificationBudget)
             #expect(projections.allSatisfy { $0.schedule.recurrence == nil })
@@ -334,7 +338,7 @@ import Testing
             ]
             // R5 — the whole set is planned together; per medication alone each
             // runway would take the whole budget.
-            let total = MedicationsSchedulerModule.plannedProjections(for: meds, now: .now).count
+            let total = MedicationsSchedulerModule.plannedProjections(for: meds, now: .now, clock: Self.home).count
             // Every pre-armed slot is one prospective pending request; the whole
             // set must fit under the SpeziScheduler budget so the tail is never
             // silently dropped.
@@ -348,7 +352,7 @@ import Testing
             // The interval==1 case must NOT regress to a one-off — it stays a
             // recurring `.weekly` rule (one task per weekday).
             let medication = Self.med(cadence: .everyNWeeks(interval: 1, days: [.wed]))
-            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now)
+            let projections = MedicationsSchedulerModule.projections(for: medication, now: .now, clock: Self.home)
             #expect(projections.count == 1)
             #expect(projections.first?.schedule.recurrence != nil)
             #expect(projections.first?.schedule.recurrence?.frequency == .weekly)

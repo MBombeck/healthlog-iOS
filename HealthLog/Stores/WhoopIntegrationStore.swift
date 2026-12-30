@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 /// `@Observable` wrapper over `WhoopRepository` for the Settings → Integrations
-/// WHOOP surface. Mirrors `WithingsIntegrationStore` (status read + mutations,
+/// WHOOP surface. Mirrors ``ConnectionStore`` (status read + mutations,
 /// browser-only connect stays in the View), plus the BYO-key delta: it owns the
 /// credentials-entry step + the `test`/`resume` probes.
 ///
@@ -286,18 +286,22 @@ public final class WhoopIntegrationStore {
     /// the mapped reason; `.canceled` (real dismissal OR the un-catchable web
     /// redirect) stays quiet and lets the status re-read decide.
     ///
-    /// Requires both a `connector` and a resolvable base URL; absent either it no-ops.
+    /// Without a server address there is no page to open, and the screen's
+    /// error row says so; without a `connector` it no-ops.
     public func connect() async {
         // Needs a real server or provider: in the demo, a short notice.
         guard !DemoNotice.intercept() else { return }
         guard let lease = captureEffectLease() else { return }
-        guard let connector, let baseURL = baseURLProvider() else { return }
+        guard let connector else { return }
+        guard let connectURL else {
+            error = .serverNotConfigured
+            return
+        }
         isWorking = true
         error = nil
         lastTestResult = nil
         defer { if isCurrent(lease) { isWorking = false } }
 
-        let connectURL = baseURL.appendingPathComponent("/api/whoop/connect")
         let outcome = await connector.connect(connectURL: connectURL)
         guard isCurrent(lease) else { return }
 
@@ -314,6 +318,11 @@ public final class WhoopIntegrationStore {
                 error = .server(status: 400, code: reason.isEmpty ? "connect" : reason, message: message)
             }
         }
+    }
+
+    /// The page a connect opens, on the server configured right now.
+    var connectURL: URL? {
+        baseURLProvider()?.appendingPathComponent("/api/whoop/connect")
     }
 
     public func clearOnLogout() {

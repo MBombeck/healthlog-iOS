@@ -22,6 +22,7 @@ struct WellnessScoreDetailSheet: View {
     /// The assessment the single route answered; until then whatever the
     /// handed DTO carried.
     @State private var loadedAssessment: DerivedMetricDTO.Assessment?
+    @State private var pageHeight: CGFloat?
     /// The server's feature keys, watched for this key alone
     /// (``ObservedDefaultsString``).
     private var featureKeys: String? {
@@ -50,7 +51,7 @@ struct WellnessScoreDetailSheet: View {
     }
 
     var body: some View {
-        HLSheetScaffold(verbatim: InsightsDerivedCopy.title(for: dto.metric), size: showsTimeline ? .wide : .standard) {
+        HLSheetScaffold(verbatim: InsightsDerivedCopy.title(for: dto.metric), size: showsTimeline ? .wide(height: pageHeight) : .standard) {
             if showsTimeline {
                 ScoreTimelineHost(
                     metric: dto.metric,
@@ -59,6 +60,7 @@ struct WellnessScoreDetailSheet: View {
                     canOpenMood: onSelectMood != nil,
                     onSelect: open
                 )
+                .hlPageSheetHeight($pageHeight)
             } else {
                 ScoreDetailPage(model: model, sourcesTopic: .derivedScore(dto.metric), onSelect: open)
             }

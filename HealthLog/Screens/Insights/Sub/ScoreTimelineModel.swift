@@ -156,7 +156,7 @@ struct ScoreTimelineModel: Equatable {
     /// Whether `day` lies in the page's window (today and the 29 days
     /// before, as the server reads `day`): a day of "Alle Werte" inside it is
     /// picked on the page.
-    func isInWindow(_ day: String, calendar: Calendar = .current) -> Bool {
+    func isInWindow(_ day: String, calendar: Calendar = .person) -> Bool {
         guard let end = CalendarDate.localDay(today, calendar: calendar),
               let start = calendar.date(byAdding: .day, value: -(Self.historyDays - 1), to: end) else { return false }
         return day >= CalendarDate.key(forPicked: start, calendar: calendar) && day <= today
@@ -174,7 +174,7 @@ struct ScoreTimelineModel: Equatable {
     }
 
     /// "Heute, 29. Nov." on today, "28. Nov." on any other day.
-    func dayLabel(now: Date = Date(), calendar: Calendar = .current) -> String {
+    func dayLabel(now: Date = Date(), calendar: Calendar = .person) -> String {
         guard let date = CalendarDate.localDay(selectedDay, calendar: calendar) else { return selectedDay }
         let short = HLDateFormat.dayMonth(date, relativeTo: now, calendar: calendar)
         return selectedDay == today ? String(localized: "insights.scoreDetail.today \(short)") : short
@@ -229,7 +229,7 @@ extension ScoreTimelineModel {
     }
 
     /// The bars of the stored days. A day the app cannot read is left out.
-    nonisolated static func bars(_ points: [ScoreDayPoint], calendar: Calendar = .current) -> [Bar] {
+    nonisolated static func bars(_ points: [ScoreDayPoint], calendar: Calendar = .person) -> [Bar] {
         points.sorted { $0.day < $1.day }.compactMap { point in
             CalendarDate.localDay(point.day, calendar: calendar).map { Bar(day: point.day, date: $0, value: point.value) }
         }
@@ -261,7 +261,7 @@ extension ScoreTimelineModel {
         fallbackToday: String,
         partBands: [String: String] = [:],
         canOpenMood: Bool = true,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> ScoreTimelineModel {
         let detail = answer.detail
         let window = detail ?? frame
@@ -292,7 +292,7 @@ extension ScoreTimelineModel {
             ? String(localized: "insights.scoreDetail.coverage \(detail.present) \(detail.required)")
             : (detail.method.origin == "computed" ? nil : originLabel(detail.method.origin))
         model.mean = detail.mean30.map(meanLine)
-        model.factors = detail.components.map { part in
+        model.factors = detail.components.compactMap { part in
             factor(metric: metric, part: part, criteria: detail.method.criteria, ownBand: partBands[part.key], canOpenMood: canOpenMood)
         }
         if model.factors.isEmpty, scoresWithParts.contains(metric) {
@@ -308,14 +308,16 @@ extension ScoreTimelineModel {
     }
 
     /// One part's row: its name, the reading against the usual, its 0 to
-    /// 100 on the right in its served band, the tap to its values.
+    /// 100 on the right in its served band, the tap to its values. `nil` for
+    /// a part without a name.
     nonisolated static func factor(
         metric: String,
         part: ScoreDetail.Component,
         criteria: [ScoreMethod.Criterion],
         ownBand: String? = nil,
         canOpenMood: Bool = true
-    ) -> Factor {
+    ) -> Factor? {
+        guard let name = partName(metric: metric, key: part.key, label: part.label) else { return nil }
         let pillar = metric == "HEALTH_SCORE" ? HealthScorePillar(rawValue: part.key) : nil
         let target: ScoreDetailModel.Target? = if let pillar {
             ScoreFactorSymbol.metric(forPillar: pillar).map(ScoreDetailModel.Target.metric)
@@ -325,7 +327,7 @@ extension ScoreTimelineModel {
         let band = ownBand ?? part.value.flatMap { ScoreMethod.Criterion.band(of: $0, in: criteria) }
         return Factor(
             id: part.key,
-            label: partName(metric: metric, key: part.key),
+            label: name,
             meta: readingLine(metric: metric, key: part.key, observed: part.observed, usual: part.usual),
             valueText: part.value.map { "\(Int($0.rounded()))" },
             symbol: pillar.map(ScoreFactorSymbol.symbol(forPillar:)) ?? ScoreFactorSymbol.symbol(forKey: part.key),
@@ -339,18 +341,21 @@ extension ScoreTimelineModel {
     }
 
     /// The name of a part, or of an input in "Berechnung": a pillar's, a
-    /// readiness or sleep part's, the inputs of stress and strain.
-    nonisolated static func partName(metric: String, key: String) -> String {
+    /// readiness or sleep part's, the inputs of stress and strain. A key the
+    /// app cannot name reads the server's `label`, `nil` without one.
+    nonisolated static func partName(metric: String, key: String, label: String?) -> String? {
         if metric == "HEALTH_SCORE" {
             // The activity pillar's two parts in "Berechnung" (server 1.51,
             // #228), named as their measurements are, as on the web.
             if let part = activityPartName(key) { return part }
-            return HealthScorePresentation.label(for: HealthScorePillar(rawValue: key))
+            let pillar = HealthScorePillar(rawValue: key)
+            if case .unknown = pillar, let label = ServerName.shown(own: nil, label: label) { return label }
+            return HealthScorePresentation.label(for: pillar)
         }
         switch key {
-        case "resting_hr": return contributor("rhr").label
+        case "resting_hr": return WellnessScorePresentation.Contributor.name("rhr", label: label)
         case "workouts": return String(localized: "Workouts")
-        default: return contributor(key).label
+        default: return WellnessScorePresentation.Contributor.name(key, label: label)
         }
     }
 
@@ -397,8 +402,10 @@ extension ScoreTimelineModel {
                 return String(localized: "insights.scoreDetail.perNight \(HLTimeFormat.duration(value * 60))")
             case "ADIPOSITY":
                 return String(localized: "insights.scoreDetail.waistToHeight \(HLValueFormat.number(value, fractionDigits: 2 ... 2))")
+            // One decimal, as on the lab page and on the web: 5.7 and 6.5 are
+            // the clinical cut-offs. The whole percent below is for shares.
             case "GLYCAEMIA" where unit == "%":
-                return "HbA1c " + self.value(value, unit: unit)
+                return "HbA1c " + HLNumberFormat.percent(value, fractionDigits: 1)
             case "GLYCAEMIA":
                 return String(
                     localized: "insights.scoreDetail.fastingGlucose \(HLValueFormat.number(value, fractionDigits: 0 ... 1)) \(unit)"
@@ -462,18 +469,30 @@ extension ScoreTimelineModel {
 
     // MARK: - "Berechnung"
 
+    /// Parts that only take points off: they carry no share by design.
+    private nonisolated static let partsWithoutShare: Set<String> = ["temperature", "spo2"]
+
     /// The "Berechnung" of a score, from the served `method` alone.
     nonisolated static func method(_ method: ScoreMethod, metric: String, isLoad: Bool) -> Method {
         var result = Method()
         let origin = originLabel(method.origin) ?? String(localized: "insights.scoreDetail.method.computed")
         result.origin = [MethodRow(id: "origin", title: origin)]
-        result.inputs = method.inputs.map { input in
-            MethodRow(
-                id: input.key,
-                title: partName(metric: metric, key: input.key),
-                detail: input.window.map(windowText),
-                value: input.weight.map(shareText)
-            )
+        let named = method.inputs.compactMap { input in
+            partName(metric: metric, key: input.key, label: input.label).map { (input, $0) }
+        }
+        result.inputs = named.map { input, name in
+            MethodRow(id: input.key, title: name, detail: input.window.map(windowText), value: input.weight.map(shareText))
+        }
+        // The shares are the true ones: what a row is missing for stands in
+        // one last row, so the list adds up. A listed part whose share the
+        // server does not say may be that rest, so then nothing is claimed.
+        let hasUnknownShare = named.contains { $0.0.weight == nil && !partsWithoutShare.contains($0.0.key) }
+        if !hasUnknownShare, let rest = WellnessScorePresentation.unnamedShare(named.compactMap(\.0.weight)) {
+            result.inputs.append(MethodRow(
+                id: "rest",
+                title: String(localized: "insights.score.rest"),
+                value: shareText(rest)
+            ))
         }
         result.criteria = method.criteria.enumerated().map { index, criterion in
             MethodRow(

@@ -147,7 +147,8 @@
                 keychain: keychain,
                 clock: { clock.now },
                 // swiftlint:disable:next force_unwrapping
-                defaultsProvider: { UserDefaults(suiteName: suite)! }
+                defaultsProvider: { UserDefaults(suiteName: suite)! },
+                sentHere: .onDevice()
             )
             return Harness(suite: suite, clock: clock, reader: reader, api: api, coordinator: coordinator)
         }

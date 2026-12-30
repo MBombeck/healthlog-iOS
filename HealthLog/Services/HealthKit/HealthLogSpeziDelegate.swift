@@ -8,14 +8,6 @@
     @_spi(APISupport) import Spezi
     import SpeziHealthKit
     import UIKit
-    #if canImport(SpeziBluetooth) && canImport(SpeziDevices)
-        import SpeziBluetooth
-        import SpeziBluetoothServices
-        import SpeziDevices
-    #endif
-    #if canImport(SpeziOmron)
-        import SpeziOmron
-    #endif
     #if canImport(SpeziAccessGuard)
         import SpeziAccessGuard
     #endif
@@ -115,7 +107,7 @@
 
         /// Spezi configuration: `HealthLogStandard` plus the Spezi modules the app
         /// genuinely uses — authorization and the HealthKit module itself,
-        /// AccessGuard, Scheduler, Devices/Bluetooth, and the LLM runner.
+        /// AccessGuard, Scheduler, and the LLM runner.
         ///
         /// **The server-bound `CollectSamples` registrations are
         /// gone.** All thirty-five of them were removed in one commit, and nothing
@@ -250,40 +242,6 @@
                         module
                     }
                 #endif
-                #if canImport(SpeziBluetooth) && canImport(SpeziDevices)
-                    // v0.6.0.5 F.2 — declare the discovery profile for the
-                    // Omron blood-pressure cuff. SpeziBluetooth still
-                    // lazily allocates `CBCentralManager` only when a
-                    // `scanNearbyDevices` / `powerOn()` mounts (e.g. the
-                    // `AccessorySetupSheet` does so via `.scanNearbyDevices(with:)`),
-                    // so registering this profile alone does not fire the
-                    // BLE permission prompt — the prompt fires the first
-                    // time the operator opens Settings → Geräte and taps
-                    // "Gerät hinzufügen". Once paired, `HealthMeasurements`
-                    // observes `BloodPressureService.bloodPressureMeasurement`
-                    // changes (wired in `OmronBloodPressureCuff.configure()`
-                    // upstream) and prepends each reading to its
-                    // `pendingMeasurements` queue, which the F.2 forwarder
-                    // drains into the same `MeasurementBatchUploader` /
-                    // `HealthKitWireConverter` pipeline the rest of the app
-                    // already uses.
-                    //
-                    // `PairedDevices()` + `HealthMeasurements()` were
-                    // registered as part of F.1 scaffolding and keep their
-                    // zero-arg shape (`required init()` upstream).
-                    #if canImport(SpeziOmron)
-                        Bluetooth {
-                            Discover(
-                                OmronBloodPressureCuff.self,
-                                by: .advertisedService(BloodPressureService.self)
-                            )
-                        }
-                    #else
-                        Bluetooth {}
-                    #endif
-                    PairedDevices()
-                    HealthMeasurements()
-                #endif
                 #if canImport(SpeziLLM) && canImport(SpeziLLMLocal) && !targetEnvironment(simulator)
                     // v0.5.7 G.1 — register the SpeziLLM `LLMRunner`
                     // with the `LLMLocalPlatform()` adapter. On iOS 26+
@@ -310,7 +268,7 @@
                     // registration on physical-device builds keeps the
                     // Spezi delegate test suite green + lets the
                     // simulator continue to drive the rest of the app
-                    // (HealthKit, Devices) untouched. The kill-card
+                    // (HealthKit) untouched. The kill-card
                     // surface in `LocalLLMService` independently
                     // probes `SystemLanguageModel.default.availability`
                     // so the AskCoach hero still renders the correct

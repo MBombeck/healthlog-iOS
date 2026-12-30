@@ -111,10 +111,9 @@ extension MeasureSheetView {
         // explicit check here keeps the UI's "kind→fields" contract obvious.
         let contextForCapture: GlucoseContext? = kind == .glucose ? glucoseContext : nil
         let savedKind = kind
-        var captureError: HLError?
-        var saved: Measurement?
+        var captured: MeasurementsStore.CapturedReading?
         let ok = await saveGate.submit {
-            saved = await store.captureReturningSaved(
+            let entry = await store.captureEntry(
                 kind: savedKind,
                 value: value,
                 note: note.isEmpty ? nil : note,
@@ -122,21 +121,18 @@ extension MeasureSheetView {
                 // Item 1.4b — the operator-chosen instant, not an implicit `.now`.
                 recordedAt: fixReadingTime()
             )
-            if saved != nil { return nil }
-            captureError = store.error
-            return captureError ?? .unknown(String(localized: "Save failed. Please try again."))
+            captured = entry
+            if case let .failed(error) = entry { return error }
+            return nil
         }
         // A tap while the first save is still running does nothing.
         if !ok, saveGate.error == nil { return false }
-        guard ok, let saved else {
+        guard ok, let captured, let saved = captured.row else {
             saveErr &+= 1
-            // Surface the store's error in the banner. Fall back to a
-            // generic `.unknown` if the store didn't record one.
-            let failure = captureError ?? .unknown(String(localized: "Save failed. Please try again."))
+            let failure = saveGate.error ?? .unknown(String(localized: "Save failed. Please try again."))
             saveError = failure
             ReviewPromptCoordinator.live.noteMeasurement(
-                kind: savedKind, value: value, glucoseContext: contextForCapture,
-                outcome: failure.shouldPersistToOutbox ? .queued : .failed(failure)
+                kind: savedKind, value: value, glucoseContext: contextForCapture, outcome: .failed(failure)
             )
             return false
         }
@@ -144,12 +140,12 @@ extension MeasureSheetView {
         // recent-kinds MRU so the next open defaults here.
         persistRecentKind(savedKind)
         ReviewPromptCoordinator.live.noteMeasurement(
-            kind: savedKind, value: value, glucoseContext: contextForCapture, outcome: .success
+            kind: savedKind, value: value, glucoseContext: contextForCapture, outcome: captured.outcome
         )
         saveOk &+= 1
         // #191 QoL — the receipt: what was saved, with Undo.
         // Undo removes the row through the list's own delete, which offers
-        // its own Undo in turn.
+        // its own Undo in turn. A reading still waiting is withdrawn.
         store.undoCoordinator?.enqueue(
             message: MeasureEntryWording.receipt(kind: savedKind, value: value, units: units)
         ) { [store] in

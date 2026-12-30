@@ -126,7 +126,7 @@ struct CycleStartMergeV143Tests {
 
     private func write() -> CycleDayLogWrite {
         CycleCaptureSheet.buildWrite(
-            date: ProfileDay.startOfDay(forKey: "2026-09-14") ?? .now,
+            day: CalendarDay("2026-09-14") ?? CalendarDay(),
             flow: .medium,
             selectedSymptoms: [],
             symptomSeverity: [:],

@@ -1,0 +1,15 @@
+{
+  "entries": [
+    {
+      "day": "2026-12-23",
+      "nutrient": "protein",
+      "unit": "g",
+      "amount": 15,
+      "replaces": [
+        18,
+        20
+      ],
+      "computedAt": "2026-12-24T09:08:00.000Z"
+    }
+  ]
+}

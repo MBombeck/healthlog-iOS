@@ -124,7 +124,7 @@ extension ChartDetailStore {
     /// The time, with the day once that was not today.
     private static func ageCaption(_ from: Date?, now: Date) -> String? {
         guard let from else { return nil }
-        let text = Calendar.current.isDate(from, inSameDayAs: now)
+        let text = Calendar.person.isDate(from, inSameDayAs: now)
             ? HLTimeFormat.time(from)
             : HLDateFormat.dateTime(from, style: .abbreviated)
         return String(localized: "med.doseState.asOf \(text)")

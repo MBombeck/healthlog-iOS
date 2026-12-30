@@ -46,6 +46,22 @@ public enum HLNumberEntry {
         return .valid(rounded)
     }
 
+    /// What the text stands for while the field holds `value`: the value
+    /// itself for as long as the text is how the field shows it. 29.6667
+    /// tablets read "29,67", and opening the form does not make them 29.67.
+    public static func state(
+        of text: String,
+        holding value: Double?,
+        range: ClosedRange<Double>? = nil,
+        fractionDigits: ClosedRange<Int>? = nil,
+        locale: Locale = .current
+    ) -> State {
+        let typed = state(of: text, range: range, fractionDigits: fractionDigits, locale: locale)
+        guard let value, case .valid = typed,
+              text == self.text(for: value, fractionDigits: fractionDigits, locale: locale) else { return typed }
+        return .valid(value)
+    }
+
     /// The number the text stands for, or `nil` when the field is empty, the
     /// text is no number, or the number lies outside `range`.
     public static func value(
@@ -298,7 +314,7 @@ public struct HLNumberField: View {
     }
 
     private func entry(_ text: String) -> HLNumberEntry.State {
-        HLNumberEntry.state(of: text, range: range, fractionDigits: fractionDigits, locale: locale)
+        HLNumberEntry.state(of: text, holding: value, range: range, fractionDigits: fractionDigits, locale: locale)
     }
 
     private func publish(_ entry: HLNumberEntry.State) {

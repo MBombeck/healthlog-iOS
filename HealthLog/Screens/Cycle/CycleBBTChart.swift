@@ -114,7 +114,7 @@ struct CycleBBTChartModel: Equatable {
 
     /// N7 — the day's start in the zone the axis and callout format in, as
     /// `CycleHistoryChart` does. Noon UTC is already the next day from UTC+12.
-    static func chartDate(_ key: String, timeZone: TimeZone = .current) -> Date? {
+    static func chartDate(_ key: String, timeZone: TimeZone = .person) -> Date? {
         ProfileDay.startOfDay(forKey: key, timeZone: timeZone)
     }
 }

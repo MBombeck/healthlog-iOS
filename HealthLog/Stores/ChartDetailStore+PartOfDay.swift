@@ -60,7 +60,7 @@ public extension ChartDetailStore {
 
     /// Reads the chosen part over the chart's window. A superseded read (the
     /// part or the range moved on) leaves the state for its successor.
-    func loadPartOfDay(now: Date = .now, calendar: Calendar = .current) async {
+    func loadPartOfDay(now: Date = .now, calendar: Calendar = .person) async {
         guard let part = activePartOfDay else { return }
         let key = PartOfDayChart.Key(part: part, days: range.rawValue)
         partOfDayChart.phase = .loading

@@ -47,6 +47,8 @@ struct MedicationCard: View {
     /// a local interim value that would jump on server arrival.
     let compliance: MedicationsStore.ComplianceCardSnapshot?
     let lastTakenAt: Date?
+    /// What is known to be taken or skipped (``MedicationsStore/settledDoses(now:)``).
+    var settledDoses: [MedicationSettledDose] = []
     /// Tap on `clock.arrow.circlepath` icon in the header. Caller pushes
     /// the detail screen pre-scrolled to the Verlauf section.
     let onHistory: () -> Void
@@ -86,6 +88,9 @@ struct MedicationCard: View {
     /// taken-flip, replacing the prominent green-checkmark spray the operator
     /// disliked. Resolved by the section host from `todayIntakes`.
     var takenToday: Bool = false
+    /// The dose "Taken" and "Skipped" are about (``MedicationTapDose``); `nil`
+    /// when none is known.
+    var tapSlot: Date?
     /// #191 — the end of the reminder snooze holding today's dose, from the
     /// today row (`status: "snoozed"`, `snoozedUntil`). Shown as "Reminder
     /// snoozed until 08:30" under the next dose.
@@ -110,7 +115,7 @@ struct MedicationCard: View {
     /// reminders use (which prefers the server `nextDueAt` for rolling/weekly
     /// single-slot cadences) instead of a local day-by-day projection that
     /// flattened a rolling med to "daily" → "morgen" instead of "+7 Tage".
-    var profileTimeZone: TimeZone = .current
+    var profileTimeZone: TimeZone = .person
     /// The instant the card grades itself against. Defaulted to
     /// `.now`, threaded exactly like `profileTimeZone` above, so no production
     /// call site changes and the shipped behaviour is identical.
@@ -164,7 +169,7 @@ struct MedicationCard: View {
     var body: some View {
         // W-PERF-SWR (Med/High) — precompute the recurrence-engine results ONCE
         // per body pass. `windowStatus` (`MedicationWindowStatus.reduce`) was
-        // evaluated up to 4× and `nextDoseDate` (`computeNextDose` → the
+        // evaluated up to 4× and `nextDoseDate` (`MedicationNextDose` → the
         // recurrence engine) was re-derived inside `scheduleBlock`; both are pure
         // functions of `medication`/`timeZone`/`now`, so resolving them up front
         // and threading them down removes the redundant per-pass recomputation.
@@ -188,6 +193,13 @@ struct MedicationCard: View {
                 }
                 .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
                 if isActionable {
+                    // Where the strip above does not already say it.
+                    if let tapSlot, tapSlot != nextDose || status == .inWindow {
+                        Text(verbatim: MedicationTapDose.words(for: tapSlot, now: now))
+                            .hlText(.note)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("medications.action.dose")
+                    }
                     actionButtons
                 }
             }
@@ -308,7 +320,7 @@ struct MedicationCard: View {
     /// `SchedulingSection`'s vocabulary exactly.
     /// W-PERF-SWR (Med/High) — `windowStatus` + `nextDose` are passed in
     /// (precomputed once in `body`) instead of being re-derived here, so the
-    /// recurrence engine (`MedicationWindowStatus.reduce` / `computeNextDose`)
+    /// recurrence engine (`MedicationWindowStatus.reduce` / `MedicationNextDose`)
     /// runs at most once per body pass rather than per `ScheduleLine`.
     private func scheduleBlock(windowStatus: MedicationWindowStatus?, nextDose: Date?) -> some View {
         // What the strip SAYS is resolved by `MedicationCardSchedule`;
@@ -385,69 +397,17 @@ struct MedicationCard: View {
     // "Letzte Einnahme" / "Nächste Einnahme" (de) regardless of cadence; the
     // labels and both values now live in `MedicationCardSchedule`.
 
-    /// Soonest future scheduled dose.
-    ///
-    /// **v0.14.1 INV-med-cadence-phantom (BUG 1).** Now routes through the
-    /// authoritative `MedicationRecurrenceEngine` — the SAME source the detail
-    /// screen + reminders use — instead of the old local day-by-day projection.
-    /// The engine prefers the server-computed `medication.nextDueAt` for
-    /// single-slot cadences (rolling / weekly-stride / monthly / yearly /
-    /// cyclic), so a rolling/flexible GLP-1 med (Trulicity) shows its real next
-    /// date (~+7 days) instead of being flattened to "morgen". Daily / weekday
-    /// meds keep behaving as before (the engine projects the calendar grid).
+    /// The next dose by the one rule every surface shares
+    /// (``MedicationNextDose``); `nil` for an as-needed medication or an ended
+    /// course, where the card falls back to the `scheduleSummary` text.
     var nextDoseDate: Date? {
-        Self.computeNextDose(
+        MedicationNextDose.next(
             medication: medication,
+            currentDose: compliance?.currentDose,
+            settled: settledDoses,
             timeZone: profileTimeZone,
             now: now
         )
-    }
-
-    /// Soonest occurrence strictly after `now` across every schedule entry,
-    /// resolved by `MedicationRecurrenceEngine`. Pure + `nonisolated` so the
-    /// contract tests can exercise it off the MainActor. Returns `nil` for PRN
-    /// / terminated schedules (engine emits nothing) — the card then falls back
-    /// to the `scheduleSummary` text.
-    nonisolated static func computeNextDose(
-        medication: Medication,
-        timeZone: TimeZone,
-        now: Date
-    ) -> Date? {
-        // v1.16.4 — server-flagged OPEN overdue slot: the
-        // authoritative next-due instant lies in the PAST while the dose is
-        // still takeable (catch-up band open, unresolved). Show THAT instant
-        // instead of suppressing it / jumping to a locally-projected future
-        // slot — the row pairs it with the "Überfällig" pill via
-        // `MedicationWindowStatus.serverOverdueFallback`. The `due <= now`
-        // guard routes a (clock-skewed) future instant through the normal
-        // forward projection below.
-        if medication.hasOpenOverdueDose, let due = medication.nextDueAt, due <= now {
-            return due
-        }
-        let context = MedicationRecurrenceEngine.Context(
-            medication: medication,
-            timeZone: timeZone,
-            now: now
-        )
-        let entries = medication.schedule.entries
-        guard !entries.isEmpty else {
-            // No structured entries — fall back to the server-authoritative
-            // next instant if the wire carried one.
-            return medication.nextDueAt.flatMap { $0 > now ? $0 : nil }
-        }
-        let soonest = entries
-            .compactMap { entry in
-                MedicationRecurrenceEngine.nextOccurrence(
-                    after: now,
-                    entry: entry,
-                    context: context
-                )?.at
-            }
-            .min()
-        // Last-resort fallback: if the engine projected nothing (e.g. a wire
-        // shape it can't model) but the server told us a future next instant,
-        // trust the server value.
-        return soonest ?? medication.nextDueAt.flatMap { $0 > now ? $0 : nil }
     }
 
     // MARK: - Compliance block
@@ -521,11 +481,10 @@ struct MedicationCard: View {
         .accessibilityIdentifier("medications.card.compliance.\(medication.id)")
     }
 
-    /// Redacted placeholder painted while the
-    /// server-canonical snapshot is in flight. Reserves the same vertical
-    /// rhythm as the real `complianceBlock` (1.4 B4: one bar) so the card
-    /// doesn't reflow when the value lands; never shows a number, so nothing
-    /// can jump.
+    /// The row of ``complianceBlock(_:)`` without its rate, painted while the
+    /// server-canonical snapshot is in flight. The same bar draws both, so
+    /// the card doesn't reflow when the value lands; never shows a number, so
+    /// nothing can jump.
     private var complianceSkeleton: some View {
         VStack(alignment: .leading, spacing: HLSpace.sm) {
             HLComplianceBar(
@@ -533,12 +492,10 @@ struct MedicationCard: View {
                     format: String(localized: "med.card.compliance.window.label"),
                     30
                 ),
-                rate: 0
+                rate: nil
             )
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .redacted(reason: .placeholder)
-        .accessibilityLabel(Text(String(localized: "med.compliance.loading")))
         .accessibilityIdentifier("medications.card.compliance.skeleton.\(medication.id)")
     }
 
@@ -589,22 +546,26 @@ struct MedicationCard: View {
     /// wherever the longer label fits its half — every large device at the
     /// default size — and stacks the pair full-width otherwise.
     private var actionButtons: some View {
-        HLTileActions(Self.offersSkip(medication) ? [takeItem, skipItem] : [takeItem], spacing: HLSpace.sm)
-            .sensoryFeedback(.success, trigger: takenPulse)
-            .sensoryFeedback(.impact(weight: .light), trigger: skippedPulse)
-            .sensoryFeedback(.selection, trigger: skippedPulse)
-            // Additive: a long-press (and, for VoiceOver, a rotor action) on the
-            // quick actions offers the deviating dose. The plain taps are
-            // untouched; the row builds its buttons itself, so the menu hangs on
-            // the row.
-            .modifier(DeviatingDoseAffordance(
-                target: cardActions.deviatingDose,
-                onSelect: onDeviatingDose
-            ))
-            // Freeze the action pair while the mark is in
-            // flight so a rapid second tap is visibly inert.
-            .disabled(isMarking || doseStateUnconfirmed)
-            .opacity(isMarking || doseStateUnconfirmed ? 0.5 : 1)
+        HLTileActions(
+            Self.offersSkip(medication) ? [takeItem, skipItem] : [takeItem],
+            subject: tapSlot.map { "\(titleLine), \(MedicationTapDose.words(for: $0, now: now))" } ?? titleLine,
+            spacing: HLSpace.sm
+        )
+        .sensoryFeedback(.success, trigger: takenPulse)
+        .sensoryFeedback(.impact(weight: .light), trigger: skippedPulse)
+        .sensoryFeedback(.selection, trigger: skippedPulse)
+        // Additive: a long-press (and, for VoiceOver, a rotor action) on the
+        // quick actions offers the deviating dose. The plain taps are
+        // untouched; the row builds its buttons itself, so the menu hangs on
+        // the row.
+        .modifier(DeviatingDoseAffordance(
+            target: cardActions.deviatingDose,
+            onSelect: onDeviatingDose
+        ))
+        // Freeze the action pair while the mark is in
+        // flight so a rapid second tap is visibly inert.
+        .disabled(isMarking || doseStateUnconfirmed)
+        .opacity(isMarking || doseStateUnconfirmed ? 0.5 : 1)
     }
 
     /// #191 point 4: a dose can be skipped only where there are dose times;
@@ -614,7 +575,7 @@ struct MedicationCard: View {
     }
 
     private var takeItem: HLTileAction.Item {
-        HLTileAction.Item("med.dose.action.take", icon: "checkmark") {
+        HLTileAction.Item("med.dose.action.take", icon: "checkmark", identifier: "medications.action.take") {
             takenPulse &+= 1
             // Fire the monochrome border-beam sweep instead of
             // the green-checkmark spray. The beam confirms "taken" as
@@ -626,7 +587,7 @@ struct MedicationCard: View {
     }
 
     private var skipItem: HLTileAction.Item {
-        HLTileAction.Item("med.dose.action.skip", icon: "forward.end") {
+        HLTileAction.Item("med.dose.action.skip", icon: "forward.end", identifier: "medications.action.skip") {
             skippedPulse &+= 1
             // Fire the dark-orange border-beam sweep so a
             // skip reads as a deliberate, distinct signal (same sweep as the
@@ -652,7 +613,8 @@ struct MedicationCard: View {
             titleLine,
             MedicationCategoryStatusRow.accessibilityCategoryStatusLabel(
                 category: categoryLabel,
-                windowStatus: windowStatus
+                windowStatus: windowStatus,
+                asOf: doseStateAsOfLabel
             )
         ]
         if !medication.tracksIntake { parts.append(String(localized: "medications.recordOnly.badge")) }
@@ -677,7 +639,7 @@ struct MedicationCard: View {
     /// "Mi., 24. Mai, 08:00". Mirrors the web `formatLastTakenAt`
     /// today/yesterday bucketing.
     nonisolated static func relativeDateTime(_ date: Date, now: Date = .now) -> String {
-        let calendar = Calendar.current
+        let calendar = Calendar.person
         let day = calendar.startOfDay(for: date)
         let today = calendar.startOfDay(for: now)
         let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) ?? today
@@ -728,18 +690,13 @@ struct MedicationCard: View {
         if raw.hasPrefix("custom:") {
             return String(localized: "medications.categoryCustom")
         }
-        return localizedCategory(raw)
+        // String.LocalizationValue routes through the xcstrings catalog.
+        // The person picked the category, so an unnamed one stays readable.
+        return categoryStringKeys[raw].map { String(localized: $0) } ?? raw.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
     nonisolated static func localizedCategory(_ raw: String) -> String {
-        if let key = categoryStringKeys[raw] {
-            // String.LocalizationValue routes through the xcstrings catalog.
-            return String(localized: key)
-        }
-        // Unknown / new server category — surface the raw token so the
-        // operator can still read it; missing-key noise will be picked up
-        // by the next localization pass.
-        return raw.replacingOccurrences(of: "_", with: " ").capitalized
+        localizedCategory(raw, label: nil)
     }
 }
 
@@ -772,7 +729,7 @@ struct ComplianceSlotNote: View {
 /// Category and overdue state stay adjacent at regular sizes. Accessibility
 /// sizes fall back to a vertical wrap without truncating either capsule; the
 /// outer card announces the same category-before-status order as one label.
-private struct MedicationCategoryStatusRow: View {
+struct MedicationCategoryStatusRow: View {
     /// `nil` when the category says nothing; the row then shows only
     /// an overdue state, or is absent.
     let categoryLabel: String?
@@ -799,11 +756,7 @@ private struct MedicationCategoryStatusRow: View {
                     asOfText
                 }
             }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(Self.accessibilityCategoryStatusLabel(
-                category: categoryLabel,
-                windowStatus: windowStatus
-            )))
+            // The card's own label reads all of it.
             .accessibilityHidden(true)
         }
     }
@@ -822,15 +775,18 @@ private struct MedicationCategoryStatusRow: View {
         }
     }
 
-    static func accessibilityCategoryStatusLabel(
+    /// Category, state and, while the state is not confirmed, its age: the
+    /// overdue mark is missing then, and the age says why.
+    nonisolated static func accessibilityCategoryStatusLabel(
         category: String?,
-        windowStatus: MedicationWindowStatus?
+        windowStatus: MedicationWindowStatus?,
+        asOf: String?
     ) -> String {
         let status: String? = switch windowStatus {
         case .late, .veryLate: MedicationDosePhase.overdue.title
         case .inWindow, nil: nil
         }
-        return [category, status].compactMap(\.self).joined(separator: ". ")
+        return [category, status, asOf].compactMap(\.self).joined(separator: ". ")
     }
 }
 
@@ -1079,6 +1035,10 @@ struct MedicationCardActions: Equatable {
     struct DeviatingDose: Equatable {
         let medicationID: String
         let takenAt: Date
+        /// The form opens on "Skipped": the skip of a dose hours ahead.
+        var isSkip = false
+        /// The dose the card or the page named when it was tapped.
+        var slot: Date?
     }
 
     /// `nil` when the card offers no deviating-dose entry point.

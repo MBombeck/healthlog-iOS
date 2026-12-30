@@ -237,6 +237,12 @@ public struct TimelineItem: Decodable, Sendable, Equatable, Identifiable {
         precision = (try? container.decodeIfPresent(LifeEventPrecision.self, forKey: .precision)) ?? .day
     }
 
+    /// ``sub`` of a medication, a course or a dose change in the reader's
+    /// language; see ``MedicationDoseText``.
+    var shownDose: String? {
+        sub.map { MedicationDoseText.shown($0) }
+    }
+
     /// A span has an end or is still open; everything else is a point.
     public var isSpan: Bool {
         open || (end != nil && end != start)

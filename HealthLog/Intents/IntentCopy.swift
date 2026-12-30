@@ -88,6 +88,30 @@ enum IntentCopy {
         )
     }
 
+    /// The "next dose – taken" control fired while no dose is next, but an
+    /// earlier one of today is neither taken nor skipped. Nothing is recorded.
+    static var earlierDoseOpen: IntentDialog {
+        IntentDialog(
+            LocalizedStringResource(
+                "intents.nextDose.earlierOpen",
+                defaultValue: "An earlier dose is still open. You can record it in HealthLog.",
+                comment: "AppIntents — next-dose control fired while only an earlier dose of today is open; nothing recorded"
+            )
+        )
+    }
+
+    /// The "next dose – taken" control fired minutes after a take, and the
+    /// next dose is hours off.
+    static var takenJustNow: IntentDialog {
+        IntentDialog(
+            LocalizedStringResource(
+                "intents.nextDose.takenJustNow",
+                defaultValue: "You took this medication a few minutes ago. You can record the next dose in HealthLog.",
+                comment: "AppIntents: next-dose control fired right after a take; nothing recorded"
+            )
+        )
+    }
+
     /// The module behind the intent is switched off for the account. Says
     /// so and where the switch is; nothing was recorded or read.
     static func moduleOff(_ module: ModuleKey) -> IntentDialog {

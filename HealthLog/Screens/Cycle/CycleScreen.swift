@@ -29,7 +29,7 @@ struct CycleScreen: View {
     @Environment(\.scenePhase) private var scenePhase
 
     @State private var visibleMonth: Date = .now
-    @State private var captureDate: Date?
+    @State private var captureDay: CalendarDay?
     @State private var showCapture = false
     @State private var showAdvancedSettings = false
 
@@ -86,7 +86,7 @@ struct CycleScreen: View {
             CycleCaptureSheet(
                 store: container.cycleStore,
                 healthKit: container.healthKit,
-                initialDate: captureDate
+                initialDay: captureDay
             )
         }
     }
@@ -290,7 +290,7 @@ struct CycleScreen: View {
                     today: Self.today,
                     suppressFertility: suppress,
                     onSelectDay: { key in
-                        captureDate = Self.date(from: key) ?? .now
+                        captureDay = CalendarDay(key)
                         showCapture = true
                     }
                 )
@@ -381,7 +381,7 @@ struct CycleScreen: View {
 
     private func shiftMonth(_ delta: Int) {
         var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = .current
+        cal.timeZone = .person
         if let moved = cal.date(byAdding: .month, value: delta, to: visibleMonth) {
             visibleMonth = moved
             // M14 — a month outside the loaded window is read from the server.
@@ -399,13 +399,6 @@ struct CycleScreen: View {
         HLDateFormat.monthYear(date)
     }
 
-    /// Midnight of the key's day in the ACCOUNT zone: the instant
-    /// the capture sheet's profile-zone picker shows as that day, so a grid tap
-    /// opens the editor on the tapped day wherever the phone is.
-    static func date(from key: String) -> Date? {
-        ProfileDay.startOfDay(forKey: key)
-    }
-
     /// "Stand: Gestern, 14:20". Relative where the system offers it, so a
     /// yesterday-old verdict reads as yesterday rather than as a bare date.
     static func asOfText(_ date: Date) -> String {
@@ -413,7 +406,7 @@ struct CycleScreen: View {
     }
 
     /// Today and yesterday in words, older days as a date, each with the time.
-    static func asOfStamp(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func asOfStamp(_ date: Date, now: Date = .now, calendar: Calendar = .person) -> String {
         let daysAgo = calendar.dateComponents(
             [.day],
             from: calendar.startOfDay(for: date),

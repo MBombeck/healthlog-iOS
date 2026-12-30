@@ -8,9 +8,8 @@ import SwiftUI
 /// on and that the caller's sharing grant covers, so the module and grant path
 /// lives there: what is not allowed never arrives. The section shows nothing
 /// when the list is empty or absent (an older server), one row per record with
-/// its label and date otherwise. A lab result, a document, an episode, a
-/// medication and a visit open their page in the same navigation stack; a
-/// vaccination is not a link.
+/// its label and date otherwise. Every row opens its record's page in the
+/// same navigation stack.
 struct RelatedRecordsSection: View {
     let links: [RelatedLink]
 
@@ -26,20 +25,15 @@ struct RelatedRecordsSection: View {
 }
 
 /// One related record: its kind's symbol, the label, the date as the detail
-/// line. A record with a page opens it as a whole row, without a chevron;
-/// navigation is a view push inside whatever stack hosts the page.
+/// line. It opens as a whole row, without a chevron; navigation is a view
+/// push inside whatever stack hosts the page.
 struct RelatedRecordRow: View {
     let link: RelatedLink
 
     var body: some View {
-        if link.kind.opensInApp {
-            label
-                .hlRowLink { RelatedRecordDestination(link: link) }
-                .accessibilityIdentifier("related.row.\(link.kind.rawValue)")
-        } else {
-            label
-                .accessibilityIdentifier("related.row.\(link.kind.rawValue)")
-        }
+        label
+            .hlRowLink { RelatedRecordDestination(link: link) }
+            .accessibilityIdentifier("related.row.\(link.kind.rawValue)")
     }
 
     private var label: some View {
@@ -65,7 +59,7 @@ enum RelatedRecordFormat {
     /// after. A visit and an episode onset are moments and show on their day
     /// in the device zone. A bare day key is a calendar date. `nil` without a
     /// date; an unreadable value is shown as sent rather than dropped.
-    static func date(_ raw: String?, kind: RelatedLink.Kind, calendar: Calendar = .current) -> String? {
+    static func date(_ raw: String?, kind: RelatedLink.Kind, calendar: Calendar = .person) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         guard let instant = WireDate.instant(raw) else {
             return HLDateFormat.calendarDate(raw, calendar: calendar)
@@ -78,7 +72,7 @@ enum RelatedRecordFormat {
 
     /// A day key (`YYYY-MM-DD`) as a calendar date, an instant as the instant.
     /// For values that carry no kind (a nutrient day, an energy day).
-    static func date(_ raw: String?, calendar: Calendar = .current) -> String? {
+    static func date(_ raw: String?, calendar: Calendar = .person) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         if let instant = WireDate.instant(raw) {
             return HLDateFormat.instantDate(instant, calendar: calendar)

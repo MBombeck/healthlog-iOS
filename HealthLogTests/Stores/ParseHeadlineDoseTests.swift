@@ -34,6 +34,15 @@ struct ParseHeadlineDoseTests {
         #expect(MedicationDetailStore.parseHeadlineDose("0,5 mg", locale: Locale(identifier: "en_US")) == 0.5)
     }
 
+    @Test("A dose below one is never read a thousandfold")
+    func belowOne() {
+        for identifier in ["de_DE", "en_US", "es_ES", "it_IT", "nl_NL", "fr_FR", "pl_PL"] {
+            for text in ["0.125 mg", "0,125 mg"] {
+                #expect(MedicationDetailStore.parseHeadlineDose(text, locale: Locale(identifier: identifier)) == 0.125, "\(identifier)")
+            }
+        }
+    }
+
     @Test("Non-numeric headline yields nil")
     func nonNumeric() {
         #expect(MedicationDetailStore.parseHeadlineDose("ohne Dosis", locale: Locale(identifier: "de_DE")) == nil)

@@ -153,6 +153,7 @@ extension AppContainer {
         healthKit: AnyHealthKitWriter?,
         api: APIClientProtocol,
         uploader: MeasurementBatchUploader,
+        deletions: any MeasurementDeletionReconciler,
         backgroundSync: BackgroundSyncCoordinator,
         swr: SWRCoordinator,
         keychain: KeychainStoring,
@@ -164,6 +165,7 @@ extension AppContainer {
         let hrBucketSync = makeHRBucketSync(
             healthKit: healthKit,
             uploader: uploader,
+            deletions: deletions,
             keychain: keychain
         )
         // Built BEFORE `wireHealthKitDailyStats` so it can ride the same
@@ -337,6 +339,7 @@ extension AppContainer {
     static func makeHRBucketSync(
         healthKit: AnyHealthKitWriter?,
         uploader: MeasurementBatchUploader,
+        deletions: any MeasurementDeletionReconciler,
         keychain: KeychainStoring
     ) -> HealthKitHRBucketSyncing? {
         #if canImport(HealthKit)
@@ -344,11 +347,13 @@ extension AppContainer {
             return HealthKitHRBucketSyncCoordinator(
                 service: HealthKitHRBucketService(),
                 uploader: uploader,
+                deletions: deletions,
                 keychain: keychain
             )
         #else
             _ = healthKit
             _ = uploader
+            _ = deletions
             _ = keychain
             return nil
         #endif

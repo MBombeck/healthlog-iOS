@@ -45,6 +45,24 @@ public enum RecordedNumber {
         return value.formatted(.number.precision(.fractionLength(0 ... upper)).locale(locale))
     }
 
+    /// The most significant digits a bound somebody printed carries.
+    static let printedLimitDigits = 6
+
+    /// A limit beside a recorded number (a reference bound, a target edge),
+    /// with every digit it was given: "≤ 0.014" next to 0.013, never
+    /// "≤ 0.01". A bound the server converted into the reading's unit has no
+    /// such digits (200 mg/dL is 5.17196793… mmol/L); it reads like a
+    /// computed figure instead.
+    public static func limitText(_ value: Double, fractionDigits: Int = 2, locale: Locale = .current) -> String {
+        guard value.isFinite, value != 0,
+              shape(rounding(value, significantDigits: storedSignificantDigits)).digits > printedLimitDigits else
+        { return text(
+            value,
+            locale: locale
+        ) }
+        return statisticText(value, fractionDigits: fractionDigits, locale: locale)
+    }
+
     private static func rounding(_ value: Double, significantDigits: Int) -> Double {
         // `String(format:)` without a locale prints the C spelling `Double` parses.
         Double(String(format: "%.\(max(0, significantDigits - 1))e", value)) ?? value

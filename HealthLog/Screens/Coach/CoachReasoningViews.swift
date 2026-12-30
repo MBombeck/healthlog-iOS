@@ -85,8 +85,7 @@ struct CoachProposalView: View {
                 .foregroundStyle(HLText.secondary)
             ForEach(CoachProposalCopy.lines(proposal.kind), id: \.self) { line in
                 Text(verbatim: line)
-                    .font(.hlBody)
-                    .foregroundStyle(HLText.primary)
+                    .hlText(.fieldText)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HLButtonPair {
@@ -201,14 +200,13 @@ struct CoachTrailSteps: View {
         case let .loaded(rows):
             VStack(alignment: .leading, spacing: HLSpace.sm) {
                 ForEach(rows) { row in
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: HLSpace.xxs) {
                         Text(verbatim: row.label)
                             .font(.hlFootnote)
                             .foregroundStyle(HLText.primary)
                         if let detail = row.detail {
                             Text(verbatim: detail)
-                                .font(.hlCaption)
-                                .foregroundStyle(HLText.secondary)
+                                .hlText(.rowSubtitle)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }

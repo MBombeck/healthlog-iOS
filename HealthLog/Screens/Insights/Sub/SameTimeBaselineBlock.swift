@@ -56,21 +56,23 @@ struct SameTimeBaselineBlock: View {
     }
 
     var body: some View {
+        let answer = store.sameTimeBaselines[type]
         Group {
-            if let baseline = store.sameTimeBaseline?.sameTimeBaseline {
+            if let baseline = answer?.sameTimeBaseline {
                 card(asOfHour: baseline.asOfHour) { okContent(baseline) }
-            } else if let total = store.sameTimeBaseline?.sameTimeDailyTotal {
+            } else if let total = answer?.sameTimeDailyTotal {
                 // #194: the source reports one total per day, so the card
                 // compares it with the usual full day, not with an hour.
                 card("insights.sameTimeBaseline.daily.title", asOfHour: nil) { dailyTotalContent(total) }
-            } else if let learning = Self.learningProgress(store.sameTimeBaseline?.sameTimeBaselineGate) {
+            } else if let learning = Self.learningProgress(answer?.sameTimeBaselineGate) {
                 card(asOfHour: nil) { learningContent(learning.historyDays, target: learning.target) }
             }
             // Nothing settled yet, a gate with nothing to compare, or a
             // 404/422/transport miss: the block stays absent rather than
             // showing a dead shell.
         }
-        .task { await store.loadSameTimeBaseline(type: type) }
+        // The read is not here: a block that is still absent starts none
+        // (``SameTimeBaselineLoad``).
     }
 
     /// The still-learning gates with the floor of the form the server is
@@ -214,7 +216,7 @@ struct SameTimeBaselineBlock: View {
 
     /// "Updated today, 14:05 (Garmin)", in the web's words
     /// (`formatUpdatedLabel`): today with the time, yesterday, else the day.
-    @MainActor static func dailyStamp(_ total: SameTimeDailyTotal, now: Date, calendar: Calendar = .current) -> String {
+    @MainActor static func dailyStamp(_ total: SameTimeDailyTotal, now: Date, calendar: Calendar = .person) -> String {
         let updated: String
         if calendar.isDate(total.updatedAt, inSameDayAs: now) {
             let time = HLTimeFormat.time(total.updatedAt)
@@ -394,5 +396,28 @@ extension SameTimeBaseline.Point {
     /// The hour on the chart's time axis.
     var scrubDate: Date {
         SameTimeBaselineBlock.date(forHour: hour)
+    }
+}
+
+/// Reads the block's answer from the page, which is always there. Today's
+/// total moves by the hour, so a page that comes back later asks again.
+struct SameTimeBaselineLoad: ViewModifier {
+    let kind: MetricKind
+
+    @Environment(DerivedInsightsStore.self) private var store: DerivedInsightsStore?
+
+    func body(content: Content) -> some View {
+        content.hlFreshTask(id: kind) {
+            guard let type = SameTimeBaselineBlock.supportedType(for: kind), let store else { return true }
+            return await store.loadSameTimeBaseline(type: type)
+        }
+    }
+}
+
+extension InsightsMetricScreen {
+    /// Pull to refresh: today's standing, read anew.
+    func loadSameTimeBaseline() async {
+        guard let type = SameTimeBaselineBlock.supportedType(for: kind) else { return }
+        await appContainer?.serverStatsStores.derivedMetrics.loadSameTimeBaseline(type: type)
     }
 }

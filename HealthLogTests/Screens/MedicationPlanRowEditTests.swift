@@ -83,7 +83,7 @@ struct MedicationPlanRowEditTests {
         day.sub.weekdays = [.fri]
         day.sub.intervalWeeks = 7
         day.sub.intervalMonths = 5
-        day.sub.yearlyDate = Date(timeIntervalSince1970: 0)
+        day.sub.yearlyDay = .earliest
         if day.changes(opened) {
             #expect(throws: MedicationPlanRows.Refusal.incomplete) { try plan.applying(.edit(index: 2, day)) }
         }

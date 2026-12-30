@@ -107,7 +107,7 @@ enum HLTimeRange: Int, CaseIterable, Identifiable, Sendable, HLRangeOption {
 
     /// The first instant of the window that ends at `now`. `nil` for `all`,
     /// which has no lower edge.
-    func start(endingAt now: Date, calendar: Calendar = .current) -> Date? {
+    func start(endingAt now: Date, calendar: Calendar = .person) -> Date? {
         guard self != .all else { return nil }
         let today = calendar.startOfDay(for: now)
         return calendar.date(byAdding: .day, value: -(days - 1), to: today)

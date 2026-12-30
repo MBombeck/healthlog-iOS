@@ -448,21 +448,7 @@ public final class HKReadinessStore {
     /// held. The ones that joined later have their own card and link; an
     /// update that adds one must not turn "Connected" into "Not connected".
     public func authorizationSheetAnswered() async -> Bool? {
-        #if canImport(HealthKit)
-            guard let service = healthKit as? any HealthKitServiceProtocol else { return nil }
-            let late = hasAnsweredFirstSheet
-            let share = service.defaultWriteTypes()
-                .filter { !late || !Self.lateShareIdentifiers.contains($0.identifier) }
-            let read = service.defaultReadTypes()
-                .filter { !late || !Self.lateReadIdentifiers.contains($0.identifier) }
-            switch await service.authorizationRequestStatus(toShare: share, read: read) {
-            case .unnecessary: return true
-            case .shouldRequest: return false
-            default: return nil
-            }
-        #else
-            return nil
-        #endif
+        await authorizationSheetAnswered(leavingOutLate: hasAnsweredFirstSheet)
     }
 
     /// Öffnet die Health-App. **Nicht mehr und nicht weniger.**
@@ -589,6 +575,7 @@ public final class HKReadinessStore {
     ) {
         defaults.removeObject(forKey: lastSyncedKey(for: userId))
         defaults.removeObject(forKey: requestedKey(for: userId))
+        defaults.removeObject(forKey: HealthKitReadPermission.answeredElsewhereKeyPrefix + partitionToken(for: userId))
         defaults.removeObject(forKey: bannerDismissedKey(for: userId))
         defaults.removeObject(forKey: workoutReadMigratedKey(for: userId))
         defaults.removeObject(forKey: workoutReadRearmPendingKey(for: userId))

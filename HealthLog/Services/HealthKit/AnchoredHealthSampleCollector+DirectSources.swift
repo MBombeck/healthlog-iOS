@@ -32,7 +32,7 @@
         ) async -> HealthSyncPageOutcome {
             guard !samples.isEmpty, mayLeaveOutDirect(typeIdentifier),
                   let key = lease.cursorKey(typeIdentifier: typeIdentifier) else { return await consume(samples) }
-            let origins = samples.map { HealthSampleOrigin(app: appKey($0), start: $0.startDate) }
+            let origins = samples.map { HealthSampleOrigin(app: appKey($0), start: $0.startDate, end: $0.endDate) }
             let left = await cursors.leaveOutDirect(origins, for: key, requiring: lease)
             guard !left.isEmpty else { return await consume(samples) }
 
@@ -70,6 +70,7 @@
                 guard let key = lease.cursorKey(typeIdentifier: typeIdentifier) else { continue }
                 let applied = await cursors.applyDirectSources(
                     HealthKitDirectSource.windows(for: typeIdentifier, in: list.sources),
+                    isUnsupported: list.isUnsupported,
                     mayStillList: list.mayStillList,
                     for: key,
                     requiring: lease
@@ -168,10 +169,11 @@
         }
     }
 
-    /// Who wrote a sample and when it starts.
+    /// Who wrote a sample, when it starts and when it ends.
     struct HealthSampleOrigin: Sendable, Equatable {
         let app: String?
         let start: Date
+        let end: Date
     }
 
     extension DurableHealthCursorStore {
@@ -196,7 +198,7 @@
             }
             var next = state
             var left: Set<Int> = []
-            for (index, origin) in origins.enumerated() where state.leavesOut(app: origin.app, start: origin.start) {
+            for (index, origin) in origins.enumerated() where state.leavesOut(app: origin.app, end: origin.end) {
                 guard let app = origin.app else { continue }
                 next.noteLeftOut(app: app, start: origin.start)
                 left.insert(index)
@@ -208,7 +210,8 @@
         /// Takes the current windows for one type. `false`: the write did not
         /// verify, the next answer tries again.
         func applyDirectSources(
-            _ windows: [String: HealthKitDirectWindow],
+            _ windows: [String: [HealthKitDirectWindow]],
+            isUnsupported: Bool = false,
             mayStillList: (String) -> Bool = { _ in false },
             for key: HealthSyncCursorKey,
             requiring lease: HealthSyncAuthenticatedLease
@@ -216,7 +219,7 @@
             guard lease.isCurrent, lease.ownerID == key.ownerID else { return false }
             let state = directSources(for: key) ?? HealthKitDirectSourceState()
             var next = state
-            next.apply(windows, at: clock(), mayStillList: mayStillList)
+            next.apply(windows, at: clock(), isUnsupported: isUnsupported, mayStillList: mayStillList)
             return next == state || writeSiblingVerified(next, suffix: Self.directSuffix, for: key)
         }
 

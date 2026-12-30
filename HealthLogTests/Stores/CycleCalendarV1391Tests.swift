@@ -46,7 +46,7 @@ struct CycleCalendarV1391Tests {
     func intercourse() throws {
         let dto = try Self.decode(Self.day(["sexualActivity": "true"]))
         #expect(dto.sexualActivity)
-        let label = CycleCalendarGrid.accessibilityLabel(dayNumber: 20, dto: dto)
+        let label = Self.label(dto)
         #expect(label.contains(String(localized: "cycle.calendar.a11y.intercourse")))
         // Intercourse has its own marker, so it does not also light the ring.
         #expect(CycleCalendarGrid.otherEntryLabels(dto).isEmpty)
@@ -65,7 +65,7 @@ struct CycleCalendarV1391Tests {
             String(localized: "cycle.capture.contraceptive.label"),
             String(localized: "cycle.capture.note.header")
         ])
-        let label = CycleCalendarGrid.accessibilityLabel(dayNumber: 20, dto: dto)
+        let label = Self.label(dto)
         for part in others {
             #expect(label.contains(part))
         }
@@ -84,7 +84,34 @@ struct CycleCalendarV1391Tests {
         #expect(!dto.hasNote)
         #expect(dto.cycleDay == 4)
         #expect(CycleCalendarGrid.otherEntryLabels(dto).isEmpty)
-        #expect(CycleCalendarGrid.accessibilityLabel(dayNumber: 20, dto: dto) == "20")
+        // A day with nothing on it is its date and no more.
+        #expect(Self.label(dto) == Self.label(nil))
+    }
+
+    private static func label(_ dto: CalendarDayDTO?, isToday: Bool = false, locale: String = "en_US") -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Europe/Berlin") ?? .gmt
+        return CycleCalendarGrid.accessibilityLabel(
+            key: "2026-12-24", isToday: isToday, dto: dto, locale: Locale(identifier: locale), calendar: calendar
+        )
+    }
+
+    /// Swiping through the grid said "13, 14, 15": no weekday, no month, and
+    /// which day is today only a ring told.
+    @Test("a day is spoken as a date, and today says so")
+    func spokenDate() throws {
+        #expect(Self.label(nil).contains("Thursday"))
+        #expect(Self.label(nil).contains("Dec"))
+        #expect(Self.label(nil).contains("24"))
+        #expect(Self.label(nil, locale: "de_DE").contains("Donnerstag"))
+        let today = String(localized: "cycle.legend.today")
+        #expect(Self.label(nil, isToday: true).contains(today))
+        #expect(!Self.label(nil).contains(today))
+        // The markers follow the date, today's too.
+        let dto = try Self.decode(Self.day(["sexualActivity": "true"]))
+        let spoken = Self.label(dto, isToday: true)
+        #expect(spoken.hasPrefix(Self.label(nil, isToday: true)))
+        #expect(spoken.contains(String(localized: "cycle.calendar.a11y.intercourse")))
     }
 
     @Test("a malformed new field never fails the day")

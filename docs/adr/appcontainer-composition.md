@@ -281,5 +281,7 @@ have to preserve it across type boundaries (interleaved, not layered):
   total store. Dashboard tile + chart-detail today-segment read from here so
   freshly-walked steps render even when the server `stats:` row is frozen
   (insert-only batch route).
+- `retiredCuffQuestionStore`: the open question about readings the removed
+  Bluetooth pairing left behind (#316). PHI, cleared on every logout.
 - `unauthorizedRef` — accessed from `AppContainer+Logout.swift`; needs internal
   visibility.

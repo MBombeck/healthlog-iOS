@@ -123,28 +123,6 @@ extension EditProfileScreen {
         }
     }
 
-    /// The client-side shape check of the insurance rows, or `nil`.
-    var insuranceValidationError: String? {
-        guard offersInsuranceCountry else {
-            return EditProfileFormValidator.insuranceNumberError(for: insuranceNumber)
-        }
-        return EditProfileFormValidator.insuranceNumberError(for: insuranceNumber, country: insuranceCountry)
-            ?? (InsuranceNumberCountry.hasGroupNumber(insuranceCountry)
-                ? EditProfileFormValidator.groupNumberError(for: insuranceGroupNumber) : nil)
-    }
-
-    /// Folds the insurance rows into `patch`; `true` when one diverged.
-    func applyInsuranceDiff(to patch: inout ProfilePatch) -> Bool {
-        Self.insuranceDiff(
-            number: insuranceNumber,
-            country: insuranceCountry,
-            groupNumber: insuranceGroupNumber,
-            baseline: baseline,
-            offersCountry: offersInsuranceCountry,
-            into: &patch
-        )
-    }
-
     /// The insurance half of the form diff, free of view state for the tests.
     ///
     /// The number is sent as typed (the server normalises it). The country

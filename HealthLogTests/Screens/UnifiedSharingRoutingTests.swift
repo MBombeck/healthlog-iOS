@@ -38,7 +38,7 @@ struct UnifiedSharingRoutingTests {
         case .dashboard, .coach, .insights, .medications, .medication, .medicationDue, .medicationHistory, .personalRecord,
              .settingsNotifications, .mood, .mentalWellbeing, .invite, .checkups, .checkupsVisit, .checkupsSeries, .cycle,
              .timeline, .seizures, .seizureEvent, .labs, .settingsSecurity, .settingsIntegrations, .aboutMe,
-             .score, .capture, .unknown:
+             .score, .capture, .captureKind, .ownMetric, .unknown:
             false
         }
     }

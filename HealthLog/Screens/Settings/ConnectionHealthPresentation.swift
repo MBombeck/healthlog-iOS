@@ -64,14 +64,6 @@ struct ConnectionHealthPresentation: Equatable {
         String(localized: String.LocalizationValue(sentenceKey))
     }
 
-    /// The button this surface offers, or `nil`. `supported` is what the
-    /// surface can actually do (a provider without a resume route cannot offer
-    /// "Resume"), so a server action the app cannot carry out shows no button.
-    func action(supported: Set<ConnectionHealth.Action>) -> ConnectionHealth.Action? {
-        guard let action = health.action, supported.contains(action) else { return nil }
-        return action
-    }
-
     static func actionTitleKey(_ action: ConnectionHealth.Action) -> String {
         switch action {
         case .reconnect: "integration.health.action.reconnect"
@@ -101,7 +93,9 @@ struct ConnectionHealthPresentation: Equatable {
 /// when it started, what is withheld, and at most one button.
 struct ConnectionHealthSection: View {
     let health: ConnectionHealth
-    var supportedActions: Set<ConnectionHealth.Action> = []
+    /// The step this surface can carry out (``ConnectionStore/nextStep``), not
+    /// `health.action` as it came: that one names routes a source may not have.
+    var action: ConnectionHealth.Action?
     var isWorking = false
     var onAction: (ConnectionHealth.Action) -> Void = { _ in }
 
@@ -130,7 +124,7 @@ struct ConnectionHealthSection: View {
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("integration.health.detail")
-                if let action = presentation.action(supported: supportedActions) {
+                if let action {
                     HLButton(
                         LocalizedStringKey(ConnectionHealthPresentation.actionTitleKey(action)),
                         systemImage: action == .reconnect ? "link" : "play.circle",

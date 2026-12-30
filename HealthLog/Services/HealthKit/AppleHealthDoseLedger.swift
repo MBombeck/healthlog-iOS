@@ -256,6 +256,15 @@ struct AppleHealthDoseLedger: Sendable {
         )
     }
 
+    /// After a data reset: no dose is at the server, so the next read starts at
+    /// the beginning. The old date watermark is not folded in again.
+    func startOver(requiring lease: HealthSyncAuthenticatedLease) throws {
+        try write(
+            Record(version: Self.formatVersion, horizon: nil, pending: [:], seededFromDateCursor: true, updatedAt: clock()),
+            requiring: lease
+        )
+    }
+
     /// Takes deleted doses out of the pending set. The settled set keeps
     /// them: it only stops a re-read from sending a dose twice.
     func forget(_ identities: Set<String>, requiring lease: HealthSyncAuthenticatedLease) throws {

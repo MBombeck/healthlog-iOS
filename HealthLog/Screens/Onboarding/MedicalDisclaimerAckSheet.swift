@@ -157,6 +157,7 @@ struct MedicalDisclaimerAckSheet: View {
                 .fill(HLColor.statusBad.opacity(HLOpacity.surfaceTintWeak))
         )
         .accessibilityElement(children: .combine)
+        .hlAnnounces(String(localized: "Error: \(message)"), urgent: true)
     }
 }
 

@@ -153,8 +153,7 @@ extension ChartDetailStore {
             // before issuing the network call. Mirrors `DashboardStore`'s
             // `kindSupportsSeries` gate so the chart-detail surface
             // doesn't lit up the API logs with spurious 422s; the
-            // SourcesChipStrip + dataState still derive cleanly from
-            // the `recent(kind:)` page below.
+            // `dataState` still derives cleanly from the `recent(kind:)` page below.
             let supportsSeries = Self.kindSupportsSeries(currentKind)
             let startedAt = Date.now
             let seriesDays = supportsSeries ? currentRange.rawValue : nil
@@ -166,7 +165,7 @@ extension ChartDetailStore {
                 )
                 : nil
             // Concurrent: pull a measurements page for the same kind so
-            // the SourcesChipStrip can render real per-source counts.
+            // `dataState` and the headline read the same rows as the list.
             // `recent(kind:)` fetches all kinds and filters client-side
             // (server filter isn't wired yet) — a 400-row page is
             // sufficient for ≤1y of weekly readings.
@@ -273,7 +272,6 @@ extension ChartDetailStore {
     func applyRecentPage(_ recent: [Measurement], currentRange: Range, limit: Int) {
         let cutoff = Date.now.addingTimeInterval(-Double(currentRange.rawValue) * 86400)
         recentPageCapLimit = Self.recentPageIsCut(recent, limit: limit, cutoff: cutoff) ? limit : nil
-        sourceCountsForRange = Self.computeSourceCounts(measurements: recent, since: cutoff)
         let inRange = recent
             .filter { $0.recordedAt >= cutoff }
             .filter { sourceFilter == nil || $0.source == sourceFilter }
@@ -302,9 +300,8 @@ extension ChartDetailStore {
     /// `.empty(.noData)` rather than a stuck spinner.
     private func applyRecentPageFailure(_ error: Error, currentKind: MetricKind) {
         let detail = LogSanitizer.redact(String(describing: error))
-        HLLog.api.warning("recent(kind:) fetch failed for SourcesChipStrip: \(detail)")
+        HLLog.api.warning("recent(kind:) fetch failed: \(detail)")
         recentPageCapLimit = nil
-        sourceCountsForRange = []
         // DASHBOARD-CHARTS-BUG-FIX (2026-05-16): when the recent-
         // page fan-out fails but the series request succeeded,
         // we used to leave `dataState` at `.unknown/.loading`
@@ -394,12 +391,7 @@ extension ChartDetailStore {
             }
             let heightM = heightCm / 100.0
             let bmiPoints: [SeriesPoint] = weight.points.map { point in
-                SeriesPoint(
-                    id: point.id,
-                    at: point.at,
-                    value: point.value / (heightM * heightM),
-                    secondary: nil
-                )
+                point.with(value: point.value / (heightM * heightM), secondary: nil)
             }
             let values = bmiPoints.map(\.value)
             let mean = values.reduce(0, +) / Double(max(values.count, 1))
@@ -426,7 +418,6 @@ extension ChartDetailStore {
             // projected BMI point, not `displaySeries.points.last` (a midnight
             // bucket-avg on Month/Year). Without this BMI kept the pre-N4 jump.
             latestRawMeasurement = synthetic.max { $0.recordedAt < $1.recordedAt }
-            sourceCountsForRange = []
             dataState = MetricDataState.derive(
                 allSamples: synthetic,
                 inRange: recentInRange,
@@ -592,25 +583,5 @@ extension ChartDetailStore {
              .restingHeartRate, .hrv, .vo2Max:
             true
         }
-    }
-
-    /// Pure helper — `nonisolated` so unit tests can pin the bucketing without
-    /// spinning up the live store. Filters by date, groups by source, sorts
-    /// by count desc with stable secondary sort on `source.rawValue`.
-    public nonisolated static func computeSourceCounts(
-        measurements: [Measurement],
-        since cutoff: Date
-    ) -> [SourceCount] {
-        let inRange = measurements.filter { $0.recordedAt >= cutoff }
-        let grouped = Dictionary(grouping: inRange, by: \.source)
-        return grouped
-            .map { source, items -> SourceCount in
-                let latest = items.map(\.recordedAt).max()
-                return SourceCount(source: source, count: items.count, latest: latest)
-            }
-            .sorted { lhs, rhs in
-                if lhs.count != rhs.count { return lhs.count > rhs.count }
-                return lhs.source.rawValue < rhs.source.rawValue
-            }
     }
 }

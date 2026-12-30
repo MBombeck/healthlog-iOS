@@ -50,6 +50,7 @@ extension AppRouter {
 
     /// The parked landing, once. A second call returns `nil` until the next tap.
     func consumeMedicationLanding() -> MedicationReminderLanding? {
+        guard !holdsRequests else { return nil }
         defer { pendingMedicationLanding = nil }
         return pendingMedicationLanding
     }
@@ -82,11 +83,7 @@ struct MedicationReminderLanding: Equatable, Sendable {
         visibleOrder: [String],
         now: Date
     ) -> [String] {
-        let anchor = slot ?? ActiveMedicationsSection.resolveDispatchDose(
-            medicationId: medicationId,
-            todayIntakes: todayIntakes,
-            now: now
-        )?.scheduledAt
+        let anchor = slot ?? MedicationTapDose.resolve(medicationId: medicationId, rows: todayIntakes, now: now).named?.scheduledAt
         var marked: Set<String> = [medicationId]
         if let anchor {
             for intake in todayIntakes where intake.status == .pending

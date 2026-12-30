@@ -115,16 +115,16 @@ extension NotificationsScreen {
             // `notificationPrefs.mood.reminderHour`, the source of truth for
             // the iOS-local trigger). Only shown when the reminder is on.
             if currentValue {
-                DatePicker(
+                HLDatePicker(
                     selection: Binding(
                         get: { moodReminderTimeBinding },
                         set: { newDate in
-                            let hour = Calendar.current.component(.hour, from: newDate)
+                            let hour = HLClockTime.parts(newDate).hour
                             moodReminderHourSelection = hour
                             Task { await store?.setMoodReminderHour(hour) }
                         }
                     ),
-                    displayedComponents: .hourAndMinute
+                    kind: .clock
                 ) {
                     HLRowTitle("Reminder time")
                 }
@@ -139,10 +139,7 @@ extension NotificationsScreen {
     /// is fixed at :00 — the reminder is hour-granular.
     var moodReminderTimeBinding: Date {
         let hour = moodReminderHourSelection ?? store?.moodReminderHour ?? 22
-        var comps = Calendar.current.dateComponents([.year, .month, .day], from: .now)
-        comps.hour = max(0, min(23, hour))
-        comps.minute = 0
-        return Calendar.current.date(from: comps) ?? .now
+        return HLClockTime.date(hour: max(0, min(23, hour)))
     }
 
     /// **#191 — how long "Remind me later" waits.** One span for every

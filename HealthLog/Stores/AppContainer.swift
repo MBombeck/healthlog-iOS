@@ -67,13 +67,7 @@ public final class AppContainer {
     public let sessionsRepo: SessionsRepository // parity 2.2
     public let accountDataResetRepo: AccountDataResetRepository // parity 2.5
     public let mfaEnrollmentRepo: MfaEnrollmentRepository // parity 2.3
-    public let withingsRepo: WithingsRepository
     public let whoopRepo: WhoopRepository
-    public let ouraRepo: OAuthIntegrationRepository
-    public let polarRepo: OAuthIntegrationRepository
-    public let fitbitRepo: OAuthIntegrationRepository
-    public let stravaRepo: OAuthIntegrationRepository
-    public let nightscoutRepo: NightscoutRepository
     public let injectionSitePrefsRepo: InjectionSitePrefsRepository
     public let moduleGateRepo: ModuleGateRepository
     public let avatarRepo: AvatarRepository
@@ -222,6 +216,7 @@ public final class AppContainer {
     public let seizuresStore: SeizuresStore // PHI — seizure diary (server v1.48.0), holds the quick-log timer
     public let imagingStore: ImagingStore // PHI — imaging exams (server 1.50.0, records.imaging)
     public let visitsStore: VisitsStore // PHI — the visits (HealthLog#2043, #279)
+    let recordSearchStore: RecordSearchStore // PHI, the search over the record (#289), memory only
     public let practitionersStore: PractitionersStore // PHI — the record's address book (#279)
     public let vaccinationsStore: VaccinationsStore // PHI — doses, lot and note (HealthLog#2057)
     public let documentsStore: DocumentsStore // PHI — document vault
@@ -245,13 +240,8 @@ public final class AppContainer {
     public let accountSecurityStore: AccountSecurityStore
     public let sessionsStore: SessionsStore // parity 2.2
     public let mfaEnrollmentGateStore: MfaEnrollmentGateStore // parity 2.3
-    public let withingsIntegrationStore: WithingsIntegrationStore
+    public let connectionStores: ConnectionStores // #286
     public let whoopIntegrationStore: WhoopIntegrationStore
-    public let ouraIntegrationStore: OuraIntegrationStore
-    public let polarIntegrationStore: PolarIntegrationStore
-    public let fitbitIntegrationStore: FitbitIntegrationStore
-    public let stravaIntegrationStore: StravaIntegrationStore
-    public let nightscoutIntegrationStore: NightscoutIntegrationStore
     public let avatarStore: AvatarStore
     public let hkReadinessStore: HKReadinessStore // F7
     public let wellnessCardVisibilityStore: WellnessCardVisibilityStore // per-card Insights score-card hide (UI-pref)
@@ -264,12 +254,13 @@ public final class AppContainer {
     public let undoCoordinator: UndoCoordinator // shared Rückgängig-pill slot
     public let celebrationCoordinator: CelebrationCoordinator // RECONCILE-CELEBRATE
     public let liveHealthKitTodayStore: LiveHealthKitTodayStore // bug-c10-ios-direct
+    let retiredCuffQuestionStore = RetiredCuffQuestionStore() // #316
     public let nutrientDailySync: NutrientDailySyncing? // Nutrient day-totals sync
     public let ecgSync: (any EcgSyncing)? // Apple-Health ECG upload
     public let ecgHealthSyncStore: EcgHealthSyncStore // The device-local opt-in switch
 
     // Accessed from `AppContainer+Logout.swift` extension — needs internal visibility.
-    let unauthorizedRef = UnauthorizedHandlerRef()
+    let unauthorizedRef = UnauthorizedHandlerRef(backgroundLease: UIKitBackgroundExecutionLease())
     private var replayLoopTask: Task<Void, Never>?
 
     // The designated initializer. Swift requires every stored property
@@ -358,13 +349,7 @@ public final class AppContainer {
         sessionsRepo = repos.sessions
         accountDataResetRepo = repos.accountDataReset
         mfaEnrollmentRepo = repos.mfaEnrollment
-        withingsRepo = repos.withings
         whoopRepo = repos.whoop
-        ouraRepo = repos.oura
-        polarRepo = repos.polar
-        fitbitRepo = repos.fitbit
-        stravaRepo = repos.strava
-        nightscoutRepo = repos.nightscout
         injectionSitePrefsRepo = repos.injectionSitePrefs
         moduleGateRepo = repos.moduleGate // #30
         avatarRepo = AvatarRepository(api: apiClient) // v0.8.0 W11
@@ -422,6 +407,8 @@ public final class AppContainer {
         // Vorsorge reminder repo (interactive CRUD, no outbox
         // by design — see repo doc). Built here so the store below can capture it.
         measurementReminderRepo = MeasurementReminderRepository(api: apiClient)
+        // Before outbox-replay: it drains the questions typed for a visit.
+        let visitsRepo = VisitsRepository(api: apiClient, outbox: outbox, swr: coordinator)
         // Cross-repo replay aggregator — construction (incl. the best-effort
         // Mood→HealthKit mirror closures) lives VERBATIM in
         // `AppContainer+OutboxReplayFactory.makeOutboxReplay`.
@@ -443,6 +430,7 @@ public final class AppContainer {
             familyHistoryRepo: familyHistoryRepo,
             mentalHealthRepo: mentalHealthRepo,
             nutrientReadRepo: nutrientReadRepo,
+            visitsRepo: visitsRepo,
             healthKit: healthKit,
             // audit-v0162 H1 (Opt 3) — degraded-server signal (attempt-suppression).
             serverHealth: infra.serverHealth,
@@ -660,7 +648,11 @@ public final class AppContainer {
         seizuresStore = SeizuresStore(repository: SeizuresRepository(api: apiClient))
         imagingStore = ImagingStore(repository: ImagingRepository(api: apiClient))
         // Read when the visit page opens, never at launch (`AppLaunchRequestBudgetTests`).
-        visitsStore = VisitsStore(repository: VisitsRepository(api: apiClient, swr: coordinator), undo: undo)
+        visitsStore = VisitsStore(repository: visitsRepo, undo: undo)
+        recordSearchStore = RecordSearchStore(
+            repository: RecordSearchRepository(api: apiClient),
+            sharedRecord: { [authStore] in authStore.activeSharedRecord }
+        )
         practitionersStore = PractitionersStore(repository: PractitionersRepository(api: apiClient, swr: coordinator))
         // Read when the vaccination page opens, never at launch.
         vaccinationsStore = VaccinationsStore(repository: VaccinationsRepository(api: apiClient, swr: coordinator), undo: undo)
@@ -728,24 +720,17 @@ public final class AppContainer {
         coachCadenceSuggestionsStore = secondary.coachCadence
         // Settings-surface third-party integration stores — construction
         // VERBATIM in `AppContainer+IntegrationStores.makeIntegrationStores`.
-        // `whoopBaseURL` value-captured (safe: `reloadEnvironment()` only fires
-        // at onboarding, before the connect surface is reachable).
         let integrations = Self.makeIntegrationStores(
             passkeyRepo: passkeyRepo,
             sessionsRepo: sessionsRepo,
             accountSecurityRepo: accountSecurityRepo,
             mfaEnrollmentRepo: mfaEnrollmentRepo,
             mfaEnrollmentHold: .live(apiClient),
-            withingsRepo: withingsRepo,
+            api: apiClient,
             whoopRepo: whoopRepo,
-            whoopBaseURL: environment.baseURL,
+            baseURLProvider: { [keychain] in AppEnvironment.currentBaseURL(keychain: keychain) },
             authenticatedSessionRegistry: authenticatedSessionRegistry,
             userIDProvider: { [keychain] in keychain.getString(forKey: KeychainKey.userID) },
-            ouraRepo: ouraRepo,
-            polarRepo: polarRepo,
-            fitbitRepo: fitbitRepo,
-            stravaRepo: stravaRepo,
-            nightscoutRepo: nightscoutRepo,
             avatarRepo: avatarRepo,
             settingsStore: settingsStore
         )
@@ -757,13 +742,8 @@ public final class AppContainer {
         )
         sessionsStore = integrations.sessions
         mfaEnrollmentGateStore = integrations.mfaEnrollmentGate
-        withingsIntegrationStore = integrations.withings
+        connectionStores = integrations.connections
         whoopIntegrationStore = integrations.whoop
-        ouraIntegrationStore = integrations.oura
-        polarIntegrationStore = integrations.polar
-        fitbitIntegrationStore = integrations.fitbit
-        stravaIntegrationStore = integrations.strava
-        nightscoutIntegrationStore = integrations.nightscout
         avatarStore = integrations.avatar
         hkReadinessStore = HKReadinessStore(healthKit: healthKit, backgroundSync: bgSync, keychain: keychain)
         // Local UI-pref store for per-card Insights score-card visibility (no
@@ -789,6 +769,7 @@ public final class AppContainer {
             healthKit: healthKit,
             api: apiClient,
             uploader: uploader,
+            deletions: repos.measurements,
             backgroundSync: bgSync,
             swr: coordinator,
             keychain: keychain,

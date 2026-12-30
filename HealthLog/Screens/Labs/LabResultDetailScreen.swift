@@ -166,7 +166,7 @@ struct LabResultDetailScreen: View {
     /// the unity "1". `nil` without any bound.
     nonisolated static func rangeText(low referenceLow: Double?, high referenceHigh: Double?, unit: String) -> String? {
         func num(_ v: Double) -> String {
-            HLValueFormat.number(v, fractionDigits: 0 ... 2)
+            RecordedNumber.limitText(v)
         }
         let unitSuffix = LabUnit.suffix(unit).map { " \($0)" } ?? ""
         switch (referenceLow, referenceHigh) {

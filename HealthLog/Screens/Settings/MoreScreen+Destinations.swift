@@ -12,7 +12,7 @@ extension View {
     }
 }
 
-/// The six `navigationDestination` registrations behind `hlMoreDestinations()`.
+/// The `navigationDestination` registrations behind `hlMoreDestinations()`.
 private struct MoreDestinations: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -55,6 +55,11 @@ private struct MoreDestinations: ViewModifier {
             .navigationDestination(for: MeasurementListRoute.self) { route in
                 MeasurementListScreen(kind: route.kind)
             }
+            // A hit of the search over the record (#289), on the stack
+            // the search stands on or in its own place of the sidebar.
+            .navigationDestination(for: RecordSearchPage.self) { page in
+                RecordSearchPageView(page: page)
+            }
             .navigationDestination(for: SettingsRoute.self) { route in
                 SettingsRouteDestination(route: route)
             }
@@ -86,6 +91,7 @@ struct MoreRouteDestination: View {
         case .workouts: WorkoutsScreen()
         case .measurements: MeasurementsPickerScreen()
         case .timeline: TimelineScreen()
+        case .search: RecordSearchScreen()
         }
     }
 }
@@ -136,6 +142,11 @@ private struct SettingsRouteDestination: View {
             // switch itself, with the real IA behind the back
             // button. Same screen the Integrations list row pushes.
             AppleHealthIntegrationDetailScreen()
+        case .vendorMonitor:
+            // The same screen the Integrations page's row pushes.
+            SettingsVendorMonitorScreen()
+        case .unsentEntries:
+            UnsentEntriesScreen()
         case .security:
             // A security alert's push lands here, the same
             // screen Account pushes. On the More

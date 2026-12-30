@@ -83,6 +83,14 @@ public extension MedicationsRepository {
             self.forceSlotInstant = forceSlotInstant
         }
 
+        /// The same take, with the pinned dose named by `scheduledFor`.
+        func unpinned() -> Self {
+            .init(
+                medicationId: medicationId, scheduledFor: forceSlotInstant ?? scheduledFor, takenAt: takenAt, skipped: skipped,
+                idempotencyKey: idempotencyKey, injectionSite: injectionSite, doseTaken: doseTaken, source: source, externalId: externalId
+            )
+        }
+
         /// Build an Apple-Health dose entry from a HK dose record
         /// targeting a mirrored medication. Returns `nil` for a dose whose log
         /// status is neither taken nor skipped (not imported by contract). A
@@ -265,7 +273,7 @@ public extension MedicationsRepository {
             // never lost: the intent or action says so (`SystemBudget`).
             let receipt = try await outbox.writeAhead(op) { [self] in
                 try await askAboutTakeIfNeeded(entry)
-                return try await postBulkIntakeInternal(entries: [entry], idempotencyKey: idempotencyKey)
+                return try await postKeepingUnexplained(entry, headerKey: idempotencyKey.raw, operationID: operationID)
             }
             let slot = receipt?.slot ?? .unstated
             noteOwnDose(entry, answered: slot, writeKey: idempotencyKey.raw, awaitsUpload: false)
@@ -358,12 +366,6 @@ public extension MedicationsRepository {
         )
     }
 
-    /// Cancels the exact durable reminder mark owned by an undo token before
-    /// reachability replay can publish a disposition the user already undid.
-    func cancelQueuedReminderIntake(operationID: UUID) async throws {
-        try await outbox.remove(id: operationID)
-    }
-
     /// Replay path for the reminder-driven intake — used by
     /// `OutboxReplayService` when the original `recordFromReminder`
     /// call hit a retriable error and the entry sat in the outbox
@@ -372,14 +374,13 @@ public extension MedicationsRepository {
     /// that did in fact land before the local error surfaced.
     func replayReminderIntake(
         entry: BulkIntakeEntry,
-        idempotencyKey: String
+        idempotencyKey: String,
+        headerKey: String? = nil,
+        operationID: UUID? = nil
     ) async throws {
         do {
             try await askAboutTakeIfNeeded(entry)
-            let receipt = try await postBulkIntakeInternal(
-                entries: [entry],
-                idempotencyKey: IdempotencyKey(raw: idempotencyKey)
-            )
+            let receipt = try await postKeepingUnexplained(entry, headerKey: headerKey ?? idempotencyKey, operationID: operationID)
             correctQueuedOwnDose(entry, answered: receipt?.slot ?? .unstated, writeKey: idempotencyKey)
         } catch let already as MedicationAlreadyTaken {
             // A skip that waited too long: the take stands, and the person
@@ -412,6 +413,45 @@ public extension MedicationsRepository {
         }
     }
 
+    /// **A dose the server skipped without a known reason goes out again under
+    /// a new header.**
+    ///
+    /// The server keeps a `200` for a day under the `Idempotency-Key` header,
+    /// a skipped entry included, so the same request would get the same answer
+    /// for a day. The key IN the entry stays: the server stores it on the row,
+    /// it is what prevents a second dose and what an undo names. An entry
+    /// without one keeps its header. The new header is on disk before anything
+    /// is sent with it; a `500`, a timeout or a cancelled send keeps the old.
+    private func postKeepingUnexplained(
+        _ entry: BulkIntakeEntry,
+        headerKey: String,
+        operationID: UUID?
+    ) async throws -> ReminderIntakeReceipt? {
+        do {
+            return try await postSettlingPin(entry, headerKey: IdempotencyKey(raw: headerKey))
+        } catch where IntakeBulkVerdict.isUnexplained(error) {
+            if let operationID { await outbox.renewHeaderKey(of: operationID) }
+            throw error
+        }
+    }
+
+    /// The entry, and what its pin meets (`+HeldSlot`).
+    private func postSettlingPin(_ entry: BulkIntakeEntry, headerKey: IdempotencyKey) async throws -> ReminderIntakeReceipt? {
+        guard !entry.skipped, let slot = entry.forceSlotInstant, let takenAt = entry.takenAt else {
+            return try await postBulkIntakeInternal(entries: [entry], idempotencyKey: headerKey)
+        }
+        let take = PinnedTake(medicationId: entry.medicationId, slot: slot, takenAt: takenAt, writeKey: entry.idempotencyKey)
+        return try await settlingPin(take) { row in
+            ReminderIntakeReceipt(rowID: row.id, syncVersion: row.syncVersion, slot: .slot(row.scheduledFor))
+        } send: { retry in
+            switch retry {
+            case nil: try await postBulkIntakeInternal(entries: [entry], idempotencyKey: headerKey)
+            case let .pinned(header): try await postBulkIntakeInternal(entries: [entry], idempotencyKey: header)
+            case let .byScheduledFor(header): try await postBulkIntakeInternal(entries: [entry.unpinned()], idempotencyKey: header)
+            }
+        }
+    }
+
     /// Internal wire-call. Shared by the live and replay paths so the
     /// happy-path response handling is single-source. `actor`-isolated
     /// because the parent type is an actor — Swift 6 carries the
@@ -433,29 +473,16 @@ public extension MedicationsRepository {
         if let first = response.entries.first, first.status == "skipped",
            first.reason == MedicationAlreadyTaken.pinOccupiedReason
         {
-            // D3 #6: the pinned slot already holds another dose. Nothing was
-            // written; it reads as "already taken", never as a failure. The
+            // D3 #6: the pinned slot has an answer. Nothing was written. The
             // entry names the take that holds the slot (contract §3.3); both
             // are null when a skip holds it.
-            throw MedicationAlreadyTaken(
+            throw IntakePinHeld(
                 takenAt: first.takenAt.flatMap(IntakeAnsweredSlot.parse),
                 source: first.takenVia
             )
         }
         if let first = response.entries.first, first.status == "skipped" {
-            // Server-side reject (e.g. medication_not_found) — surface
-            // as a non-retriable validation error so the caller does
-            // NOT re-enqueue. The action handler treats this as a soft
-            // failure: notification is still dismissed, no toast.
-            // v1.42 — `intake_not_tracked` is the per-entry form of
-            // `medication.intake.notTracked`; carry the code so the surface
-            // and the outbox name it.
-            let notTracked = first.reason == HLError.medicationIntakeNotTrackedReason
-            throw HLError.server(
-                status: 422,
-                code: notTracked ? HLError.medicationIntakeNotTrackedCode : nil,
-                message: first.reason ?? "intake_rejected"
-            )
+            throw IntakeBulkVerdict.error(reason: first.reason)
         }
         guard let first = response.entries.first else { return nil }
         return ReminderIntakeReceipt(rowID: first.rowID, syncVersion: first.rowSyncVersion, slot: first.slot)
@@ -602,12 +629,17 @@ public struct MedicationAlreadyTaken: Error, Sendable, Equatable {
         .server(status: 409, code: Self.errorCode, message: message)
     }
 
+    /// Whether `error` is such a ``notice``.
+    static func isNotice(_ error: HLError) -> Bool {
+        if case .server(_, errorCode, _) = error { true } else { false }
+    }
+
     /// "Already taken at 07:12 (Telegram)", the source left out when unknown.
     public var message: String {
         guard let takenAt else {
             return String(localized: "med.already_taken", defaultValue: "Already taken")
         }
-        let time = takenAt.formatted(date: .omitted, time: .shortened)
+        let time = takenAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: .person))
         guard let label = Self.sourceLabel(source) else {
             return String(format: String(localized: "med.already_taken.time", defaultValue: "Already taken at %@"), time)
         }
@@ -649,7 +681,7 @@ public enum MedicationTakenNote {
               let label = MedicationAlreadyTaken.sourceLabel(intake.takenVia) else { return nil }
         return String(
             format: String(localized: "med.today.taken_via", defaultValue: "taken at %1$@ (%2$@)"),
-            takenAt.formatted(date: .omitted, time: .shortened),
+            takenAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, timeZone: .person)),
             label
         )
     }

@@ -194,7 +194,7 @@ struct LabsRepositoryTests {
         }
         let repo = try makeRepo()
         do {
-            _ = try await repo.createBiomarker(BiomarkerCreate(name: "Glucose", unit: "mmol/L"))
+            _ = try await repo.createBiomarker(BiomarkerCreate(name: "Glucose", unit: "mmol/L"), clientEntityId: "optimistic-test")
             Issue.record("expected a 409")
         } catch {
             #expect(LabsRepository.isDuplicateName(error))
@@ -219,7 +219,8 @@ struct LabsRepositoryTests {
         }
         let repo = try makeRepo()
         let created = try await repo.createBiomarker(
-            BiomarkerCreate(name: "Ferritin", unit: "ng/mL", lowerBound: 30, upperBound: 300, panel: "Iron")
+            BiomarkerCreate(name: "Ferritin", unit: "ng/mL", lowerBound: 30, upperBound: 300, panel: "Iron"),
+            clientEntityId: "optimistic-test"
         )
         #expect(created.id == "bm-new")
         #expect(probe.method == "POST")

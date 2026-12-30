@@ -12,6 +12,9 @@ public protocol KeychainStoring: Sendable {
     /// keychain could not answer right now". Callers that would create or
     /// discard something on a missing item must ask this way.
     func readData(forKey key: String) -> KeychainRead
+    /// When the item was first written on this device. `nil` when there is
+    /// none or the store cannot say.
+    func creationDate(forKey key: String) -> Date?
 }
 
 /// The answer to one keychain read.
@@ -29,6 +32,10 @@ public extension KeychainStoring {
     /// means missing.
     func readData(forKey key: String) -> KeychainRead {
         getData(forKey: key).map(KeychainRead.found) ?? .missing
+    }
+
+    func creationDate(forKey _: String) -> Date? {
+        nil
     }
 }
 
@@ -103,6 +110,16 @@ public struct KeychainStore: KeychainStoring, Sendable {
         default:
             return .unavailable(status)
         }
+    }
+
+    /// An update keeps the date (``setData(_:forKey:)`` updates in place).
+    public func creationDate(forKey key: String) -> Date? {
+        var query = baseQuery(key: key)
+        query[kSecReturnAttributes as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess else { return nil }
+        return (item as? [String: Any])?[kSecAttrCreationDate as String] as? Date
     }
 
     public func remove(forKey key: String) throws {

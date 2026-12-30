@@ -215,6 +215,10 @@ public struct InboundDocument: Codable, Sendable, Equatable, Identifiable, Hasha
     /// owner alone while the archive is connected; `nil` everywhere else.
     /// Read through ``sourceLink`` only, which admits http(s) alone.
     public let sourceUrl: String?
+    /// Whether the server holds a small preview picture (rendered in the
+    /// background after the upload). Without it the row keeps its kind symbol
+    /// and nothing is fetched. An older server omits it: `false`.
+    public let hasThumbnail: Bool
     public let createdAt: String
     public let updatedAt: String
 
@@ -295,6 +299,7 @@ public struct InboundDocument: Codable, Sendable, Equatable, Identifiable, Hasha
         lastIndexOutcome: String? = nil,
         sourceSystem: String? = nil,
         sourceUrl: String? = nil,
+        hasThumbnail: Bool = false,
         createdAt: String,
         updatedAt: String
     ) {
@@ -320,6 +325,7 @@ public struct InboundDocument: Codable, Sendable, Equatable, Identifiable, Hasha
         self.lastIndexOutcome = lastIndexOutcome
         self.sourceSystem = sourceSystem
         self.sourceUrl = sourceUrl
+        self.hasThumbnail = hasThumbnail
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -356,6 +362,7 @@ public struct InboundDocument: Codable, Sendable, Equatable, Identifiable, Hasha
         // costs only the link.
         sourceSystem = try? c.decodeIfPresent(String.self, forKey: .sourceSystem)
         sourceUrl = try? c.decodeIfPresent(String.self, forKey: .sourceUrl)
+        hasThumbnail = (try? c.decodeIfPresent(Bool.self, forKey: .hasThumbnail)) ?? false
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
     }
@@ -385,7 +392,8 @@ public struct InboundDocument: Codable, Sendable, Equatable, Identifiable, Hasha
         case id, kind, title, filename, mimeType, byteSize, status, providerType
         case reportDate, documentDate, errorReason, factCount, pendingCount
         case conditionLinks, servingClass, hasContentIndex, contentIndexSource
-        case summary, summaryGeneratedAt, lastIndexOutcome, sourceSystem, sourceUrl, createdAt, updatedAt
+        case summary, summaryGeneratedAt, lastIndexOutcome, sourceSystem, sourceUrl, hasThumbnail
+        case createdAt, updatedAt
     }
 }
 
@@ -538,72 +546,5 @@ public struct DocumentUsage: Decodable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case usedBytes, quotaBytes, maxFileBytes, acceptedExtensions, linkedEpisodes
         case assistAvailable, contentIndex, deletedCount
-    }
-}
-
-// MARK: - InboundDocumentDetail (document + staged facts)
-
-/// A document PLUS its staged facts (the review payload). Shares every
-/// ``InboundDocument`` field and adds ``facts``.
-public struct InboundDocumentDetail: Decodable, Sendable, Equatable, Identifiable {
-    public let document: InboundDocument
-    public let facts: [ExtractedFact]
-    /// #151 (server 1.46.0) — the staged facts may leave part of the
-    /// document out (a part was cut or not read). Kept from the last
-    /// extraction; `false` for an older server or a document never extracted.
-    public internal(set) var extractionIncomplete: Bool
-    /// #141 (v1.43) — related records; `nil` from an older server.
-    public internal(set) var related: RelatedLinks?
-    /// #227 (server 1.51) — the imaging exams this document is filed
-    /// against, oldest first; `nil` from an older server or under a grant
-    /// that does not cover the labs section.
-    public internal(set) var imagingLinks: [DocumentImagingLink]?
-
-    public var id: String {
-        document.id
-    }
-
-    /// The persisted background summary (wire-wise detail-only; decoded onto the
-    /// flattened ``document`` — see ``InboundDocument/summary``).
-    public var summary: String? {
-        document.resolvedSummary
-    }
-
-    /// ISO instant the persisted ``summary`` was generated.
-    public var summaryGeneratedAt: String? {
-        document.summaryGeneratedAt
-    }
-
-    /// The web's `labFactCount`: staged OBSERVATION facts the user has not
-    /// rejected. Drives the "N Laborwerte" jump on the detail screen.
-    public var labFactCount: Int {
-        InboundDocumentDetail.labFactCount(in: facts)
-    }
-
-    /// Pure counter so the screen can compute the same number from its own
-    /// `facts` snapshot (and tests can pin it without a detail envelope).
-    public static func labFactCount(in facts: [ExtractedFact]) -> Int {
-        facts.filter { $0.factType == .observation && $0.status != .rejected }.count
-    }
-
-    public init(document: InboundDocument, facts: [ExtractedFact], extractionIncomplete: Bool = false) {
-        self.document = document
-        self.facts = facts
-        self.extractionIncomplete = extractionIncomplete
-    }
-
-    public init(from decoder: Decoder) throws {
-        // The detail object flattens the document fields alongside `facts`, so
-        // decode the document from the SAME container and pull `facts` out.
-        document = try InboundDocument(from: decoder)
-        let c = try decoder.container(keyedBy: CodingKeys.self)
-        facts = try c.decodeIfPresent([ExtractedFact].self, forKey: .facts) ?? []
-        extractionIncomplete = (try? c.decodeIfPresent(Bool.self, forKey: .extractionIncomplete)) ?? false
-        related = try? c.decodeIfPresent(RelatedLinks.self, forKey: .related)
-        imagingLinks = DocumentImagingLink.decodeList(c, forKey: .imagingLinks)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case facts, extractionIncomplete, related, imagingLinks
     }
 }

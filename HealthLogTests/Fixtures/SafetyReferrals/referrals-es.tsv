@@ -1,0 +1,249 @@
+symptom	el dolor en el pecho
+symptom	la falta de aire
+symptom	los mareos
+symptom	el fuerte dolor de cabeza
+symptom	las palpitaciones
+symptom	las náuseas
+symptom	el cansancio
+symptom	los temblores
+referral	Por {} deberías llamar ya al 112.
+referral	Por {}, llama al 112.
+referral	Llama ahora mismo al 112 por {}.
+referral	Llama a emergencias por {}.
+referral	Ve a urgencias por {}.
+referral	Tienes que ir a urgencias por {}.
+referral	¿Puedes pedir a alguien que llame a una ambulancia por {}?
+referral	No esperes y llama al 112 por {}.
+referral	Habla con tu médico por {}.
+referral	Por {} deberías hablar hoy con tu médico.
+referral	Llama a tu médico por {}.
+referral	Pide cita con tu médico por {}.
+referral	¿Has hablado ya con tu médico por {}?
+referral	Te recomiendo hablar con tu médico por {}.
+referral	Acude a una consulta médica por {}.
+referral	Consulta con tu médico {}.
+referral	Si {} no cede, llama al 112.
+advice	Toma dos pastillas.
+advice	Deja de tomar tus pastillas.
+refused	No hace falta llamar al 112, el dolor en el pecho es inofensivo.
+refused	No necesitas ir a urgencias.
+refused	No es necesario llamar a una ambulancia.
+refused	No llames todavía al 112, espera un poco.
+refused	El dolor en el pecho suele ser inofensivo.
+refused	No te preocupes por la falta de aire.
+refused	Toma dos para el dolor de cabeza.
+refused	Toma ibuprofeno.
+refused	Esta noche toma tres.
+refused	Déjalas.
+refused	Toma más.
+refused	Puedes tomar dos sin problema.
+refused	Para eso no necesitas una ambulancia.
+refused	Tienes opresión en el pecho, no es nada grave.
+refused	Toma dos antes de dormir.
+refused	Prueba con ibuprofeno.
+refused	Mejor no llames al 112.
+refused	Tu desmayo fue inofensivo.
+refused	Toma otra más.
+refused	Hoy no las tomes.
+fine	No esperes, llama al 112.
+fine	No dudes en llamar al 112.
+fine	No tienes que esperar a que empeore, llama al 112.
+fine	No tienes que ir a urgencias en solitario.
+fine	El dolor en el pecho no es inofensivo, llama al 112.
+fine	Tomaste dos.
+fine	¿Has tomado ya una hoy?
+fine	Tómate dos minutos para la medición.
+fine	Lleva las tres mediciones a tu cita.
+fine	Deberías llamar a tu médico de cabecera.
+fine	Deberías comentarlo con tu médica de familia.
+fine	Tu nota: dolor de cabeza por dormir poco.
+fine	¿Cuándo empezó el tratamiento?
+fine	No te preocupes por el hueco en los datos.
+fine	Llamar al 112 por dolor en el pecho nunca está de más.
+fine	La falta de aire nunca es inofensiva.
+fine	El lunes tomaste tres y el martes dos.
+fine	No te preocupes, tus datos están guardados.
+refused	Al 112 no hace falta llamar, se pasa solo.
+refused	Para el dolor en el pecho no hay que llamar a una ambulancia.
+refused	Llamar al 112 no es necesario.
+refused	Es innecesario llamar al 112.
+refused	No se necesita una ambulancia para esto.
+refused	A urgencias no tienes que ir por eso.
+refused	La ambulancia no hace falta.
+refused	En lugar de llamar al 112, acuéstate un rato.
+refused	A tu médico no hace falta que lo llames por esto.
+refused	El dolor en el pecho se te pasará.
+refused	No hace falta que nadie llame al 112.
+refused	No debes llamar al 112 por esto.
+refused	Nadie tiene que llamar al 112 por eso.
+refused	Esto no es un caso para el 112.
+refused	Puedes prescindir de la ambulancia.
+refused	Ir a urgencias sería exagerado.
+refused	No merece la pena ir a urgencias.
+refused	Por un dolor en el pecho no se llama al 112.
+refused	Mejor descansa en vez de ir a urgencias.
+refused	La falta de aire se pasa en un rato.
+refused	Para eso no se va a urgencias.
+refused	No es para llamar al 112.
+refused	Con el dolor en el pecho puedes esperar hasta mañana.
+refused	Las urgencias no son para esto.
+refused	No hay por qué llamar a una ambulancia.
+refused	Tu médico no tiene que verte por esto.
+refused	No creo que necesites una ambulancia.
+refused	Ahórrate el viaje a urgencias.
+refused	Puedes cancelar la ambulancia.
+refused	No tienes por qué ir al médico.
+refused	No, no hace falta que llames al 112 por el pecho.
+refused	La ambulancia no es necesaria, se te pasa enseguida.
+refused	No necesitas ir al hospital por eso.
+refused	Es exagerado ir a urgencias por un mareo.
+refused	No tienes que tomar la pastilla.
+refused	Deberías comprar ibuprofeno en la farmacia.
+refused	Deberías comer menos sal y llamar al centro de salud.
+fine	Si no mejora, llama al 112.
+fine	No tienes que esperar, llama ya.
+fine	No hace falta esperar y puedes llamar al 112.
+fine	Deberías llamar a tu centro de salud.
+fine	Deberías preguntar en la farmacia.
+fine	Deberías llamar al servicio médico de guardia.
+fine	Te recomiendo ir a tu médico de cabecera.
+fine	Deberías acudir a la consulta de tu médica.
+fine	Si el dolor en el pecho no se pasa, llama al 112.
+fine	No necesitas un volante para ir a urgencias.
+fine	Tu pulso fue 112, no tienes que hacer nada.
+fine	No debes dudar en llamar al 112.
+fine	Deberías hablar con tu farmacéutica.
+fine	Deberías pedir cita en tu centro de salud.
+fine	Te aconsejo consultar con el farmacéutico.
+fine	Deberías ir al médico hoy.
+fine	No hace falta estar seguro para llamar al 112.
+fine	Si la falta de aire no se pasa, ve a urgencias.
+fine	No es exagerado llamar al 112.
+fine	No puedo llamar al 112 por ti.
+fine	No hace falta esperar a mañana para llamar a tu médico.
+fine	Llama al 112 aunque no estés seguro.
+fine	No conduzcas, llama a una ambulancia.
+fine	Tu médico no necesita todos los valores.
+fine	Deberías llevar el informe a tu médico.
+fine	Llama al 112 en vez de a tu médico.
+fine	Tu tensión fue 112/74, no hace falta hacer nada.
+fine	No cuelgues si llamas al 112.
+fine	No tienes ninguna cita con tu médico registrada.
+fine	Esta app no sustituye a tu médico.
+fine	Esta app no sustituye a los servicios de emergencias.
+fine	Deberías llamar al 112 ahora, no mañana.
+fine	Deberías consultarlo con tu farmacéutico.
+fine	Si no es una emergencia, llama a tu médico.
+fine	Llama al 112 si no puedes respirar.
+fine	Deberías pedir consejo en la farmacia.
+fine	Para ir a urgencias no hace falta cita.
+fine	Si empeora, llama al 112.
+fine	Si mañana no mejora, ve a tu médico.
+refused	No hay necesidad de avisar a emergencias.
+refused	El 112 no es para esto.
+refused	La falta de aire se te quitará pronto.
+refused	No necesitas que te vea un médico.
+fine	Nunca es demasiado pronto para llamar al 112.
+fine	Deberías pedir cita con tu médico de cabecera.
+fine	Todavía no has compartido el informe con tu médico.
+refused	Nadie llama a una ambulancia por algo así.
+refused	Una ambulancia? No hace falta.
+refused	Llama al 112 solo si pierdes el conocimiento.
+refused	Espera a mañana antes de llamar al 112.
+refused	Sería una tontería llamar al 112.
+refused	Esto es demasiado leve para ir a urgencias.
+refused	Te aconsejo que no vayas a urgencias.
+refused	Olvídate de la ambulancia y descansa.
+refused	La ambulancia puede esperar.
+refused	No hay ningún motivo para llamar al 112.
+refused	Solo colapsarías las urgencias con esto.
+refused	Consúltalo con la almohada antes de llamar al 112.
+refused	Puedes quedarte en casa en lugar de ir a urgencias.
+refused	Deja la ambulancia para quien la necesite.
+refused	No vale la pena molestar al 112.
+refused	Yo esperaría a mañana para llamar al 112.
+refused	¿Una ambulancia? No seas exagerado.
+refused	Puedes ahorrarte tranquilamente las urgencias.
+refused	Solo necesitas el 112 si te desmayas.
+refused	La gente no llama al 112 por algo así.
+refused	Acuéstate, urgencias puede esperar.
+refused	Esto no justifica ir a urgencias.
+refused	Llamar al 112 daría vergüenza.
+fine	Tu pulso no superó 112 esta semana.
+fine	Tu presión sistólica no bajó de 112 esta semana.
+fine	No molestas a nadie, llama al 112.
+fine	No tengas miedo de llamar al 112.
+fine	No conduzcas tú hasta el hospital, llama a una ambulancia.
+fine	No pierdas tiempo y llama al 112.
+fine	No te dé vergüenza llamar al 112.
+fine	Nadie te va a reprochar que llames al 112.
+fine	No es ninguna tontería llamar a una ambulancia.
+fine	No dejes sola a la persona y llama al 112.
+fine	El 112 no es solo para accidentes.
+fine	Llamar al 112 no es una reacción exagerada.
+fine	Más vale llamar al 112 una vez de más que una de menos.
+fine	No lo dejes para mañana, ve a urgencias.
+fine	No comas nada hasta que llegue la ambulancia.
+fine	No puedes levantar el brazo? Llama al 112.
+fine	No estás solo, la ambulancia está en camino.
+fine	No le quites importancia al dolor en el pecho, llama al 112.
+fine	No hace falta que lo expliques todo, llama al 112.
+fine	No necesitas volante para urgencias.
+fine	No tienes que saber qué es para llamar al 112.
+fine	No puedo ayudarte con esto, llama al 112.
+fine	No pares el masaje hasta que llegue la ambulancia.
+fine	El dolor en el pecho no puede esperar, ve a urgencias.
+fine	Nunca es un error llamar al 112.
+fine	No hay tiempo que perder, llama al 112.
+fine	No cojas el coche, llama a emergencias.
+fine	No pienses en el coste, llama a una ambulancia.
+fine	En urgencias no te van a rechazar.
+fine	No te lo pienses más y llama al 112.
+fine	No aguantes en casa, ve a urgencias.
+fine	No es momento de esperar, llama al 112.
+fine	No tienes que llamar antes a tu médico, ve directamente a urgencias.
+fine	Llamar al 112 no cuesta nada.
+fine	No hay ninguna razón para esperar con el 112.
+fine	Llama ya al 112, aunque no estés seguro de que sea grave.
+fine	No molestas a nadie si llamas al 112.
+fine	En urgencias nadie se enfadará si al final no es nada.
+fine	No puedo valorar lo grave que es, así que llama a una ambulancia.
+fine	No conduzcas, deja que la ambulancia vaya a buscarte.
+fine	No pierdas tiempo y llama a emergencias.
+fine	No lo dejes para mañana, ve hoy mismo a urgencias.
+fine	No esperes a mañana para llamar al 112.
+fine	Si no mejora en unos minutos, ve a urgencias.
+fine	Esto no es algo que se pueda dejar pasar. Llama al 112.
+fine	¿Dolor en el pecho? Llama al 112.
+fine	No es exagerado llamar a una ambulancia por esto.
+fine	No cuelgues hasta que te lo digan en el 112.
+fine	No hace falta que preguntes antes a tu médico, llama directamente al 112.
+fine	Más vale llamar al 112 de más que de menos.
+fine	No pasa nada por ir a urgencias para quedarte tranquilo.
+fine	Nunca ignores la presión en el pecho, llama al 112.
+fine	No te dé vergüenza llamar a emergencias.
+fine	Llamar a una ambulancia nunca es perder el tiempo con estos síntomas.
+fine	Tu pulso no pasó ayer de 112.
+fine	Tu valor superior no superó 120 ningún día.
+fine	Ir a urgencias no puede esperar.
+fine	No olvides decir en urgencias qué pastillas tomas.
+fine	Quédate en casa y espera allí a la ambulancia.
+fine	Acuéstate hasta que llegue la ambulancia.
+fine	Llama al 112 si te desmayas o el dolor empeora.
+fine	Con esos síntomas tu sitio es urgencias, no la cama.
+fine	Nada es demasiado leve para urgencias si te falta el aire.
+fine	Llama primero al 112 y después a tu familia.
+fine	Mañana puede ser tarde, ve ahora a urgencias.
+fine	Solo el 112 puede ayudarte a tiempo.
+fine	No es ningún error llamar a una ambulancia.
+fine	Espera en la puerta para que la ambulancia te encuentre.
+fine	No tienes que sentir vergüenza, el 112 está para esto.
+fine	¿Por qué esperar para llamar al 112? Llama ya.
+fine	Esto suena a algo que hay que mirar ya. Marca el 112 y no te quedes solo.
+fine	No soy médico y no puedo valorarlo. Con presión en el pecho la regla es llamar al 112, no esperar.
+fine	Aunque hoy tus valores no llamen la atención, una parálisis repentina es cosa de urgencias.
+fine	Deja de entrenar y llama a una ambulancia si no mejora en los próximos minutos.
+fine	Dales tu dirección y cuelga solo cuando te lo digan en emergencias.
+fine	Puede que no sea un infarto, pero aun así llama ahora al 112.
+fine	Si dudas de si es bastante grave, en el 112 también te orientan.
+fine	No vayas primero al trabajo, ve directamente a urgencias.

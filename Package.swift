@@ -79,11 +79,14 @@ let coreTestSources: [String] = [
     "Models/HeroRingOrderTests.swift",
     "Models/InjectionSiteTrackingTests.swift",
     "Models/InsightsLayoutSectionsTests.swift",
+    "Models/MedicationNextDoseTests.swift",
+    "Models/ReadingOriginTests.swift",
     "Models/ServerHealthMeasurementTypesM11Tests.swift",
     "Models/UnknownIntakeStatusToleranceTests.swift",
     "Repositories/GlucoseContextRoundTripTests.swift",
     "Repositories/OptimisticWriteTokenTests.swift",
     "Screens/ChartAXCoverageTests.swift",
+    "Server151/TodayTimeOfDayTests.swift",
     "Services/AIConsentGrantRoundTripTests.swift",
     "Services/AIConsentStoreObservationTests.swift",
     "Services/AIConsentStoreTests.swift",
@@ -108,15 +111,14 @@ let package = Package(
             exclude: [
                 "Models/CoachInsight.swift",
                 // Mirror der HealthLogWidgets-Repositories-Excludes
-                // (project.yml): diese Repos referenzieren app-only Model-Typen,
-                // die in Screen-Dateien definiert sind (`PasskeyEntry`,
-                // `WithingsStatus`) — also NICHT plattform-frei. Der `sources:`
+                // (project.yml): dieses Repo referenziert einen app-only
+                // Model-Typ, der in einer Screen-Datei definiert ist
+                // (`PasskeyEntry`), also NICHT plattform-frei. Der `sources:`
                 // globt `Repositories/`; ohne diese Excludes leaken die
                 // app-only Typen in Core und `swift build` bricht (H1). Note:
                 // `AuditLogRepository.swift` kompiliert plattform-frei und
                 // bleibt daher in Core (bewusst nicht mit-excludiert).
                 "Repositories/PasskeyRepository.swift",
-                "Repositories/WithingsRepository.swift",
                 // 09-15 — `HealthLog/Resources/` is the APP target's resource
                 // bundle (`Assets.xcassets`, `Localizable.xcstrings`, the
                 // xcodegen-generated `Info.plist`/entitlements and the
@@ -255,6 +257,9 @@ let package = Package(
                 // F2: the repository notes own takes in the resolved-dose ledger.
                 "WidgetShared/ResolvedDoseLedger.swift",
                 "WidgetShared/ResolvedDose.swift",
+                // The slot of a dose and the moment it rings; the reminder plan
+                // in `Models` and the ledger read it.
+                "WidgetShared/MedicationReminderClock.swift",
                 "WidgetShared/WidgetAppGroup.swift",
                 // SwiftData/Keychain caches — plattform-frei.
                 "Cache",

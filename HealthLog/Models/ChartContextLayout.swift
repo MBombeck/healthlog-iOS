@@ -1,11 +1,13 @@
 import Foundation
 
 /// Where the context marks (``ChartContext``) land on a drawn metric chart.
-/// Pure: the answer, the chart's date window and the profile zone in,
+/// Pure: the answer, the chart's date window and the axis zone in,
 /// instants and rail positions out.
 ///
-/// Every mark is a calendar day of the record, so each one is read as that
-/// day in the profile zone (``ProfileDay``), from its midnight to the next:
+/// Every mark is a calendar day of the record and stands on that day of the
+/// chart's axis, which runs in the phone's zone like the day values on it
+/// (``MeasurementSeries/onDeviceDays(accountZone:device:)``), from its midnight
+/// to the next:
 /// a medication change stands in the middle of its day, an illness or a cycle
 /// phase covers its days from the first midnight to the one after the last.
 /// A mark whose day lies outside the window is left out; a day or a span that
@@ -30,7 +32,7 @@ public enum ChartContextLayout {
         window: ClosedRange<Date>,
         rangeDays: Int,
         showCycle: Bool,
-        timeZone: TimeZone = ProfileDay.timeZone
+        timeZone: TimeZone = .person
     ) -> ChartContextMarks? {
         guard let context, rangeDays > 1, window.lowerBound < window.upperBound else { return nil }
         let days = DayReader(window: window, timeZone: timeZone)
@@ -250,7 +252,7 @@ public enum ChartContextWording {
 
     private static func medicationText(_ mark: ChartContextMedicationMark) -> String {
         let name = mark.name
-        let dose = mark.dose.flatMap { $0.isEmpty ? nil : $0 }
+        let dose = mark.dose.flatMap { $0.isEmpty ? nil : MedicationDoseText.shown($0) }
         switch mark.kind {
         case .start:
             if mark.estimated { return String(localized: "chartContext.startEstimated \(name)") }

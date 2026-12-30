@@ -53,8 +53,11 @@ struct TimelineChoicesMenu: View {
         )
     }
 
+    @ViewBuilder
     private func toggle(_ key: String) -> some View {
-        choice(wording.title(forValue: key), key: key)
+        if TimelineWording.names(measurement: key) || store.isShown(key) {
+            choice(wording.title(forValue: key), key: key)
+        }
     }
 
     /// One line on or off, the way a menu marks its chosen items: a checkmark.

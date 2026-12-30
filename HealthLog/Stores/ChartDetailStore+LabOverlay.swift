@@ -63,7 +63,7 @@ final class ChartLabOverlayModel {
 
     /// Reads the chosen marker over the chart's window (`days` ending `now`).
     /// The same read brings the record's markers, so the choice is ready too.
-    func load(days: Int, now: Date = .now, calendar: Calendar = .current) async {
+    func load(days: Int, now: Date = .now, calendar: Calendar = .person) async {
         guard !isRefused, let key = selectedKey else {
             phase = .idle
             return
@@ -90,7 +90,7 @@ final class ChartLabOverlayModel {
 
     /// Reads the markers the record has, for the choice. A one-day window
     /// keeps the answer small: `availableLabs` does not depend on it.
-    func loadChoices(now: Date = .now, calendar: Calendar = .current) async {
+    func loadChoices(now: Date = .now, calendar: Calendar = .person) async {
         guard !isRefused else { return }
         if case .loaded = choices { return }
         choices = .loading

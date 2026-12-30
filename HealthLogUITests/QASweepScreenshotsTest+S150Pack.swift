@@ -33,6 +33,36 @@ extension QASweepScreenshotsTest {
         }
     }
 
+    /// The connection page in its shapes (#286): a key form, a sign-in
+    /// that needs the person's own app, a connection that asks for a new
+    /// sign-in, and one with a home place, each with "Advanced" open.
+    func test_24_connections() {
+        boot(extra: [Server150PackSweep.argument])
+        app.terminate()
+        for look in Server150PackSweep.looks {
+            boot(extra: [Server150PackSweep.argument] + look.arguments)
+            tab("ellipsis")
+            if tap(app.buttons["more.toolbar.gear"], "settings gear") {
+                settle(2)
+                visit("settings.hub.integrations", "24-connections-list-\(look.name)") {
+                    self.visit("settings.integrations.overview.row.withings", "24-connection-withings-\(look.name)") {
+                        self.openAdvanced("24-connection-withings-advanced-\(look.name)")
+                    }
+                    self.visit("settings.integrations.overview.row.dawarich", "24-connection-dawarich-\(look.name)") {
+                        self.openAdvanced("24-connection-dawarich-advanced-\(look.name)")
+                    }
+                    self.visit("settings.integrations.overview.add.garmin", "24-connection-garmin-\(look.name)")
+                    self.visit("settings.integrations.overview.add.google-health", "24-connection-google-\(look.name)")
+                }
+            }
+            app.terminate()
+        }
+    }
+
+    private func openAdvanced(_ name: String) {
+        if tap(element("connection.advanced"), "advanced") { shotToEnd(name) }
+    }
+
     /// The answers to the pack: the overview on a device that cannot
     /// connect Apple Health, and the email channel on Notifications.
     func test_25_appleHealthWithoutDevice() {

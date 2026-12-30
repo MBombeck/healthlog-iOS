@@ -50,7 +50,7 @@ struct MoodRatedFactorsTests {
 
     @Test("Catalog separates BINARY tags from RATED factors")
     func catalogSplitsByKind() {
-        let binary = MoodTagDTO(key: "happy", labelKey: "k", icon: nil)
+        let binary = MoodTagDTO(key: "happy", labelKey: "mood.tag.happy", icon: nil)
         let rated = MoodTagDTO(key: "factor_work", labelKey: "k", icon: nil, kind: .rated)
         let cat = MoodTagCategoryDTO(key: "factors", labelKey: "k", icon: nil, tags: [binary, rated])
         #expect(cat.tags.filter { !$0.isRated }.map(\.key) == ["happy"])
@@ -173,13 +173,15 @@ struct MoodRatedFactorsTests {
         // inactive tags, so the client applies NO curated hide. Any BINARY tag
         // the server still returns is meant to render.
         let tags = [
-            MoodTagDTO(key: "slept_well", labelKey: "k", icon: nil),
-            MoodTagDTO(key: "content", labelKey: "k", icon: nil),
-            MoodTagDTO(key: "happy", labelKey: "k", icon: nil),
-            MoodTagDTO(key: "nap", labelKey: "k", icon: nil)
+            MoodTagDTO(key: "slept_well", labelKey: "mood.tag.happy", icon: nil),
+            MoodTagDTO(key: "content", labelKey: "mood.tag.happy", icon: nil),
+            MoodTagDTO(key: "happy", labelKey: "mood.tag.happy", icon: nil),
+            MoodTagDTO(key: "nap", labelKey: "mood.tag.happy", icon: nil),
+            // Nobody names it yet: still offered, someone may use it.
+            MoodTagDTO(key: "of_tomorrow", labelKey: "k", icon: nil)
         ]
         let visible = tags.filter(MoodTagPicker.isVisibleBinary).map(\.key)
-        #expect(visible == ["slept_well", "content", "happy", "nap"])
+        #expect(visible == ["slept_well", "content", "happy", "nap", "of_tomorrow"])
     }
 
     @Test("A RATED factor is never a visible binary tile")

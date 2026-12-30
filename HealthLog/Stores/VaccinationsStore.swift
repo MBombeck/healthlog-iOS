@@ -37,6 +37,10 @@ public final class VaccinationsStore {
     /// shows no error. Held for the session; a sign-out forgets it.
     public private(set) var isRouteMissing = false
 
+    /// The doses read one by one or written here. A dose the list does not
+    /// have (yet) stands on its page from this.
+    private var opened: [String: Vaccination] = [:]
+
     private let repository: VaccinationsRepository
     /// Whether a write may go out; `false` stops it at the demo notice.
     private let writesAllowed: @MainActor () -> Bool
@@ -58,7 +62,7 @@ public final class VaccinationsStore {
     }
 
     public func vaccination(id: String) -> Vaccination? {
-        vaccinations.first { $0.id == id }
+        vaccinations.first { $0.id == id } ?? opened[id]
     }
 
     /// The key a write carries the batch expiry under, `nil` while this
@@ -99,12 +103,23 @@ public final class VaccinationsStore {
         }
     }
 
-    /// Reads a dose's documents. A failure leaves what is known: the page
-    /// then shows no documents and an edit does not touch them.
-    public func loadDocuments(id: String) async {
+    /// Reads one dose with its documents; the list leaves those out. A failure
+    /// leaves what is known: the page then shows no documents and an edit does
+    /// not touch them.
+    @discardableResult
+    public func refresh(id: String) async -> RecordRefreshResult {
         let started = generation
-        guard let detail = try? await repository.detail(id: id), started == generation else { return }
-        adopt(detail)
+        do {
+            let detail = try await repository.detail(id: id)
+            guard started == generation else { return .failed }
+            adopt(detail)
+            upsert(detail.dose)
+            return .read
+        } catch {
+            guard started == generation, VaccinationsRepository.isDoseNotFound(error) else { return .failed }
+            remove(id)
+            return .gone
+        }
     }
 
     /// Reads the own vaccines; a server without them, or a failed read,
@@ -120,24 +135,24 @@ public final class VaccinationsStore {
     /// Logs a dose. `preview` stands in the list until the server answers;
     /// a refusal takes it out again. `nil` when nothing was saved.
     @discardableResult
-    public func create(
+    func create(
         _ body: VaccinationCreate,
         preview: Vaccination,
-        idempotencyKey key: IdempotencyKey
+        attempt: CreateAttempt<VaccinationCreate>
     ) async -> Vaccination? {
         guard writesAllowed() else { return nil }
         let started = generation
         lastError = nil
         upsert(preview)
         do {
-            let created = try await repository.create(body, idempotencyKey: key)
+            let created = try await attempt.send(body) { try await repository.create($0, idempotencyKey: $1) }
             guard started == generation else { return nil }
-            vaccinations.removeAll { $0.id == preview.id }
+            remove(preview.id)
             upsert(created)
             return created
         } catch {
             guard started == generation else { return nil }
-            vaccinations.removeAll { $0.id == preview.id }
+            remove(preview.id)
             note(error, fallback: "vaccinations.saveFailed")
             return nil
         }
@@ -162,7 +177,7 @@ public final class VaccinationsStore {
         } catch {
             guard started == generation else { return nil }
             if VaccinationsRepository.isDoseNotFound(error) {
-                vaccinations.removeAll { $0.id == dose.id }
+                remove(dose.id)
             } else {
                 upsert(dose)
             }
@@ -180,14 +195,14 @@ public final class VaccinationsStore {
         guard writesAllowed() else { return false }
         let started = generation
         lastError = nil
-        let before = vaccinations
-        vaccinations.removeAll { $0.id == dose.id }
+        let before = (vaccinations, opened)
+        remove(dose.id)
         do {
             try await repository.delete(id: dose.id)
         } catch {
             guard started == generation else { return false }
             guard VaccinationsRepository.isDoseNotFound(error) else {
-                vaccinations = before
+                (vaccinations, opened) = before
                 note(error, fallback: "vaccinations.deleteFailed")
                 return false
             }
@@ -249,11 +264,40 @@ public final class VaccinationsStore {
 
     /// Adds (`id == nil`) or changes an own vaccine. `nil` when it is saved,
     /// else what the form says; an empty text when the demo stopped it.
-    public func saveCustomVaccine(id: String?, _ body: CustomVaccineWrite, idempotencyKey: IdempotencyKey) async -> String? {
+    func saveCustomVaccine(
+        id: String?,
+        _ body: CustomVaccineWrite,
+        filing: RecordFiling<CustomVaccineWrite, Vaccination.CustomVaccineRef>
+    ) async -> String? {
         guard writesAllowed() else { return "" }
         let started = generation
         do {
-            let saved = try await repository.saveCustomVaccine(id: id, body, idempotencyKey: idempotencyKey)
+            var failure: Error?
+            func attempted(
+                _ write: () async throws -> Vaccination.CustomVaccineRef
+            ) async -> Vaccination.CustomVaccineRef? {
+                do {
+                    return try await write()
+                } catch {
+                    failure = error
+                    return nil
+                }
+            }
+            func change(_ id: String) async -> Vaccination.CustomVaccineRef? {
+                await attempted { try await repository.saveCustomVaccine(id: id, body, idempotencyKey: IdempotencyKey()) }
+            }
+            let answer: Vaccination.CustomVaccineRef? = if let id {
+                await change(id)
+            } else {
+                await filing.save(body) { body, attempt in
+                    await attempted {
+                        try await attempt.send(body) { try await add($0, key: $1) }
+                    }
+                } amend: {
+                    await change($0.id)
+                }
+            }
+            guard let saved = answer else { throw failure ?? HLError.unknown("") }
             guard started == generation else { return "" }
             customVaccines = (customVaccines.filter { $0.id != saved.id } + [saved])
                 .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -261,6 +305,21 @@ public final class VaccinationsStore {
             return nil
         } catch {
             return customError(error, fallback: "vaccinations.custom.saveFailed")
+        }
+    }
+
+    /// This route remembers no answer by key, it only refuses a second vaccine
+    /// of a name. One the list did not know and that says exactly this is the
+    /// one an earlier try filed. Any other is a refusal, so the next name is
+    /// not held up by this one.
+    private func add(_ body: CustomVaccineWrite, key: IdempotencyKey) async throws -> Vaccination.CustomVaccineRef {
+        let known = Set(customVaccines.map(\.id))
+        do {
+            return try await repository.saveCustomVaccine(id: nil, body, idempotencyKey: key)
+        } catch let HLError.server(status: 409, code: code, message: message) {
+            let ours = try await repository.customVaccines().first { !known.contains($0.id) && body.describes($0) }
+            guard let ours else { throw HLError.server(status: 422, code: code, message: message) }
+            return ours
         }
     }
 
@@ -297,6 +356,7 @@ public final class VaccinationsStore {
         vaccinations = []
         renewals = nil
         documents = [:]
+        opened = [:]
         customVaccines = []
         isLoading = false
         hasLoaded = false
@@ -326,8 +386,17 @@ public final class VaccinationsStore {
         if let filed = detail.documents { documents[detail.dose.id] = filed }
     }
 
+    /// The dose as it is now. The list takes it only once it has been read; one
+    /// row alone would pass for the whole of it.
     private func upsert(_ dose: Vaccination) {
+        opened[dose.id] = dose
+        guard hasLoaded else { return }
         vaccinations = Self.sorted(vaccinations.filter { $0.id != dose.id } + [dose])
+    }
+
+    private func remove(_ id: String) {
+        vaccinations.removeAll { $0.id == id }
+        opened[id] = nil
     }
 
     private func note(_ error: Error, fallback: String.LocalizationValue) {

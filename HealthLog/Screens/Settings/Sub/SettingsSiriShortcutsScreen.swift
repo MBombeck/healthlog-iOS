@@ -60,29 +60,10 @@ struct SettingsSiriShortcutsScreen: View {
         ) {
             VStack(alignment: .leading, spacing: HLLayout.cardGap) {
                 ForEach(Array(Self.phrases.enumerated()), id: \.offset) { _, entry in
-                    phraseRow(entry)
+                    SettingsExplainerRow(symbol: entry.symbol, title: entry.phrase, detail: entry.detail)
                 }
             }
         }
-    }
-
-    /// A phrase is a sentence to say, not a list entry: name and note wrap
-    /// instead of ending in "…", in the row's title and detail type, with
-    /// the symbol in the row's symbol column.
-    private func phraseRow(_ entry: PhraseEntry) -> some View {
-        HStack(alignment: .top, spacing: HLRowMetrics.gap) {
-            HLRowGlyph(symbol: entry.symbol, tint: HLAccent.userBrandTint)
-            VStack(alignment: .leading, spacing: HLRowMetrics.labelSpacing) {
-                HLRowTitle(Text(entry.phrase))
-                if let detail = entry.detail {
-                    Text(detail)
-                        .hlText(.rowSubtitle)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
     }
 
     // MARK: - Shortcuts app + Add to Siri

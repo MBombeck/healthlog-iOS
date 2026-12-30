@@ -43,6 +43,39 @@ public struct HLRowGlyph: View {
     }
 }
 
+/// A small picture in the place of a row's symbol (the first page of a
+/// document): as wide as ``HLRowGlyph``'s column and growing with the text
+/// like it, so the text of every row keeps its start. It decorates; the row's
+/// words say what it is.
+public struct HLRowPicture: View {
+    /// Height to width of an upright page. In a row of the least height it
+    /// still leaves room above and below.
+    nonisolated static let heightRatio: CGFloat = 4 / 3
+
+    private let image: Image
+    @ScaledMetric(relativeTo: .subheadline) private var scaledSide: CGFloat = HLLayout.rowIcon
+
+    public init(_ image: Image) {
+        self.image = image
+    }
+
+    public var body: some View {
+        let width = HLRowGlyph.columnWidth(forScaled: scaledSide)
+        let shape = RoundedRectangle(
+            cornerRadius: HLRadius.xs * width / HLSettingsIconChip.baseSide,
+            style: .continuous
+        )
+        image
+            .resizable()
+            .scaledToFill()
+            .frame(width: width, height: width * Self.heightRatio, alignment: .top)
+            .clipShape(shape)
+            // A white page on a light card needs an edge.
+            .overlay { shape.strokeBorder(HLColor.separator, lineWidth: HLCardSurface.hairlineWidth) }
+            .accessibilityHidden(true)
+    }
+}
+
 #Preview("HLRowGlyph") {
     HLPage {
         HLCard(layout: .rows) {

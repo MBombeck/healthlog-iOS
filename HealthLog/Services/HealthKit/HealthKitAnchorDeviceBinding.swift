@@ -31,6 +31,30 @@ enum HealthKitAnchorDeviceBinding {
 
     static let keychainKey = "hl.healthkit.deviceMarker"
     static let defaultsKey = "hl.healthkit.anchorDeviceMarker"
+    static let setUpKey = "hl.healthkit.setUpHereAt"
+
+    /// When the app was set up on this phone: its first start after a restore,
+    /// or as a new installation. What Apple Health does not show from before
+    /// proves nothing, it may still be on its way. `nil` on a phone that had the
+    /// app before this was noted.
+    static func setUpAt(defaults: UserDefaults) -> Date? {
+        defaults.object(forKey: setUpKey) as? Date
+    }
+
+    /// Whether this phone has held the app's data for so long that what an
+    /// earlier build noted here is its own, and its Apple Health is no longer
+    /// filling up: the marker is this phone's and a week old, and no change of
+    /// phone has been seen since. Anything unknown is a no.
+    static func isSettled(
+        defaults: UserDefaults = .standard,
+        keychain: KeychainStoring = KeychainStore(),
+        now: Date = Date()
+    ) -> Bool {
+        let settled = { (since: Date?) in since.map { now.timeIntervalSince($0) >= HealthMirrorDeviceHold.settleTime } ?? false }
+        guard case let .found(data) = keychain.readData(forKey: keychainKey),
+              let marker = defaults.string(forKey: defaultsKey), Data(marker.utf8) == data else { return false }
+        return settled(keychain.creationDate(forKey: keychainKey)) && (setUpAt(defaults: defaults).map { settled($0) } ?? true)
+    }
 
     /// The `UserDefaults` namespaces that hold anchors (or a dose ledger built
     /// on one). Keys under ``cursorNamespace`` are tombstoned with an empty
@@ -43,7 +67,23 @@ enum HealthKitAnchorDeviceBinding {
         "hl.ecg.hk.anchor.",
         "hl.cycle.hk.anchor.",
         "hl.hkevent.anchor.",
-        "hl.mood.stateOfMind.anchor."
+        "hl.mood.stateOfMind.anchor.",
+        ClinicalLabRecordCursorStore.keyPrefix,
+        // Not anchors, but notes on what Apple Health was asked on the other
+        // phone: this one asks for itself.
+        HKReadinessStore.lastSyncedKeyPrefix,
+        HKReadinessStore.bannerDismissedKeyPrefix,
+        HKReadinessStore.workoutReadRearmPendingKeyPrefix,
+        HKReadinessStore.rmssdReadRequestedKeyPrefix,
+        HKReadinessStore.waistReadRequestedKeyPrefix,
+        "hl.healthkit.lateRead.",
+        "hl.healthkit.lateRead2.",
+        HourlyDeletionMark.keyPrefix,
+        // Days, not sample ids: the other phone's judgement of its own days.
+        AppleHealthPendingDeletions.keyPrefix(.cycleDayLog),
+        // Put back to the start instead of removed: an older server needs to
+        // know what lies before this phone (`NutritionMealCursor/restoredAt`).
+        NutritionMealCursorStore.keyPrefix
     ]
 
     /// Cursor-namespace keys that carry no position in the Health database.
@@ -55,6 +95,7 @@ enum HealthKitAnchorDeviceBinding {
     static func reconcile(
         defaults: UserDefaults,
         keychain: KeychainStoring,
+        now: Date = Date(),
         makeMarker: () -> String = { UUID().uuidString }
     ) -> Outcome {
         let stored = defaults.string(forKey: defaultsKey)
@@ -64,7 +105,7 @@ enum HealthKitAnchorDeviceBinding {
         case let .found(data):
             guard let marker = String(bytes: data, encoding: .utf8) else { return .unknown }
             if stored == marker { return .sameDevice }
-            return bind(to: marker, foreign: stored != nil, defaults: defaults)
+            return bind(to: marker, foreign: stored != nil, defaults: defaults, now: now)
         case .missing:
             let marker = makeMarker()
             do {
@@ -72,13 +113,20 @@ enum HealthKitAnchorDeviceBinding {
             } catch {
                 return .unknown
             }
-            return bind(to: marker, foreign: stored != nil, defaults: defaults)
+            let isNew = !defaults.dictionaryRepresentation().keys.contains {
+                $0.hasPrefix(HKReadinessStore.requestedKeyPrefix) || $0.hasPrefix(HKReadinessStore.lastSyncedKeyPrefix)
+            }
+            if stored == nil, isNew { defaults.set(now, forKey: setUpKey) }
+            return bind(to: marker, foreign: stored != nil, defaults: defaults, now: now)
         }
     }
 
-    private static func bind(to marker: String, foreign: Bool, defaults: UserDefaults) -> Outcome {
+    private static func bind(to marker: String, foreign: Bool, defaults: UserDefaults, now: Date) -> Outcome {
         var dropped = 0
-        if foreign { dropped = dropAnchors(in: defaults) }
+        if foreign {
+            dropped = dropAnchors(in: defaults, now: now)
+            defaults.set(now, forKey: setUpKey)
+        }
         // Stamped last: a process that dies halfway drops again next launch.
         defaults.set(marker, forKey: defaultsKey)
         if foreign {
@@ -89,17 +137,30 @@ enum HealthKitAnchorDeviceBinding {
     }
 
     /// Drops every anchor in `defaults`. Returns how many keys it touched.
-    static func dropAnchors(in defaults: UserDefaults) -> Int {
+    static func dropAnchors(in defaults: UserDefaults, now: Date = Date()) -> Int {
         var count = 0
         for key in defaults.dictionaryRepresentation().keys {
             if key.hasPrefix(cursorNamespace) {
                 guard !keepsInCursorNamespace(key), defaults.object(forKey: key) is Data else { continue }
                 defaults.set(Data(), forKey: key)
                 count += 1
+            } else if key.hasPrefix(NutritionMealCursorStore.keyPrefix) {
+                NutritionMealCursorStore(defaults: defaults).startOnThisDevice(key: key, now: now)
+                count += 1
+            } else if key.hasPrefix(HKReadinessStore.requestedKeyPrefix) {
+                HealthKitReadPermission.moveToNewDevice(key: key, defaults: defaults)
+                count += 1
+            } else if key.hasPrefix(HRBucketSyncLedgerStore.defaultsKeyPrefix) {
+                HRBucketSyncLedgerStore.forgetOpenWork(key: key, defaults: defaults)
             } else if anchorPrefixes.contains(where: key.hasPrefix) {
                 defaults.removeObject(forKey: key)
                 count += 1
             }
+        }
+        // Health Records have a sheet of their own, which only the offer in Labs
+        // opens. "No" stays a no.
+        if ClinicalLabRecordsConsent.current(defaults: defaults) == .requested {
+            ClinicalLabRecordsConsent.clearOnLogout(defaults: defaults)
         }
         return count
     }

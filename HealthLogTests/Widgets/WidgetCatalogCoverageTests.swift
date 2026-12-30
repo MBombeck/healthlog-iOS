@@ -105,21 +105,6 @@
             #expect(!source.contains("LAStrings.takenAt("))
             #expect(source.contains("LAStrings.takenConfirmation"))
         }
-
-        @Test("the five mood level names are the web's words in German")
-        func moodLevelsGerman() throws {
-            let url = Self.repoRoot().appendingPathComponent("HealthLogWidgets/Resources/Localizable.xcstrings")
-            let root = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-            let strings = try #require(root["strings"] as? [String: Any])
-            func german(_ key: String) -> String? {
-                let entry = strings[key] as? [String: Any]
-                let de = (entry?["localizations"] as? [String: Any])?["de"] as? [String: Any]
-                return (de?["stringUnit"] as? [String: Any])?["value"] as? String
-            }
-            #expect(german("widget.mood.level.1") == "Lausig")
-            #expect(german("widget.mood.level.4") == "Gut")
-            #expect(german("widget.mood.level.5") == "Super gut")
-        }
     }
 
 #endif

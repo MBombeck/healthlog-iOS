@@ -60,7 +60,7 @@ struct DateOnlyInputContractTests {
     @Test("Allergy create: today in Auckland before noon UTC goes as the day with the key, unclamped")
     func allergyCreateWithKey() throws {
         let onset = RecordsDateFormat.onsetWireValue(
-            forDay: Self.aucklandMorning, dateOnly: true, calendar: Self.auckland, now: Self.aucklandMorning
+            for: CalendarDay(of: Self.aucklandMorning, calendar: Self.auckland), dateOnly: true, now: Self.aucklandMorning
         )
         let body = try Self.json(AllergyCreate(substance: "Birke", onsetAt: onset))
         #expect(body["onsetAt"] as? String == "2026-11-30")
@@ -69,38 +69,38 @@ struct DateOnlyInputContractTests {
     @Test("Allergy create without the key: the noon anchor, clamped to now, as before")
     func allergyCreateWithoutKey() throws {
         let onset = RecordsDateFormat.onsetWireValue(
-            forDay: Self.aucklandMorning, dateOnly: false, calendar: Self.auckland, now: Self.aucklandMorning
+            for: CalendarDay(of: Self.aucklandMorning, calendar: Self.auckland), dateOnly: false, now: Self.aucklandMorning
         )
         let body = try Self.json(AllergyCreate(substance: "Birke", onsetAt: onset))
         #expect(body["onsetAt"] as? String == "2026-11-29T20:00:00Z")
-        let earlier = try #require(Self.auckland.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 9)))
+        let earlier = try #require(CalendarDay("2026-11-20"))
         #expect(
-            RecordsDateFormat.onsetWireValue(forDay: earlier, dateOnly: false, calendar: Self.auckland, now: Self.aucklandMorning)
+            RecordsDateFormat.onsetWireValue(for: earlier, dateOnly: false, now: Self.aucklandMorning)
                 == "2026-11-20T12:00:00Z"
         )
     }
 
     @Test("Allergy patch: the day with the key, the instant without")
     func allergyPatch() throws {
-        let day = try #require(Self.auckland.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 9)))
-        let withKey = RecordsDateFormat.onsetWireValue(forDay: day, dateOnly: true, calendar: Self.auckland, now: Self.aucklandMorning)
-        let withoutKey = RecordsDateFormat.onsetWireValue(forDay: day, dateOnly: false, calendar: Self.auckland, now: Self.aucklandMorning)
+        let day = try #require(CalendarDay("2026-11-20"))
+        let withKey = RecordsDateFormat.onsetWireValue(for: day, dateOnly: true, now: Self.aucklandMorning)
+        let withoutKey = RecordsDateFormat.onsetWireValue(for: day, dateOnly: false, now: Self.aucklandMorning)
         #expect(try Self.json(AllergyPatch(onsetAt: .set(withKey)))["onsetAt"] as? String == "2026-11-20")
         #expect(try Self.json(AllergyPatch(onsetAt: .set(withoutKey)))["onsetAt"] as? String == "2026-11-20T12:00:00Z")
     }
 
     @Test("An untouched onset is recognised whether the server echoes an instant or a bare day")
     func untouchedOnset() throws {
-        let day = try #require(Self.auckland.date(from: DateComponents(year: 2026, month: 11, day: 20, hour: 12)))
-        #expect(RecordsDateFormat.isSameOnsetDay(storedInstant: "2026-11-20T12:00:00.000Z", asPickedDay: day, calendar: Self.auckland))
-        #expect(RecordsDateFormat.isSameOnsetDay(storedInstant: "2026-11-20", asPickedDay: day, calendar: Self.auckland))
-        #expect(!RecordsDateFormat.isSameOnsetDay(storedInstant: "2026-11-21", asPickedDay: day, calendar: Self.auckland))
+        let day = try #require(CalendarDay("2026-11-20"))
+        #expect(CalendarDay("2026-11-20T12:00:00.000Z") == day)
+        #expect(CalendarDay("2026-11-20T00:00:00.000Z") == day)
+        #expect(CalendarDay("2026-11-21") != day)
+        #expect(CalendarDay("garbage") == nil)
     }
 
     @Test("The onset picker offers today")
     func onsetRangeOffersToday() {
-        let range = RecordsDateFormat.onsetRange
-        #expect(range.contains(Date.now.addingTimeInterval(-1)))
+        #expect(CalendarDay.past(calendar: Self.auckland, now: Self.aucklandMorning).upperBound.key == "2026-11-30")
     }
 
     // MARK: - Lab takenAt (scanned report: POST /api/labs and the OCR commit rows)
@@ -108,8 +108,11 @@ struct DateOnlyInputContractTests {
     @Test("Lab scan: the sample day goes as the day with the key, the instant without")
     func labScanBodies() throws {
         let row = LabScanRow(server: LabsOCRRow(analyte: "Ferritin", value: 80, unit: "ng/ml"), biomarkerId: nil)
-        let withKey = LabScanStore.takenAtWire(Self.aucklandMorning, dateOnly: true, calendar: Self.auckland)
-        let withoutKey = LabScanStore.takenAtWire(Self.aucklandMorning, dateOnly: false, calendar: Self.auckland)
+        let today = CalendarDay(of: Self.aucklandMorning, calendar: Self.auckland)
+        let withKey = LabScanStore.takenAtWire(today, dateOnly: true)
+        let withoutKey = LabScanStore.takenAtWire(
+            today, dateOnly: false, calendar: Self.auckland, now: Self.aucklandMorning
+        )
         #expect(withKey == "2026-11-30")
         #expect(withoutKey == "2026-11-29T20:00:00Z")
         #expect(try Self.json(LabScanStore.body(for: row, takenAt: withKey))["takenAt"] as? String == "2026-11-30")
@@ -125,15 +128,14 @@ struct DateOnlyInputContractTests {
     func reportDateKeepsTheDay() throws {
         let now = try #require(ISO8601DateFormatter.plain.date(from: "2026-11-29T14:00:00Z")) // 09:00 New York
         let picked = try #require(LabScanStore.reportDate("2026-11-28", notAfter: now, calendar: Self.newYork))
-        #expect(LabScanStore.takenAtWire(picked, dateOnly: true, calendar: Self.newYork) == "2026-11-28")
-        #expect(Self.newYork.component(.day, from: picked) == 28, "the picker shows the report's day")
+        #expect(picked.key == "2026-11-28", "the picker shows the report's day")
+        #expect(LabScanStore.takenAtWire(picked, dateOnly: true) == "2026-11-28")
         let anchored = try #require(LabScanStore.reportDate("2026-11-28T00:00:00Z", notAfter: now, calendar: Self.newYork))
-        #expect(Self.newYork.component(.day, from: anchored) == 28)
+        #expect(anchored.key == "2026-11-28")
         let today = try #require(LabScanStore.reportDate(
             "2026-11-30", notAfter: Self.aucklandMorning, calendar: Self.auckland
         ))
-        #expect(today <= Self.aucklandMorning)
-        #expect(LabScanStore.takenAtWire(today, dateOnly: true, calendar: Self.auckland) == "2026-11-30")
+        #expect(LabScanStore.takenAtWire(today, dateOnly: true) == "2026-11-30")
         #expect(LabScanStore.reportDate("2026-12-01", notAfter: Self.aucklandMorning, calendar: Self.auckland) == nil)
     }
 
@@ -141,14 +143,13 @@ struct DateOnlyInputContractTests {
 
     @Test("The date of birth goes as its day with and without the key (a 1.49 server takes the key)")
     func dateOfBirthBody() throws {
-        let picked = try #require(Self.auckland.date(from: DateComponents(year: 1984, month: 3, day: 7, hour: 0)))
+        let picked = try #require(CalendarDay("1984-03-07"))
         var patch = ProfilePatch()
         patch.dateOfBirth = .some(picked)
         let encoder = JSONEncoder()
         let data = try encoder.encode(patch)
         let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        // The patch keys the day in the device calendar; the picker runs there.
-        #expect(body["dateOfBirth"] as? String == CalendarDate.key(forPicked: picked))
+        #expect(body["dateOfBirth"] as? String == "1984-03-07")
     }
 
     @Test("A refused date of birth names its reason under the field, in a partial 200 and in a 422")

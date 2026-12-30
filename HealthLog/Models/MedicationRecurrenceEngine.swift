@@ -108,7 +108,7 @@ public enum MedicationRecurrenceEngine {
     /// recurring OS rule. These are the kinds for which the server `nextDueAt`
     /// override applies. Recurring kinds (daily / weekday-weekly / everyNWeeks
     /// with interval 1) arm recurring rules and don't consult the fixed slot.
-    private static func isSingleSlotCadence(_ cadence: Cadence, oneShot: Bool) -> Bool {
+    static func isSingleSlotCadence(_ cadence: Cadence, oneShot: Bool) -> Bool {
         if oneShot { return true }
         switch cadence {
         case .rolling, .oneShot, .monthly, .everyNMonths, .yearly, .cyclic:

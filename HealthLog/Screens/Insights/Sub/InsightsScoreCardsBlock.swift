@@ -324,7 +324,7 @@ private struct SignalsOfTheDayCard: View {
                     .hlText(.factLabel)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                if !summary.contributing.isEmpty {
+                if !summary.contributing.isEmpty, let factorsText {
                     Text(factorsText)
                         .hlText(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
@@ -332,7 +332,7 @@ private struct SignalsOfTheDayCard: View {
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text("\(bodyText). \(factorsText)"))
+        .accessibilityLabel(Text([bodyText, factorsText].compactMap(\.self).joined(separator: " ")))
         .accessibilityIdentifier("insights.scoreCard.COINCIDENT_DEVIATION")
     }
 
@@ -347,7 +347,7 @@ private struct SignalsOfTheDayCard: View {
 
     /// Lists the contributing vitals as POSSIBLE factors — never a named cause,
     /// never a diagnosis (Apple Vitals pattern).
-    private var factorsText: String {
+    private var factorsText: String? {
         WellnessScorePresentation.factorsText(summary)
     }
 }
@@ -355,12 +355,18 @@ private struct SignalsOfTheDayCard: View {
 extension WellnessScorePresentation {
     /// The factor line under "Signals of the day". N8 (bughunt 6): with an
     /// active illness the web says what the shifts likely reflect instead of
-    /// leaving "possible factors" open.
-    static func factorsText(_ summary: DeviationSummary) -> String {
+    /// leaving "possible factors" open. A vital the app has no name for is
+    /// left out, and with none left there is no line.
+    static func factorsText(_ summary: DeviationSummary) -> String? {
         if summary.illnessExplained {
             return String(localized: "insights.derived.coincident.illnessExplained")
         }
-        let names = summary.contributing.map(WellnessScorePresentation.vitalLabel).joined(separator: ", ")
+        var named: [String] = []
+        for name in summary.contributing.compactMap(ServerName.measurement) where !named.contains(name) {
+            named.append(name)
+        }
+        guard !named.isEmpty else { return nil }
+        let names = named.joined(separator: ", ")
         return String(localized: "Possible factors: \(names)")
     }
 }

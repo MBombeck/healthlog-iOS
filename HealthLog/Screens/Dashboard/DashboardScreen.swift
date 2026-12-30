@@ -409,7 +409,7 @@ struct DashboardScreen: View {
                 SymptomQuickEntryPage()
             }
             // #191 QoL — "Symptom" from the capture picker lands here.
-            .onChange(of: router.symptomQuickEntryRequestCount) {
+            .onChange(of: router.edge(router.symptomQuickEntryRequestCount)) {
                 if router.consumeSymptomQuickEntryRequest() { showSymptomEntry = true }
             }
             // Z1 — a request made while the app lock had Today off screen.
@@ -456,6 +456,9 @@ struct DashboardScreen: View {
     /// the device reads Apple Health and the day's read with its hints.
     @ViewBuilder
     private var dayColumn: some View {
+        // Before the calls to set something up: a dose that was not entered.
+        PushRelayRefusedActionSection(onShowIntakes: { showIntakesSheet = true })
+        UnsentEntriesNoticeCard()
         // The connect banner and the card about new types only where this device asks for Apple Health at all; on
         // the iPad they would be a call that leads nowhere.
         if TodayLayout.showsAppleHealthCards(deviceProfile) {
@@ -466,6 +469,8 @@ struct DashboardScreen: View {
         // session's fixed end. Both self-hide.
         MfaEnrollmentGraceCard()
         SessionEndingNoticeCard(endsAt: sessionEndsAt)
+        // #316: once, for whoever had paired a monitor over Bluetooth.
+        RetiredCuffNoticeCard()
         // #190: the relay's one-time card and its quiet lines.
         PushRelayDashboardSection()
         // The top of Today (`GET /api/daily/digest`): the ask card and the

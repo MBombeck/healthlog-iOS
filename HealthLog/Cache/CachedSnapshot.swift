@@ -60,13 +60,19 @@ public enum CacheSchemaV1: VersionedSchema {
 public struct Cached<T: Sendable>: Sendable {
     public let value: T
     public let updatedAt: Date
+    /// The server worded this answer for another interface language, or the
+    /// row does not say for which. It still shows until the new answer is
+    /// here, and stands offline; it is never fresh.
+    public let isInAnotherLanguage: Bool
 
-    public init(value: T, updatedAt: Date) {
+    public init(value: T, updatedAt: Date, isInAnotherLanguage: Bool = false) {
         self.value = value
         self.updatedAt = updatedAt
+        self.isInAnotherLanguage = isInAnotherLanguage
     }
 
     public func isStale(per key: CacheKey, now: Date = .now) -> Bool {
+        if isInAnotherLanguage { return true }
         let isEmpty = (value as? any EmptyCacheAnswer)?.isEmptyAnswer == true
         return now.timeIntervalSince(updatedAt) > (isEmpty ? key.staleAfterWhenEmpty : key.staleAfter)
     }

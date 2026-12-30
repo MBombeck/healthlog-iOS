@@ -63,7 +63,7 @@ struct SetupTaskPresentation: Equatable, Identifiable, Sendable {
     static func deadlineDay(
         for task: SetupState.TaskRow,
         profileZone: TimeZone = ProfileDay.timeZone,
-        device: Calendar = .current
+        device: Calendar = .person
     ) -> Date? {
         if let day = task.deadlineDate.flatMap({ calendarDay($0, device: device) }) { return day }
         return task.deadline.map { profileDay(of: $0, in: profileZone, device: device) }
@@ -71,7 +71,7 @@ struct SetupTaskPresentation: Equatable, Identifiable, Sendable {
 
     /// Noon on the device's calendar of a `YYYY-MM-DD` day, so a formatter
     /// in the device's zone prints exactly that day. `nil` for anything else.
-    static func calendarDay(_ key: String, device: Calendar = .current) -> Date? {
+    static func calendarDay(_ key: String, device: Calendar = .person) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard key.count == 10, parts.count == 3 else { return nil }
         var gregorian = Calendar(identifier: .gregorian)
@@ -83,7 +83,7 @@ struct SetupTaskPresentation: Equatable, Identifiable, Sendable {
 
     /// Noon on the device's calendar of the day `instant` falls on in
     /// `timeZone`, so a formatter in the device's zone prints that day.
-    static func profileDay(of instant: Date, in timeZone: TimeZone, device: Calendar = .current) -> Date {
+    static func profileDay(of instant: Date, in timeZone: TimeZone, device: Calendar = .person) -> Date {
         var profile = Calendar(identifier: .gregorian)
         profile.timeZone = timeZone
         var day = profile.dateComponents([.year, .month, .day], from: instant)

@@ -68,7 +68,7 @@ public actor DerivedMetricsRepository {
         do {
             if cached, let swr {
                 return try await swr.fetchCachingFirst(
-                    .derivedMetric(metric: cacheToken, day: BerlinDayKey.string()),
+                    Self.singleKey(token: cacheToken, day: BerlinDayKey.string()),
                     decoding: DerivedMetricDTO.self,
                     fetch: networkFetch
                 )
@@ -184,7 +184,7 @@ public actor DerivedMetricsRepository {
             if await swr.peek(batch, as: DerivedBatchResponse.self) != nil { keys.append(batch) }
         }
         for metric in tokens {
-            let single = CacheKey.derivedMetric(metric: metric, day: day)
+            let single = Self.singleKey(token: metric, day: day)
             if await swr.peek(single, as: DerivedMetricDTO.self) != nil { keys.append(single) }
         }
         guard !keys.isEmpty else { return }
@@ -211,9 +211,24 @@ public actor DerivedMetricsRepository {
         return Array(metrics.filter { seen.insert($0).inserted }.prefix(24))
     }
 
-    /// The one cache row of a batch on `day` (the sorted token set).
-    nonisolated static func batchKey(tokens: [String], day: String) -> CacheKey {
-        .derivedBatch(token: tokens.sorted().joined(separator: ","), day: day)
+    /// The one cache row of a batch on `day` (the sorted token set), apart
+    /// from the row of a read that declared fewer names (``DeclaredNewNames``).
+    nonisolated static func batchKey(
+        tokens: [String],
+        day: String,
+        featureKeys: String? = ServerFeatureKeys.storedValue()
+    ) -> CacheKey {
+        let mark = DeclaredNewNames.cacheMark(.readinessNightParts, featureKeys: featureKeys)
+        return .derivedBatch(token: tokens.sorted().joined(separator: ",") + mark, day: day)
+    }
+
+    /// The one cache row of a single read on `day`, marked the same way.
+    nonisolated static func singleKey(
+        token: String,
+        day: String,
+        featureKeys: String? = ServerFeatureKeys.storedValue()
+    ) -> CacheKey {
+        .derivedMetric(metric: token + DeclaredNewNames.cacheMark(.readinessNightParts, featureKeys: featureKeys), day: day)
     }
 
     /// Fetches a set of derived metrics concurrently, dropping the `nil`

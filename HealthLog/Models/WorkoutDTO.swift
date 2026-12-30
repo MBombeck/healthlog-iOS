@@ -85,6 +85,9 @@ public struct WorkoutListEntryDTO: Decodable, Sendable, Equatable, Identifiable 
     /// watch's own figures for the session (``WorkoutPerformanceDTO``); `nil`
     /// on an older server and for a workout that carries none.
     public let performance: WorkoutPerformanceDTO?
+    /// #372 (server 1.51.0): Optional, `GET /api/workouts/{id}` only. The
+    /// zones Apple Health kept for the session, shown before ``zones``.
+    public let heartRateZones: WorkoutHeartRateZones?
 
     public init(
         id: String,
@@ -110,7 +113,8 @@ public struct WorkoutListEntryDTO: Decodable, Sendable, Equatable, Identifiable 
         zones: WorkoutZonesDTO? = nil,
         splits: [WorkoutSplitDTO]? = nil,
         sportContext: WorkoutSportContextDTO? = nil,
-        performance: WorkoutPerformanceDTO? = nil
+        performance: WorkoutPerformanceDTO? = nil,
+        heartRateZones: WorkoutHeartRateZones? = nil
     ) {
         self.id = id
         self.sportType = sportType
@@ -136,6 +140,7 @@ public struct WorkoutListEntryDTO: Decodable, Sendable, Equatable, Identifiable 
         self.splits = splits
         self.sportContext = sportContext
         self.performance = performance
+        self.heartRateZones = heartRateZones
     }
 }
 
@@ -348,12 +353,9 @@ public struct WorkoutZonesDTO: Decodable, Sendable, Equatable {
     /// server's, taken as they come.
     public let hrMax: Double?
     public let zones: [Band]
-    /// Who set the limits of zones the server got from Apple Health
-    /// (#372); `nil` for its own and WHOOP's.
-    var source: WorkoutHeartRateZones.Source?
 
     public struct Band: Decodable, Sendable, Equatable {
-        /// 1…5, up to 9 for zones from Apple Health.
+        /// 1…5.
         public let zone: Int
         public let lowBpm: Double?
         public let highBpm: Double?
@@ -374,14 +376,13 @@ public struct WorkoutZonesDTO: Decodable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case model, hrMax, zones, source
+        case model, hrMax, zones
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         model = try c.decodeIfPresent(String.self, forKey: .model) ?? ""
         hrMax = try c.decodeIfPresent(Double.self, forKey: .hrMax)
-        source = try? c.decodeIfPresent(WorkoutHeartRateZones.Source.self, forKey: .source)
         guard c.contains(.zones),
               var array = try? c.nestedUnkeyedContainer(forKey: .zones) else
         {

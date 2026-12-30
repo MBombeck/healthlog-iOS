@@ -99,8 +99,7 @@ struct LifeMultiChoiceRows<Value: Hashable>: View {
             LifeRowLabel(text: label)
             if let hint {
                 Text(verbatim: hint)
-                    .font(.hlCaption)
-                    .foregroundStyle(HLText.secondary)
+                    .hlText(.rowSubtitle)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(options.enumerated()), id: \.offset) { index, option in
@@ -193,7 +192,7 @@ struct LifeYearRow: View {
     var identifier: String
 
     var body: some View {
-        let latest = Calendar.current.component(.year, from: .now)
+        let latest = Calendar.person.wireDays.component(.year, from: .now)
         LifeChoiceRow(
             label: label,
             options: Array((earliest ... max(earliest, latest)).reversed()),

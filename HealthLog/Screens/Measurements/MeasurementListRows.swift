@@ -12,7 +12,7 @@ import SwiftUI
 /// One reading as a history row: date and time as the title, source, sleep
 /// split and note in the one detail line, the value at the right. A locked
 /// (server-derived) reading carries a lock where an editable one has nothing;
-/// the reason is one tap away (`MeasurementSwipeRow`).
+/// the reason is one tap away (`MeasurementExplainedRow`).
 struct MeasurementRow: View {
     let measurement: Measurement
     /// The date line when the card names the week: the day and the time
@@ -53,7 +53,7 @@ struct MeasurementRow: View {
     /// Source, the night-and-naps split of a sleep day, the reading's own
     /// clock when it was taken in another zone, and the note, joined into the
     /// row's single detail line.
-    static func detailLine(for measurement: Measurement, device: TimeZone = .current) -> String? {
+    static func detailLine(for measurement: Measurement, device: TimeZone = .person) -> String? {
         HLRowDetail.joined([
             measurement.source.measurementRowLabel,
             measurement.sleepSplit?.breakdownLine,
@@ -67,7 +67,7 @@ struct MeasurementRow: View {
     /// device's at that instant. `nil` otherwise and on an older server.
     static func zoneHint(
         for measurement: Measurement,
-        device: TimeZone = .current,
+        device: TimeZone = .person,
         defaults: UserDefaults = .standard
     ) -> String? {
         guard let zone = ReadingTimeZone.awayZone(measurement.timeZone, at: measurement.recordedAt, device: device) else {
@@ -80,7 +80,7 @@ struct MeasurementRow: View {
 }
 
 extension MeasurementSource {
-    /// The source as the history row's detail line names it.
+    /// The source as every surface names it: rows, filter chips, detail pages.
     var measurementRowLabel: String {
         switch self {
         case .manual: String(localized: "Manual")
@@ -99,7 +99,7 @@ extension MeasurementSource {
         case .mcp: "MCP"
         case .external: String(localized: "measurement.source.external")
         case .computed: String(localized: "measurement.source.computed")
-        case .import_: "Import"
+        case .import_: String(localized: "Import")
         case .unknown: String(localized: "measurement.source.unknown")
         }
     }
@@ -108,7 +108,7 @@ extension MeasurementSource {
 extension Measurement {
     /// Why a reading is locked. An hourly/daily mean or a sleep night is a
     /// summary, not a row from a connected source.
-    var readOnlyReason: LocalizedStringKey {
+    var readOnlyReason: LocalizedStringResource {
         isSyntheticServerRow ? "measurement.readOnly.aggregate" : "measurement.readOnly.explain"
     }
 }
@@ -142,15 +142,32 @@ struct MeasurementSwipeActions<Content: View>: View {
     }
 }
 
+/// A reading of the list that explains itself on a tap: app, device and way of
+/// recording, and for a locked one the reason. The detail line already names
+/// the source.
+struct MeasurementExplainedRow: View {
+    let measurement: Measurement
+    /// The row's date line (``MeasurementRow/title``).
+    var title: String?
+
+    var body: some View {
+        ReadingBackgroundDisclosure(
+            background: ReadingBackground(measurement, namesSource: false, explainsLock: true)
+        ) { note in
+            VStack(alignment: .leading, spacing: HLSpace.xxs) {
+                MeasurementRow(measurement: measurement, title: title)
+                note
+            }
+        }
+    }
+}
+
 struct MeasurementSwipeRow: View {
     let measurement: Measurement
     /// The row's date line (``MeasurementRow/title``).
     var title: String?
     let onEdit: (Measurement) -> Void
     let onDelete: (Measurement) async -> Void
-    /// The reason a row is locked, shown on tap instead of under
-    /// every locked row of the list.
-    @State private var explainsLock = false
 
     var body: some View {
         MeasurementSwipeActions(
@@ -158,27 +175,8 @@ struct MeasurementSwipeRow: View {
             onEdit: onEdit,
             onDelete: onDelete
         ) {
-            if measurement.isServerDerivedReadOnly {
-                VStack(alignment: .leading, spacing: HLSpace.xxs) {
-                    MeasurementRow(measurement: measurement, title: title)
-                    if explainsLock {
-                        Text(lockReason)
-                            .hlText(.footnote)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityIdentifier("measurement.readOnly.explain")
-                    }
-                }
-                .contentShape(Rectangle())
-                .onTapGesture { explainsLock.toggle() }
-                .accessibilityHint(Text(lockReason))
-            } else {
-                MeasurementRow(measurement: measurement, title: title)
-            }
+            MeasurementExplainedRow(measurement: measurement, title: title)
         }
-    }
-
-    private var lockReason: LocalizedStringKey {
-        measurement.readOnlyReason
     }
 }
 

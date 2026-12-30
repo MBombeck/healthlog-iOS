@@ -34,8 +34,8 @@ struct DocumentDetailScreen: View {
     @State var isLoading = true
     @State var actionError: String?
     @State var availableEpisodes: [IllnessEpisodeDTO] = []
-    /// The detail's staged facts — kept so the "N Laborwerte" jump can count
-    /// non-rejected OBSERVATION facts without a second request.
+    /// The detail's staged facts — kept so the review row and the "N
+    /// Laborwerte" jump can count them without a second request.
     @State var facts: [ExtractedFact] = []
     /// The staged facts may leave part of the document out.
     @State var extractionIncomplete = false
@@ -149,6 +149,8 @@ struct DocumentDetailScreen: View {
             Task { await autoIndexIfNeeded() }
         }
         .visitSuggestions(day: visitSuggestionDay, into: $visitSuggestions)
+        // A confirmed review, opened here or by the documents screen.
+        .onChange(of: store.factsRevision) { Task { await reload() } }
         .onChange(of: listedRevision) { _, revision in
             guard let revision, revision != document.updatedAt else { return }
             Task { await reload() }
@@ -167,6 +169,13 @@ struct DocumentDetailScreen: View {
     /// The open sheet: the documents screen's while the page is embedded.
     var pageSheet: Binding<DocumentPageSheet?> {
         externalSheet ?? $ownSheet
+    }
+
+    /// Whether the viewer may read values from the document and confirm them:
+    /// the record's owner and the guardian of a managed profile.
+    var reviewsFacts: Bool {
+        guard let authStore, case let .authenticated(user) = authStore.phase else { return true }
+        return user.accountAccess.reviewsDocumentFacts
     }
 
     /// The document's name and facts as the head of its column.
@@ -386,10 +395,10 @@ struct DocumentDetailScreen: View {
     nonisolated static let filingPickerTimeZone: TimeZone = .gmt
 
     /// The local calendar day of `date`, as the picker's UTC midnight.
-    nonisolated static func pickerDay(forLocal date: Date, calendar local: Calendar = .current) -> Date {
+    nonisolated static func pickerDay(forLocal date: Date, calendar local: Calendar = .person) -> Date {
         var picker = Calendar(identifier: .gregorian)
         picker.timeZone = filingPickerTimeZone
-        let day = local.dateComponents([.year, .month, .day], from: date)
+        let day = CalendarDate.pickedParts(date, calendar: local)
         return picker.date(from: day) ?? date
     }
 

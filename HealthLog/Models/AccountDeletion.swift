@@ -113,7 +113,7 @@ enum AccountDeletionPolicy: Equatable, Sendable {
     }
 
     /// The day a deletion asked for `now` becomes final, when the window is known.
-    func finalDate(from now: Date, calendar: Calendar = .current) -> Date? {
+    func finalDate(from now: Date, calendar: Calendar = .person) -> Date? {
         guard case let .graceWindow(days?) = self else { return nil }
         return calendar.date(byAdding: .day, value: days, to: now)
     }
@@ -123,7 +123,7 @@ enum AccountDeletionPolicy: Equatable, Sendable {
 /// the interface language.
 enum AccountDeletionCopy {
     static func dateText(_ date: Date) -> String {
-        date.formatted(.dateTime.day().month(.abbreviated).year().locale(AppLanguage.current.formattingLocale))
+        date.formatted(Date.FormatStyle(timeZone: .person).day().month(.abbreviated).year().locale(AppLanguage.current.formattingLocale))
     }
 
     /// Sign-in refused because the account is locked for deletion.

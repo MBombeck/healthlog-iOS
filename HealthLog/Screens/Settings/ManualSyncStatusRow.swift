@@ -2,10 +2,8 @@ import SwiftUI
 
 /// **CU-35 (1) — the sentence under the "Sync now" button.**
 ///
-/// Shared by every integration surface that can trigger a manual pull
-/// (`OAuthIntegrationScreen` for Oura / Polar / Fitbit / Strava,
-/// `NightscoutIntegrationScreen`), so the four providers can never drift into
-/// four different readings of the same server answer.
+/// Shared by every connection (``ConnectionScreen``), so the providers can
+/// never drift into different readings of the same server answer.
 ///
 /// **The point of this view is that the three outcomes differ in what they
 /// SAY, not merely in what colour they are.** A user who cannot read the colour
@@ -64,10 +62,12 @@ struct ManualSyncStatusRow: View {
                 ),
                 providerName
             )
+        case .queued:
+            String(localized: "integration.sync.queued")
+        case .alreadyRunning:
+            String(localized: "integration.sync.alreadyRunning")
         case let .finished(result):
             Self.finishedMessage(result)
-        case let .failed(text):
-            text
         }
     }
 
@@ -107,9 +107,8 @@ struct ManualSyncStatusRow: View {
     private var icon: String {
         switch state {
         case .idle, .running: "arrow.triangle.2.circlepath"
-        case .rateLimited: "clock"
+        case .rateLimited, .queued, .alreadyRunning: "clock"
         case .upstreamUnavailable: "antenna.radiowaves.left.and.right.slash"
-        case .failed: "exclamationmark.triangle.fill"
         case let .finished(result):
             switch result.outcome {
             case .success: "checkmark.circle.fill"
@@ -126,9 +125,8 @@ struct ManualSyncStatusRow: View {
     private var tint: Color {
         switch state {
         case .idle, .running: HLText.tertiary
-        case .rateLimited: HLText.secondary
+        case .rateLimited, .queued, .alreadyRunning: HLText.secondary
         case .upstreamUnavailable: HLColor.statusWarn
-        case .failed: HLColor.statusBad
         case let .finished(result):
             switch result.outcome {
             case .success: HLColor.statusOK

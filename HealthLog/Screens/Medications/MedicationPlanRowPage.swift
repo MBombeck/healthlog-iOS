@@ -18,6 +18,10 @@ struct MedicationPlanRowPage: View {
     @State private var times: [ScheduleTimeRow]
     @State private var errorText: String?
     @State private var isStored = false
+    /// The edit as the page opened with it, what a change is measured
+    /// against. Kept as state: a new row starts from the present moment, and
+    /// the parent's next pass would start another one.
+    @State private var opened: MedicationPlanRowEdit
     /// The row as it opened; `nil` for a new one.
     private let openedRow: MedicationScheduleDTO?
 
@@ -27,8 +31,10 @@ struct MedicationPlanRowPage: View {
         self.onChanged = onChanged
         openedRow = Self.row(target, in: model.plan)
         let start = openedRow.flatMap { MedicationPlanRowEdit($0) } ?? .new()
+        let rows = ScheduleTimeRow.rows(start.times)
+        _opened = State(initialValue: MedicationPlanRowEdit(kind: start.kind, sub: start.sub, times: ScheduleTimeRow.times(rows)))
         _edit = State(initialValue: start)
-        _times = State(initialValue: ScheduleTimeRow.rows(start.times))
+        _times = State(initialValue: rows)
     }
 
     var body: some View {
@@ -62,8 +68,12 @@ struct MedicationPlanRowPage: View {
         .onChange(of: edit.kind) { _, kind in
             times = Array(times.prefix(max(MedicationCadenceLogic.maxTimes(for: kind), 1)))
         }
-        .hlConfirmBar(.save(isEnabled: canSave) { await save() }, identifier: "med.plan.save")
-        .interactiveDismissDisabled(model.isWorking)
+        .hlConfirmBar(
+            .save(isEnabled: canSave) { await save() },
+            identifier: "med.plan.save",
+            isDirty: !isStored && current != opened,
+            isBusy: model.isWorking
+        )
     }
 
     private static func row(_ target: Target, in plan: MedicationPlanRows?) -> MedicationScheduleDTO? {
@@ -158,7 +168,7 @@ struct MedicationTimesSection: View {
                             times.removeAll { $0.id == row.id }
                         })
                     }
-                    DatePicker(selection: time(of: row.id), displayedComponents: [.hourAndMinute]) {
+                    HLDatePicker(selection: time(of: row.id), kind: .clock) {
                         HLRowTitle("med.form.time.label \(index + 1)")
                     }
                     .labelsHidden()
@@ -186,14 +196,13 @@ struct MedicationTimesSection: View {
     private func time(of id: UUID) -> Binding<Date> {
         Binding(
             get: {
-                let now = Date.now
-                guard let time = times.first(where: { $0.id == id })?.time else { return now }
-                return Calendar.current.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: now) ?? now
+                let time = times.first(where: { $0.id == id })?.time ?? TimeOfDay(hour: 12, minute: 0)
+                return HLClockTime.date(hour: time.hour, minute: time.minute)
             },
             set: { date in
                 guard let index = times.firstIndex(where: { $0.id == id }) else { return }
-                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
-                times[index].time = TimeOfDay(hour: parts.hour ?? 0, minute: parts.minute ?? 0)
+                let parts = HLClockTime.parts(date)
+                times[index].time = TimeOfDay(hour: parts.hour, minute: parts.minute)
             }
         )
     }

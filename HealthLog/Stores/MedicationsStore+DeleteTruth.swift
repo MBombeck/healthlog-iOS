@@ -82,6 +82,8 @@ extension MedicationsStore {
     func forgetTake(_ takenBack: IntakeTakenBack, slotAt: Date?) {
         forgetOwnWrite(takenBack.writeKey)
         guard let slotAt else { return }
+        adoptStoredResolvedSlots() // the take may be older than this process
+        noteReopenedSlot(takenBack, slotAt: slotAt)
         resolvedDoseLedger.forgetSlot(medicationId: takenBack.medicationId, slotAt: slotAt)
         reopenDayBefore(medicationId: takenBack.medicationId, slotAt: slotAt)
         beyondToday.slots.removeAll {

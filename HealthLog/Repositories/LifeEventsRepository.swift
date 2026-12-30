@@ -22,10 +22,11 @@ public actor LifeEventsRepository {
         return try await api.send(request).events
     }
 
-    /// The key makes a repeated send land once.
-    public func create(_ body: LifeEventWrite, idempotencyKey: IdempotencyKey) async throws {
-        let request: APIRequest<EmptyPayload> = try .post(Self.path, body: body, idempotencyKey: idempotencyKey)
-        try await api.sendVoid(request)
+    /// The key makes a repeated send of the same body land once. The answer
+    /// is the event as filed, which a changed form then edits.
+    public func create(_ body: LifeEventWrite, idempotencyKey: IdempotencyKey) async throws -> LifeEvent {
+        let request: APIRequest<LifeEvent> = try .post(Self.path, body: body, idempotencyKey: idempotencyKey)
+        return try await api.send(request)
     }
 
     public func update(id: String, _ patch: LifeEventWrite) async throws {

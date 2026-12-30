@@ -56,7 +56,7 @@ struct ScoreDetailBuildingBlockTests {
     private static let sleepParts: [DerivedMetricDTO.Contributor] = [
         .init(key: "sufficiency", value: 72, weight: 0.3),
         .init(key: "efficiency", value: 81, weight: 0.25),
-        .init(key: "consistency", value: nil, weight: 0.2, gap: "no_main_sleep")
+        .init(key: "consistency", value: nil, weight: 0.45, gap: "no_main_sleep")
     ]
 
     private static let sleep = ScoreDetailModel.derived(dto("SLEEP_SCORE", subScores: sleepParts), assessment: assessment)

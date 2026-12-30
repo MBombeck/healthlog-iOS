@@ -19,6 +19,10 @@ public final class ImagingStore {
     /// The sentence of the last failed read or write.
     public private(set) var lastError: String?
 
+    /// The exams read one by one. An exam the list does not have (yet) stands
+    /// on its page from this.
+    private var opened: [String: ImagingExam] = [:]
+
     private let repository: ImagingRepository
     /// Bumped by ``clearOnLogout()``: an answer for the record that was
     /// left must not land in the next one.
@@ -29,7 +33,7 @@ public final class ImagingStore {
     }
 
     public func exam(id: String) -> ImagingExam? {
-        exams.first { $0.id == id }
+        exams.first { $0.id == id } ?? opened[id]
     }
 
     // MARK: - Read
@@ -52,20 +56,26 @@ public final class ImagingStore {
     }
 
     /// Reads one exam again (its page after a push, or after an edit
-    /// elsewhere). A `404` takes it out of the list.
-    public func refresh(id: String) async {
+    /// elsewhere). A `404` takes it out of the list. The list takes the exam
+    /// only once it has been read; one row alone would pass for the whole of it.
+    @discardableResult
+    public func refresh(id: String) async -> RecordRefreshResult {
         let started = generation
         do {
             let fresh = try await repository.exam(id: id)
-            guard started == generation else { return }
-            upsert(fresh)
+            guard started == generation else { return .failed }
+            opened[id] = fresh
+            if hasLoaded { upsert(fresh) }
+            lastError = nil
+            return .read
         } catch {
-            guard started == generation else { return }
+            guard started == generation else { return .failed }
             if ImagingRepository.isNotFound(error) {
-                exams.removeAll { $0.id == id }
-            } else {
-                note(error)
+                remove(id)
+                return .gone
             }
+            note(error)
+            return .failed
         }
     }
 
@@ -74,11 +84,11 @@ public final class ImagingStore {
     /// Records an exam under `key`; the sheet keeps the key until this
     /// succeeds, so a retry after a lost answer lands once.
     @discardableResult
-    public func create(_ body: ImagingExamCreate, idempotencyKey key: IdempotencyKey) async -> ImagingExam? {
+    func create(_ body: ImagingExamCreate, attempt: CreateAttempt<ImagingExamCreate>) async -> ImagingExam? {
         let started = generation
         lastError = nil
         do {
-            let created = try await repository.create(body, idempotencyKey: key)
+            let created = try await attempt.send(body) { try await repository.create($0, idempotencyKey: $1) }
             guard started == generation else { return nil }
             upsert(created)
             return created
@@ -98,11 +108,12 @@ public final class ImagingStore {
         do {
             let updated = try await repository.update(id: exam.id, patch)
             guard started == generation else { return nil }
-            upsert(updated)
+            opened[updated.id] = updated
+            if hasLoaded { upsert(updated) }
             return updated
         } catch {
             guard started == generation else { return nil }
-            if ImagingRepository.isNotFound(error) { exams.removeAll { $0.id == exam.id } }
+            if ImagingRepository.isNotFound(error) { remove(exam.id) }
             note(error)
             return nil
         }
@@ -124,7 +135,7 @@ public final class ImagingStore {
             }
         }
         guard started == generation else { return false }
-        exams.removeAll { $0.id == exam.id }
+        remove(exam.id)
         return true
     }
 
@@ -137,6 +148,7 @@ public final class ImagingStore {
     public func clearOnLogout() {
         generation += 1
         exams = []
+        opened = [:]
         isLoading = false
         hasLoaded = false
         lastError = nil
@@ -161,6 +173,11 @@ public final class ImagingStore {
     private func upsert(_ exam: ImagingExam) {
         exams.removeAll { $0.id == exam.id }
         exams = Self.sorted(exams + [exam])
+    }
+
+    private func remove(_ id: String) {
+        exams.removeAll { $0.id == id }
+        opened[id] = nil
     }
 
     private func note(_ error: Error, fallback: String.LocalizationValue? = nil) {

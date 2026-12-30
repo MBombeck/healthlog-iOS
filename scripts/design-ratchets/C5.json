@@ -44,9 +44,7 @@
   "counts": {
     "hl_button_large_only_onboarding": {},
     "hl_card_surface_in_screens": {},
-    "hl_date_via_helper": {
-      "HealthLog/Components/AccountNoticeCards.swift": 2
-    },
+    "hl_date_via_helper": {},
     "hl_free_font": {
       "HealthLog/App/DemoBanner.swift": 2
     },

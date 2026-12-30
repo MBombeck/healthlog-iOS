@@ -123,6 +123,12 @@ enum VorsorgeCard {
         return translated == trimmed ? trimmed : translated
     }
 
+    /// The reminder's name: its own label, else the kind of measurement. The
+    /// card's head shows it and the card's actions are read with it.
+    static func title(for row: MeasurementReminderRow) -> String {
+        resolvedLabel(for: row) ?? MeasurementReminderType.label(for: row.measurementType, fallback: "")
+    }
+
     /// The card's primary-action branch. A measurement-linked reminder opens the
     /// prefilled capture sheet ("measure now"); a free-text / self-planned
     /// reminder marks done silently ("mark done"). Mirrors the web
@@ -410,7 +416,8 @@ extension VorsorgeCard {
         if ledger.isUnsupported { return .unsupported }
         let entries = ledger.events.map(ledgerEntry(for:))
         if ledger.error != nil { return .failed(entries: entries, hasMore: ledger.hasMore) }
-        if ledger.isLoading, entries.isEmpty { return .loading }
+        // Only the first read shows a spinner: an empty ledger that is read
+        // again stays away until it has a row.
         if !ledger.isLoaded { return .loading }
         if entries.isEmpty { return .empty }
         return .loaded(entries: entries, hasMore: ledger.hasMore)

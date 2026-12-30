@@ -108,7 +108,7 @@ extension DashboardStore {
     nonisolated static func smoothed(_ samples: [Measurement], window: Int) -> [Measurement] {
         guard window > 1, samples.count > 2 else { return samples }
         let radius = window / 2
-        let calendar = Calendar.current
+        let calendar = Calendar.person
         return samples.map { sample in
             let sampleDay = calendar.startOfDay(for: sample.recordedAt)
             let neighbours = samples.filter { candidate in
@@ -117,13 +117,9 @@ extension DashboardStore {
                 return abs(distance) <= radius
             }
             let mean = neighbours.map(\.primaryValue).reduce(0, +) / Double(neighbours.count)
-            return Measurement(
-                id: sample.id,
-                kind: sample.kind,
-                recordedAt: sample.recordedAt,
-                value: .scalar(mean),
-                source: sample.source
-            )
+            var smooth = sample
+            smooth.value = .scalar(mean)
+            return smooth
         }
     }
 

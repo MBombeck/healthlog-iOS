@@ -132,6 +132,7 @@ struct LabsStoreTests {
         // Optimistic removal STAYS (the outbox owns the durable replay).
         #expect(store.labs.isEmpty)
         #expect(store.pendingRestoreIDs == ["a"])
+        #expect(store.lastError == nil, "the empty page must not say that loading failed")
         // Undo affordance stays live — the user can still recover.
         #expect(undo.current != nil)
     }

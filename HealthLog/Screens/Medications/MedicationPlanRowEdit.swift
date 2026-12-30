@@ -141,7 +141,7 @@ extension MedicationCadenceLogic {
     static func infer(
         cadence: Cadence,
         now: Date = .now,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> (kind: CadenceKind, sub: CadenceSubControls) {
         inferFromCadence(cadence, sub: .makeDefault(now: now), now: now, calendar: calendar)
     }

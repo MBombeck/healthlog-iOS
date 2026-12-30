@@ -45,8 +45,10 @@ extension OutboxReplayService {
     /// and its own persisted idempotency key.
     func dispatchHealthKitBatch(_ op: OutboxQueue.Operation) async throws {
         // A page parked before REG carries the noise event under
-        // its old name; it goes out under the server's.
-        let payload = try decoder.decode(HealthKitBatchPayload.self, from: op.payload).withServerWireNames()
+        // its old name; it goes out under the server's. A day total an older
+        // build parked may no longer lower the day.
+        let payload = try decoder.decode(HealthKitBatchPayload.self, from: op.payload)
+            .withServerWireNames().withoutDayTotalClaims()
         guard !payload.entries.isEmpty else {
             // An empty batch has nothing to prove and nothing to lose; letting
             // it drain keeps a malformed historical row from wedging the queue.
@@ -440,7 +442,7 @@ extension MeasurementsRepository {
     ) async throws -> HealthKitBatchResponseDTO {
         let base: APIRequest<HealthKitBatchResponseDTO> = try .post(
             "/api/measurements/batch",
-            body: HealthKitBatchPayload(entries: entries, syncTrigger: syncTrigger),
+            body: HealthKitBatchPayload(entries: entries.map { HealthKitSampleDetails.listed($0) }, syncTrigger: syncTrigger),
             encoder: .hlBatch,
             idempotencyKey: IdempotencyKey(raw: idempotencyKey)
         )

@@ -55,7 +55,7 @@ struct ComplianceProvider: TimelineProvider {
 
     func getSnapshot(in _: Context, completion: @escaping @Sendable (ComplianceEntry) -> Void) {
         let now = Date.now
-        let snapshot = store.read() ?? .placeholder
+        let snapshot = store.readForDisplay() ?? .placeholder
         let stale = WidgetTimelinePolicy.isComplianceStale(generatedAt: snapshot.generatedAt, now: now)
         completion(ComplianceEntry(
             date: now,
@@ -67,7 +67,7 @@ struct ComplianceProvider: TimelineProvider {
 
     func getTimeline(in _: Context, completion: @escaping @Sendable (Timeline<ComplianceEntry>) -> Void) {
         let now = Date.now
-        let snapshot = store.read() ?? .placeholder
+        let snapshot = store.readForDisplay() ?? .placeholder
         // A snapshot from a previous local day (or > 24 h old)
         // can't be shown as today's adherence; flag it so the view renders the
         // neutral "open the app" state instead of yesterday's counts.

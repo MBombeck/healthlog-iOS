@@ -18,7 +18,7 @@ enum MetricChartScale {
         for range: ChartDetailStore.Range,
         dates: [Date],
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> ClosedRange<Date>? {
         let upper = max(now, dates.max() ?? now)
         let lower: Date? = if range == .all {

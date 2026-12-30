@@ -92,29 +92,30 @@ extension DocumentDetailScreen {
         }
     }
 
-    // MARK: - Lab-values jump
+    // MARK: - What was read from it
 
-    /// The web's `…lab-values-link`: when the labs module is on and this
-    /// document staged ≥ 1 non-rejected OBSERVATION fact, a direct jump into
-    /// Labs. Counted from the detail's own `facts` (already loaded) — the client
-    /// never re-derives lab VALUES, only how many there are. A read that
-    /// stopped early says so in the same card, above the jump.
+    /// The facts the document states: first the review of those still waiting
+    /// (#291), then the jump into Labs for the values the person
+    /// confirmed. The jump used to count the waiting ones too and led to a
+    /// list that did not hold them. Counted from the detail's own `facts`. A
+    /// read that stopped early says so in the same card, above both.
     ///
     /// Server 1.50.0: a lab report with stored text and nothing staged yet
-    /// offers "Read lab values (without AI)"; what it stages lands here, in the
-    /// same count and note the AI extraction fills.
+    /// offers "Read lab values (without AI)"; what it stages lands in the same
+    /// review the AI extraction fills.
     @ViewBuilder
     var labValuesSection: some View {
-        let count = InboundDocumentDetail.labFactCount(in: facts)
+        let count = InboundDocumentDetail.confirmedLabFactCount(in: facts)
+        let waiting = reviewsFacts ? InboundDocumentDetail.pendingFacts(in: facts).count : 0
         let showsNote = extractionIncomplete && labsModuleEnabled
         let showsLink = count > 0 && labsModuleEnabled
-        let showsRead = Self.offersLabValuesRead(
+        let showsRead = reviewsFacts && Self.offersLabValuesRead(
             document: document,
             facts: facts,
             featureOpen: ServerFeatureKeys.isOpen(.documentLabValues, in: serverFeatureKeys),
             labsModuleEnabled: labsModuleEnabled
         )
-        if showsNote || showsLink || showsRead || labValuesMessage != nil {
+        if showsNote || showsLink || showsRead || waiting > 0 || labValuesMessage != nil {
             HLCard {
                 VStack(alignment: .leading, spacing: HLSpace.sm) {
                     if showsRead {
@@ -130,6 +131,12 @@ extension DocumentDetailScreen {
                         HLEmptyNote("documents.detail.extractIncomplete")
                             .fixedSize(horizontal: false, vertical: true)
                             .accessibilityIdentifier("documents.detail.extractIncomplete")
+                    }
+                    if waiting > 0 {
+                        HLSettingsActionRow(icon: "checklist", title: "documents.review.open \(waiting)", presents: .sheet) {
+                            openFactsReview()
+                        }
+                        .accessibilityIdentifier("documents.detail.reviewFacts")
                     }
                     if showsLink {
                         HLRow(
@@ -181,8 +188,12 @@ extension DocumentDetailScreen {
         return !facts.contains { $0.status == .pending || $0.status == .approved }
     }
 
-    /// Runs the read and puts its staged facts where the AI extraction's go:
-    /// the count, the jump into Labs and the "stopped early" note above.
+    private func openFactsReview() {
+        pageSheet.wrappedValue = .facts(of: document)
+    }
+
+    /// Runs the read and opens the review of what it found. Nothing reaches
+    /// Labs before the person confirmed it there.
     func readLabValues() async {
         guard !isReadingLabValues else { return }
         isReadingLabValues = true
@@ -195,6 +206,8 @@ extension DocumentDetailScreen {
             extractionIncomplete = detail.extractionIncomplete
             if InboundDocumentDetail.labFactCount(in: detail.facts) == 0 {
                 labValuesMessage = String(localized: "documents.labValues.none")
+            } else if pageSheet.wrappedValue == nil {
+                openFactsReview()
             }
         } catch is CancellationError {
             // The session changed under the read; nothing to say here.
@@ -402,10 +415,10 @@ struct DocumentFilingDateRow: View {
     }
 
     private var picker: some View {
-        DatePicker("documents.detail.dateLabel", selection: $date, displayedComponents: .date)
-            .labelsHidden()
-            // M2 — the day as the wire names it (UTC midnight), in every zone.
-            .environment(\.timeZone, DocumentDetailScreen.filingPickerTimeZone)
-            .accessibilityIdentifier("documents.detail.date")
+        HLDatePicker(selection: $date, kind: .dayIn(DocumentDetailScreen.filingPickerTimeZone)) {
+            Text("documents.detail.dateLabel")
+        }
+        .labelsHidden()
+        .accessibilityIdentifier("documents.detail.date")
     }
 }

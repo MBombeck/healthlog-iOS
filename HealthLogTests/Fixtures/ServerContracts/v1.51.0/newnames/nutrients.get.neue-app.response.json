@@ -1,0 +1,168 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "windowDays": 14,
+      "nutrients": [
+        {
+          "nutrient": "magnesium",
+          "unit": "mg",
+          "latestDay": "2026-10-23",
+          "latestAmount": 320,
+          "daysWithData": 1,
+          "latestBySource": {
+            "HEALTH_CONNECT": 320
+          },
+          "upperLimit": {
+            "value": 250,
+            "unit": "mg",
+            "scope": "supplemental",
+            "form": "magnesium_salts",
+            "source": "EFSA UL overview 2024 (SCF 2001)"
+          },
+          "latestAboveUpperLimit": false,
+          "summary": {
+            "mean": null,
+            "loggedDays": 0,
+            "coverageDays": 0,
+            "percent": null,
+            "percentOf": null,
+            "daysAboveLimit": null,
+            "daysAboveUpperLimit": 0,
+            "daysWithIntake": 0
+          },
+          "effectiveTarget": null,
+          "label": "Magnesium"
+        },
+        {
+          "nutrient": "chloride",
+          "unit": "mg",
+          "latestDay": "2026-10-23",
+          "latestAmount": 2300,
+          "daysWithData": 1,
+          "latestBySource": {
+            "HEALTH_CONNECT": 2300
+          },
+          "upperLimit": null,
+          "latestAboveUpperLimit": null,
+          "summary": {
+            "mean": null,
+            "loggedDays": 0,
+            "coverageDays": 0,
+            "percent": null,
+            "percentOf": null,
+            "daysAboveLimit": 0,
+            "daysAboveUpperLimit": null,
+            "daysWithIntake": 0
+          },
+          "effectiveTarget": {
+            "value": 3100,
+            "origin": "reference",
+            "direction": "limit"
+          },
+          "label": "Chloride"
+        },
+        {
+          "nutrient": "folic_acid",
+          "unit": "ug",
+          "latestDay": "2026-10-23",
+          "latestAmount": 200,
+          "daysWithData": 1,
+          "latestBySource": {
+            "HEALTH_CONNECT": 200
+          },
+          "upperLimit": null,
+          "latestAboveUpperLimit": null,
+          "summary": {
+            "mean": null,
+            "loggedDays": 0,
+            "coverageDays": 0,
+            "percent": null,
+            "percentOf": null,
+            "daysAboveLimit": null,
+            "daysAboveUpperLimit": null,
+            "daysWithIntake": 0
+          },
+          "effectiveTarget": null,
+          "label": "Folic acid"
+        },
+        {
+          "nutrient": "trans_fat",
+          "unit": "g",
+          "latestDay": "2026-10-23",
+          "latestAmount": 0.4,
+          "daysWithData": 1,
+          "latestBySource": {
+            "HEALTH_CONNECT": 0.4
+          },
+          "upperLimit": null,
+          "latestAboveUpperLimit": null,
+          "summary": {
+            "mean": null,
+            "loggedDays": 0,
+            "coverageDays": 0,
+            "percent": null,
+            "percentOf": null,
+            "daysAboveLimit": null,
+            "daysAboveUpperLimit": null,
+            "daysWithIntake": 0
+          },
+          "effectiveTarget": null,
+          "label": "Trans fat"
+        },
+        {
+          "nutrient": "unsaturated_fat",
+          "unit": "g",
+          "latestDay": "2026-10-23",
+          "latestAmount": 41,
+          "daysWithData": 1,
+          "latestBySource": {
+            "HEALTH_CONNECT": 41
+          },
+          "upperLimit": null,
+          "latestAboveUpperLimit": null,
+          "summary": {
+            "mean": null,
+            "loggedDays": 0,
+            "coverageDays": 0,
+            "percent": null,
+            "percentOf": null,
+            "daysAboveLimit": null,
+            "daysAboveUpperLimit": null,
+            "daysWithIntake": 0
+          },
+          "effectiveTarget": null,
+          "label": "Unsaturated fat"
+        },
+        {
+          "nutrient": "energy_from_fat",
+          "unit": "kcal",
+          "latestDay": "2026-10-23",
+          "latestAmount": 610,
+          "daysWithData": 1,
+          "latestBySource": {
+            "HEALTH_CONNECT": 610
+          },
+          "upperLimit": null,
+          "latestAboveUpperLimit": null,
+          "summary": {
+            "mean": null,
+            "loggedDays": 0,
+            "coverageDays": 0,
+            "percent": null,
+            "percentOf": null,
+            "daysAboveLimit": null,
+            "daysAboveUpperLimit": null,
+            "daysWithIntake": 0
+          },
+          "effectiveTarget": null,
+          "label": "Energy from fat"
+        }
+      ],
+      "energyShares": null,
+      "firstDay": "2026-10-23",
+      "lastAttempt": null
+    },
+    "error": null
+  }
+}

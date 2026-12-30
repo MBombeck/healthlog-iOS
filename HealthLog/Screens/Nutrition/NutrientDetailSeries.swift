@@ -26,12 +26,12 @@ enum NutrientDetailSeries {
 
     /// The days with data, newest first: the history list. Empty days are
     /// left out instead of reading as "0 µg".
-    static func history(_ days: [NutrientDayPointDTO], calendar: Calendar = .current) -> [Day] {
+    static func history(_ days: [NutrientDayPointDTO], calendar: Calendar = .person) -> [Day] {
         Array(chartDays(days, calendar: calendar).reversed())
     }
 
     /// The days with data, oldest first: the bars.
-    static func chartDays(_ days: [NutrientDayPointDTO], calendar: Calendar = .current) -> [Day] {
+    static func chartDays(_ days: [NutrientDayPointDTO], calendar: Calendar = .person) -> [Day] {
         days
             .filter { $0.amount > 0 }
             .compactMap { point -> Day? in
@@ -56,11 +56,9 @@ enum NutrientDetailSeries {
 
     /// A wire day key read in the device calendar, so the 3rd stays the 3rd
     /// in every time zone. `nil` for a key that is not `yyyy-MM-dd`.
-    static func date(fromDayKey key: String, calendar: Calendar = .current) -> Date? {
-        let parts = key.split(separator: "-")
-        guard parts.count == 3,
-              let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]) else { return nil }
-        return calendar.date(from: DateComponents(year: year, month: month, day: day))
+    static func date(fromDayKey key: String, calendar: Calendar = .person) -> Date? {
+        guard key.count == 10 else { return nil }
+        return CalendarDate.localMidnight(key, calendar: calendar)
     }
 
     /// The same precision as ``NutrientDisplay/formatted(amount:wireUnit:locale:)``:

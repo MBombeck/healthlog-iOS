@@ -6,7 +6,10 @@ import SwiftUI
 /// open with its new time, a skipped one leaves the list (#364).
 struct WatchMedicationsView: View {
     @Environment(WatchConnectivityClient.self) private var client
+    @Environment(WatchNavigator.self) private var navigator
     @State private var pendingChoice: WatchSnapshot.Dose?
+    /// The doses of one time, while "Mark all as taken" asks (#368).
+    @State private var pendingGroup: [WatchSnapshot.Dose] = []
 
     var body: some View {
         NavigationStack {
@@ -22,7 +25,17 @@ struct WatchMedicationsView: View {
             .navigationTitle("Today")
         }
         // Another account's doses are not this one's to answer.
-        .onChange(of: client.snapshot.ownerHash) { pendingChoice = nil }
+        .onChange(of: client.snapshot.ownerHash) {
+            pendingChoice = nil
+            pendingGroup = []
+        }
+        // The button of the dose widget opened the app: straight to the choice
+        // for its dose, unless that is settled by now (#320).
+        .onChange(of: client.requestedChoice, initial: true) { _, requested in
+            guard let requested else { return }
+            client.requestedChoice = nil
+            pendingChoice = client.doseTracker.doseToSend(for: requested.dose, in: client.snapshot, now: Date())
+        }
     }
 
     @ViewBuilder
@@ -38,22 +51,19 @@ struct WatchMedicationsView: View {
             let actionableDoses = doses.filter { client.doseTracker.display(of: $0, now: now).isOpen }
             let waitingDoses = doses.filter { [.sending, .unsure].contains(client.doseTracker.display(of: $0, now: now)) }
             let doneDoses = doses.filter { client.doseTracker.display(of: $0, now: now) == .taken }
+            let lostDoses = client.doseTracker.notSaved(besides: client.snapshot.doses(on: now) ?? [])
+            // #371: double tap asks about one dose. It opens the choice and
+            // never books; while a choice is open it is off.
+            let asked = navigator.tab == .medications && pendingChoice == nil && pendingGroup.isEmpty
+                ? client.snapshot.doseForGesture(among: actionableDoses, now: now, tracker: client.doseTracker)?.id : nil
             List {
-                if isToday, client.snapshot.scheduledCount > 0 { complianceHeader }
+                header(isToday: isToday, now: now)
+                notSavedRows(lostDoses, now: now)
                 if actionableDoses.isEmpty, waitingDoses.isEmpty {
-                    nothingOpen(isToday: isToday)
+                    // An earlier dose that was not saved is nothing done.
+                    if lostDoses.isEmpty { nothingOpen(isToday: isToday) }
                 } else {
-                    ForEach(actionableDoses) { dose in
-                        Button { pendingChoice = dose } label: {
-                            DoseRow(
-                                dose: dose,
-                                actionState: client.doseTracker.state(of: dose.id),
-                                snoozedUntil: snoozedUntil(dose, now: now),
-                                untrustedAsOf: untrustedAsOf(dose, now: now),
-                                now: now
-                            )
-                        }
-                    }
+                    openRows(actionableDoses, asked: asked, now: now)
                 }
                 waitingRows(waitingDoses, now: now)
                 if !doneDoses.isEmpty {
@@ -78,10 +88,61 @@ struct WatchMedicationsView: View {
                     }
                     Button(MedicationDoseWords.skip, role: .destructive) { client.markIntake(dose, status: .skipped) }
                 }
+            } message: {
+                // The row may be out of sight after a double tap, and one
+                // medication can have two open doses.
+                if let dose = pendingChoice {
+                    DoseRow.slotTime(of: dose, now: now)
+                }
+            }
+            .confirmationDialog("Mark all as taken", isPresented: groupBinding, titleVisibility: .visible) {
+                let group = pendingGroup
+                Button("Mark all as taken") { client.markAllTaken(group) }
+            } message: {
+                Text(verbatim: pendingGroup.map(\.medicationName).joined(separator: "\n"))
             }
         } else {
             // Yesterday's doses must not read as today's, nor be tappable.
             WatchMessageState(title: "Open HealthLog on your iPhone", systemImage: "iphone")
+        }
+    }
+
+    /// The profile's zone while the watch runs on another clock, and the count
+    /// of the day.
+    @ViewBuilder
+    private func header(isToday: Bool, now: Date) -> some View {
+        if let note = ReadingTimeZone.note(now: now, clock: DoseRow.clock) {
+            Text(verbatim: note)
+                .font(.hlCaption)
+                .foregroundStyle(LAColor.textSecondary)
+                .listRowBackground(Color.clear)
+        }
+        if isToday, client.snapshot.scheduledCount > 0 { complianceHeader }
+    }
+
+    /// The doses still to take, and under several of one time the row that
+    /// marks them together.
+    @ViewBuilder
+    private func openRows(_ doses: [WatchSnapshot.Dose], asked: String?, now: Date) -> some View {
+        let bundles = WatchDoseBundle.bundles(of: doses, now: now)
+        ForEach(doses) { dose in
+            Button { pendingChoice = dose } label: {
+                DoseRow(
+                    dose: dose,
+                    actionState: client.doseTracker.state(of: dose.id),
+                    snoozedUntil: snoozedUntil(dose, now: now),
+                    untrustedAsOf: untrustedAsOf(dose, now: now),
+                    now: now
+                )
+            }
+            .handGestureShortcut(.primaryAction, isEnabled: dose.id == asked)
+            if let bundle = bundles.first(where: { $0.doses.last?.id == dose.id }) {
+                Button { pendingGroup = bundle.doses } label: {
+                    Label("Mark all as taken", systemImage: "checklist")
+                        .font(.hlBody)
+                        .foregroundStyle(LAColor.text)
+                }
+            }
         }
     }
 
@@ -91,7 +152,7 @@ struct WatchMedicationsView: View {
             if isToday, client.snapshot.scheduledCount > 0 {
                 WatchMessageState(title: "All done", systemImage: "checkmark.circle")
             } else if isToday, client.snapshot.dosesAsOf != nil {
-                WatchMessageState(title: "Nothing due", systemImage: "checkmark.circle")
+                WatchMessageState(title: "widget.next_dose.empty", systemImage: "calendar")
             } else {
                 WatchMessageState(title: "Open HealthLog on your iPhone", systemImage: "iphone")
             }
@@ -106,6 +167,25 @@ struct WatchMedicationsView: View {
                 dose: dose, actionState: .pending, isUnsure: client.doseTracker.display(of: dose, now: now) == .unsure, now: now
             )
             .listRowBackground(Color.clear)
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if client.doseTracker.canPutAway(doseID: dose.id, now: now) { hideButton(dose) }
+            }
+        }
+    }
+
+    private func hideButton(_ dose: WatchSnapshot.Dose) -> some View {
+        Button { client.putAway(dose) } label: { Label("Hide", systemImage: "eye.slash") }
+    }
+
+    /// Of an earlier day, and not in the record (#386). Only the iPhone
+    /// can still add it; the row stays until it is swiped away.
+    private func notSavedRows(_ doses: [WatchSnapshot.Dose], now: Date) -> some View {
+        ForEach(doses) { dose in
+            DoseRow(dose: dose, actionState: .failed, isLost: true, now: now)
+                .listRowBackground(Color.clear)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    hideButton(dose)
+                }
         }
     }
 
@@ -113,8 +193,9 @@ struct WatchMedicationsView: View {
     /// not answered yet. `nil` when neither is known.
     private func listed(at now: Date) -> [WatchSnapshot.Dose]? {
         let day = client.snapshot.doses(on: now)
-        let unanswered = client.doseTracker.unanswered(besides: day ?? [], now: now)
-        return day == nil && unanswered.isEmpty ? nil : unanswered + (day ?? [])
+        let unanswered = client.doseTracker.unanswered(besides: day ?? [])
+        let isEmpty = unanswered.isEmpty && client.doseTracker.notSaved(besides: day ?? []).isEmpty
+        return day == nil && isEmpty ? nil : unanswered + (day ?? [])
     }
 
     /// Today's dose progress — deliberately NOT a compliance percentage. The
@@ -155,6 +236,13 @@ struct WatchMedicationsView: View {
         client.snapshot.isDoseStateUntrusted(for: dose, now: now) ? dose.asOf ?? client.snapshot.dosesAsOf : nil
     }
 
+    private var groupBinding: Binding<Bool> {
+        Binding(
+            get: { !pendingGroup.isEmpty },
+            set: { if !$0 { pendingGroup = [] } }
+        )
+    }
+
     private var choiceBinding: Binding<Bool> {
         Binding(
             get: { pendingChoice != nil },
@@ -176,6 +264,8 @@ private struct DoseRow: View {
     var untrustedAsOf: Date?
     /// The phone has not answered the tap for too long (P6).
     var isUnsure = false
+    /// The dose is of an earlier day and was not saved.
+    var isLost = false
     /// The time the row is drawn for: a dose of the evening before says so.
     let now: Date
 
@@ -197,7 +287,7 @@ private struct DoseRow: View {
                     if !dose.doseText.isEmpty {
                         Text(dose.doseText)
                     }
-                    slotTime
+                    Self.slotTime(of: dose, now: now)
                     statusLabel
                 }
                 .font(.hlCaption)
@@ -208,8 +298,13 @@ private struct DoseRow: View {
                         .font(.hlCaption)
                         .foregroundStyle(LAColor.warn)
                 }
+                if isLost {
+                    Text("Not saved. Please check on your iPhone.")
+                        .font(.hlCaption)
+                        .foregroundStyle(LAColor.warn)
+                }
                 if let snoozedUntil {
-                    Text(MedicationDoseWords.snoozedUntil(snoozedUntil.formatted(date: .omitted, time: .shortened)))
+                    Text(MedicationDoseWords.snoozedUntil(DoseRow.clock(snoozedUntil)))
                         .font(.hlCaption)
                         .foregroundStyle(LAColor.textSecondary)
                         .lineLimit(2)
@@ -239,10 +334,15 @@ private struct DoseRow: View {
         return Text(verbatim: "")
     }
 
-    private var slotTime: Text {
-        Calendar.current.startOfDay(for: now) > dose.scheduledAt
+    static func slotTime(of dose: WatchSnapshot.Dose, now: Date) -> Text {
+        Calendar.person.startOfDay(for: now) > dose.scheduledAt
             ? Text(WatchValueDate.text(dose.scheduledAt, at: now))
-            : Text(dose.scheduledAt, format: .dateTime.hour().minute())
+            : Text(verbatim: clock(dose.scheduledAt))
+    }
+
+    /// Hour and minute in the person's zone.
+    static func clock(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(timeZone: .person).hour().minute())
     }
 
     @ViewBuilder
@@ -250,7 +350,7 @@ private struct DoseRow: View {
         switch actionState {
         case .pending where !isUnsure: Text("Sending…")
         case .queued: Text("(will sync)")
-        case .failed: Text("(not saved)")
+        case .failed where !isLost: Text("(not saved)")
         default:
             if let untrustedAsOf {
                 // The phone knows this dose from the plan alone: no time to name.

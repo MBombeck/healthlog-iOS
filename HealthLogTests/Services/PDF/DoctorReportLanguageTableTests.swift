@@ -219,8 +219,8 @@ struct DoctorReportLanguageTableTests {
         let text = try await Self.renderedText(.nl)
         #expect(text.contains("121/81 mmHg"))
         #expect(!text.contains("mmHg/"))
-        #expect(SectionDrawer.droppingUnit("121 mmHg", of: .bloodPressure) == "121")
-        #expect(SectionDrawer.droppingUnit("4", of: .steps) == "4")
+        #expect(SectionDrawer.droppingUnit("121 mmHg", of: .bloodPressure, .nl) == "121")
+        #expect(SectionDrawer.droppingUnit("4", of: .steps, .nl) == "4")
     }
 
     // MARK: - Fixture
@@ -235,15 +235,18 @@ struct DoctorReportLanguageTableTests {
         return Calendar(identifier: .gregorian).date(from: comps) ?? Date(timeIntervalSince1970: 1_778_925_600)
     }()
 
-    static func renderedText(_ locale: ReportLocale) async throws -> String {
-        let document = try #require(try await PDFDocument(data: renderedData(locale)))
+    static func renderedText(_ locale: ReportLocale, of snapshot: DoctorReportSpecBuilder.Snapshot = snapshot()) async throws -> String {
+        let document = try #require(try await PDFDocument(data: renderedData(locale, of: snapshot)))
         return (0 ..< document.pageCount).compactMap { document.page(at: $0)?.string }.joined(separator: "\n")
     }
 
-    static func renderedData(_ locale: ReportLocale) async throws -> Data {
+    static func renderedData(
+        _ locale: ReportLocale,
+        of snapshot: DoctorReportSpecBuilder.Snapshot = snapshot()
+    ) async throws -> Data {
         let start = periodEnd.addingTimeInterval(-30 * 86400)
         let spec = DoctorReportSpecBuilder.build(
-            snapshot: snapshot(),
+            snapshot: snapshot,
             periodStart: start,
             periodEnd: periodEnd,
             generatedAt: periodEnd,

@@ -46,7 +46,7 @@ struct CustomMetricEditorSheet: View {
     /// lab editors' helper: an untouched field reads back as the stored
     /// value instead of a rounded one, and `isDirty` stays false.
     static func initialText(_ value: Double?) -> String {
-        EditLabResultSheet.editableValueText(value)
+        RecordedNumber.entryText(value)
     }
 
     private var isEditing: Bool {

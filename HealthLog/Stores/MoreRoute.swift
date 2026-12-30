@@ -33,6 +33,8 @@ enum MoreRoute: Hashable {
     case measurements
     /// The timeline: lanes and values on one time axis.
     case timeline
+    /// The search over the record (#289), from the magnifier of More.
+    case search
     /// Pushed from "About me" when the server has
     /// `features.lifeCircumstances`.
     case lifeCircumstances

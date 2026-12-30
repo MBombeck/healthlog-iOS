@@ -40,10 +40,21 @@ public final class CustomMetricsStore {
     /// this to show an inline `HLFormErrorText` instead of a generic banner.
     public private(set) var lastErrorWasDuplicateName = false
 
+    /// The list was read in this process; until then it is empty, not known
+    /// to be (#369).
+    @ObservationIgnored public private(set) var hasLoaded = false
+    /// Moves at a sign-out: an answer to the account that left is dropped.
+    @ObservationIgnored private var accountGeneration = 0
+    /// Fired after the list or a metric's values changed, for the widgets.
+    /// Not at a sign-out: their snapshot is reset as a whole.
+    @ObservationIgnored public var onMetricsDidChange: (@MainActor () -> Void)?
+
     private let repository: CustomMetricsRepository
     private let undo: UndoCoordinator?
     /// In-flight guard so overlapping `load()` calls coalesce.
     private var isReloading = false
+    /// Calls that came while the list was being read.
+    @ObservationIgnored private var loadWaiters: [CheckedContinuation<Void, Never>] = []
 
     /// Page size for the value feed. Matches the server's own `limit` cap
     /// (`listCustomMetricEntriesSchema`: `1...500`) so one page backs the full
@@ -58,27 +69,96 @@ public final class CustomMetricsStore {
 
     // MARK: - Reads
 
-    /// Load the metric catalog. Overlapping calls coalesce.
+    /// Load the metric catalog. Overlapping calls coalesce, and each returns
+    /// once the answer is there: a page opened by a link looks for its metric
+    /// right after (#369).
     public func load() async {
-        guard !isReloading else { return }
+        guard !isReloading else {
+            await withCheckedContinuation { loadWaiters.append($0) }
+            return
+        }
         isReloading = true
         isLoading = true
+        let generation = accountGeneration
         defer {
-            isLoading = false
-            isReloading = false
+            // After a sign-out these belong to the next account's load.
+            if generation == accountGeneration {
+                isLoading = false
+                isReloading = false
+                resumeLoadWaiters()
+            }
         }
+        let heldBefore = entriesByMetric
         do {
-            let response = try await repository.customMetrics()
-            let namesChanged = response.customMetrics.map(\.name) != metrics.map(\.name)
-            metrics = response.customMetrics
+            let answer = try await repository.customMetricsAnswer()
+            guard generation == accountGeneration else { return }
+            let namesChanged = answer.list.customMetrics.map(\.name) != metrics.map(\.name)
+            metrics = answer.list.customMetrics
+            if answer.isFresh { dropDeletedEntries(heldBefore) }
             // 1.5 SHORTCUT — the "Log <metric> in HealthLog" phrase names the
             // metrics; tell Siri when the list of names moved.
             if namesChanged { HealthLogAppShortcuts.updateAppShortcutParameters() }
             lastError = nil
             lastErrorWasDuplicateName = false
+            hasLoaded = true
+            onMetricsDidChange?()
         } catch {
+            guard generation == accountGeneration else { return }
             applyError(error)
         }
+    }
+
+    /// Test-only: whether a second load waits for the first.
+    var hasLoadWaiters: Bool {
+        !loadWaiters.isEmpty
+    }
+
+    private func resumeLoadWaiters() {
+        let waiting = loadWaiters
+        loadWaiters = []
+        waiting.forEach { $0.resume() }
+    }
+
+    /// A value deleted on the web or on another device is still held here when
+    /// its page was open before, and it is newer than the newest one the
+    /// server names now. Only values `held` when the list was asked for are
+    /// judged by it, and none that still wait for the server.
+    private func dropDeletedEntries(_ held: [String: [CustomMetricEntryDTO]]) {
+        for metric in metrics {
+            guard let before = held[metric.id].map(Set.init), let current = entriesByMetric[metric.id] else { continue }
+            let newest: Date
+            if let latest = metric.latest {
+                guard let at = APNsPayload.parseISO8601(latest.measuredAt) else { continue }
+                newest = at
+            } else {
+                guard metric.entryCount == 0 else { continue }
+                newest = .distantPast
+            }
+            let kept = current.filter { entry in
+                guard before.contains(entry), !entry.isWaitingForServer,
+                      let at = APNsPayload.parseISO8601(entry.measuredAt) else { return true }
+                return at <= newest
+            }
+            guard kept.count < current.count else { continue }
+            entriesByMetric[metric.id] = kept
+            entryTotalByMetric[metric.id] = max(0, (entryTotalByMetric[metric.id] ?? current.count) - (current.count - kept.count))
+        }
+    }
+
+    /// **#369 — a value was recorded past this store**, by Siri or a
+    /// shortcut. The widgets and the Watch are fed from here and kept the old
+    /// value until the app came to the front. A value the server's list does
+    /// not have yet stands as one entered offline does in the app.
+    public func entryWasRecorded(_ body: CustomMetricEntryCreate, id: String, metricID: String) async {
+        await load()
+        if !hasLoaded, let cached = await repository.cachedCustomMetrics() {
+            // Offline in a process that had no list yet.
+            metrics = cached.customMetrics
+            hasLoaded = true
+        }
+        guard hasLoaded, let metric = metric(id: metricID), let at = APNsPayload.parseISO8601(body.measuredAt) else { return }
+        if let known = metric.latest.flatMap({ APNsPayload.parseISO8601($0.measuredAt) }), known >= at { return }
+        insertOptimisticEntry(from: body, id: id, metricID: metricID)
     }
 
     /// Load the first page of values for `metricID` (newest-first), replacing any
@@ -86,13 +166,16 @@ public final class CustomMetricsStore {
     public func loadEntries(metricID: String) async {
         isLoadingEntries = true
         defer { isLoadingEntries = false }
+        let generation = accountGeneration
         do {
             let response = try await repository.entries(
                 metricID: metricID, limit: Self.entriesPageSize, offset: 0, sortDir: "desc"
             )
+            guard generation == accountGeneration else { return }
             entriesByMetric[metricID] = response.entries
             entryTotalByMetric[metricID] = response.meta.total
             lastError = nil
+            if hasLoaded { onMetricsDidChange?() }
         } catch {
             applyError(error)
         }
@@ -143,8 +226,9 @@ public final class CustomMetricsStore {
     public func createMetric(_ body: CustomMetricCreate) async -> Bool {
         lastError = nil
         lastErrorWasDuplicateName = false
+        let provisionalID = OutboxQueue.makeProvisionalEntityID()
         do {
-            _ = try await repository.createMetric(body)
+            _ = try await repository.createMetric(body, clientEntityId: provisionalID)
             await load()
             return true
         } catch let err as HLError where err.shouldPersistToOutbox {
@@ -154,7 +238,7 @@ public final class CustomMetricsStore {
             // that mints a SECOND key → two metrics on reconnect, and the
             // `(userId, name)` unique index would turn the second into a 409 the
             // user never triggered. Insert an optimistic row and return success.
-            metrics.append(Self.optimisticMetric(from: body))
+            metrics.append(Self.optimisticMetric(from: body, id: provisionalID))
             metrics.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             lastError = nil
             return true
@@ -170,8 +254,12 @@ public final class CustomMetricsStore {
         lastError = nil
         lastErrorWasDuplicateName = false
         do {
-            _ = try await repository.updateMetric(id: id, patch)
-            await load()
+            switch try await WriteDelivery.of({ try await repository.updateMetric(id: id, patch) }) {
+            case .sent:
+                await load()
+            case .queued:
+                if let index = metrics.firstIndex(where: { $0.id == id }) { metrics[index] = metrics[index].applying(patch) }
+            }
             return true
         } catch {
             applyError(error)
@@ -193,6 +281,7 @@ public final class CustomMetricsStore {
         lastError = nil
         guard let index = metrics.firstIndex(where: { $0.id == id }) else { return }
         let removed = metrics.remove(at: index)
+        defer { onMetricsDidChange?() }
 
         undo?.enqueue(message: undoMessage) { [weak self] in
             await self?.reviveMetric(removed)
@@ -204,8 +293,9 @@ public final class CustomMetricsStore {
             // The delete is durably queued and WILL replay. Keep the optimistic
             // removal and the live undo affordance — rolling back here would make
             // the row reappear and vanish again after replay (a visible flicker).
-            // Same doctrine as `LabsStore.deleteLab`.
-            applyError(err)
+            // Same doctrine as `LabsStore.deleteLab`. No error either: with the
+            // last row gone the page would call its empty list a failed load.
+            HLLog.ui.info("Custom-metric delete waits in the outbox: \(LogSanitizer.redact(String(describing: err)))")
         } catch {
             // Permanent failure — restore the row and drop the undo so the user
             // sees an honest state rather than a silently vanished metric.
@@ -243,8 +333,9 @@ public final class CustomMetricsStore {
     @discardableResult
     public func createEntry(metricID: String, _ body: CustomMetricEntryCreate) async -> Bool {
         lastError = nil
+        let provisionalID = OutboxQueue.makeProvisionalEntityID()
         do {
-            _ = try await repository.createEntry(metricID: metricID, body)
+            _ = try await repository.createEntry(metricID: metricID, body, clientEntityId: provisionalID)
             await loadEntries(metricID: metricID)
             await load()
             return true
@@ -252,11 +343,7 @@ public final class CustomMetricsStore {
             // Offline-log-is-SUCCESS, same reasoning as `createMetric`. The
             // optimistic row carries the DEFINITION's current unit, which is what
             // the server will snapshot when the queued write replays.
-            let unit = metric(id: metricID)?.unit ?? ""
-            let optimistic = Self.optimisticEntry(from: body, metricID: metricID, unit: unit)
-            entriesByMetric[metricID, default: []].insert(optimistic, at: 0)
-            entriesByMetric[metricID]?.sort { $0.measuredAt > $1.measuredAt }
-            entryTotalByMetric[metricID] = (entryTotalByMetric[metricID] ?? 0) + 1
+            insertOptimisticEntry(from: body, id: provisionalID, metricID: metricID)
             lastError = nil
             return true
         } catch {
@@ -274,9 +361,16 @@ public final class CustomMetricsStore {
     ) async -> Bool {
         lastError = nil
         do {
-            _ = try await repository.updateEntry(metricID: metricID, entryID: entryID, patch)
-            await loadEntries(metricID: metricID)
-            await load()
+            switch try await WriteDelivery.of({ try await repository.updateEntry(metricID: metricID, entryID: entryID, patch) }) {
+            case .sent:
+                await loadEntries(metricID: metricID)
+                await load()
+            case .queued:
+                if let index = entriesByMetric[metricID]?.firstIndex(where: { $0.id == entryID }) {
+                    entriesByMetric[metricID]?[index] = entries(for: metricID)[index].applying(patch)
+                    entriesByMetric[metricID]?.sort { $0.measuredAt > $1.measuredAt }
+                }
+            }
             return true
         } catch {
             applyError(error)
@@ -298,8 +392,8 @@ public final class CustomMetricsStore {
             await load()
             return true
         } catch let err as HLError where err.shouldPersistToOutbox {
-            // Durably queued — keep the optimistic removal (it WILL replay).
-            applyError(err)
+            // Durably queued: the removal stands (it WILL replay) and is no error.
+            HLLog.ui.info("Custom-metric value delete waits in the outbox: \(LogSanitizer.redact(String(describing: err)))")
             return true
         } catch {
             // Permanent failure — put the row back so the list stays honest.
@@ -321,6 +415,9 @@ public final class CustomMetricsStore {
         isLoading = false
         isLoadingEntries = false
         isReloading = false
+        hasLoaded = false
+        accountGeneration += 1
+        resumeLoadWaiters()
         lastError = nil
         lastErrorWasDuplicateName = false
     }
@@ -339,13 +436,13 @@ public final class CustomMetricsStore {
     // MARK: - Private
 
     /// Optimistic in-memory definition for an offline-queued create. Carries a
-    /// temporary `optimistic-…` id so it never collides with a server id — the
-    /// same prefix `OutboxReplayService.resolveEntityId` keys the H-4 remap on.
+    /// temporary `optimistic-…` id so it never collides with a server id: the id
+    /// its create carries, so a value logged before the sync finds the metric.
     /// The next online `load()` replaces the whole snapshot.
-    private static func optimisticMetric(from body: CustomMetricCreate) -> CustomMetricDTO {
+    private static func optimisticMetric(from body: CustomMetricCreate, id: String) -> CustomMetricDTO {
         let now = ISO8601DateFormatter().string(from: Date.now)
         return CustomMetricDTO(
-            id: "optimistic-\(UUID().uuidString)",
+            id: id,
             name: body.name,
             unit: body.unit,
             targetLow: body.targetLow,
@@ -360,15 +457,25 @@ public final class CustomMetricsStore {
         )
     }
 
+    private func insertOptimisticEntry(from body: CustomMetricEntryCreate, id: String, metricID: String) {
+        let unit = metric(id: metricID)?.unit ?? ""
+        let optimistic = Self.optimisticEntry(from: body, id: id, metricID: metricID, unit: unit)
+        entriesByMetric[metricID, default: []].insert(optimistic, at: 0)
+        entriesByMetric[metricID]?.sort { $0.measuredAt > $1.measuredAt }
+        entryTotalByMetric[metricID] = (entryTotalByMetric[metricID] ?? 0) + 1
+        if hasLoaded { onMetricsDidChange?() }
+    }
+
     /// Optimistic in-memory value for an offline-queued log. Same transient-
     /// placeholder contract as ``optimisticMetric(from:)``.
     private static func optimisticEntry(
         from body: CustomMetricEntryCreate,
+        id: String,
         metricID: String,
         unit: String
     ) -> CustomMetricEntryDTO {
         CustomMetricEntryDTO(
-            id: "optimistic-\(UUID().uuidString)",
+            id: id,
             customMetricId: metricID,
             value: body.value,
             unit: unit,

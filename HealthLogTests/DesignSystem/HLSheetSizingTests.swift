@@ -55,7 +55,7 @@ struct HLSheetSizingTests {
     func measuredForm() {
         #expect(HLSheetSize.formMeasured(height: 540).detents == HLSheetSize.form.detents)
         #expect(HLSheetSizing.resolve(.formMeasured(height: 540), sizeClass: .compact) == .detents([.large]))
-        #expect(HLSheetSizing.resolve(.formMeasured(height: 540), sizeClass: .regular) == .formHeight(540))
+        #expect(HLSheetSizing.resolve(.formMeasured(height: 540), sizeClass: .regular) == .longFormHeight(540))
         // Before the first measure it stands at the form size.
         #expect(HLSheetSizing.resolve(.formMeasured(height: nil), sizeClass: .regular) == .form)
     }
@@ -67,6 +67,24 @@ struct HLSheetSizingTests {
         // No bar in the inset: the bar allowance stands in for it.
         let floor = 400 + HLLayout.pageTop + HLSheet.barAllowance + HLLayout.pageBottom
         #expect(HLSheet.formHeight(contentHeight: 400, topInset: 12) == floor)
+    }
+
+    @Test("a measured sheet keeps its width and never grows over the sheet it stands for")
+    func measuredWithinTheSheet() {
+        let form = ProposedViewSize(width: 540, height: 620)
+        let page = ProposedViewSize(width: 700, height: 960)
+        // A whole form may use the page's height before it scrolls.
+        let long = HLSheetPresentationSizing.tallForm(form: form, page: page)
+        #expect(HLSheetPresentationSizing.measured(725, within: long) == ProposedViewSize(width: 540, height: 725))
+        #expect(HLSheetPresentationSizing.measured(1200, within: long) == ProposedViewSize(width: 540, height: 960))
+        #expect(HLSheetPresentationSizing.measured(725, within: form) == form)
+        #expect(HLSheetPresentationSizing.measured(610, within: page) == ProposedViewSize(width: 700, height: 610))
+    }
+
+    @Test("a page sheet holds the page, the bar and the period bar")
+    func pageHeightFromScrollGeometry() {
+        #expect(HLSheet.pageHeight(contentHeight: 500, topInset: 64, bottomInset: 60) == 624)
+        #expect(HLSheet.pageHeight(contentHeight: 500, topInset: 0, bottomInset: 60) == 560 + HLSheet.barAllowance)
     }
 
     @Test("a measured form sheet stands at its own height, not at a large detent")

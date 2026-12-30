@@ -36,12 +36,12 @@ struct N2CaptureWeekdayChipsTests {
 struct N2CaptureInputFormatTests {
     @Test("a large dose stands without grouping")
     func largeDoseHasNoGrouping() {
-        let text = TitrationStepEditSheet.formatInputDose(8000)
+        let text = RecordedNumber.entryText(8000)
         #expect(text == "8000")
     }
 
     @Test("trailing zeros fall away")
     func trailingZerosFallAway() {
-        #expect(TitrationStepEditSheet.formatInputDose(5) == "5")
+        #expect(RecordedNumber.entryText(5) == "5")
     }
 }

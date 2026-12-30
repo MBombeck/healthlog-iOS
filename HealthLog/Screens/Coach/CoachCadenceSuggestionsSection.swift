@@ -69,7 +69,7 @@ private struct CoachCadenceSuggestionCard: View {
                     identifier: "coach.cadenceSuggestion.dismiss",
                     action: onDismiss
                 )
-            ])
+            ], subject: cadenceLabel)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("coach.cadenceSuggestion.card")
@@ -113,7 +113,7 @@ private struct PreviewNoNetworkAPIClient: APIClientProtocol {
     ])
     return ScrollView {
         CoachCadenceSuggestionsSection(store: store)
-            .padding(HLSpace.lg)
+            .padding(HLLayout.pageMargin)
     }
     .background(HLSurface.primary)
 }

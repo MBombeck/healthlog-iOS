@@ -176,6 +176,21 @@ public extension HLError {
         return false
     }
 
+    /// Server 1.51.0: the key of this write already names a dose of another
+    /// medication (`422`; per entry ``intakeKeyReusedReason`` on the bulk
+    /// route). Nothing was written, and the same key gets the same answer.
+    static let intakeKeyReusedCode = "medications.intake.idempotencyKey.reused"
+    static let intakeKeyReusedReason = "idempotency_key_reused"
+
+    /// A reading of the same kind already stands at exactly this time (`409`
+    /// on `POST /api/measurements` and on an edit).
+    static let measurementTimeTakenCode = "measurement.duplicate_timestamp"
+
+    var isMeasurementTimeTaken: Bool {
+        if case .server(409, Self.measurementTimeTakenCode, _) = self { return true }
+        return false
+    }
+
     var isServerKeyMismatch: Bool {
         if case .server(503, Self.encryptionKeyMismatchCode, _) = self { return true }
         return false
@@ -325,6 +340,15 @@ public extension HLError {
             String(localized: "error.server.keyMismatch")
         case .server where isMedicationIntakeNotTracked:
             String(localized: "med.intake.error.notTracked")
+        case .server(422, Self.intakeKeyReusedCode, _):
+            String(localized: "med.intake.error.notSaved")
+        case .server(422, "medication.sideEffect.noteRequired", _):
+            String(localized: "glp1.sideEffect.error.noteRequired")
+        // The visit a report or a link was made for is gone.
+        case .server(422, "export.encounter.unknown", _), .server(422, "share-link.encounter.unknown", _):
+            String(localized: "visits.notFound")
+        case .server where isMeasurementTimeTaken:
+            String(localized: "measure.error.timeTaken")
         case let .server(status, _, message) where (400 ... 499).contains(status):
             // 4xx envelopes carry a user-friendly message string from the server
             // (`apiError` already localises). Surface it verbatim.

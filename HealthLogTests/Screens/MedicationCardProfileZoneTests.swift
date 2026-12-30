@@ -9,7 +9,7 @@ import Testing
 /// **One card, one zone.**
 ///
 /// The card projects its "Nächste Einnahme" in the account zone the server
-/// keeps (`computeNextDose(timeZone:)`, the `/me` zone), and the server grades
+/// keeps (`MedicationNextDose.next`, the `/me` zone), and the server grades
 /// the dose window in that zone too. The window verdict ("Jetzt fällig",
 /// "Überfällig") used to be read in the device zone instead. For anyone whose
 /// phone is not in the account zone (travel, an account zone set on the web)
@@ -74,7 +74,7 @@ struct MedicationCardProfileZoneTests {
         #expect(MedicationCard.resolveWindowStatus(
             medication: Self.morningDose, timeZone: Self.tokyo, now: now
         ) == .late)
-        let next = MedicationCard.computeNextDose(medication: Self.morningDose, timeZone: Self.tokyo, now: now)
+        let next = MedicationNextDose.next(medication: Self.morningDose, timeZone: Self.tokyo, now: now)
         #expect(next == Self.instant(Self.tokyo, hour: 8, minute: 0).addingTimeInterval(24 * 3600))
     }
 }

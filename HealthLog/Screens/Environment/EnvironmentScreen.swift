@@ -237,7 +237,7 @@ struct EnvironmentScreen: View {
     /// It used to be read at UTC midnight and shown in the device zone, so west
     /// of UTC every day read one day early. Read as midnight in the zone the
     /// display uses, it stays the same day.
-    static func dayKeyDate(_ raw: String, timeZone: TimeZone = .autoupdatingCurrent) -> Date? {
+    static func dayKeyDate(_ raw: String, timeZone: TimeZone = .person) -> Date? {
         let parts = raw.prefix(10).split(separator: "-").compactMap { Int($0) }
         guard raw.count >= 10, parts.count == 3 else { return nil }
         var calendar = Calendar(identifier: .gregorian)

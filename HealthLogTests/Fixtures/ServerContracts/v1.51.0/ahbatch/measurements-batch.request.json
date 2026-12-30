@@ -1,0 +1,38 @@
+{
+  "entries": [
+    {
+      "hkIdentifier": "HKQuantityTypeIdentifierBodyMass",
+      "value": 74.2,
+      "unit": "kg",
+      "startDate": "2026-06-01T08:00:00.000Z",
+      "endDate": "2026-06-01T08:00:00.000Z",
+      "externalId": "w-1",
+      "externalSourceVersion": "iPhone17,1",
+      "sourceBundleId": "com.withings.wiScaleNG",
+      "deviceManufacturer": "Withings",
+      "deviceModel": "Body+",
+      "recordingMethod": "AUTOMATIC"
+    },
+    {
+      "hkIdentifier": "HKQuantityTypeIdentifierBloodGlucose",
+      "value": 132,
+      "unit": "mg/dL",
+      "startDate": "2026-06-01T08:00:00.000Z",
+      "endDate": "2026-06-01T08:00:00.000Z",
+      "externalId": "g-1",
+      "glucoseMealTime": "postprandial",
+      "sourceBundleId": "com.lifescan.reveal",
+      "externalSourceVersion": "iPhone17,1",
+      "recordingMethod": "MANUAL"
+    },
+    {
+      "hkIdentifier": "HKQuantityTypeIdentifierBloodGlucose",
+      "value": 95,
+      "unit": "mg/dL",
+      "startDate": "2026-06-01T11:00:00.000Z",
+      "endDate": "2026-06-01T11:00:00.000Z",
+      "externalId": "g-2",
+      "glucoseMealTime": "preprandial"
+    }
+  ]
+}

@@ -224,19 +224,19 @@ struct ClinicalLabRecordSyncTests {
 
     // MARK: - Answers
 
-    @Test("each status: only write_failed and missing answers go out again")
+    @Test("each status: write_failed, an unknown reason and missing answers go out again")
     func classify() {
-        let batch = (0 ..< 6).map { Self.record($0) }
+        let batch = (0 ..< 7).map { Self.record($0) }
         let response = Self.response([
             ("inserted", nil), ("duplicate", nil), ("skipped", "not_lab"),
-            ("failed", "missing_unit"), ("failed", "write_failed")
+            ("failed", "missing_unit"), ("failed", "write_failed"), ("failed", "deadlock detected")
         ])
         let outcome = ClinicalLabBatchOutcome.classify(response, batch: batch)
         #expect(outcome.inserted == 1)
         #expect(outcome.duplicate == 1)
         #expect(outcome.skipped == 1)
         #expect(outcome.failed == 1)
-        #expect(outcome.resend == [batch[4].sampleID, batch[5].sampleID])
+        #expect(outcome.resend == [batch[4].sampleID, batch[5].sampleID, batch[6].sampleID])
     }
 
     @Test("a refused body moves on, everything else holds")

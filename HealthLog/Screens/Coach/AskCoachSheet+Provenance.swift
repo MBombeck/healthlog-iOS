@@ -47,12 +47,13 @@ import SwiftUI
         /// metrics, the windows become the chips rather than nothing.
         static func chips(for provenance: CoachServerService.CoachProvenance) -> [ProvenanceChipModel] {
             let primaryWindow = provenance.windows.first
+            // A metric or window without a name here has no chip.
             guard !provenance.metrics.isEmpty else {
-                return provenance.windows.map { window in
+                return provenance.windows.filter { CoachProvenanceLabels.window($0) != nil }.map { window in
                     ProvenanceChipModel(metricToken: "", windowToken: window, count: nil)
                 }
             }
-            return provenance.metrics.map { metric in
+            return provenance.metrics.filter { CoachProvenanceLabels.metric($0) != nil }.map { metric in
                 ProvenanceChipModel(
                     metricToken: metric,
                     windowToken: primaryWindow,
@@ -61,8 +62,7 @@ import SwiftUI
             }
         }
 
-        /// Horizontal chip strip — the canonical app chip-row pattern
-        /// (`SourcesChipStrip`): a non-clipping horizontal scroll so a handful of
+        /// Horizontal chip strip — the canonical app chip-row pattern: a non-clipping horizontal scroll so a handful of
         /// metric chips never reflow the bubble column or get truncated.
         private func chipFlow(_ chips: [ProvenanceChipModel]) -> some View {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -94,8 +94,7 @@ import SwiftUI
         }
 
         private func windowTail(_ keyValue: CoachServerService.CoachKeyValue) -> String {
-            guard let window = keyValue.window, !window.isEmpty else { return "" }
-            let label = CoachProvenanceLabels.window(window)
+            guard let window = keyValue.window, let label = CoachProvenanceLabels.window(window) else { return "" }
             return " (" + label + ")"
         }
     }
@@ -127,7 +126,7 @@ import SwiftUI
         /// joined by a comma, never by a middle dot.
         static func title(_ model: ProvenanceChipModel) -> String {
             let metric = model.metricToken.isEmpty ? nil : CoachProvenanceLabels.metric(model.metricToken)
-            let window = model.windowToken.map(CoachProvenanceLabels.window)
+            let window = model.windowToken.flatMap(CoachProvenanceLabels.window)
             let count = model.count.map { "n=\($0)" }
             return [metric, window, count].compactMap { $0 }.joined(separator: ", ")
         }
@@ -140,23 +139,14 @@ import SwiftUI
 
     /// Resolves provenance metric / window tokens to their localized
     /// labels via the `insights.coach.metric.*` / `insights.coach.window.*` keys
-    /// (ported from the web messages). Falls back to the raw token when a key is
-    /// missing, matching the web resolver.
+    /// (ported from the web messages); `nil` for a token this build cannot name.
     enum CoachProvenanceLabels {
-        static func metric(_ token: String) -> String {
-            resolve(prefix: "insights.coach.metric.", token: token)
+        static func metric(_ token: String) -> String? {
+            ServerName.catalog("insights.coach.metric." + token) ?? ServerName.measurement(token)
         }
 
-        static func window(_ token: String) -> String {
-            resolve(prefix: "insights.coach.window.", token: token)
-        }
-
-        private static func resolve(prefix: String, token: String) -> String {
-            let key = prefix + token
-            let resolved = String(localized: String.LocalizationValue(key))
-            // `String(localized:)` echoes the key verbatim when the catalog has
-            // no entry → fall back to the raw token (web parity).
-            return resolved == key ? token : resolved
+        static func window(_ token: String) -> String? {
+            ServerName.catalog("insights.coach.window." + token)
         }
     }
 #endif

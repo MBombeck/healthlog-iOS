@@ -332,7 +332,7 @@ public final class CycleStore {
             let isCycleStart = (request?.action == .start && request?.date == dto.date)
                 || isKnownCycleStartDay(dto.date)
             await mirrorToHealth(dto, source: write.source, isCycleStart: isCycleStart)
-        } catch let error as HLError where error.shouldPersistToOutbox && existingID == nil {
+        } catch let error as HLError where error.shouldPersistToOutbox {
             enqueuedOffline = true
         } catch {
             if periodStored { await load() }
@@ -545,7 +545,7 @@ public final class CycleStore {
         guard gate.isCycleTrackingAvailable else { return }
         // M14 — every reload, also the one after a save, keeps the month the
         // grid shows inside the window.
-        let window = requested ?? shownMonth.map { CycleCalendarWindow.covering(month: $0, timeZone: .current) } ?? .default
+        let window = requested ?? shownMonth.map { CycleCalendarWindow.covering(month: $0, timeZone: .person) } ?? .default
         isLoading = true
         defer { isLoading = false }
 
@@ -611,7 +611,7 @@ public final class CycleStore {
     /// when the loaded one does not; the server serves up to 400 days per read.
     public func showMonth(_ month: Date) async {
         shownMonth = month
-        let target = CycleCalendarWindow.covering(month: month, timeZone: .current)
+        let target = CycleCalendarWindow.covering(month: month, timeZone: .person)
         guard let loaded = loadedWindow, loaded.from <= target.from, loaded.to >= target.to else {
             await load(window: target)
             return

@@ -123,6 +123,7 @@ struct AboutMeScreen: View {
             // screens use — an already-populated store is not re-fetched.
             if medications.medications.isEmpty { await medications.load() }
         }
+        .modifier(EmergencyWalletLoad())
     }
 
     // MARK: - Profile
@@ -222,7 +223,7 @@ struct AboutMeScreen: View {
     nonisolated static func dateOfBirthText(
         _ stored: Date,
         accountTimeZone: TimeZone = ProfileDay.timeZone,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> String {
         let day = CalendarDate.birthDay(ofStored: stored, accountTimeZone: accountTimeZone, calendar: calendar)
         return HLDateFormat.instantDate(day, style: .long, calendar: calendar)
@@ -233,12 +234,12 @@ struct AboutMeScreen: View {
         _ stored: Date,
         now: Date = .now,
         accountTimeZone: TimeZone = ProfileDay.timeZone,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> Int? {
         let birthday = calendar.startOfDay(
             for: CalendarDate.birthDay(ofStored: stored, accountTimeZone: accountTimeZone, calendar: calendar)
         )
-        guard let years = calendar.dateComponents([.year], from: birthday, to: now).year, years >= 0 else { return nil }
+        guard let years = calendar.wireDays.dateComponents([.year], from: birthday, to: now).year, years >= 0 else { return nil }
         return years
     }
 

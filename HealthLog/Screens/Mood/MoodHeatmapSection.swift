@@ -130,7 +130,7 @@ struct MoodHeatmapSection: View {
                 column: column,
                 weeks: weeks,
                 now: now,
-                calendar: .current,
+                calendar: .person,
                 firstWeekday: firstWeekday
             )
             cell(for: day, bucket: day.flatMap { buckets[$0] })

@@ -113,12 +113,18 @@ struct AddLabResultSheet: View {
         ) {
             Form {
                 Group {
-                    biomarkerSection
-                    if !isLinked {
-                        freeTextSection
+                    // Closed while a save runs: "save and next" empties the
+                    // fields when it lands, and would take what was typed
+                    // meanwhile with it.
+                    Group {
+                        biomarkerSection
+                        if !isLinked {
+                            freeTextSection
+                        }
+                        valueSection
+                        noteSection
                     }
-                    valueSection
-                    noteSection
+                    .disabled(isSaving)
                     saveAndNextSection
                     if let saveError {
                         Section {
@@ -182,14 +188,14 @@ struct AddLabResultSheet: View {
                 }
                 if let lower = marker.lowerBound {
                     LabeledContent {
-                        Text(verbatim: lower.formatted())
+                        Text(verbatim: RecordedNumber.limitText(lower))
                     } label: {
                         HLRowTitle("labs.add.referenceLow")
                     }
                 }
                 if let upper = marker.upperBound {
                     LabeledContent {
-                        Text(verbatim: upper.formatted())
+                        Text(verbatim: RecordedNumber.limitText(upper))
                     } label: {
                         HLRowTitle("labs.add.referenceHigh")
                     }
@@ -264,10 +270,10 @@ struct AddLabResultSheet: View {
                     .accessibilityIdentifier("labs.form.qualitative.field")
                 LabQualitativeSuggestionChips(text: $qualitativeText)
             }
-            DatePicker(
+            HLDatePicker(
                 selection: $takenAt,
-                in: ...backdateBound,
-                displayedComponents: [.date, .hourAndMinute]
+                max: backdateBound,
+                kind: .moment(stored: nil)
             ) {
                 HLRowTitle("labs.add.takenAt")
             }
@@ -395,20 +401,12 @@ struct AddLabResultSheet: View {
         markerNeedingUnit = nil
         if keepOpen {
             savedCount += 1
+            // Open again first, or the focus finds no field to go to.
+            isSaving = false
             resetForNextValue()
             return false
         }
         return true
-    }
-
-    /// After the marker's editor closes: once the marker holds a unit, the
-    /// refusal no longer applies and the next save can land.
-    private func clearResolvedUnitRefusal() {
-        guard let id = markerNeedingUnit?.id,
-              let current = store.biomarkers.first(where: { $0.id == id }),
-              !LabUnit.isNoUnit(current.unit) else { return }
-        saveError = nil
-        markerNeedingUnit = nil
     }
 
     /// Clear the row-specific fields, **deliberately keeping `takenAt`.**
@@ -455,5 +453,17 @@ struct AddLabResultSheet: View {
             takenAt: takenAt,
             resultType: resultType
         )
+    }
+}
+
+private extension AddLabResultSheet {
+    /// After the marker's editor closes: once the marker holds a unit, the
+    /// refusal no longer applies and the next save can land.
+    func clearResolvedUnitRefusal() {
+        guard let id = markerNeedingUnit?.id,
+              let current = store.biomarkers.first(where: { $0.id == id }),
+              !LabUnit.isNoUnit(current.unit) else { return }
+        saveError = nil
+        markerNeedingUnit = nil
     }
 }

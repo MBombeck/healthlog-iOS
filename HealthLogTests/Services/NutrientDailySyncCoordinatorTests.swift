@@ -53,7 +53,8 @@ struct NutrientDailySyncCoordinatorTests {
             keychain: keychain,
             isModuleEnabled: { moduleEnabled },
             clock: { Self.fixedNow },
-            defaultsProvider: defaultsProvider ?? isolatedDefaults()
+            defaultsProvider: defaultsProvider ?? isolatedDefaults(),
+            dayTotals: .onDevice()
         )
     }
 

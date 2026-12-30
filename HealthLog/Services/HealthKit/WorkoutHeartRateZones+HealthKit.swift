@@ -31,6 +31,12 @@
             })
         }
 
+        /// Whether this phone has zones to send and the server takes them.
+        static func isSent(defaults: UserDefaults = .standard) -> Bool {
+            guard #available(iOS 27.0, *) else { return false }
+            return KnownServerVersion.hasCapability(capability, defaults: defaults)
+        }
+
         /// Whether Apple Health on this device may know the zones of a workout.
         static func mayExist(source: String, externalID: String?) -> UUID? {
             guard #available(iOS 27.0, *), source == "APPLE_HEALTH", !DemoMode.isActive,

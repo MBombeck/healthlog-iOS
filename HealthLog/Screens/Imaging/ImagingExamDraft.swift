@@ -5,8 +5,7 @@ import Foundation
 /// filled in later.
 struct ImagingExamDraft: Equatable {
     var modality: ImagingModality?
-    /// Noon of the picked day in the device zone (``CalendarDate``).
-    var day: Date
+    var day: CalendarDay
     var side: ImagingSide?
     var bodyPart = ""
     var facility = ""
@@ -16,22 +15,15 @@ struct ImagingExamDraft: Equatable {
     /// vault included, so an edit never unlinks what it cannot show.
     var documentIds: [String] = []
 
-    init(exam: ImagingExam?, calendar: Calendar = .current, now: Date = .now) {
+    init(exam: ImagingExam?, calendar: Calendar = .person, now: Date = .now) {
         modality = exam?.modality
-        day = exam?.localDay(calendar: calendar) ?? CalendarDate.localDay(
-            ImagingPresentation.todayKey(calendar: calendar, now: now), calendar: calendar
-        ) ?? now
+        day = exam.flatMap { CalendarDay($0.performedAt) } ?? CalendarDay(of: now, calendar: calendar)
         side = exam?.side
         bodyPart = exam?.bodyPart ?? ""
         facility = exam?.facility ?? ""
         requestingDoctor = exam?.requestingDoctor ?? ""
         conclusion = exam?.conclusion ?? ""
         documentIds = exam?.documents.map(\.id) ?? []
-    }
-
-    /// The day as the server keys it.
-    func dayKey(calendar: Calendar = .current) -> String {
-        CalendarDate.key(forPicked: day, calendar: calendar)
     }
 
     var canSave: Bool {
@@ -50,11 +42,11 @@ struct ImagingExamDraft: Equatable {
 
     /// `dateOnly`: the server lists `records.date-only-input` and takes the
     /// day key as `performedAt` (``ImagingExamWire/performedAt(forDay:dateOnly:)``).
-    func createBody(calendar: Calendar = .current, dateOnly: Bool = DateOnlyInput.isOpen()) -> ImagingExamCreate? {
+    func createBody(dateOnly: Bool = DateOnlyInput.isOpen()) -> ImagingExamCreate? {
         guard let modality else { return nil }
         return ImagingExamCreate(
             modality: modality,
-            day: dayKey(calendar: calendar),
+            day: day.key,
             side: side,
             bodyPart: bodyPart,
             facility: facility,
@@ -67,14 +59,13 @@ struct ImagingExamDraft: Equatable {
 
     func patch(
         for exam: ImagingExam,
-        calendar: Calendar = .current,
         dateOnly: Bool = DateOnlyInput.isOpen()
     ) -> ImagingExamPatch? {
         guard let modality else { return nil }
         return ImagingExamPatch(
             from: exam,
             modality: modality,
-            day: dayKey(calendar: calendar),
+            day: day.key,
             side: side,
             bodyPart: bodyPart,
             facility: facility,

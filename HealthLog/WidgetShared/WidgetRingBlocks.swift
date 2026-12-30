@@ -50,6 +50,9 @@ enum WidgetRingFont {
     static let detail = Font.caption2
     /// How far a name shrinks before it is cut.
     static let nameMinimumScale: CGFloat = 0.8
+    /// In the rectangle of the Lock Screen and the Watch, where the text steps
+    /// are large and the line is short.
+    static let rectangleMinimumScale: CGFloat = 0.65
 }
 
 // MARK: - Parts
@@ -126,6 +129,30 @@ struct WidgetRingArcs: View {
     }
 }
 
+/// The one closed circle every widget ring is drawn with: track, and the value
+/// over it from 12 o'clock.
+struct WidgetRingCircle: View {
+    let fraction: Double
+    let colour: Color
+    let track: Color
+    let stroke: CGFloat
+    let surface: WidgetSurface
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(track, lineWidth: stroke)
+            if fraction > 0 {
+                Circle()
+                    .trim(from: 0, to: fraction)
+                    .stroke(colour, style: StrokeStyle(lineWidth: stroke, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .widgetLayer(.ringProgress, in: surface)
+            }
+        }
+        .padding(stroke / 2)
+    }
+}
+
 /// The closed ring of one value.
 struct WidgetClosedRing<Centre: View>: View {
     let item: WidgetRingItem
@@ -140,19 +167,11 @@ struct WidgetClosedRing<Centre: View>: View {
     }
 
     var body: some View {
-        let stroke = Self.stroke(diameter, scale: style.scale)
-        ZStack {
-            Circle().stroke(style.track, lineWidth: stroke)
-            if item.fraction > 0 {
-                Circle()
-                    .trim(from: 0, to: item.fraction)
-                    .stroke(style.arc(item.tone), style: StrokeStyle(lineWidth: stroke, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .widgetLayer(.ringProgress, in: style.surface)
-            }
-            centre
-        }
-        .padding(stroke / 2)
+        WidgetRingCircle(
+            fraction: item.fraction, colour: style.arc(item.tone), track: style.track,
+            stroke: Self.stroke(diameter, scale: style.scale), surface: style.surface
+        )
+        .overlay { centre }
         .frame(width: diameter, height: diameter)
     }
 }
@@ -162,6 +181,7 @@ struct WidgetRingLabels: View {
     let item: WidgetRingItem
     var alignment: HorizontalAlignment = .leading
     var showsDetail = true
+    var minimumScale = WidgetRingFont.nameMinimumScale
 
     var body: some View {
         VStack(alignment: alignment, spacing: 0) {
@@ -172,10 +192,11 @@ struct WidgetRingLabels: View {
                 Text(verbatim: item.detail)
                     .font(WidgetRingFont.detail)
                     .foregroundStyle(LAColor.textSecondary)
+                    .privacySensitive(item.isDetailPrivate)
             }
         }
         .lineLimit(1)
-        .minimumScaleFactor(WidgetRingFont.nameMinimumScale)
+        .minimumScaleFactor(minimumScale)
     }
 }
 
@@ -271,6 +292,7 @@ struct WidgetRingTower: View {
             Text(verbatim: item.detail)
                 .font(WidgetRingFont.detail)
                 .foregroundStyle(LAColor.textSecondary)
+                .privacySensitive(item.isDetailPrivate)
                 .frame(width: Self.nameWidth * style.scale)
         }
         .lineLimit(1)
@@ -291,7 +313,7 @@ struct WidgetRingField: View {
 
     var body: some View {
         WidgetLeadField(
-            name: item.name, value: item.value, detail: showsDetail ? item.detail : nil,
+            name: item.name, value: item.value, detail: showsDetail ? item.detail : nil, isDetailPrivate: item.isDetailPrivate,
             bandSymbol: style.bandSymbol(item), style: style
         ) {
             WidgetClosedRing(item: item, diameter: diameter * style.scale, style: style) {
@@ -309,6 +331,7 @@ struct WidgetLeadField<Lead: View>: View {
     var isNamePrivate = false
     let value: String?
     let detail: String?
+    var isDetailPrivate = false
     var bandSymbol: String?
     let style: WidgetRingStyle
     @ViewBuilder let lead: Lead
@@ -333,6 +356,7 @@ struct WidgetLeadField<Lead: View>: View {
                     Text(verbatim: detail)
                         .font(WidgetRingFont.detail)
                         .foregroundStyle(LAColor.textSecondary)
+                        .privacySensitive(isDetailPrivate)
                 }
             }
             .lineLimit(1)

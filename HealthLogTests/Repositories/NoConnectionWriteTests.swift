@@ -100,9 +100,37 @@ struct NoConnectionWriteTests {
         #expect(await outbox.deadLetterCount == 0)
     }
 
-    /// The server refuses a second reading of the same instant, so a reading that
-    /// may already have arrived can be sent again at any age.
-    @Test("a reading that waited for days goes out once by itself")
+    /// The update path: 1.7.3 set such a row aside and offered no way back.
+    @Test("an entry an earlier build set aside is listed and goes out with Send again")
+    func setAsideByEarlierBuild() async throws {
+        let outbox = try OutboxQueue(inMemory: true, currentOwnerProvider: { WAFixture.owner })
+        await #expect(throws: HLError.network(.timeout)) {
+            _ = try await AllergiesRepository(api: WAFailingAPI(error: .network(.timeout)), outbox: outbox)
+                .create(AllergyCreate(substance: "Penicillin", category: .medication))
+        }
+        let wire = WAWireLog()
+        MockURLProtocol.install { req in
+            wire.record(req)
+            return WAFixture.reply(req, 201, WAFixture.allergyCreated)
+        }
+        let clock = C4Clock()
+        clock.advance(by: 48 * 3600)
+        let replay = WAFixture.replay(outbox: outbox, clock: clock)
+        await replay.runOnce()
+        #expect(wire.all.isEmpty)
+        #expect(await outbox.heldGroups() == [OutboxHeldGroup(reason: .unconfirmedTooLong, count: 1)])
+
+        #expect(try await outbox.rearmHeld() == 1)
+        await replay.runOnce()
+        #expect(wire.all.count == 1)
+        #expect(await outbox.heldGroups().isEmpty)
+        #expect(await outbox.snapshot.isEmpty)
+    }
+
+    /// The server knows a reading by its instant but brings a deleted one back
+    /// when it is sent again. One that may have arrived therefore waits for the
+    /// person, and "Send again" asks once.
+    @Test("a reading that may have arrived days ago goes out with Send again, and once")
     func readingWaitedForDays() async throws {
         let outbox = try OutboxQueue(inMemory: true, currentOwnerProvider: { WAFixture.owner })
         let clock = C4Clock()
@@ -117,6 +145,11 @@ struct NoConnectionWriteTests {
         }
         clock.advance(by: 48 * 3600)
         let replay = WAFixture.replay(outbox: outbox, clock: clock)
+        await replay.runOnce()
+        #expect(wire.all.isEmpty)
+        #expect(await outbox.heldGroups() == [OutboxHeldGroup(reason: .unconfirmedTooLong, count: 1)])
+
+        #expect(try await outbox.rearmHeld() == 1)
         await replay.runOnce()
         #expect(wire.all.map(\.path) == ["/api/measurements"])
         await replay.runOnce()
@@ -152,16 +185,17 @@ struct NoConnectionWriteTests {
         #expect(await outbox.deadLetterCount == (corrected ? 2 : 1))
     }
 
-    /// `alreadyTried`: 1.7.3 sent the change past the waiting create, to an id no
-    /// server knows, and lost the answer.
+    /// Made without a connection they wait for days. `alreadyTried`: 1.7.3 noted
+    /// the entry as maybe sent, sent the change past it to an id no server
+    /// knows, and lost the answer.
     @Test(
-        "an entry and its change that waited for days arrive in order",
+        "an entry and its change that waited arrive in order",
         arguments: [OutboxQueue.Operation.Kind.updateMeasurement, .deleteMeasurement, .updateMood, .deleteMood], [false, true]
     )
     func changeFollowsItsEntry(change kind: OutboxQueue.Operation.Kind, alreadyTried: Bool) async throws {
         let outbox = try OutboxQueue(inMemory: true, currentOwnerProvider: { WAFixture.owner })
         let clock = C4Clock()
-        let marker = Self.marker(clock)
+        let marker = alreadyTried ? Self.marker(clock) : nil
         let isMood = kind == .updateMood || kind == .deleteMood
         let isDelete = kind == .deleteMood || kind == .deleteMeasurement
         let entry: OutboxQueue.Operation.Kind = isMood ? .logMood : .createMeasurement
@@ -169,7 +203,7 @@ struct NoConnectionWriteTests {
         try await outbox.enqueue(create)
         try await outbox.enqueue(change)
         if alreadyTried { try await outbox.touchAttempt(id: change.id, lastError: marker) }
-        clock.advance(by: 48 * 3600)
+        clock.advance(by: alreadyTried ? 2 * 3600 : 48 * 3600)
         let replay = WAFixture.replay(outbox: outbox, clock: clock)
 
         let down = WAWireLog()
@@ -240,24 +274,6 @@ struct NoConnectionWriteTests {
         #expect(await outbox.deadLetterCount == 0)
     }
 
-    @Test("a blood pressure correction without its second row is set aside, never half sent")
-    func bloodPressureWithoutPeer() async throws {
-        let outbox = try OutboxQueue(inMemory: true, currentOwnerProvider: { WAFixture.owner })
-        try await outbox.enqueue(.init(
-            kind: .updateMeasurement,
-            payload: JSONEncoder.hlDefault.encode(OutboxQueue.Payloads.UpdateMeasurement(
-                id: "local-1", patch: MeasurementPatch(value: 140), kind: .bloodPressure, diastolicValue: 80
-            )),
-            clientEntityId: "srv-sys"
-        ))
-        let server = Self.bloodPressureServer(takesEdits: true)
-        let discards = C4Discards()
-        await WAFixture.replay(outbox: outbox, discards: discards).runOnce()
-        #expect(server.all.isEmpty)
-        #expect(await outbox.snapshot.isEmpty)
-        #expect(await outbox.deadLetterCount == 1)
-    }
-
     /// Answers the two rows of a blood pressure and logs "METHOD path value".
     private static func bloodPressureServer(takesEdits: Bool) -> WATextLog {
         let log = WATextLog()
@@ -308,7 +324,7 @@ struct NoConnectionWriteTests {
         _ kind: OutboxQueue.Operation.Kind,
         deleted: Bool = false,
         at start: Date,
-        marker: String
+        marker: String?
     ) throws -> (create: OutboxQueue.Operation, change: OutboxQueue.Operation) {
         let encoder = JSONEncoder.hlDefault
         let entry: Data

@@ -60,7 +60,7 @@ enum MedicationPlanText {
         return HLRowDetail.joined(lines)
     }
 
-    static func weekdayLabel(_ days: Set<Weekday>, calendar: Calendar = .current) -> String {
+    static func weekdayLabel(_ days: Set<Weekday>, calendar: Calendar = .person) -> String {
         // In the order of the person's week: "Sa, So" where it starts on Monday.
         let first = calendar.firstWeekday - 1
         let sorted = days.sorted { ($0.rawValue - first + 7) % 7 < ($1.rawValue - first + 7) % 7 }

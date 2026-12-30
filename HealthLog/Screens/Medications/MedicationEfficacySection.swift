@@ -197,7 +197,7 @@ private struct EfficacyTargetChart: View {
             HLChartScrubber.marks(selectedDate: selectedDate, in: points, date: \.t, value: \.value) { point in
                 HLScrubCallout(
                     title: HLDateFormat.date(point.t, style: .abbreviated),
-                    value: HLValueFormat.number(point.value, fractionDigits: 0 ... 2),
+                    value: RecordedNumber.limitText(point.value),
                     unit: target.unit
                 )
             }
@@ -210,7 +210,7 @@ private struct EfficacyTargetChart: View {
         .chartYScale(domain: yDomain)
         .hlChartScrub($selectedDate) { date in
             HLChartScrubber.nearest(to: date, in: points, date: \.t).map {
-                "\(HLDateFormat.date($0.t, style: .abbreviated)), \(HLValueFormat.number($0.value, fractionDigits: 0 ... 2)) \(target.unit ?? "")"
+                "\(HLDateFormat.date($0.t, style: .abbreviated)), \(RecordedNumber.limitText($0.value)) \(target.unit ?? "")"
             }
         }
         .accessibilityChartDescriptor(HLChartDescriptor(chartDescriptor))
@@ -240,7 +240,7 @@ private struct EfficacyTargetChart: View {
             seriesName: target.label,
             points: triples,
             yValueLabel: { value in
-                let formatted = HLValueFormat.number(value, fractionDigits: 0 ... 2)
+                let formatted = RecordedNumber.statisticText(value, fractionDigits: 2)
                 return "\(formatted)\(unitSuffix)"
             }
         )

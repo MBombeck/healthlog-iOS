@@ -4,58 +4,98 @@ import SwiftUI
 /// the consulting room, with a line to add one at its end. Every question is
 /// the person's own; the app suggests none.
 ///
-/// Prepared ahead of the server: the card stands only while
-/// ``VisitQuestionsContract`` is open.
+/// The card stands only while ``VisitQuestionsContract`` is open and the visit
+/// was read with its questions.
 struct VisitQuestionsCard: View {
     let store: VisitsStore
     let visit: Visit
     let canEdit: Bool
 
-    @State private var text = ""
-    @State private var isSaving = false
     @FocusState private var isTyping: Bool
 
     /// A visit ahead takes questions; afterwards the list stays readable, but
-    /// an empty one says nothing.
-    nonisolated static func isShown(for visit: Visit, canEdit: Bool, isOpen: Bool = VisitQuestionsContract.isOpen()) -> Bool {
-        guard isOpen else { return false }
-        return visit.questions?.isEmpty == false || (canEdit && visit.status == "PLANNED")
+    /// an empty one says nothing. A visit read without its questions (`nil`)
+    /// shows no card, or an empty list would pass for the whole of it. A
+    /// question that was never saved keeps the card on a closed visit.
+    nonisolated static func isShown(for visit: Visit, canEdit: Bool, hasUnsaved: Bool = false, isOpen: Bool) -> Bool {
+        guard isOpen, let questions = visit.questions else { return false }
+        return !questions.isEmpty || hasUnsaved || isWritable(visit, canEdit: canEdit)
+    }
+
+    /// Ticking, adding and deleting, all under one rule.
+    nonisolated static func isWritable(_ visit: Visit, canEdit: Bool) -> Bool {
+        canEdit && VisitQuestionsContract.isWritable(status: visit.status)
     }
 
     private var questions: [VisitQuestion] {
         visit.questions ?? []
     }
 
+    private var draft: Binding<String> {
+        Binding(get: { store.questionDraft(for: visit.id) }, set: { store.setQuestionDraft($0, for: visit.id) })
+    }
+
+    private var isWritable: Bool {
+        Self.isWritable(visit, canEdit: canEdit)
+    }
+
     var body: some View {
         HLSectionHeader("visits.questions.title", rank: .area)
         HLCard(layout: .rows) {
-            ForEach(Array(questions.enumerated()), id: \.offset) { index, question in
-                row(question, at: index)
+            ForEach(Array(questions.enumerated()), id: \.offset) { _, question in
+                row(question)
             }
-            if canEdit, visit.status == "PLANNED", questions.count < VisitQuestionsContract.limit {
+            ForEach(store.refusedQuestions(for: visit.id)) { question in
+                refusedRow(question)
+            }
+            // What was typed stays readable in its field, also when the visit
+            // was closed meanwhile.
+            if !draft.wrappedValue.isEmpty || (isWritable && questions.count < VisitQuestionsContract.limit) {
                 addRow
             }
         }
         .accessibilityIdentifier("visits.detail.questions")
+        .task(id: visit.id) { await store.followQuestions(for: visit.id) }
     }
 
+    /// A question still on its way has no id yet and waits for its answer.
     @ViewBuilder
-    private func row(_ question: VisitQuestion, at index: Int) -> some View {
+    private func row(_ question: VisitQuestion) -> some View {
         let choice = HLChoiceRow(title: Text(verbatim: question.text), isSelected: question.done, mode: .multiple) {
-            save(VisitQuestionList.toggling(index, in: questions))
+            if let id = question.id { send(.tick(id: id, done: !question.done)) }
         }
         .accessibilityIdentifier("visits.questions.row")
-        if canEdit {
+        if isWritable, let id = question.id {
             choice.contextMenu {
-                HLDeleteMenuItem(.undoable { save(VisitQuestionList.removing(index, from: questions)) })
+                HLDeleteMenuItem(.undoable { await store.editQuestions(.remove(id: id), for: visit.id) })
             }
         } else {
             choice.disabled(true)
         }
     }
 
+    /// A question the server did not take. A tap opens its choices, which
+    /// would be hard to find behind a long press.
+    @ViewBuilder
+    private func refusedRow(_ question: UnsentVisitQuestion) -> some View {
+        if case let .add(text, _, _) = question.edit {
+            Menu {
+                if isWritable {
+                    Button("settings.hkdiag.held_resend", systemImage: "arrow.clockwise") {
+                        Task { await store.sendAgain(question, for: visit.id) }
+                    }
+                    Divider()
+                }
+                HLDeleteMenuItem(.undoable { await store.discard(question, for: visit.id) })
+            } label: {
+                HLRow(title: Text(verbatim: text), detail: Text("med.action_not_saved.title"))
+            }
+            .accessibilityIdentifier("visits.questions.refused")
+        }
+    }
+
     private var addRow: some View {
-        TextField(text: $text, prompt: Text("visits.questions.add")) { Text("visits.questions.add") }
+        TextField(text: draft, prompt: Text("visits.questions.add")) { Text("visits.questions.add") }
             .hlText(.rowTitle)
             .focused($isTyping)
             .submitLabel(.done)
@@ -64,21 +104,20 @@ struct VisitQuestionsCard: View {
             .accessibilityIdentifier("visits.questions.add")
     }
 
-    /// Keeps the field open for the next question; a refused one comes back
-    /// into it.
+    /// Keeps the field open for the next question. One that could be kept
+    /// nowhere comes back into it, before what was typed since.
     private func add() {
-        let typed = text
-        let changed = VisitQuestionList.adding(typed, to: questions)
-        guard changed != questions else { return }
-        text = ""
+        guard let question = VisitQuestionsContract.trimmed(draft.wrappedValue) else { return }
+        draft.wrappedValue = ""
         isTyping = true
         Task {
-            if await !store.saveQuestions(changed, for: visit), text.isEmpty { text = typed }
+            guard await !store.editQuestions(.add(text: question), for: visit.id) else { return }
+            let since = draft.wrappedValue
+            draft.wrappedValue = since.isEmpty ? question : "\(question) \(since)"
         }
     }
 
-    private func save(_ changed: [VisitQuestion]) {
-        guard changed != questions else { return }
-        Task { await store.saveQuestions(changed, for: visit) }
+    private func send(_ edit: VisitQuestionEdit) {
+        Task { await store.editQuestions(edit, for: visit.id) }
     }
 }

@@ -1,0 +1,8 @@
+{
+  "data": null,
+  "error": "Questions can only be changed while the visit is planned",
+  "meta": {
+    "errorCode": "encounter.questions-locked",
+    "requestId": "example"
+  }
+}

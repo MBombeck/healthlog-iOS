@@ -9,9 +9,8 @@ import Foundation
 enum EditProfileFormValidator {
     static func displayNameError(for displayName: String) -> String? {
         let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.isEmpty {
-            return String(localized: "Please enter a display name.")
-        }
+        // Empty clears the name: the server takes it, and nobody is asked for
+        // one at registration.
         if trimmed.count > 50 {
             return String(localized: "50 characters max.")
         }

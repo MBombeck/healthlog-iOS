@@ -380,7 +380,7 @@ public actor SettingsRepository {
 /// the key entirely for `.none`.
 public struct ProfilePatch: Encodable, Sendable, Equatable {
     public var displayName: String??
-    public var dateOfBirth: Date??
+    public var dateOfBirth: CalendarDay??
     public var gender: String??
     public var heightCm: Int??
     public var locale: String??
@@ -424,7 +424,7 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
 
     public init(
         displayName: String?? = .none,
-        dateOfBirth: Date?? = .none,
+        dateOfBirth: CalendarDay?? = .none,
         gender: String?? = .none,
         heightCm: Int?? = .none,
         locale: String?? = .none,
@@ -486,11 +486,8 @@ public struct ProfilePatch: Encodable, Sendable, Equatable {
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try Self.put(displayName, .displayName, in: &c)
-        // A date of birth is a calendar date: the picked day as `YYYY-MM-DD`
-        // (``CalendarDate/key(forPicked:calendar:)``). The instant of local
-        // midnight named the day before in UTC everywhere east of it, and the
-        // server had to guess the zone it was picked in.
-        try Self.put(dateOfBirth.map { $0.map { CalendarDate.key(forPicked: $0) } }, .dateOfBirth, in: &c)
+        // A date of birth is a calendar date and goes as its `YYYY-MM-DD`.
+        try Self.put(dateOfBirth.map { $0.map(\.key) }, .dateOfBirth, in: &c)
         try Self.put(gender, .gender, in: &c)
         try Self.put(heightCm, .heightCm, in: &c)
         try Self.put(locale, .locale, in: &c)

@@ -98,7 +98,7 @@ struct MoodAnalysisRequest: Sendable {
         entries: [MoodEntry],
         scope: Scope,
         now: Date = .now,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         enrichment: MoodAnalyticsEnrichment? = nil,
         windowDays: Int? = nil
     ) {

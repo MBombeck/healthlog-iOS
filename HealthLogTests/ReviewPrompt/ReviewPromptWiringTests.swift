@@ -132,7 +132,7 @@ struct ReviewPromptHookTests {
         #expect(reports == 2)
         store.discardTimer()
         #expect(reports == 2)
-        if let write { _ = await store.create(write, idempotencyKey: IdempotencyKey()) }
+        if let write { _ = await store.create(write, attempt: CreateAttempt()) }
         #expect(reports == 3)
     }
 

@@ -22,6 +22,9 @@ struct StatsRow: View {
     /// it so weight/BP convert. Glucose stats are already server-converted.
     var kind: MetricKind?
     var units: UnitPreferences = .standard
+    /// The decimals of a series without a `kind`: a metric the person
+    /// defined names its own.
+    var fractionDigits: ClosedRange<Int> = HLValueFormat.defaultFractionDigits
 
     var body: some View {
         if stats != nil {
@@ -77,18 +80,15 @@ struct StatsRow: View {
     /// leg's value, since the stats row renders systolic/diastolic separately).
     private func format(_ v: Double) -> String {
         guard let kind else {
-            return HLValueFormat.number(v, fractionDigits: 0 ... 1)
+            return HLValueFormat.number(v, fractionDigits: fractionDigits)
         }
         if let duration = MetricDurationFormat.cell(v, kind: kind) {
             return duration
         }
-        // One central account-unit formatter. Series glucose is
-        // already server-converted (passed through); every other family
-        // converts from canonical SI; the identity branch keeps 0…1 dp.
+        // The hero's formatter. Series glucose is already server-converted
+        // (passed through); every other family converts from canonical SI.
         // BP renders one leg at a time here: mmHg integer, kPa 1-dp.
-        return MetricValueFormatter.account(v, kind: kind, units: units, glucose: .seriesPreConvertedGlucose) {
-            HLValueFormat.number($0, fractionDigits: 0 ... 1)
-        }
+        return MetricValueFormatter.formatScalar(v, kind: kind, units: units, glucose: .seriesPreConvertedGlucose)
     }
 }
 

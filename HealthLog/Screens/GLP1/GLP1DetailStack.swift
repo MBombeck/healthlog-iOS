@@ -64,8 +64,14 @@ struct GLP1DetailStack: View {
                 )
             }
         case .sideEffect:
-            SideEffectLogSheet { loggedAt, kind, severity, note in
-                await sideEffectsStore.log(loggedAt: loggedAt, kind: kind, severity: severity, note: note)
+            SideEffectLogSheet(
+                choices: .offered(
+                    sideEffectsStore.taxonomy,
+                    builtIn: SideEffectKind.Category.allCases,
+                    featureKeys: ServerFeatureKeys.observed.value
+                )
+            ) { loggedAt, entry, severity, note in
+                await sideEffectsStore.log(loggedAt: loggedAt, entry: entry, severity: severity, note: note)
             }
         case .titrationStep:
             TitrationStepEditSheet(mode: .add) { effective, doseMg, note in

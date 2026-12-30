@@ -204,6 +204,11 @@ public struct CustomMetricEntryDTO: Codable, Sendable, Equatable, Identifiable, 
     public var valueIsAbsent: Bool {
         value == nil
     }
+
+    /// True for a value only this device knows: entered offline, not yet sent.
+    public var isWaitingForServer: Bool {
+        OutboxQueue.isProvisionalEntityID(id)
+    }
 }
 
 // MARK: - List envelopes

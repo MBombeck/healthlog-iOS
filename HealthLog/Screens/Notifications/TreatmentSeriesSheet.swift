@@ -25,6 +25,7 @@ struct TreatmentSeriesSheet: View {
     @State private var draft: TreatmentSeriesDraft
     @State private var baseline: TreatmentSeriesDraft
     @State private var saveError: String?
+    @State private var filing = RecordFiling<TreatmentSeriesWrite, TreatmentSeriesDTO>()
     @State private var conditions: [IllnessEpisodeDTO] = []
     @FocusState private var titleFocused: Bool
 
@@ -122,23 +123,24 @@ struct TreatmentSeriesSheet: View {
 
     private var whenSection: some View {
         Section {
-            DatePicker(selection: $draft.startsOn, displayedComponents: .date) {
+            HLDatePicker(day: $draft.startsOn) {
                 HLRowTitle("series.form.startsOn")
             }
+            // The web leaves "valid until" empty; switched on, it starts a
+            // quarter after the start, the usual life of a prescription.
             HLSettingsToggleRow(
                 title: "series.form.validUntil",
                 description: nil,
                 isOn: Binding(
                     get: { draft.validUntil != nil },
-                    set: { draft.validUntil = $0 ? (baseline.validUntil ?? Self.defaultValidUntil(from: draft.startsOn)) : nil }
+                    set: { draft.validUntil = $0 ? (baseline.validUntil ?? draft.startsOn.adding(.month, 3)) : nil }
                 ),
                 accessibilityID: "series.form.hasValidUntil"
             )
             if let until = draft.validUntil {
-                DatePicker(
-                    selection: Binding(get: { until }, set: { draft.validUntil = $0 }),
-                    in: draft.startsOn...,
-                    displayedComponents: .date
+                HLDatePicker(
+                    day: Binding(get: { until }, set: { draft.validUntil = $0 }),
+                    min: draft.startsOn
                 ) {
                     HLRowTitle("series.form.validUntil")
                 }
@@ -181,13 +183,6 @@ struct TreatmentSeriesSheet: View {
         }
     }
 
-    /// The web leaves "valid until" empty; switched on, it starts a quarter
-    /// after the start, the usual life of a prescription, for the person to
-    /// set.
-    nonisolated static func defaultValidUntil(from start: Date, calendar: Calendar = .current) -> Date {
-        calendar.date(byAdding: .month, value: 3, to: start) ?? start
-    }
-
     private func loadChoices() async {
         if let illness = appContainer?.illnessRepo, let episodes = try? await illness.episodes() {
             conditions = episodes
@@ -196,24 +191,39 @@ struct TreatmentSeriesSheet: View {
 
     private func save() async -> Bool {
         saveError = nil
-        do {
-            let saved: TreatmentSeriesDTO
-            if let editing {
-                let patch = draft.patch(against: editing, multipleConditions: multipleConditions)
-                guard !patch.isEmpty else { return true }
-                saved = try await repository.update(id: editing.id, patch)
-            } else {
-                saved = try await repository.create(draft.createBody(multipleConditions: multipleConditions))
+        if let editing {
+            let patch = draft.patch(against: editing, multipleConditions: multipleConditions)
+            guard !patch.isEmpty else { return true }
+            return await finish { try await repository.update(id: editing.id, patch) }.map(report) ?? false
+        }
+        let saved = await filing.save(draft.createBody(multipleConditions: multipleConditions)) { body, attempt in
+            await finish {
+                try await attempt.send(body) { try await repository.create($0, idempotencyKey: $1) }
             }
-            onSaved(saved)
-            return true
+        } amend: { landed in
+            let patch = draft.patch(against: landed, multipleConditions: multipleConditions)
+            guard !patch.isEmpty else { return landed }
+            return await finish { try await repository.update(id: landed.id, patch) }
+        }
+        return saved.map(report) ?? false
+    }
+
+    private func report(_ saved: TreatmentSeriesDTO) -> Bool {
+        onSaved(saved)
+        return true
+    }
+
+    /// `nil` with ``saveError`` set when the write was refused or lost.
+    private func finish(_ write: () async throws -> TreatmentSeriesDTO) async -> TreatmentSeriesDTO? {
+        do {
+            return try await write()
         } catch {
             // A condition gone meanwhile: nothing was written, the sheet
             // stays open with the choice to correct.
             saveError = TreatmentSeriesRefusal.isConditionNotFound(error)
                 ? String(localized: "series.conditionNotFound")
                 : String(localized: "series.saveFailed")
-            return false
+            return nil
         }
     }
 }

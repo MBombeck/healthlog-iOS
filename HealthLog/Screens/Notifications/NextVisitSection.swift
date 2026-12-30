@@ -116,7 +116,7 @@ struct NextVisitCard: View {
                     notable(next.notable)
                 }
                 if let preparation = visit.preparation, let window = ReportWindow(preparation: preparation) {
-                    reportLink(window)
+                    reportLink(window, visit: visit)
                 }
                 if TreatmentSeriesCapability.isAvailable(in: seriesCapability) {
                     seriesRow(visit)
@@ -162,12 +162,12 @@ struct NextVisitCard: View {
         .accessibilityIdentifier("visit.next.notable")
     }
 
-    /// The doctor report for exactly this window: a page of its own, so a
-    /// menu row with its chevron.
-    private func reportLink(_ window: ReportWindow) -> some View {
+    /// The doctor report for exactly this window, with the open questions of
+    /// the visit: a page of its own, so a menu row with its chevron.
+    private func reportLink(_ window: ReportWindow, visit: EncounterDTO) -> some View {
         HLRow("visit.next.report", accessory: .chevron)
             .hlRowLink {
-                UnifiedSharingScreen(preselectedForm: .pdf, presetWindow: window)
+                UnifiedSharingScreen(preselectedForm: .pdf, presetWindow: window, visit: visit)
             }
             .accessibilityIdentifier("visit.next.report")
     }
@@ -185,8 +185,8 @@ enum NextVisitFormat {
 
     /// A day key in the user's date preference, read in the device calendar
     /// (the 3rd stays the 3rd in every zone); an unreadable key as sent.
-    static func day(_ key: String, calendar: Calendar = .current) -> String {
-        guard let parts = ReportWindow.dayComponents(key), let date = calendar.date(from: parts) else { return key }
+    static func day(_ key: String, calendar: Calendar = .person) -> String {
+        guard let parts = ReportWindow.dayComponents(key), let date = calendar.wireDays.date(from: parts) else { return key }
         return HLDateFormat.date(date, style: .abbreviated)
     }
 
@@ -206,7 +206,7 @@ enum NextVisitFormat {
     /// Where the window starts and why, as the server resolved it. A rule
     /// without the name it needs, or a rule this build does not know, falls
     /// back to the bare start date.
-    static func sinceLine(_ preparation: EncounterPreparation, calendar: Calendar = .current) -> String {
+    static func sinceLine(_ preparation: EncounterPreparation, calendar: Calendar = .person) -> String {
         // POLISH-A A8 (server v1.47.1) — the window stopped at the two years a
         // report covers; it must not promise everything since that visit.
         if preparation.capped == true {
@@ -245,7 +245,7 @@ enum NextVisitFormat {
 
     /// The sharing surface's line for a preset window: "12. Aug. 2026 bis
     /// 18. Nov. 2026".
-    static func windowLine(_ window: ReportWindow, calendar: Calendar = .current) -> String {
+    static func windowLine(_ window: ReportWindow, calendar: Calendar = .person) -> String {
         String(localized: "sharing.unified.period.window \(day(window.from, calendar: calendar)) \(day(window.to, calendar: calendar))")
     }
 
@@ -312,8 +312,8 @@ extension NotableWording {
     )
 
     /// "August 2026" for the `since` of an extreme, in the interface language.
-    static func monthYear(_ key: String?, calendar: Calendar = .current) -> String? {
-        guard let key, let parts = ReportWindow.dayComponents(key), let date = calendar.date(from: parts) else { return nil }
+    static func monthYear(_ key: String?, calendar: Calendar = .person) -> String? {
+        guard let key, let parts = ReportWindow.dayComponents(key), let date = calendar.wireDays.date(from: parts) else { return nil }
         return HLDateFormat.monthYear(date, locale: AppLanguage.current.formattingLocale)
     }
 }

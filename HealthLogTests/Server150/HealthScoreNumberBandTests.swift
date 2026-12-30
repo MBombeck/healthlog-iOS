@@ -35,7 +35,7 @@ struct HealthScoreNumberBandTests {
         #expect(score.ringBand == .green)
         #expect(score.displayBand == .red)
         // Widget and watch carry no setter line, so they keep the worse band.
-        #expect(WidgetSnapshot.HealthScoreGlance.make(from: score)?.band == "red")
+        #expect(WidgetSnapshot.HealthScoreGlance.make(from: score, asOf: .now)?.band == "red")
         #expect(WatchSnapshot.HealthScoreGlance.make(from: score)?.band == "red")
     }
 

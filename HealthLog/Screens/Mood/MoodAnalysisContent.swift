@@ -83,7 +83,7 @@ struct MoodAnalysisContent<Section: View>: View {
     }
 
     private var renderKey: RenderKey {
-        let calendar = Calendar.current
+        let calendar = Calendar.person
         let dayStart = calendar.startOfDay(for: .now)
         let revision = store.entriesRevision
         return RenderKey(
@@ -251,7 +251,7 @@ struct MoodAnalysisContent<Section: View>: View {
     /// exactly one; multi-entry days fall through to the full history. Shared by
     /// both hosts so the cell-tap behaviour can never diverge.
     private func selectDay(_ day: Date) {
-        let calendar = Calendar.current
+        let calendar = Calendar.person
         let dayEntries = store.entries.filter { calendar.isDate($0.recordedAt, inSameDayAs: day) }
         if dayEntries.count == 1, let only = dayEntries.first {
             editing = only
@@ -314,7 +314,7 @@ extension [MoodAnalysisSection] {
 /// different days, the threshold below which `MoodTrendChart` itself would only
 /// draw its sparse state. Outside the generic host so a test can ask it.
 enum MoodTrendPresence {
-    static func isShown(_ entries: [MoodTrendChart.Entry], calendar: Calendar = .current) -> Bool {
+    static func isShown(_ entries: [MoodTrendChart.Entry], calendar: Calendar = .person) -> Bool {
         Set(entries.map { calendar.startOfDay(for: $0.date) }).count >= 2
     }
 }

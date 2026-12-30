@@ -446,7 +446,7 @@ extension VerticalAlignment {
 /// role `rowTitle`). A
 /// picker or a date picker in a form takes it as its label, so its title
 /// reads like the titles of the rows around it:
-/// `DatePicker(selection: $date) { HLRowTitle("Date") }`.
+/// `HLDatePicker(selection: $date) { HLRowTitle("Date") }`.
 public struct HLRowTitle: View {
     /// Font of every row title.
     public static let font: Font = .hlSubhead.weight(.medium)

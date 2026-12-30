@@ -94,7 +94,7 @@ struct EditMoodSheet: View {
                 }
                 .hlFormRowSurface()
                 Section("Time") {
-                    DatePicker(selection: $recordedAt, displayedComponents: [.date, .hourAndMinute]) {
+                    HLDatePicker(selection: $recordedAt, kind: .moment(stored: entry.recordedAt)) {
                         HLRowTitle("Recorded at")
                     }
                 }
@@ -201,7 +201,7 @@ struct EditMoodSheet: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.hlRow)
-        .accessibilityLabel(Text(MoodCopy.accessibilityLabel(for: value)))
+        .accessibilityLabel(Text(MoodCopy.scoreLabel(value)))
         .accessibilityValue(Text("\(value) of 5"))
         .accessibilityAddTraits(score == value ? .isSelected : [])
     }

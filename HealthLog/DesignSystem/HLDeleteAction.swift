@@ -25,9 +25,12 @@ public struct HLDeleteAction {
     let perform: @MainActor () async -> Void
 
     /// Deletes at once. `perform` removes the entry through its store, which
-    /// offers the way back.
-    public static func undoable(perform: @escaping @MainActor () async -> Void) -> HLDeleteAction {
-        HLDeleteAction(step: .undoable, word: HLControlWord.delete.key, symbol: deleteSymbol, perform: perform)
+    /// offers the way back. `word` as for a confirmed one.
+    public static func undoable(
+        word: LocalizedStringKey = HLControlWord.delete.key,
+        perform: @escaping @MainActor () async -> Void
+    ) -> HLDeleteAction {
+        HLDeleteAction(step: .undoable, word: word, symbol: deleteSymbol, perform: perform)
     }
 
     /// Asks first, then deletes.

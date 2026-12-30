@@ -12,7 +12,7 @@ extension HLTimeRange {
     /// keeps its 3650 days instead of having no lower edge: `MoodAnalysisCache`
     /// rebuilds this window from the same raw value, so the page and the cache
     /// always cut the history at the same instant.
-    func filter(_ entries: [MoodEntry], now: Date = .now, calendar: Calendar = .current) -> [MoodEntry] {
+    func filter(_ entries: [MoodEntry], now: Date = .now, calendar: Calendar = .person) -> [MoodEntry] {
         guard let cutoff = calendar.date(byAdding: .day, value: -rawValue, to: calendar.startOfDay(for: now)) else {
             return entries
         }

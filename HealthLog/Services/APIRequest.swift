@@ -175,9 +175,13 @@ public struct EmptyResponse: Decodable, Sendable {
 public extension JSONEncoder {
     /// Default Encoder für alle Repos. Server (Next.js + Prisma) erwartet
     /// camelCase, keine snake_case-Konversion.
+    ///
+    /// Sorted keys: the same body is the same bytes every time, in a resend
+    /// and in the contract tests that compare them.
     static let hlDefault: JSONEncoder = {
         let e = JSONEncoder()
         e.dateEncodingStrategy = .iso8601
+        e.outputFormatting = [.sortedKeys]
         return e
     }()
 }
@@ -205,6 +209,30 @@ enum RequestOwnerBinding {
     static func admits(signedIn: String?) -> Bool {
         guard let owner = canonical(owner), let signedIn = canonical(signedIn) else { return true }
         return signedIn == owner
+    }
+
+    /// Throws `HLError.canceled` for the answer to a read whose account signed
+    /// out, or was replaced, while the server was asked. The stores were
+    /// emptied at the sign-out and most of them take whatever arrives, so this
+    /// one check stands for all of them, and for the gates the answer itself
+    /// would set. A write keeps the rules above: the server took it.
+    static func requireSignedIn(_ asker: String?, for method: HTTPMethod, in keychain: any KeychainStoring) throws {
+        guard method == .get, hasEnded(for: asker, signedIn: keychain.readData(forKey: KeychainKey.userID)) else { return }
+        throw HLError.canceled
+    }
+
+    /// Whether the account that asked is no longer the one signed in, now that
+    /// the answer is here. A keychain that does not answer, or a blank id,
+    /// proves nothing and keeps the answer.
+    static func hasEnded(for asker: String?, signedIn: KeychainRead) -> Bool {
+        guard let asker = canonical(asker) else { return false }
+        switch signedIn {
+        case .missing: return true
+        case .unavailable: return false
+        case let .found(data):
+            guard let now = canonical(String(bytes: data, encoding: .utf8)) else { return false }
+            return now != asker
+        }
     }
 
     static func canonical(_ value: String?) -> String? {

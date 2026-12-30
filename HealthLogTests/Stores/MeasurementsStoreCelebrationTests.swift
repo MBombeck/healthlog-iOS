@@ -220,7 +220,7 @@ struct MeasurementsStoreCelebrationTests {
             sparklineValues: [],
             peakIndex: nil,
             previousValue: nil,
-            bucket: .allTime,
+            buckets: [.allTime],
             impressiveness: 0.8
         )
     }

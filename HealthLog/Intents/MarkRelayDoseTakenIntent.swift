@@ -56,7 +56,10 @@
             }
             // Signed out nothing can be recorded, so no check is shown either.
             let deps = IntentDependencies.resolve()
-            guard IntentDependencies.isSignedIn(deps) else { return .result() }
+            guard IntentDependencies.isSignedIn(deps) else {
+                await OwnDoseWrite.onUnsaved?(medicationId, scheduledFor)
+                return .result()
+            }
 
             await Self.update(activityID, to: confirming)
             let outcome = await MarkDoseFromLiveActivityIntent.recordTake(

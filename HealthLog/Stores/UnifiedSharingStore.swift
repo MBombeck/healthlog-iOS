@@ -155,6 +155,13 @@ public final class UnifiedSharingStore {
     /// (``UnifiedSharingStore+VisitWindow``).
     public internal(set) var window: ReportWindow?
 
+    /// The booked visits a report can print the open questions of, soonest
+    /// first, and the one it does (``UnifiedSharingStore+VisitWindow``).
+    var reportVisits: [ReportVisit] = []
+    var reportVisitID: String?
+    /// Whether the server lists the questions for a visit.
+    let areVisitQuestionsOpen: () -> Bool
+
     /// Leaf ids dropped by the most recent ``setOutputForm(_:)`` because the
     /// newly chosen form may not carry them. Empty on every other path — a
     /// narrowing the user did not ask for has to be visible.
@@ -211,8 +218,10 @@ public final class UnifiedSharingStore {
         profile: ReportSelectionStore,
         form: OutputForm? = nil,
         now: @escaping () -> Date = { .now },
-        calendar: Calendar = .current
+        calendar: Calendar = .person,
+        areVisitQuestionsOpen: @escaping () -> Bool = { VisitQuestionsContract.isOpen() }
     ) {
+        self.areVisitQuestionsOpen = areVisitQuestionsOpen
         self.profile = profile
         self.now = now
         self.calendar = calendar

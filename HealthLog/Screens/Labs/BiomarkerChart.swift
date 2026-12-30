@@ -25,6 +25,9 @@ struct BiomarkerChart: View {
     /// `(date, value)` points, chronological. Resolved at init so the chart body
     /// is source-agnostic — see the two initialisers below.
     private let points: [DatedValue]
+    /// The decimals of a metric the person defined; `nil` for a lab value,
+    /// which keeps every digit it was recorded with.
+    private let fractionDigits: ClosedRange<Int>?
 
     /// Lab-result entry point (the original). Rows without a numeric `value` —
     /// absent readings AND qualitative ones (item 1.5) — are dropped; plotting
@@ -44,10 +47,11 @@ struct BiomarkerChart: View {
         self.unit = unit
         self.referenceLow = referenceLow
         self.referenceHigh = referenceHigh
+        fractionDigits = nil
         points = BiomarkerSeries.valueBearing(rows)
             .compactMap { row -> DatedValue? in
                 guard let date = LabsDateFormat.readingDate(row.takenAt), let value = row.value else { return nil }
-                return DatedValue(id: row.id, date: date, value: value)
+                return DatedValue(id: row.id, date: date, value: value, printed: row.sourceValue)
             }
             .sorted { $0.date < $1.date }
     }
@@ -62,6 +66,7 @@ struct BiomarkerChart: View {
         title: String,
         points: [DatedValue],
         unit: String,
+        fractionDigits: ClosedRange<Int>? = nil,
         referenceLow: Double?,
         referenceHigh: Double?,
         caption: String? = nil,
@@ -75,6 +80,7 @@ struct BiomarkerChart: View {
         self.referenceLow = referenceLow
         self.referenceHigh = referenceHigh
         self.caption = caption
+        self.fractionDigits = fractionDigits
         self.points = points.sorted { $0.date < $1.date }
     }
 
@@ -155,7 +161,7 @@ struct BiomarkerChart: View {
             HLChartScrubber.marks(selectedDate: selectedDate, in: points, date: \.date, value: \.value) { point in
                 HLScrubCallout(
                     title: HLDateFormat.date(point.date),
-                    value: HLValueFormat.number(point.value, fractionDigits: 0 ... 2),
+                    value: Self.valueText(point, fractionDigits: fractionDigits),
                     unit: LabUnit.suffix(unit)
                 )
             }
@@ -163,7 +169,7 @@ struct BiomarkerChart: View {
         .hlChartAxes(dates: points.map(\.date), unit: LabUnit.suffix(unit) ?? "")
         .hlChartScrub($selectedDate) { date in
             HLChartScrubber.nearest(to: date, in: points, date: \.date).map {
-                "\(HLDateFormat.date($0.date)), \(Self.spokenValue($0.value, unit: unit))"
+                "\(HLDateFormat.date($0.date)), \(LabUnit.appending(unit, to: Self.valueText($0, fractionDigits: fractionDigits)))"
             }
         }
         .accessibilityLabel(Text("biomarker.detail.chart.a11y"))
@@ -198,9 +204,22 @@ struct BiomarkerChart: View {
         LabUnit.suffix(unit) ?? String(localized: "biomarker.detail.chart.ax.valueAxis")
     }
 
-    /// One plotted value as VoiceOver speaks it, with its unit when it has one.
+    /// One plotted reading as the page prints it: every digit it was recorded
+    /// with (TSH 0.004 is not "0"), or the decimals of a self-defined metric.
+    nonisolated static func valueText(_ point: DatedValue, fractionDigits: ClosedRange<Int>?) -> String {
+        if let fractionDigits {
+            // A metric the person defined sets its own decimals; no lab value.
+            // swiftlint:disable:next lab_number_keeps_its_digits
+            return HLValueFormat.number(point.value, fractionDigits: fractionDigits)
+        }
+        return RecordedNumber.text(point.value, printed: point.printed)
+    }
+
+    /// A place on the value axis as the audio graph speaks it, with its unit
+    /// when it has one. The rotor also asks between two readings, so the
+    /// figure is a computed one: three significant digits at least.
     nonisolated static func spokenValue(_ value: Double, unit: String) -> String {
-        LabUnit.appending(unit, to: HLValueFormat.number(value, fractionDigits: 0 ... 2))
+        LabUnit.appending(unit, to: RecordedNumber.statisticText(value, fractionDigits: 2))
     }
 
     /// A parsed `(date, value)` chart point keyed by the source row id.
@@ -211,5 +230,7 @@ struct BiomarkerChart: View {
         let id: String
         let date: Date
         let value: Double
+        /// The figure the report printed, when the server converted `value`.
+        var printed: Double?
     }
 }

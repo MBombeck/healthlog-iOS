@@ -43,7 +43,7 @@ struct MfaEnrollmentGraceCard: View {
     }
 
     static func grace(until dueAt: Date) -> DailyAsk {
-        let date = dueAt.formatted(date: .long, time: .omitted)
+        let date = HLDateFormat.date(dueAt, style: .long)
         return .notice(
             "second_factor",
             title: String(localized: "mfaEnroll.grace.title"),
@@ -54,7 +54,7 @@ struct MfaEnrollmentGraceCard: View {
 
     static func required(since dueAt: Date?) -> DailyAsk {
         let line = if let dueAt {
-            String(localized: "mfaEnroll.required.body \(dueAt.formatted(date: .long, time: .omitted))")
+            String(localized: "mfaEnroll.required.body \(HLDateFormat.date(dueAt, style: .long))")
         } else {
             String(localized: "mfaEnroll.required.bodyNoDate")
         }
@@ -116,7 +116,7 @@ struct SessionEndingNoticeCard: View {
     }
 
     /// "Later" holds for the rest of the day it was tapped on.
-    static func isPutOff(at seconds: Double, now: Date = .now, calendar: Calendar = .current) -> Bool {
+    static func isPutOff(at seconds: Double, now: Date = .now, calendar: Calendar = .person) -> Bool {
         seconds > 0 && calendar.isDate(Date(timeIntervalSinceReferenceDate: seconds), inSameDayAs: now)
     }
 }

@@ -6,8 +6,16 @@ import Foundation
 /// value-type discriminators so two keys can never collide structurally.
 ///
 /// **Lifecycle:** the persistent SQLite row stores `persistentHash` (stable
-/// SHA-256 of a canonical string form). Adding a new case is a no-op for
-/// existing rows; renaming a case shifts its hash and is a soft cache wipe.
+/// SHA-256 of a canonical string form plus the interface language). Adding a
+/// new case is a no-op for existing rows; renaming a case shifts its hash and
+/// is a soft cache wipe.
+///
+/// **Language:** every request carries the interface language and the server
+/// words its answer in it (names, labels, sentences), so every row belongs to
+/// one language. That is one rule in ``persistentHash``, for all keys: no case
+/// has to say whether its answer carries words, and a field the server starts
+/// to word tomorrow is covered. ``SWRCache`` keeps one row per key and reads
+/// the row of another language only as a stale one.
 public enum CacheKey: Hashable, Sendable {
     /// v0.14.8 INV-home-compliance-slot — the dashboard summary
     /// (`GET /api/dashboard/summary`). `day` is a `yyyy-MM-dd` discriminator in
@@ -243,6 +251,11 @@ public enum CacheKey: Hashable, Sendable {
     /// readable offline; 60s TTL like the other record lists. Every write
     /// that lands invalidates it.
     case vaccinations
+    /// What the server offers to log as a side effect of one medication
+    /// (`taxonomy` on its side-effect list, #302), in the language it was
+    /// worded in. Written with every read of that list and read only to have
+    /// the picker's entries without a connection.
+    case sideEffectTaxonomy(medicationID: String, language: String)
 }
 
 public extension CacheKey {
@@ -300,15 +313,30 @@ public extension CacheKey {
         case .customMetrics: "customMetrics"
         case .visits: "visits"
         case .vaccinations: "vaccinations"
+        case let .sideEffectTaxonomy(medicationID, language): "sideEffectTaxonomy:\(medicationID):\(language)"
         }
     }
 
-    /// SHA-256 of `canonicalString`, hex-encoded. Stable across processes +
-    /// builds (modulo `canonicalString` changes). 64-char hex string used as
-    /// the SwiftData `@Attribute(.unique)` primary key.
+    /// SHA-256 of `canonicalString` and the interface language, hex-encoded.
+    /// Stable across processes + builds (modulo `canonicalString` changes).
+    /// 64-char hex string used as the SwiftData `@Attribute(.unique)` primary
+    /// key.
     var persistentHash: String {
-        let digest = SHA256.hash(data: Data(canonicalString.utf8))
-        return digest.map { String(format: "%02x", $0) }.joined()
+        persistentHash(in: .current)
+    }
+
+    /// The row of this key in `language`; `nil` is the row a build before
+    /// 1.8 wrote, which did not say its language.
+    internal func persistentHash(in language: AppLanguage?) -> String {
+        let form = language.map { "\(canonicalString)|\($0.rawValue)" } ?? canonicalString
+        return SHA256.hash(data: Data(form.utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// Where else a row of this key can lie: in another language, or from a
+    /// build before 1.8.
+    internal var hashesInOtherLanguages: [String] {
+        let current = AppLanguage.current
+        return [persistentHash(in: nil)] + AppLanguage.allCases.filter { $0 != current }.map { persistentHash(in: $0) }
     }
 
     /// The staleness threshold of an answer that holds nothing
@@ -452,6 +480,7 @@ public extension CacheKey {
         case .customMetrics: 60
         case .visits: 60
         case .vaccinations: 60
+        case .sideEffectTaxonomy: 60
         }
     }
 }

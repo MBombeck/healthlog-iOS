@@ -67,10 +67,10 @@ struct TitrationLadderStoreTests {
         await store.load(serverChanges: changes)
         let timeline = store.mergedTimeline
         #expect(timeline.count == 2)
-        #expect(timeline[0].doseMg == 5.0)
-        #expect(timeline[1].doseMg == 7.5)
+        #expect(timeline[0].dose == 5.0)
+        #expect(timeline[1].dose == 7.5)
         #expect(timeline.allSatisfy { $0.source == .server })
-        #expect(store.currentStep?.doseMg == 7.5)
+        #expect(store.currentStep?.dose == 7.5)
     }
 
     @Test("Local-only entries surface in timeline")
@@ -89,7 +89,7 @@ struct TitrationLadderStoreTests {
         await store.load(serverChanges: [])
         let timeline = store.mergedTimeline
         #expect(timeline.count == 1)
-        #expect(timeline[0].doseMg == 2.5)
+        #expect(timeline[0].dose == 2.5)
         #expect(timeline[0].source == .local)
     }
 
@@ -114,7 +114,7 @@ struct TitrationLadderStoreTests {
         let timeline = store.mergedTimeline
         #expect(timeline.count == 1)
         #expect(timeline[0].source == .local)
-        #expect(timeline[0].doseMg == 7.5)
+        #expect(timeline[0].dose == 7.5)
     }
 
     @Test("Different-day server + local both surface")
@@ -140,9 +140,9 @@ struct TitrationLadderStoreTests {
         await store.load(serverChanges: [serverChange])
         let timeline = store.mergedTimeline
         #expect(timeline.count == 2)
-        #expect(timeline[0].doseMg == 2.5)
+        #expect(timeline[0].dose == 2.5)
         #expect(timeline[0].source == .local)
-        #expect(timeline[1].doseMg == 7.5)
+        #expect(timeline[1].dose == 7.5)
         #expect(timeline[1].source == .server)
     }
 
@@ -223,12 +223,12 @@ struct TitrationLadderStoreTests {
         await store.update(
             id: id,
             effectiveFrom: Date(timeIntervalSince1970: 1_800_000_000),
-            doseMg: 7.5,
+            dose: 7.5,
             note: "moved"
         )
         let timeline = store.mergedTimeline
         #expect(timeline.count == 1)
-        #expect(timeline[0].doseMg == 7.5)
+        #expect(timeline[0].dose == 7.5)
         #expect(timeline[0].note == "moved")
     }
 

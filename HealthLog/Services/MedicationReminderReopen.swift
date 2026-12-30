@@ -51,13 +51,15 @@ enum MedicationReminderReopen {
     /// How long a slot is remembered after its time.
     static let memory: TimeInterval = 36 * 60 * 60
 
-    /// Pure rule.
+    /// Pure rule. A reopened slot is armed while its reminder still lies ahead
+    /// on the phone's clock (``MedicationReminderClock``).
     static func plan(
         resolved: [Slot],
         open: [Slot],
         silenced: Set<Slot>,
         armed: Set<Slot>,
-        now: Date
+        now: Date,
+        clock: MedicationReminderClock = .current
     ) -> Plan {
         var plan = Plan(silenced: silenced, armed: armed)
         for slot in resolved {
@@ -66,13 +68,57 @@ enum MedicationReminderReopen {
         }
         for slot in open where plan.silenced.contains(slot) {
             plan.silenced.remove(slot)
-            if slot.scheduledAt > now, plan.armed.insert(slot).inserted {
+            if clock.rings(for: slot.scheduledAt) > now, plan.armed.insert(slot).inserted {
                 plan.schedule.append(slot)
             }
         }
         plan.silenced = plan.silenced.filter { now.timeIntervalSince($0.scheduledAt) <= memory }
         plan.armed = plan.armed.filter { now.timeIntervalSince($0.scheduledAt) <= memory }
         return plan
+    }
+
+    /// What the phone knows about its doses at one moment.
+    struct Known: Sendable {
+        /// Today's rows.
+        var today: [MedicationIntake] = []
+        /// The slots whose reminder is silenced, those of other days too.
+        var resolved: [MedicationReminderCompletion.ResolvedSlot] = []
+        /// Every slot anything here holds for done. None of them opens.
+        var done: [MedicationReminderCompletion.ResolvedSlot] = []
+        /// The medications this phone reminds of.
+        var medications: [Medication] = []
+        /// From when a slot without a row opens once nothing says it is done;
+        /// `nil`: not at all, the phone does not know enough.
+        var opensFrom: Date?
+    }
+
+    /// ``plan(resolved:open:silenced:armed:now:clock:)`` for all the phone
+    /// knows. Today's list names no dose of tomorrow, so one taken ahead of
+    /// time is silenced by its slot alone, and is open again once no slot, no
+    /// row and no write of this phone says it is done.
+    static func plan(
+        _ known: Known, silenced: Set<Slot>, armed: Set<Slot>, now: Date, clock: MedicationReminderClock = .current
+    ) -> Plan {
+        func hasRow(_ medicationId: String, _ slotAt: Date) -> Bool {
+            known.today.contains { $0.isDose(of: medicationId, at: slotAt) }
+        }
+        let ahead = known.resolved.filter {
+            $0.isExtra != true && clock.rings(for: $0.scheduledAt) > now && !hasRow($0.medicationId, $0.scheduledAt)
+        }.map { Slot(medicationId: $0.medicationId, scheduledAt: $0.scheduledAt) }
+        let reopened = silenced.filter { slot in
+            guard let opensFrom = known.opensFrom, slot.scheduledAt >= opensFrom, clock.rings(for: slot.scheduledAt) > now,
+                  !hasRow(slot.medicationId, slot.scheduledAt),
+                  !known.done.contains(where: {
+                      $0.medicationId == slot.medicationId && abs($0.scheduledAt.timeIntervalSince(slot.scheduledAt)) <= $0.reach
+                  }),
+                  let medication = known.medications.first(where: { $0.id == slot.medicationId }) else { return false }
+            // The plan may have changed since: a dose it no longer has stays quiet.
+            return MedicationNextDose.isExpected(slot.scheduledAt, of: medication, timeZone: clock.account, now: now)
+        }
+        return plan(
+            resolved: resolvedSlots(in: known.today) + ahead, open: openSlots(in: known.today) + reopened,
+            silenced: silenced, armed: armed, now: now, clock: clock
+        )
     }
 
     /// Slots of the today list that are still to be taken.
@@ -100,6 +146,9 @@ enum MedicationReminderReopen {
     private struct State: Codable, Sendable {
         var silenced: Set<Slot> = []
         var armed: Set<Slot> = []
+        /// Armed ones another reminder rings for (``MedicationReminderCover``).
+        /// Optional: a state written before it has none.
+        var covered: Set<Slot>?
     }
 
     private static let url: URL? = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -112,12 +161,36 @@ enum MedicationReminderReopen {
 
     /// Runs the plan against the stored state and returns it. Medication ids
     /// and slot instants only.
-    static func advance(resolved: [Slot], open: [Slot], now: Date) -> Plan {
+    static func advance(_ known: Known, now: Date) -> Plan {
         state.withLock { current in
-            let next = plan(resolved: resolved, open: open, silenced: current.silenced, armed: current.armed, now: now)
-            current = State(silenced: next.silenced, armed: next.armed)
+            let next = plan(known, silenced: current.silenced, armed: current.armed, now: now)
+            // One armed anew rings by itself until the next check.
+            let covered = (current.covered ?? []).intersection(next.armed).subtracting(next.schedule)
+            current = State(silenced: next.silenced, armed: next.armed, covered: covered)
             persist(current)
             return next
+        }
+    }
+
+    /// The doses a one-off stands for.
+    static var armedSlots: Set<Slot> {
+        state.withLock(\.armed)
+    }
+
+    /// ``MedicationReminderCover/check(armed:covered:others:now:clock:)``
+    /// against the stored state.
+    static func check(
+        others: MedicationReminderCover.Others, now: Date, clock: MedicationReminderClock = .current
+    ) -> MedicationReminderCover.Change {
+        state.withLock { current in
+            let change = MedicationReminderCover.check(
+                armed: current.armed, covered: current.covered ?? [], others: others, now: now, clock: clock
+            )
+            if change.covered != current.covered ?? [] {
+                current.covered = change.covered
+                persist(current)
+            }
+            return change
         }
     }
 
@@ -161,7 +234,7 @@ enum MedicationReminderReopen {
                 content.title = String(localized: "Medication reminder")
             } else {
                 content.title = medication.name
-                content.body = medication.dose
+                content.body = medication.shownDose
             }
             content.sound = .default
             content.interruptionLevel = .timeSensitive
@@ -171,6 +244,7 @@ enum MedicationReminderReopen {
                 scheduleId: nil,
                 scheduledFor: slot.scheduledAt
             )
+            content.userInfo[ResolvedReminderPlan.plannedSlotKey] = NotificationService.iso8601String(from: slot.scheduledAt)
             NotificationGrouping.apply(to: content)
             // Hide content in notifications: only the neutral text is stored.
             NotificationContentPrivacy.apply(to: content, kind: .reminder)
@@ -179,7 +253,13 @@ enum MedicationReminderReopen {
 
         /// Applies a plan to the notification center.
         @MainActor
-        static func apply(_ plan: Plan, medications: [Medication], plansLocally: Bool = true, now: Date = .now) {
+        static func apply(
+            _ plan: Plan,
+            medications: [Medication],
+            plansLocally: Bool = true,
+            now: Date = .now,
+            clock: MedicationReminderClock = .current
+        ) {
             let plan = plan.restricted(plansLocally: plansLocally)
             let center = UNUserNotificationCenter.current()
             let removed = plan.remove.map(identifier(for:))
@@ -193,7 +273,7 @@ enum MedicationReminderReopen {
                     identifier: identifier(for: slot),
                     content: content(for: medication, slot: slot),
                     trigger: UNTimeIntervalNotificationTrigger(
-                        timeInterval: max(1, slot.scheduledAt.timeIntervalSince(now)),
+                        timeInterval: max(1, clock.rings(for: slot.scheduledAt).timeIntervalSince(now)),
                         repeats: false
                     )
                 )

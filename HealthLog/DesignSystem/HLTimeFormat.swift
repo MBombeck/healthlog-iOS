@@ -79,7 +79,7 @@ public enum HLTimeFormat: String, CaseIterable, Sendable {
     /// Routes through `Date.FormatStyle` with the resolved
     /// ``formattingLocale`` so the AM/PM vs 24h read follows the server pick.
     public func formatTime(_ date: Date, defaults: UserDefaults = .standard) -> String {
-        Self.shortTime(date, locale: formattingLocale, timeZone: .current)
+        Self.shortTime(date, locale: formattingLocale, timeZone: .person)
     }
 
     /// The time of day in the system's own short form: `DateFormatter` with
@@ -101,7 +101,7 @@ public enum HLTimeFormat: String, CaseIterable, Sendable {
 
     /// The same in the 12- or 24-hour form the user chose.
     public static func timeWithSeconds(_ date: Date, defaults: UserDefaults = .standard) -> String {
-        timeWithSeconds(date, locale: current(defaults: defaults).formattingLocale, timeZone: .current)
+        timeWithSeconds(date, locale: current(defaults: defaults).formattingLocale, timeZone: .person)
     }
 
     private static func clockText(

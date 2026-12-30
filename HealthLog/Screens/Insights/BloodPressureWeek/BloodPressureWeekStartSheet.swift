@@ -4,8 +4,7 @@ import SwiftUI
 /// reminders, with the instruction the week stands on. The same sheet from
 /// "Advanced" on the blood pressure page and from the ask on Home.
 struct BloodPressureWeekStartSheet: View {
-    /// Starts the week; `true` once one runs.
-    let onStart: @MainActor (BloodPressureWeekStart, IdempotencyKey) async -> Bool
+    let onStart: @MainActor (BloodPressureWeekStart, IdempotencyKey) async -> BloodPressureWeekStartResult
 
     @State private var draft = BloodPressureWeekStart()
     /// One key per answer, so a repeated tap cannot start two weeks.
@@ -28,11 +27,7 @@ struct BloodPressureWeekStartSheet: View {
                 }
             }
             .hlPageMargins()
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                HLSheet.formHeight(contentHeight: geometry.contentSize.height, topInset: geometry.contentInsets.top)
-            } action: { _, height in
-                measuredHeight = height
-            }
+            .hlFormSheetHeight($measuredHeight)
             .accessibilityIdentifier("bpWeek.startSheet")
         }
         .onChange(of: draft) { _, _ in
@@ -56,7 +51,10 @@ struct BloodPressureWeekStartSheet: View {
         } header: {
             HLSectionHeader("bpWeek.firstDay")
         } footer: {
-            Text("bpWeek.instruction")
+            VStack(alignment: .leading, spacing: HLSpace.xs) {
+                if let start = BloodPressureWeekWording.startAtNight(draft.startDay) { Text(verbatim: start) }
+                Text("bpWeek.instruction")
+            }
         }
         .hlFormRowSurface()
     }
@@ -95,8 +93,9 @@ struct BloodPressureWeekStartSheet: View {
 
     private func start() async -> Bool {
         hasFailed = false
-        let runs = await onStart(draft, idempotencyKey)
-        hasFailed = !runs
-        return runs
+        let result = await onStart(draft, idempotencyKey)
+        if result == .refused { idempotencyKey = IdempotencyKey() }
+        hasFailed = result != .runs
+        return result == .runs
     }
 }

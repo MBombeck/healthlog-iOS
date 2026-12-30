@@ -74,9 +74,17 @@ struct MoreScreen: View {
         !layout.visibleSections.contains(destination)
     }
 
-    /// The share glyph (when the doctor report module is on) and the gear.
+    /// The magnifier (while the search is offered and has no field of its own
+    /// in a sidebar), the share glyph (when the doctor report module is on) and
+    /// the gear.
     private var barActions: HLTabHeaderActions {
         var items: [HLTabHeaderAction] = []
+        // A wide window has the search in its sidebar, on every page.
+        if router.shellLayout.search, !AuthenticatedShell.usesSidebar(sizeClass: router.shellLayout.sizeClass) {
+            items.append(.search(label: "search.title", identifier: Layout.searchToolbarAccessibilityIdentifier) {
+                router.requestSearch()
+            })
+        }
         if container?.moduleGate.isEnabled(.doctorReport) != false {
             items.append(HLTabHeaderAction(
                 role: .share,

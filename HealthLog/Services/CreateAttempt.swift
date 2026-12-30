@@ -10,6 +10,9 @@ import Foundation
 /// first; ``filed`` then names what the server has, and the form sends the
 /// rest as an edit. A refused body was not filed: the next one starts under a
 /// key of its own.
+///
+/// A form without the outbox holds one of these, never a bare key, and saves
+/// through ``RecordFiling``.
 @MainActor
 final class CreateAttempt<Body: Equatable & Sendable> {
     private(set) var key = IdempotencyKey()
@@ -61,5 +64,29 @@ final class CreateAttempt<Body: Equatable & Sendable> {
         case .refusedWithReason: true
         default: false
         }
+    }
+}
+
+/// The save of a form that makes one record: create it, and when an earlier
+/// try turns out to have landed with other text, bring that record to what the
+/// form says now. From then on every save is an edit of it.
+@MainActor
+final class RecordFiling<Body: Equatable & Sendable, Record: Sendable> {
+    private let attempt = CreateAttempt<Body>()
+    /// The record an earlier try had filed.
+    private(set) var landed: Record?
+
+    /// `nil` when nothing was saved. `amend` sends the difference between the
+    /// record it is given and the form.
+    func save(
+        _ wanted: Body,
+        create: (Body, CreateAttempt<Body>) async -> Record?,
+        amend: (Record) async -> Record?
+    ) async -> Record? {
+        if let landed { return await amend(landed) }
+        guard let created = await create(wanted, attempt) else { return nil }
+        guard attempt.filed != wanted else { return created }
+        landed = created
+        return await amend(created)
     }
 }

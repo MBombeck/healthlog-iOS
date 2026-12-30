@@ -1,0 +1,123 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "metric": "STRAIN_SCORE",
+      "status": "insufficient",
+      "value": null,
+      "coverage": {
+        "requiredInputs": 1,
+        "presentInputs": 0,
+        "historyDays": 0,
+        "missing": [
+          "STRAIN_SCORE"
+        ]
+      },
+      "confidence": null,
+      "provenance": {
+        "inputs": [
+          "STRAIN_SCORE"
+        ],
+        "source": "none",
+        "windowDays": 14,
+        "computedAt": "2026-10-23T12:00:00.000Z"
+      },
+      "reason": "no_score_in_window",
+      "assessment": null,
+      "ai": {
+        "available": false,
+        "reason": "no_provider",
+        "onDeviceAllowed": true
+      },
+      "shortLabel": "Strain",
+      "detail": {
+        "metric": "STRAIN_SCORE",
+        "day": "2026-10-23",
+        "today": "2026-10-23",
+        "score": null,
+        "band": null,
+        "coverage": {
+          "present": 0,
+          "required": 1
+        },
+        "comparison": {
+          "mean30": null
+        },
+        "withheld": [],
+        "components": [],
+        "days": [],
+        "method": {
+          "origin": "estimate",
+          "inputs": [
+            {
+              "key": "workouts",
+              "weight": null,
+              "window": {
+                "unit": "day",
+                "count": 1,
+                "against": 42
+              },
+              "label": "Workouts"
+            },
+            {
+              "key": "effort",
+              "weight": null,
+              "window": {
+                "unit": "day",
+                "count": 1,
+                "against": 42
+              },
+              "label": "Effort"
+            },
+            {
+              "key": "resting_hr",
+              "weight": null,
+              "window": {
+                "unit": "day",
+                "count": 1,
+                "against": null
+              },
+              "label": "Resting heart rate"
+            }
+          ],
+          "criteria": [
+            {
+              "range": {
+                "min": 0,
+                "max": 30
+              },
+              "band": "green"
+            },
+            {
+              "range": {
+                "min": 31,
+                "max": 50
+              },
+              "band": "yellow"
+            },
+            {
+              "range": {
+                "min": 51,
+                "max": 100
+              },
+              "band": "red"
+            }
+          ],
+          "minimum": null,
+          "standard": {
+            "name": "Banister 1991, TRIMP model",
+            "url": "https://en.wikipedia.org/wiki/Training_Impulse"
+          },
+          "references": [
+            {
+              "key": "effort",
+              "name": "Foster et al. 2001, J Strength Cond Res",
+              "url": "https://doi.org/10.1519/00124278-200102000-00019"
+            }
+          ]
+        }
+      }
+    },
+    "error": null
+  }
+}

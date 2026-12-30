@@ -240,8 +240,7 @@
             let store = makeStore()
             store.noteOutboxPending(3)
             #expect(store.slotGlyph() == nil, "a fresh save does not blink")
-            try await Task.sleep(for: .seconds(SyncAttention.queuedAfter + 0.5))
-            #expect(store.slotGlyph() == .attention(.queued(3)))
+            #expect(await eventually(within: .seconds(SyncAttention.queuedAfter * 3)) { store.slotGlyph() == .attention(.queued(3)) })
             for dark in [false, true] {
                 let image = try render(header(store: store, showsPanel: false), name: "06-attention-queued", dark: dark)
                 #expect(hasInk(image, in: glyphRect))

@@ -160,12 +160,8 @@ struct MedicationActiveCourseRuleTests {
         let calendar = Calendar.current
         let ended = try Self.row(courseStatus: "ENDED")
         let running = try Self.row(courseStatus: "CURRENT")
-        #expect(WidgetSnapshot.upcomingOpenDoses(
-            medications: [ended], intakes: [], excluding: nil, now: now, calendar: calendar
-        ).isEmpty)
-        #expect(!WidgetSnapshot.upcomingOpenDoses(
-            medications: [running], intakes: [], excluding: nil, now: now, calendar: calendar
-        ).isEmpty)
+        #expect(WidgetSnapshot.openDoses(medications: [ended], intakes: [], now: now, calendar: calendar).isEmpty)
+        #expect(!WidgetSnapshot.openDoses(medications: [running], intakes: [], now: now, calendar: calendar).isEmpty)
         #expect(MedicationLiveActivityPlan.doseToSurface(
             medications: [ended], intakes: [], now: now, calendar: calendar, serverDoseState: false
         ) == nil)

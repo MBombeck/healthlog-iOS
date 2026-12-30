@@ -7,10 +7,11 @@ import Foundation
 /// every other case. The app reads the figures as they come and works out none
 /// of them itself.
 public struct Glp1Plateau: Codable, Sendable, Equatable {
-    /// The first word of the medication's name. **Open question to the server
-    /// (#283):** the answer names no medication id, so this word is all
-    /// that ties it to a page. ``belongs(to:among:)`` is the one place that
-    /// reads it; an id replaces it there.
+    /// The medication the figures are about (server 1.51.0,
+    /// `insights.glp1-plateau-medication`); `nil` from an older server.
+    public let medicationId: String?
+    /// The first word of the medication's name. Before 1.51.0 it is all that
+    /// ties the answer to a page (``belongs(to:among:)``).
     public let drug: String
     public let doseValue: Double
     public let doseUnit: String
@@ -21,6 +22,7 @@ public struct Glp1Plateau: Codable, Sendable, Equatable {
     public let readingsCount: Int
 
     public init(
+        medicationId: String? = nil,
         drug: String,
         doseValue: Double,
         doseUnit: String,
@@ -28,6 +30,7 @@ public struct Glp1Plateau: Codable, Sendable, Equatable {
         weightDeltaKg: Double,
         readingsCount: Int
     ) {
+        self.medicationId = medicationId
         self.drug = drug
         self.doseValue = doseValue
         self.doseUnit = doseUnit
@@ -47,10 +50,12 @@ public struct Glp1Plateau: Codable, Sendable, Equatable {
         }
     }
 
-    /// Whether the figures are those of `medication`. The server takes one of
-    /// the active GLP-1 medications and names it by its first word; with two of
-    /// the same first word nobody can say which, and neither page shows them.
+    /// Whether the figures are those of `medication`: the one the server names
+    /// by its id. Without an id it is one of the active GLP-1 medications,
+    /// named by its first word; with two of the same first word nobody can say
+    /// which, and neither page shows them.
     public func belongs(to medication: Medication, among medications: [Medication]) -> Bool {
+        if let medicationId { return medicationId == medication.id }
         guard Self.isCandidate(medication), Self.firstWord(medication.name) == drug else { return false }
         return !medications.contains {
             $0.id != medication.id && Self.isCandidate($0) && Self.firstWord($0.name) == drug

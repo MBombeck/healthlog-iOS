@@ -83,7 +83,7 @@ public struct SideEffectsLogbookSection: View {
             HLSectionHeader(verbatim: Self.dayLabel(group.day))
             HLCard(layout: .rows) {
                 ForEach(group.rows, id: \.id) { row in
-                    LogRow(row: row, delete: deleteAction(id: row.id))
+                    LogRow(row: row, label: store.label(for: row), delete: deleteAction(id: row.id))
                 }
             }
         }
@@ -96,22 +96,22 @@ public struct SideEffectsLogbookSection: View {
     }
 
     static func dayLabel(_ day: Date) -> String {
-        if Calendar.current.isDateInToday(day) {
+        if Calendar.person.isDateInToday(day) {
             return String(localized: "Today")
         }
-        if Calendar.current.isDateInYesterday(day) {
+        if Calendar.person.isDateInYesterday(day) {
             return String(localized: "Yesterday")
         }
         return HLDateFormat.date(day, style: .abbreviated)
     }
 
     /// The web's entry names (`medications.sideEffects.entries.*`).
-    static func kindLabel(_ kind: SideEffectKind) -> String {
+    nonisolated static func kindLabel(_ kind: SideEffectKind) -> String {
         guard let key = kindLabelKeys[kind] else { return String(localized: "glp1.sideEffect.kind.unknown") }
         return String(localized: key)
     }
 
-    private static let kindLabelKeys: [SideEffectKind: String.LocalizationValue] = [
+    private nonisolated static let kindLabelKeys: [SideEffectKind: String.LocalizationValue] = [
         .nausea: "glp1.sideEffect.entry.nausea",
         .vomiting: "glp1.sideEffect.entry.vomiting",
         .diarrhea: "glp1.sideEffect.entry.diarrhea",
@@ -133,11 +133,13 @@ public struct SideEffectsLogbookSection: View {
         .earlySatiety: "glp1.sideEffect.entry.earlySatiety",
         .gastroparesisLike: "glp1.sideEffect.entry.gastroparesisLike",
         .dysgeusia: "glp1.sideEffect.entry.dysgeusia",
-        .gallbladderDiscomfort: "glp1.sideEffect.entry.gallbladderDiscomfort"
+        .gallbladderDiscomfort: "glp1.sideEffect.entry.gallbladderDiscomfort",
+        .skinReaction: "glp1.sideEffect.entry.skinReaction",
+        .other: "glp1.sideEffect.entry.other"
     ]
 
     /// The web's category names (`medications.sideEffects.categories.*`).
-    static func categoryLabel(_ category: SideEffectKind.Category) -> String {
+    nonisolated static func categoryLabel(_ category: SideEffectKind.Category) -> String {
         switch category {
         case .gastrointestinal: String(localized: "glp1.sideEffect.category.gi")
         case .metabolic: String(localized: "glp1.sideEffect.category.metabolic")
@@ -187,6 +189,7 @@ public struct SideEffectsLogbookSection: View {
 
 private struct LogRow: View {
     let row: SideEffectEntrySnapshot
+    let label: String
     let delete: HLDeleteAction
 
     var body: some View {
@@ -195,74 +198,65 @@ private struct LogRow: View {
             detail: HLRowDetail.text([
                 HLTimeFormat.time(row.loggedAt),
                 row.note?.replacingOccurrences(of: "\n", with: " ")
+                    ?? (row.noteUnreadable ? String(localized: "glp1.sideEffect.note.unreadable") : nil)
             ]),
             status: SideEffectsLogbookSection.severityStatus(row.likertSeverity)
         )
         .glp1RowActions(delete: delete)
-    }
-
-    private var label: String {
-        if let kind = row.kind {
-            return SideEffectsLogbookSection.kindLabel(kind)
-        }
-        return String(localized: "Unknown")
     }
 }
 
 // MARK: - Log sheet
 
 struct SideEffectLogSheet: View {
-    /// The groups the picker offers (``SideEffectKind/Category/offered(for:)``).
-    let categories: [SideEffectKind.Category]
+    let choices: SideEffectChoices
     /// Saves the entry; `nil` means saved, otherwise the sheet stays open and
     /// shows the failure.
-    let onSave: (Date, SideEffectKind, Int, String?) async -> HLError?
+    let onSave: (Date, String, Int, String?) async -> HLError?
 
     @State private var loggedAt: Date
-    @State private var kind: SideEffectKind = .nausea
+    @State private var entry: String
     @State private var severity: Double = 1
     @State private var note: String = ""
     @State private var saveGate = FormSaveGate()
-    /// The last `/api/version` keys: ``SideEffectKind/headache`` is offered
-    /// only while the server lists `medication.side-effect-headache`.
-    /// Observed through ``ObservedDefaultsString``, not `@AppStorage`: the
-    /// dotted key ran the sheet on every write to the user defaults.
-    private var featureKeys: String? {
-        ServerFeatureKeys.observed.value
-    }
 
     private let openedAt: Date
 
     init(
-        categories: [SideEffectKind.Category] = SideEffectKind.Category.allCases,
-        onSave: @escaping (Date, SideEffectKind, Int, String?) async -> HLError?
+        choices: SideEffectChoices,
+        onSave: @escaping (Date, String, Int, String?) async -> HLError?
     ) {
-        self.categories = categories
+        self.choices = choices
         self.onSave = onSave
         let now = Date.now
         openedAt = now
         _loggedAt = State(initialValue: now)
+        _entry = State(initialValue: choices.first)
     }
 
     private var isDirty: Bool {
-        !Calendar.current.isDate(loggedAt, equalTo: openedAt, toGranularity: .minute)
-            || kind != .nausea
+        !Calendar.person.isDate(loggedAt, equalTo: openedAt, toGranularity: .minute)
+            || entry != choices.first
             || Int(severity) != 1
             || !note.isEmpty
+    }
+
+    private var cleanedNote: String {
+        note.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
         HLSheetScaffold(
             "glp1.sideEffect.sheet.title",
-            action: .add { await save() },
+            action: .add(isEnabled: choices.canSave(entry, note: cleanedNote)) { await save() },
             isDirty: isDirty,
             confirmIdentifier: "glp1.sheet.save"
         ) {
             Form {
                 Section {
-                    DatePicker(
+                    HLDatePicker(
                         selection: $loggedAt,
-                        displayedComponents: [.date, .hourAndMinute]
+                        kind: .moment(stored: nil)
                     ) {
                         HLRowTitle("Date")
                     }
@@ -271,23 +265,7 @@ struct SideEffectLogSheet: View {
                 }
                 .hlFormRowSurface()
                 Section {
-                    Picker(selection: $kind) {
-                        // The web's five groups, each with its entries.
-                        ForEach(categories, id: \.self) { category in
-                            Section(SideEffectsLogbookSection.categoryLabel(category)) {
-                                ForEach(
-                                    category.pickerKinds(
-                                        headacheOffered: ServerFeatureKeys.isOpen(.sideEffectHeadache, in: featureKeys)
-                                    ),
-                                    id: \.self
-                                ) { kind in
-                                    Text(SideEffectsLogbookSection.kindLabel(kind)).tag(kind)
-                                }
-                            }
-                        }
-                    } label: {
-                        HLRowTitle("Type")
-                    }
+                    entryPicker
                 } header: {
                     HLSectionHeader("What")
                 }
@@ -307,8 +285,16 @@ struct SideEffectLogSheet: View {
                 }
                 .hlFormRowSurface()
                 Section {
-                    TextField(String(localized: "Optional"), text: $note, axis: .vertical)
-                        .lineLimit(3 ... 6)
+                    TextField(
+                        String(localized: choices.needsNote(entry) ? "glp1.sideEffect.note.required" : "Optional"),
+                        text: $note,
+                        axis: .vertical
+                    )
+                    .lineLimit(3 ... 6)
+                    .onChange(of: note) { _, typed in
+                        let cut = typed.limited(toUTF16: choices.noteLimit)
+                        if cut != typed { note = cut }
+                    }
                 } header: {
                     HLSectionHeader("Note")
                 }
@@ -324,11 +310,26 @@ struct SideEffectLogSheet: View {
         }
     }
 
+    private var entryPicker: some View {
+        Picker(selection: $entry) {
+            ForEach(choices.groups) { group in
+                Section {
+                    ForEach(group.entries) { choice in
+                        Text(verbatim: choice.label).tag(choice.entry)
+                    }
+                } header: {
+                    if let label = group.label { Text(verbatim: label) }
+                }
+            }
+        } label: {
+            HLRowTitle("Type")
+        }
+    }
+
     /// `true` once the entry went out and the sheet may close.
     private func save() async -> Bool {
-        let cleaned = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        return await saveGate.submit {
-            await onSave(loggedAt, kind, Int(severity), cleaned.isEmpty ? nil : cleaned)
+        await saveGate.submit {
+            await onSave(loggedAt, entry, Int(severity), cleanedNote.isEmpty ? nil : cleanedNote)
         }
     }
 }

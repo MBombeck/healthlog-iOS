@@ -85,10 +85,9 @@ struct CU16WorkoutSportTypeTests {
         #expect(response.workouts.count == 1, "an unknown sport must never cost the row")
         #expect(response.workouts[0].sportType == "underwater_basket_weaving")
 
-        // Fallback: the raw token, title-cased — the user sees the server's
-        // word rather than a blank cell, and the icon degrades to generic
-        // cardio. Never a throw, never an empty row.
-        #expect(WorkoutFormatter.sportTitle("underwater_basket_weaving") == "Underwater_Basket_Weaving")
+        // Fallback: the token as words; the icon
+        // degrades to generic cardio. Never a throw, never an empty row.
+        #expect(WorkoutFormatter.sportTitle("underwater_basket_weaving") == "Underwater basket weaving")
         #expect(WorkoutFormatter.sportSymbol("underwater_basket_weaving") == "figure.mixed.cardio")
     }
 }

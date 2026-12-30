@@ -111,11 +111,11 @@ enum BloodPressureWeekFixtures {
     private static func summary(_ state: State) -> String {
         func mean(_ systolic: Int, _ diastolic: Int, _ count: Int) -> String {
             state == .finished
-                ? #"{"systolic":\#(systolic),"diastolic":\#(diastolic),"readingCount":\#(count)}"#
-                : #"{"systolic":null,"diastolic":null,"readingCount":0}"#
+                ? #"{"systolic":\#(systolic),"diastolic":\#(diastolic),"count":\#(count)}"#
+                : #"{"count":0}"#
         }
         return #"{"overall":\#(mean(128, 82, 23)),"morning":\#(mean(131, 84, 12)),"evening":\#(mean(125, 80, 11)),"#
-            + #""pulse":\#(state == .finished ? "68" : "null"),"minReadings":12,"manualCount":3,"deviceCount":20,"#
+            + #""pulse":\#(state == .finished ? "68" : "null"),"minReadings":12,"minPartReadings":6,"#
             + #""reference":{"systolic":135,"diastolic":85,"citationId":"\#(MedicalSourceID.esh2021HomeBloodPressure.rawValue)"}}"#
     }
 

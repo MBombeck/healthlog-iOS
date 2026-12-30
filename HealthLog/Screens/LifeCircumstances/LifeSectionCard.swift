@@ -15,7 +15,7 @@ struct LifeSectionCard: View {
     let canSave: Bool
     @State private var isExpanded = false
     @State private var showsAdvanced = false
-    @State private var validFrom = Date.now
+    @State private var validFrom = CalendarDay()
     /// AUDIT-C form state of the alcohol section; lives as long as the screen.
     @State private var auditCModel = AuditCModel()
 
@@ -119,11 +119,7 @@ struct LifeSectionCard: View {
             .accessibilityElement(children: .combine)
         }
         if store.hasChanges(section.key) {
-            DatePicker(
-                selection: $validFrom,
-                in: ...Date.now,
-                displayedComponents: .date
-            ) {
+            HLDatePicker(day: $validFrom, max: CalendarDay()) {
                 LifeRowLabel(text: String(localized: "life.newValidFrom"))
             }
             .accessibilityIdentifier("life.section.\(section.key.rawValue).validFrom")
@@ -141,9 +137,9 @@ struct LifeSectionCard: View {
                 isLoading: store.savingSection == section.key
             ) {
                 Task {
-                    let day = Calendar.current.isDateInToday(validFrom) ? nil : validFrom
+                    let day = validFrom == CalendarDay() ? nil : validFrom
                     if await store.save(section.key, validFrom: day) {
-                        validFrom = .now
+                        validFrom = CalendarDay()
                     }
                 }
             }

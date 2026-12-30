@@ -47,7 +47,7 @@ extension WatchSnapshot {
         extras: WatchSnapshotExtras? = nil,
         serverDoseState: Bool = MedicationServerResolvedSlots.isAvailable(),
         now: Date = .now,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> WatchSnapshot {
         let medsByID = Dictionary(
             medications.map { ($0.id, $0) },
@@ -73,6 +73,7 @@ extension WatchSnapshot {
             .map { intake in
                 let med = medsByID[intake.medicationId]
                 let isOpen = intake.status != .taken && intake.status != .skipped
+                let limits = isOpen ? med.map { Self.limits(of: intake, medication: $0, now: now, calendar: calendar) } : nil
                 return Dose(
                     id: intake.id,
                     medicationName: med?.name ?? "",
@@ -83,13 +84,12 @@ extension WatchSnapshot {
                     // (pending, overdue, snoozed) — the rows the watch acts on.
                     isActionable: isOpen,
                     isInjection: med?.trackInjectionSites == true,
-                    openUntil: isOpen ? med.flatMap { Self.openUntil(intake, medication: $0, now: now, calendar: calendar) } : nil,
-                    snoozedUntil: intake.status == .snoozed ? intake.snoozedUntil : nil,
+                    openUntil: limits?.openUntil, snoozedUntil: intake.status == .snoozed ? intake.snoozedUntil : nil,
                     phase: Self.phase(of: intake, serverDoseState: serverDoseState),
                     isReminded: med.map { Self.isReminded(at: intake.scheduledAt, medication: $0) },
                     medicationID: intake.medicationId,
                     isFromDayBefore: earlier[intake.id] == nil ? nil : true,
-                    asOf: earlier[intake.id]
+                    asOf: earlier[intake.id], takeableUntil: limits?.takeableUntil
                 )
             }
             .filter { $0.isFromDayBefore != true || now <= $0.nameableUntil }
@@ -124,7 +124,7 @@ extension WatchSnapshot {
             dosesAsOf: dosesAsOf,
             ownerHash: signedIn ? ownerHash : nil,
             nextDoseID: nextDoseID,
-            extras: signedIn ? extras : nil
+            extras: signedIn ? extras : nil, timeZoneIdentifier: signedIn ? calendar.timeZone.identifier : nil
         )
     }
 
@@ -148,9 +148,11 @@ extension WatchSnapshot {
         for medication in medications where medication.countsAsActive && medication.offersIntakeActions {
             let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: calendar.timeZone, now: now)
             let slots = medication.schedule.entries
-                .flatMap { MedicationRecurrenceEngine.occurrences(in: start ... end, entry: $0, context: context) }
-                .filter { $0.at < end && MedicationLiveActivityPlan.isOwed(fire: $0.at, medication: medication) }
-            for slot in slots
+                .flatMap { entry in
+                    MedicationRecurrenceEngine.occurrences(in: start ... end, entry: entry, context: context).map { ($0, entry) }
+                }
+                .filter { $0.0.at < end && MedicationLiveActivityPlan.isOwed(fire: $0.0.at, medication: medication) }
+            for (slot, entry) in slots
                 where !doses.contains(where: { $0.medicationID == medication.id && abs($0.scheduledAt.timeIntervalSince(slot.at)) < 60 })
                 && !MedicationLiveActivityPlan.isResolved(
                     medicationId: medication.id, scheduledFor: slot.at, intakes: intakes, calendar: calendar
@@ -166,7 +168,10 @@ extension WatchSnapshot {
                     isInjection: medication.trackInjectionSites == true,
                     openUntil: slot.graceUntil,
                     isReminded: isReminded(at: slot.at, medication: medication),
-                    medicationID: medication.id
+                    medicationID: medication.id,
+                    takeableUntil: MedicationLiveActivityPlan.takeableUntil(
+                        slot, entry: entry, medication: medication, intakes: intakes, context: context, calendar: calendar
+                    )
                 ))
             }
         }
@@ -198,9 +203,20 @@ extension WatchSnapshot {
         Dose(
             id: intake.id, medicationName: "", doseText: "", scheduledAt: intake.scheduledAt, isTaken: false, isActionable: true,
             isInjection: false,
-            openUntil: openUntil(intake, medication: medication, now: now, calendar: dayCalendar(accountTimeZone: timeZone)),
+            openUntil: limits(
+                of: intake, medication: medication, now: now, calendar: dayCalendar(accountTimeZone: timeZone)
+            ).openUntil,
             snoozedUntil: intake.status == .snoozed ? intake.snoozedUntil : nil
         ).nameableUntil
+    }
+
+    /// The last moment a take of this row counts, a snooze included; four
+    /// hours for a dose no schedule entry has.
+    static func takeableUntil(_ intake: MedicationIntake, medication: Medication, now: Date, timeZone: TimeZone) -> Date {
+        let limit = limits(
+            of: intake, medication: medication, now: now, calendar: dayCalendar(accountTimeZone: timeZone)
+        ).takeableUntil ?? intake.slotAt.addingTimeInterval(4 * 60 * 60)
+        return max(limit, nameableUntil(intake, medication: medication, now: now, timeZone: timeZone))
     }
 
     /// The medications a widget can be set to, by name.
@@ -222,16 +238,24 @@ private extension WatchSnapshot {
         calendar.isDate(intake.doseState?.slotInstant ?? intake.scheduledAt, equalTo: instant, toGranularity: .minute)
     }
 
-    /// The end of the schedule's own grace for this slot, the limit
-    /// `MedicationLiveActivityPlan.openOccurrence` applies. `nil` when no
-    /// schedule entry has this slot; the watch then uses its default.
-    static func openUntil(_ intake: MedicationIntake, medication: Medication, now: Date, calendar: Calendar) -> Date? {
+    /// The end of the schedule's own grace for this slot and the last moment
+    /// to take it, the limits `MedicationLiveActivityPlan.openOccurrence`
+    /// applies. `nil` when no schedule entry has this slot; the watch then
+    /// uses its default.
+    static func limits(
+        of intake: MedicationIntake, medication: Medication, now: Date, calendar: Calendar
+    ) -> (openUntil: Date?, takeableUntil: Date?) {
         let context = MedicationRecurrenceEngine.Context(medication: medication, timeZone: calendar.timeZone, now: now)
         let slot = intake.doseState?.slotInstant ?? intake.scheduledAt
-        return medication.schedule.entries.compactMap { entry in
-            MedicationRecurrenceEngine.nextOccurrence(after: slot.addingTimeInterval(-60), entry: entry, context: context)
-                .flatMap { isSlot(intake, at: $0.at, calendar: calendar) ? $0.graceUntil : nil }
-        }.max()
+        let found = medication.schedule.entries.compactMap { entry -> (Date, Date)? in
+            guard let occurrence = MedicationRecurrenceEngine.nextOccurrence(
+                after: slot.addingTimeInterval(-60), entry: entry, context: context
+            ), isSlot(intake, at: occurrence.at, calendar: calendar) else { return nil }
+            return (occurrence.graceUntil, MedicationLiveActivityPlan.takeableUntil(
+                occurrence, entry: entry, medication: medication, intakes: [intake], context: context, calendar: calendar
+            ))
+        }
+        return (found.map(\.0).max(), found.map(\.1).max())
     }
 
     /// The gates of `MedicationLiveActivityPlan.doseToSurface` that do not
@@ -338,6 +362,18 @@ extension WatchReading {
     }
 }
 
+extension WatchValueKind {
+    /// Every metric "My value" can offer that `readings` lacks, named as the
+    /// readings are.
+    static func withoutReading(in readings: [WatchReading]?) -> [WatchValueKind]? {
+        guard let readings else { return nil }
+        let present = Set(readings.map(\.id))
+        return MetricKind.allCases
+            .filter { !$0.isUnknown && !$0.isCumulative && $0 != .mood && !present.contains($0.rawValue) }
+            .map { WatchValueKind(id: $0.rawValue, title: String(localized: $0.descriptor.title), symbol: $0.descriptor.sfSymbol) }
+    }
+}
+
 extension WatchGlucoseUnit {
     /// The account unit onto the wire token. Exhaustive, so a new
     /// app unit asks for its watch arm instead of falling back silently.
@@ -414,4 +450,34 @@ extension MedicationsStore.WriteOutcome {
         case .failed: .failed
         }
     }
+}
+
+// MARK: - Doses of earlier days (#386)
+
+extension WatchSnapshot {
+    /// The doses before today's day that the phone knows as taken or skipped,
+    /// newest last: from the rows of other days, and from what this phone and
+    /// the confirmation pushes noted since, which is the later word.
+    static func settledBefore(
+        rows: [MedicationIntake], ledger: [ResolvedDose], now: Date, calendar: Calendar
+    ) -> [WatchSettledDose]? {
+        let days = now.addingTimeInterval(-WatchDoseTracker.answerExpected) ..< calendar.startOfDay(for: now)
+        let fromRows = rows.filter { $0.status == .taken || $0.status == .skipped }.map {
+            WatchSettledDose(dose: .init(medicationID: $0.medicationId, slot: $0.slotAt), isTaken: $0.status == .taken)
+        }
+        // One that still waits to be sent can be given up.
+        let noted = ledger.filter { !$0.isAwaitingUpload }.map {
+            WatchSettledDose(dose: .init(medicationID: $0.medicationId, slot: $0.slotAt), isTaken: $0.wasTaken)
+        }
+        var settled: [WatchSettledDose] = []
+        for entry in (fromRows + noted).reversed()
+            where days.contains(entry.dose.slot) && !settled.contains(where: { $0.dose.isSameSlot(as: entry.dose) })
+        {
+            settled.append(entry)
+        }
+        guard !settled.isEmpty else { return nil }
+        return settled.sorted { ($0.dose.slot, $0.dose.medicationID) < ($1.dose.slot, $1.dose.medicationID) }.suffix(settledLimit)
+    }
+
+    private static let settledLimit = 40
 }

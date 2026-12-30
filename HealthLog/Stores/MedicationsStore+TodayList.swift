@@ -144,7 +144,7 @@ extension MedicationsStore {
     /// got yet is open here: the ledger speaks for it while it waits, and
     /// takes its word back when the write is given up.
     private func rowsToKeep() -> [MedicationIntake] {
-        let waiting = resolvedDoseLedger.read().filter(\.isAwaitingUpload)
+        let waiting = ledgerDoses.filter(\.isAwaitingUpload)
         return todayIntakes.map { row in
             guard row.status == .taken || row.status == .skipped,
                   runningMarks[row.id] != nil || waiting
@@ -157,7 +157,7 @@ extension MedicationsStore {
     /// answer about today cuts it. Not what still waits in the outbox.
     func foldDayBefore() {
         guard var before = contract.dayBefore else { return }
-        before.rows = foldedDayBefore(by: resolvedDoseLedger.read().filter { !$0.isAwaitingUpload })
+        before.rows = foldedDayBefore(by: ledgerDoses.filter { !$0.isAwaitingUpload })
         contract.dayBefore = before
     }
 
@@ -192,13 +192,21 @@ extension MedicationsStore {
         return (MedicationDayKey.string(for: start, timeZone: profileTimeZone), start ..< today)
     }
 
+    /// Whether a list says which doses of that day are done: today's and later
+    /// ones, and the day before's where it was read.
+    func knowsDoses(ofDayAt slot: Date, now: Date) -> Bool {
+        adoptDoseDays()
+        guard let before = dayBefore(now), slot < before.span.upperBound else { return true }
+        return before.span.contains(slot) && contract.dayBefore?.day == before.key
+    }
+
     /// The doses of the last account day before today, as known now: the rows
     /// of its list, and the doses of the plan still in their time that no row
     /// stands for, where the server makes no rows or no list was read.
     func dosesOfDayBefore(now: Date) -> [EarlierDose] {
         adoptDoseDays()
         guard let day = dayBefore(now) else { return [] }
-        let entries = resolvedDoseLedger.read()
+        let entries = ledgerDoses
         let list = contract.dayBefore.flatMap { $0.day == day.key ? $0 : nil }
         let rows = foldedDayBefore(by: entries).filter { day.span.contains($0.slotAt) }
         let known = rows.map { EarlierDose(intake: $0, asOf: contract.dayBefore?.asOf(of: $0)) }
@@ -247,7 +255,7 @@ extension MedicationsStore {
         guard let sessionLease = captureAuthenticatedSessionLease(), let day = dayBefore(now) else { return }
         let due = openDosesOfDayBefore(now: now).filter { dose in
             guard let until = medications.first(where: { $0.id == dose.intake.medicationId }).map({
-                WatchSnapshot.nameableUntil(dose.intake, medication: $0, now: now, timeZone: profileTimeZone)
+                WatchSnapshot.takeableUntil(dose.intake, medication: $0, now: now, timeZone: profileTimeZone)
             }), now <= until else { return false }
             guard let asOf = dose.asOf, asOf >= dose.intake.slotAt else { return true }
             return now.timeIntervalSince(asOf) > Self.doseConfirmationWindow

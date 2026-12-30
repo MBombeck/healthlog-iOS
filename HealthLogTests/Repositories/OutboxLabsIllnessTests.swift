@@ -64,7 +64,7 @@ struct OutboxLabsIllnessTests {
         }
         let repo = LabsRepository(api: api, outbox: outbox)
         await #expect(throws: (any Error).self) {
-            _ = try await repo.createLab(LabResultCreate(value: 5.4, takenAt: "2026-01-01T08:30:00Z"))
+            _ = try await repo.createLab(LabResultCreate(value: 5.4, takenAt: "2026-01-01T08:30:00Z"), clientEntityId: "optimistic-test")
         }
         let snapshot = await outbox.snapshot
         #expect(snapshot.count == 1)
@@ -133,7 +133,7 @@ struct OutboxLabsIllnessTests {
                 type: .infection,
                 lifecycle: .acute,
                 onsetAt: "2026-01-01T00:00:00Z"
-            ))
+            ), clientEntityId: "optimistic-test")
         }
         let snapshot = await outbox.snapshot
         #expect(snapshot.count == 1)

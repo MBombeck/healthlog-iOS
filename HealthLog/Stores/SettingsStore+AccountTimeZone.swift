@@ -61,14 +61,22 @@ enum AccountTimeZonePrompt {
 }
 
 extension SettingsStore {
+    /// Kept while the server says the profile holds no zone. The device's own
+    /// counts then, also on a start without a connection, and not the zone the
+    /// profile answer names as a stand-in.
+    static let accountTimeZoneUnsetKey = "hl.settings.accountTimeZone.unset.v1"
+
+    var accountTimeZoneIsUnset: Bool {
+        defaults.bool(forKey: Self.accountTimeZoneUnsetKey)
+    }
+
     /// The zone the account is in as far as this device knows: the `/me`
     /// zone, else the profile's; `nil` before either arrived (no fallback to
-    /// the device, which would hide a difference).
+    /// the device, which would hide a difference). A profile without a zone is
+    /// in the device's.
     var knownAccountTimeZone: TimeZone? {
-        for raw in [accountTimeZoneIdentifier, profile?.timezone] {
-            if let zone = ReadingTimeZone.zone(raw) { return zone }
-        }
-        return nil
+        if let zone = ReadingTimeZone.zone(accountTimeZoneIdentifier) { return zone }
+        return accountTimeZoneIsUnset ? .current : ReadingTimeZone.zone(profile?.timezone)
     }
 
     /// Whether the editor asks to move the account to `device`.

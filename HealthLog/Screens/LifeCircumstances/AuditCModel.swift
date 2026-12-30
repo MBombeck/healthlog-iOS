@@ -73,7 +73,7 @@ final class AuditCModel {
         _ instrument: AuditCInstrument,
         store: LifeCircumstancesStore,
         now: Date = .now,
-        timeZone: TimeZone = .current
+        timeZone: TimeZone = .person
     ) async -> Bool {
         guard !isSubmitting, isComplete, answers.count == instrument.items.count,
               answeredLocale == instrument.locale else { return false }

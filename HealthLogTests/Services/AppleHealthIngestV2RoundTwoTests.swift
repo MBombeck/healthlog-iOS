@@ -414,23 +414,25 @@ import Testing
 
         // MARK: - 5. Macro zero correction
 
+        private static let ledgerDay = Date(timeIntervalSince1970: 1_795_000_000) // 2026-11-18
+
         @Test("a deleted single day beside days that still read goes out as 0 once, then is forgotten")
         func macroZeroCorrection() throws {
             let defaults = try #require(UserDefaults(suiteName: "macro-ledger-\(UUID().uuidString)"))
-            let ledger = NutrientMacroDayLedger(defaults: defaults, partition: "p")
-            ledger.remember(
+            let ledger = NutrientDayTotals(defaults: defaults, ledger: .onDevice(), ownerID: "p")
+            ledger.rememberStored(
                 [
                     NutrientIntakeEntryDTO(day: "2026-11-18", nutrient: .protein, unit: "g", amount: 50),
                     NutrientIntakeEntryDTO(day: "2026-11-01", nutrient: .protein, unit: "g", amount: 40),
                     NutrientIntakeEntryDTO(day: "2026-11-18", nutrient: .vitaminC, unit: "mg", amount: 80)
                 ],
-                oldestDay: "2026-10-01"
+                now: Self.ledgerDay
             )
             let neighbour = NutrientIntakeEntryDTO(day: "2026-11-19", nutrient: .protein, unit: "g", amount: 30)
             let corrected = ledger.withZeroCorrections([neighbour], fromDay: "2026-11-17", toDay: "2026-11-19")
             #expect(corrected == [neighbour, NutrientIntakeEntryDTO(day: "2026-11-18", nutrient: .protein, unit: "g", amount: 0)])
-            #expect(!defaults.bool(forKey: NutrientMacroDayLedger.unreadableKey))
-            ledger.remember(corrected, oldestDay: "2026-10-01")
+            #expect(!defaults.bool(forKey: NutrientDayTotals.unreadableKey))
+            ledger.rememberStored(corrected, now: Self.ledgerDay)
             #expect(ledger.withZeroCorrections([neighbour], fromDay: "2026-11-17", toDay: "2026-11-19") == [neighbour])
             // N4 (1.7): every synced code is remembered, vitamin C included; its
             // day was not read in this window (no vitamin C row), so it keeps.
@@ -440,35 +442,35 @@ import Testing
         @Test("N4: the only water entry of a day, deleted in Health, goes out as 0 like a macro day")
         func waterDayZeroCorrection() throws {
             let defaults = try #require(UserDefaults(suiteName: "macro-ledger-\(UUID().uuidString)"))
-            let ledger = NutrientMacroDayLedger(defaults: defaults, partition: "p")
-            ledger.remember(
+            let ledger = NutrientDayTotals(defaults: defaults, ledger: .onDevice(), ownerID: "p")
+            ledger.rememberStored(
                 [
                     NutrientIntakeEntryDTO(day: "2026-11-18", nutrient: .water, unit: "ml", amount: 500),
                     NutrientIntakeEntryDTO(day: "2026-11-18", nutrient: .caffeine, unit: "mg", amount: 95)
                 ],
-                oldestDay: "2026-10-01"
+                now: Self.ledgerDay
             )
             let water = NutrientIntakeEntryDTO(day: "2026-11-19", nutrient: .water, unit: "ml", amount: 750)
             let corrected = ledger.withZeroCorrections([water], fromDay: "2026-11-17", toDay: "2026-11-19")
             #expect(corrected.contains(NutrientIntakeEntryDTO(day: "2026-11-18", nutrient: .water, unit: "ml", amount: 0)))
             // Caffeine reads empty in the whole window: maybe no access, so no 0.
             #expect(!corrected.contains { $0.nutrient == .caffeine })
-            #expect(!defaults.bool(forKey: NutrientMacroDayLedger.unreadableKey), "the macro hint stays about macros")
+            #expect(!defaults.bool(forKey: NutrientDayTotals.unreadableKey), "the macro hint stays about macros")
         }
 
         @Test("revoked read access (the whole window empty) sends nothing and flags the permissions")
         func macroWindowEmptySendsNothing() throws {
             let defaults = try #require(UserDefaults(suiteName: "macro-ledger-\(UUID().uuidString)"))
-            let ledger = NutrientMacroDayLedger(defaults: defaults, partition: "p")
-            ledger.remember(
+            let ledger = NutrientDayTotals(defaults: defaults, ledger: .onDevice(), ownerID: "p")
+            ledger.rememberStored(
                 [
                     NutrientIntakeEntryDTO(day: "2026-11-18", nutrient: .protein, unit: "g", amount: 50),
                     NutrientIntakeEntryDTO(day: "2026-11-19", nutrient: .energy, unit: "kcal", amount: 1800)
                 ],
-                oldestDay: "2026-10-01"
+                now: Self.ledgerDay
             )
             #expect(ledger.withZeroCorrections([], fromDay: "2026-11-17", toDay: "2026-11-19").isEmpty)
-            #expect(defaults.bool(forKey: NutrientMacroDayLedger.unreadableKey))
+            #expect(defaults.bool(forKey: NutrientDayTotals.unreadableKey))
             #expect(ledger.postedDays.count == 2, "the totals stay remembered")
         }
 

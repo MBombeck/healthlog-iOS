@@ -188,7 +188,7 @@ public actor LabsRepository {
     public func createLab(
         _ body: LabResultCreate,
         idempotencyKey: IdempotencyKey? = nil,
-        clientEntityId: String? = nil
+        clientEntityId: String
     ) async throws -> LabResultDTO {
         let key = idempotencyKey ?? IdempotencyKey()
         return try await writeAhead(
@@ -289,9 +289,12 @@ public actor LabsRepository {
     /// `POST /api/biomarkers`. A duplicate name surfaces as `409` —
     /// ``isDuplicateName(_:)`` discriminates it for an inline editor message.
     @discardableResult
-    public func createBiomarker(_ body: BiomarkerCreate) async throws -> BiomarkerDTO {
+    public func createBiomarker(_ body: BiomarkerCreate, clientEntityId: String) async throws -> BiomarkerDTO {
         let key = IdempotencyKey()
-        return try await writeAhead(.createBiomarker, payload: OutboxQueue.Payloads.CreateBiomarker(body: body), key: key) { [self] in
+        return try await writeAhead(
+            .createBiomarker, payload: OutboxQueue.Payloads.CreateBiomarker(body: body),
+            key: key, clientEntityId: clientEntityId
+        ) { [self] in
             let req: APIRequest<BiomarkerDTO> = try .post("/api/biomarkers", body: body, idempotencyKey: key)
             let created = try await api.send(req)
             await invalidate([.biomarkers])
@@ -299,12 +302,13 @@ public actor LabsRepository {
         }
     }
 
-    /// Replay drain for `createBiomarker`.
-    public func replayCreateBiomarker(_ body: BiomarkerCreate, idempotencyKey: String) async throws {
+    /// Replay drain for `createBiomarker`, returning the server's id: a reading
+    /// filed under the marker before it landed names the provisional one.
+    public func replayCreateBiomarkerReturningServerId(_ body: BiomarkerCreate, idempotencyKey: String) async throws -> String {
         let req: APIRequest<BiomarkerDTO> = try .post(
             "/api/biomarkers", body: body, idempotencyKey: IdempotencyKey(raw: idempotencyKey)
         )
-        _ = try await api.send(req)
+        return try await api.send(req).id
     }
 
     /// `PUT /api/biomarkers/{id}` partial edit.
@@ -314,7 +318,7 @@ public actor LabsRepository {
         return try await writeAhead(
             .updateBiomarker,
             payload: OutboxQueue.Payloads.UpdateBiomarker(id: id, patch: patch),
-            key: key
+            key: key, clientEntityId: id
         ) { [self] in
             let req: APIRequest<BiomarkerDTO> = try .put("/api/biomarkers/\(id)", body: patch, idempotencyKey: key)
             let updated = try await api.send(req)
@@ -339,7 +343,10 @@ public actor LabsRepository {
     /// say so.
     public func deleteBiomarker(id: String) async throws {
         let key = IdempotencyKey()
-        try await writeAhead(.deleteBiomarker, payload: OutboxQueue.Payloads.DeleteBiomarker(id: id), key: key) { [self] in
+        try await writeAhead(
+            .deleteBiomarker, payload: OutboxQueue.Payloads.DeleteBiomarker(id: id),
+            key: key, clientEntityId: id
+        ) { [self] in
             let req: APIRequest<DeletedFlagResponse> = .delete("/api/biomarkers/\(id)", idempotencyKey: key)
             _ = try await api.send(req)
             // `onDelete: SetNull` unlinks every reading (rows keep legacy

@@ -70,7 +70,7 @@ struct NutrientBatchDTOTests {
             let code = NutrientCode(tolerant: raw)
             #expect(code.rawValue == raw)
             #expect(!code.isSyncable, "\(raw) must never be posted")
-            let name = NutrientDisplay.name(for: code, rawCode: raw)
+            let name = NutrientDisplay.name(for: code)
             #expect(name != raw && !name.hasPrefix("nutrients.names."), "\(raw) has no name")
             #expect(!NutrientDisplay.missingReferenceMeansNoSex(for: code))
         }

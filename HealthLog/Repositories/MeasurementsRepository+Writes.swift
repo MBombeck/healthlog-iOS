@@ -227,16 +227,7 @@ public extension MeasurementsRepository {
             )
             let diaWire = try await api.send(diaReq)
             await invalidateAfterWrite(kind: .bloodPressure)
-            return Measurement(
-                id: sysWire.id,
-                kind: .bloodPressure,
-                recordedAt: sysWire.measuredAt,
-                value: .bloodPressure(systolic: sysWire.value, diastolic: diaWire.value),
-                note: sysWire.notes ?? diaWire.notes,
-                source: sysWire.source?.toDomain() ?? .manual,
-                externalUUID: sysWire.externalId,
-                bloodPressureDiastolicId: diaWire.id
-            )
+            return MeasurementWireDTO.pairedBloodPressure(systolic: sysWire, diastolic: diaWire)
         }
         let req: APIRequest<MeasurementWireDTO> = try .put(
             "/api/measurements/\(id)",
@@ -269,11 +260,11 @@ public extension MeasurementsRepository {
     /// Server route: `DELETE /api/measurements/by-external-ids` accepts a
     /// JSON body `{ "externalIds": [...] }`. Idempotent — replays on the
     /// same set are no-ops server-side.
-    func deleteByExternalIDs(_ ids: [String]) async throws {
+    func deleteByExternalIDs(_ ids: [String], computedAt: Date? = nil) async throws {
         guard !ids.isEmpty else { return }
         let req: APIRequest<EmptyResponse> = try .delete(
             "/api/measurements/by-external-ids",
-            body: ExternalIDBatch(externalIds: ids)
+            body: ExternalIDBatch(externalIds: ids, computedAt: computedAt)
         )
         _ = try await api.send(req)
         await invalidateAfterWriteAllKinds()
@@ -392,22 +383,5 @@ public extension MeasurementsRepository {
             return measurement.refreshed(idFromServer: wires[0].id, diastolicIdFromServer: wires[1].id)
         }
         return measurement.refreshed(idFromServer: wires.last?.id ?? measurement.id)
-    }
-}
-
-private extension Measurement {
-    /// Tauscht die client-lokale ID gegen die server-zugewiesene aus, behält sonst alles.
-    func refreshed(idFromServer: String, diastolicIdFromServer: String? = nil) -> Measurement {
-        Measurement(
-            id: idFromServer,
-            kind: kind,
-            recordedAt: recordedAt,
-            value: value,
-            note: note,
-            source: source,
-            externalUUID: externalUUID,
-            bloodPressureDiastolicId: diastolicIdFromServer ?? bloodPressureDiastolicId,
-            glucoseContext: glucoseContext
-        )
     }
 }

@@ -101,9 +101,16 @@ struct WidgetBlockContentTests {
     @Test("Every band has a shape where colours are dropped", arguments: ["green", "yellow", "red"])
     func bandShape(band: String) {
         let ring = WidgetRingContent.score(70, band: band, title: "x", spoken: "70")
-        #expect(ring.symbol(tint: .fullColor) == "heart.fill")
-        #expect(ring.symbol(tint: .accented) != "heart.fill")
-        #expect(ring.symbol(tint: .vibrant) == ring.symbol(tint: .accented))
+        #expect(ring.symbol == "heart.fill")
+        #expect(ring.bandMark(tint: .fullColor) == nil)
+        #expect(ring.bandMark(tint: .accented) == WidgetTintPolicy.healthScoreBandSymbol(band: band))
+        #expect(ring.bandMark(tint: .vibrant) == ring.bandMark(tint: .accented))
+    }
+
+    @Test("A ring without a band has no shape for one")
+    func noBandShape() {
+        #expect(WidgetRingContent.score(70, band: nil, title: "x", spoken: "70").bandSymbol == nil)
+        #expect(WidgetRingContent.score(nil, band: "green", title: "x", spoken: "").bandSymbol == nil)
     }
 
     @Test("A hidden score gives nothing away through its arc or its shape")
@@ -112,7 +119,7 @@ struct WidgetBlockContentTests {
         let low = WidgetRingContent.score(28, band: "red", title: "x", spoken: "28").hidden
         #expect(good.fraction == 0 && low.fraction == 0)
         #expect(good.tone == .neutral && low.tone == .neutral)
-        #expect(good.symbol(tint: .accented) == low.symbol(tint: .accented))
+        #expect(good.bandMark(tint: .accented) == nil && low.bandMark(tint: .accented) == nil)
     }
 
     @Test("The value is offered in one order on both devices")

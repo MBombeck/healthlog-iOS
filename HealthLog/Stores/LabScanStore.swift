@@ -120,9 +120,11 @@ struct LabScanRow: Identifiable {
 
     /// Render a parsed number back into the user's locale so the review field
     /// shows "7,4" on a German phone and "7.4" on an English one — the field is
-    /// read back through `LocaleDecimalParser`, so the two must agree.
+    /// read back through `LocaleDecimalParser`, so the two must agree. Every
+    /// digit read off the page stands there, because it is also what gets
+    /// saved: a 0.00042 is not a 0.0004.
     static func editableNumber(_ value: Double) -> String {
-        value.formatted(.number.grouping(.never).precision(.fractionLength(0 ... 4)))
+        RecordedNumber.entryText(value)
     }
 }
 
@@ -194,9 +196,7 @@ final class LabScanStore {
     var rows: [LabScanRow] = []
     /// One sample date for the whole report (`labs.scan.review.batchDate`). A
     /// paper panel is one blood draw; asking per row would be absurd.
-    var takenAt = Date.now
-    /// The upper bound for the date picker — a draw cannot be in the future.
-    let takenAtBound = Date.now
+    var takenAt = CalendarDay()
     /// Set after a partial batch commit: the already-localized summary.
     private(set) var saveSummary: String?
 
@@ -356,7 +356,7 @@ final class LabScanStore {
             report(.noRows)
             return
         }
-        if let date = Self.reportDate(result.reportDate, notAfter: takenAtBound) { takenAt = date }
+        if let date = Self.reportDate(result.reportDate, notAfter: .now) { takenAt = date }
         let sections = LabReportParser.sections(of: result.rows.map(\.analyte), in: lines)
         rows = zip(result.rows, sections).map { proposed, section in
             let local = Self.match(analyte: proposed.analyte, section: section.heading, in: labsStore.biomarkers)
@@ -402,12 +402,7 @@ final class LabScanStore {
     /// The markers a row can be linked to by hand: all the person keeps, found
     /// by name, other spelling or panel.
     func markers(matching query: String) -> [BiomarkerDTO] {
-        let needle = query.trimmingCharacters(in: .whitespaces)
-        guard !needle.isEmpty else { return labsStore.biomarkers.selectable }
-        return labsStore.biomarkers.selectable.filter { marker in
-            ([marker.name] + marker.aliases + [LabPanelName.display(marker.panel)].compactMap(\.self))
-                .contains { $0.localizedStandardContains(needle) }
-        }
+        labsStore.biomarkers.matching(query)
     }
 
     /// After the units sheet saved: every row of a server read takes its
@@ -526,18 +521,22 @@ final class LabScanStore {
     /// the stored results for the chosen sample day. A flag only — the user
     /// decides; a legitimately repeated analyte (two draws, one report) exists.
     private func flagDuplicates() {
-        let day = String(Self.takenAtWire(takenAt).prefix(10))
-        let existing = Set(
-            labsStore.labs
-                .filter { $0.takenAt.hasPrefix(day) }
-                .map { Self.normalize($0.analyte) }
-        )
-        var seen: Set<String> = []
+        let day = takenAt.key
+        var known = labsStore.labs.compactMap { LabReadingKey($0) }.filter { $0.day == day }
         for index in rows.indices {
-            let key = Self.normalize(rows[index].analyte)
+            let key = LabReadingKey(markerId: rows[index].biomarkerId, name: rows[index].analyte, day: day)
             // `||`: a server read may already have flagged the row (`duplicateOf`).
-            rows[index].isDuplicate = rows[index].isDuplicate || existing.contains(key) || !seen.insert(key).inserted
+            rows[index].isDuplicate = rows[index].isDuplicate || known.contains(where: key.isSameReading)
+            known.append(key)
         }
+    }
+
+    /// The name as it was read, where neither the name shown for the value nor
+    /// the words quoted from the paper say it: a value filed under "CRP" whose
+    /// report says "CRP hs". `nil` where the person can read it already.
+    nonisolated static func printedName(_ printed: String, shown: String, quote: String) -> String? {
+        guard !printed.isEmpty, printed != shown, !quote.contains(printed) else { return nil }
+        return printed
     }
 
     nonisolated static func normalize(_ raw: String) -> String {

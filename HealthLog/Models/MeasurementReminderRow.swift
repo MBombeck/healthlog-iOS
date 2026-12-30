@@ -223,7 +223,7 @@ public enum ReminderCadence: Equatable, Sendable {
 /// free-text hint; `enabled` (default `true` server-side) can create a reminder
 /// switched off. All optionals drop from the wire when `nil` (Swift's synthesised
 /// `Encodable` omits `nil`), which the server reads as "use the default".
-public struct MeasurementReminderCreate: Encodable, Sendable {
+public struct MeasurementReminderCreate: Encodable, Sendable, Equatable {
     public let label: String
     public let measurementType: String?
     public let intervalDays: Int?
@@ -439,27 +439,6 @@ public struct MeasurementReminderSnooze: Encodable, Sendable, Equatable {
 
     public init(until day: String) {
         until = day
-    }
-
-    /// Builds the body from a picked day. `timeZone` is the zone the *user* read
-    /// the calendar in, so the day sent is the day they tapped.
-    public init(day: Date, in timeZone: TimeZone) {
-        until = Self.day(day, in: timeZone)
-    }
-
-    /// `YYYY-MM-DD` for `date` in `timeZone`. POSIX locale + Gregorian calendar
-    /// so the format is stable regardless of the device's regional settings.
-    /// The formatter is built per call (Swift 6 concurrency: a shared mutable
-    /// `DateFormatter` is not `Sendable`).
-    public static func day(_ date: Date, in timeZone: TimeZone) -> String {
-        var calendar = Calendar(identifier: .gregorian)
-        calendar.timeZone = timeZone
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = timeZone
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
     }
 }
 

@@ -31,6 +31,18 @@ public final class VisitsStore {
     public private(set) var isRouteMissing = false
     /// The visits read one by one, with everything filed against them.
     private var details: [String: Visit] = [:]
+    /// Edits of a visit's questions the server has not answered yet, oldest
+    /// first. The page shows them on top of what the server said.
+    private var questionEdits: [String: [PendingQuestionEdit]] = [:]
+    /// The last write of each visit's questions; the next one waits for it.
+    @ObservationIgnored private var questionTurns: [String: Task<Bool, Never>] = [:]
+    /// The edits that so far stand on this phone alone: waiting for the
+    /// server, or set aside because it refused them.
+    private var unsentQuestions: [String: [UnsentVisitQuestion]] = [:]
+    /// What stands in the field of each visit. Kept here, not in the view: the
+    /// privacy shield rebuilds the page, and a half typed question must not go
+    /// with it.
+    private var questionDrafts: [String: String] = [:]
 
     private let repository: VisitsRepository
     private let now: @Sendable () -> Date
@@ -59,7 +71,13 @@ public final class VisitsStore {
     /// visit outside the list (a procedure of long ago) from that read alone.
     public func visit(id: String) -> Visit? {
         let row = upcoming.first { $0.id == id } ?? past.first { $0.id == id } ?? procedures.first { $0.id == id }
-        return row?.adopting(details[id]) ?? details[id]
+        guard var visit = row?.adopting(details[id]) ?? details[id] else { return nil }
+        if let confirmed = visit.questions {
+            let waiting = (unsentQuestions[id] ?? []).filter { !$0.isSetAside && !$0.hasArrived(in: confirmed) }.map(\.edit)
+            let onTheWay = (questionEdits[id] ?? []).map(\.edit)
+            visit.questions = (waiting + onTheWay).reduce(confirmed) { $1.applied(to: $0) }
+        }
+        return visit
     }
 
     /// Every visit in list order: upcoming, then past.
@@ -97,22 +115,16 @@ public final class VisitsStore {
         }
     }
 
-    /// What the read of one visit came to.
-    public enum RefreshResult: Equatable, Sendable {
-        case read
-        /// Deleted elsewhere; it has left the list.
-        case gone
-        case failed
-    }
-
     /// Reads one visit with everything filed against it.
     @discardableResult
-    public func refresh(id: String) async -> RefreshResult {
+    public func refresh(id: String) async -> RecordRefreshResult {
         let started = generation
         do {
             let visit = try await repository.detail(id: id)
+            let unsent = await repository.unsentQuestions(visit: id)
             guard started == generation else { return .failed }
             details[id] = visit
+            unsentQuestions[id] = unsent
             if all.contains(where: { $0.id == id }) { upsert(visit) }
             return .read
         } catch {
@@ -166,24 +178,58 @@ public final class VisitsStore {
         return await write("visit.form.saveFailed", editing: visit.id) { try await $0.update(id: visit.id, patch) }
     }
 
-    /// Replaces the questions of a visit. The list shows the change at once
-    /// and takes it back when the server refuses it.
-    public func saveQuestions(_ questions: [VisitQuestion], for visit: Visit) async -> Bool {
-        var changed = visit
-        changed.questions = questions
+    /// Sends one edit of a visit's questions. The page shows it at once; edits
+    /// of one visit go out one after another. Without a connection an addition
+    /// or a tick waits in the outbox and stays on the page.
+    ///
+    /// `false`: nothing was done and nothing is kept, so the caller still has
+    /// to hold the text. An addition the server refused answers `true`, for it
+    /// is kept (``refusedQuestions(for:)``); ``lastError`` says why.
+    @discardableResult
+    func editQuestions(_ edit: VisitQuestionEdit, for id: String) async -> Bool {
         guard writesAllowed() else { return false }
-        let started = generation
         lastError = nil
-        replace(changed)
-        do {
-            _ = try await repository.saveQuestions(id: visit.id, questions)
-            return started == generation
-        } catch {
-            guard started == generation else { return false }
-            replace(visit)
-            note(error, fallback: "visits.questions.saveFailed")
-            return false
+        let pending = PendingQuestionEdit(edit: edit)
+        questionEdits[id, default: []].append(pending)
+        let before = questionTurns[id]
+        let started = generation
+        let turn = Task { [weak self] in
+            _ = await before?.value
+            return await self?.send(pending, for: id, generation: started) ?? false
         }
+        questionTurns[id] = turn
+        return await turn.value
+    }
+
+    private func send(_ pending: PendingQuestionEdit, for id: String, generation started: Int) async -> Bool {
+        guard started == generation else { return false }
+        do {
+            let before = (details[id] ?? all.first { $0.id == id })?.questions ?? []
+            let list = try await repository.editQuestions(id: id, pending.edit)
+            guard started == generation else { return false }
+            settle(pending, for: id)
+            adopt(list, for: id)
+            offerWayBack(of: pending.edit, in: before, for: id)
+            return true
+        } catch {
+            let unsent = await repository.unsentQuestions(visit: id)
+            guard started == generation else { return false }
+            settle(pending, for: id)
+            unsentQuestions[id] = unsent
+            if isKept(pending.edit, after: error) { return true }
+            // What stands on the server decides what the page shows next.
+            if VisitsRepository.isVisitNotFound(error) || VisitQuestionRefusal(error) != nil { await refresh(id: id) }
+            guard started == generation else { return false }
+            note(error, fallback: "visits.questions.saveFailed")
+            guard case .add = pending.edit else { return false }
+            return unsent.contains { $0.isSetAside && $0.edit == pending.edit }
+        }
+    }
+
+    /// Whether the edit waits in the outbox and goes out by itself.
+    private func isKept(_ edit: VisitQuestionEdit, after error: any Error) -> Bool {
+        if case .remove = edit { return false }
+        return repository.keepsQuestions && (error as? HLError)?.shouldPersistToOutbox == true
     }
 
     /// Files medications against a visit and takes others off, after the visit
@@ -292,6 +338,10 @@ public final class VisitsStore {
         past = []
         procedures = []
         details = [:]
+        questionEdits = [:]
+        questionTurns = [:]
+        unsentQuestions = [:]
+        questionDrafts = [:]
         isLoading = false
         hasLoaded = false
         lastError = nil
@@ -315,12 +365,6 @@ public final class VisitsStore {
     private func upsert(_ visit: Visit) {
         apply([visit] + all.filter { $0.id != visit.id })
         if let index = procedures.firstIndex(where: { $0.id == visit.id }) { procedures[index] = visit }
-    }
-
-    /// A changed copy of a visit the store already holds, wherever it stands.
-    private func replace(_ visit: Visit) {
-        if details[visit.id] != nil { details[visit.id] = visit }
-        if all.contains(where: { $0.id == visit.id }) { upsert(visit) }
     }
 
     private func remove(_ id: String) {
@@ -351,7 +395,108 @@ public final class VisitsStore {
     }
 }
 
+// MARK: - Questions kept on this phone
+
+extension VisitsStore {
+    /// The questions the server did not take, oldest first. Their words stand
+    /// nowhere else.
+    func refusedQuestions(for id: String) -> [UnsentVisitQuestion] {
+        let confirmed = (details[id] ?? all.first { $0.id == id })?.questions ?? []
+        return (unsentQuestions[id] ?? []).filter { question in
+            guard question.isSetAside, case .add = question.edit else { return false }
+            return !question.hasArrived(in: confirmed)
+        }
+    }
+
+    /// Sends a refused question once more, as a new request: under its old key
+    /// the server repeats the refusal for a day. The kept one goes once the
+    /// new one is stored.
+    func sendAgain(_ question: UnsentVisitQuestion, for id: String) async {
+        guard case let .add(text, done, _) = question.edit else { return }
+        if await editQuestions(.add(text: text, done: done), for: id) { await drop(question, for: id) }
+    }
+
+    /// Deletes a refused question. The hint puts it back as a new request.
+    func discard(_ question: UnsentVisitQuestion, for id: String) async {
+        guard case let .add(text, done, _) = question.edit else { return }
+        await drop(question, for: id)
+        let started = generation
+        undo?.enqueue(message: String(localized: "visits.questions.deleted")) { [weak self] in
+            await self?.restoreQuestion(.add(text: text, done: done), for: id, generation: started)
+        }
+    }
+
+    private func drop(_ question: UnsentVisitQuestion, for id: String) async {
+        let started = generation
+        try? await repository.discardUnsent(question.id)
+        let unsent = await repository.unsentQuestions(visit: id)
+        guard started == generation else { return }
+        unsentQuestions[id] = unsent
+    }
+
+    /// Follows the outbox while the visit is on screen: once a waiting edit
+    /// has left it, the list is read from the server again.
+    func followQuestions(for id: String) async {
+        guard let changes = await repository.outboxChanges() else { return }
+        for await _ in changes {
+            let started = generation
+            let unsent = await repository.unsentQuestions(visit: id)
+            guard started == generation else { return }
+            let known = Set(unsent.map(\.id))
+            if (unsentQuestions[id] ?? []).contains(where: { !$0.isSetAside && !known.contains($0.id) }) {
+                await refresh(id: id)
+            }
+            guard started == generation else { return }
+            unsentQuestions[id] = unsent
+        }
+    }
+
+    func questionDraft(for id: String) -> String {
+        questionDrafts[id] ?? ""
+    }
+
+    /// Takes no more than the server does, so nothing is cut later unseen.
+    func setQuestionDraft(_ text: String, for id: String) {
+        questionDrafts[id] = text.isEmpty ? nil : text.limited(toUTF16: VisitQuestionsContract.textLimit)
+    }
+
+    private func settle(_ pending: PendingQuestionEdit, for id: String) {
+        questionEdits[id]?.removeAll { $0.id == pending.id }
+        if questionEdits[id]?.isEmpty == true { questionEdits[id] = nil }
+    }
+
+    /// The server's list, wherever the store holds the visit.
+    private func adopt(_ questions: [VisitQuestion], for id: String) {
+        details[id]?.questions = questions
+        if var row = all.first(where: { $0.id == id }) {
+            row.questions = questions
+            upsert(row)
+        }
+    }
+
+    /// A removed question can be put back where it stood.
+    private func offerWayBack(of edit: VisitQuestionEdit, in list: [VisitQuestion], for id: String) {
+        guard case let .remove(question) = edit, let at = list.firstIndex(where: { $0.id == question }) else { return }
+        let back = VisitQuestionEdit.add(text: list[at].text, done: list[at].done, index: at)
+        let started = generation
+        undo?.enqueue(message: String(localized: "visits.questions.deleted")) { [weak self] in
+            await self?.restoreQuestion(back, for: id, generation: started)
+        }
+    }
+
+    private func restoreQuestion(_ edit: VisitQuestionEdit, for id: String, generation started: Int) async {
+        guard started == generation else { return }
+        await editQuestions(edit, for: id)
+    }
+}
+
 extension VisitsStore: LogoutClearable {}
+
+/// An edit of a visit's questions on its way to the server.
+private struct PendingQuestionEdit: Identifiable {
+    let id = UUID()
+    let edit: VisitQuestionEdit
+}
 
 /// The sentence a failed visit write shows.
 enum VisitErrorWording {
@@ -362,10 +507,19 @@ enum VisitErrorWording {
         if TreatmentSeriesRefusal.isSeriesNotFound(error) { return String(localized: "series.notFound") }
         if case let HLError.server(status, code, _) = error {
             if code == "encounter.practitioner-not-found" { return String(localized: "practitioners.notFound") }
+            if let refusal = VisitQuestionRefusal(error) { return sentence(for: refusal) }
             if VisitsRepository.isVisitNotFound(error) { return String(localized: "visits.notFound") }
             if status == 404 || status == 422 || status == 409 { return String(localized: fallback) }
         }
         return HLError.userFacingText(for: error)
+    }
+
+    private static func sentence(for refusal: VisitQuestionRefusal) -> String {
+        switch refusal {
+        case .locked: String(localized: "visits.questions.locked")
+        case .gone: String(localized: "visits.questions.gone")
+        case .full: String(localized: "visits.questions.full")
+        }
     }
 }
 

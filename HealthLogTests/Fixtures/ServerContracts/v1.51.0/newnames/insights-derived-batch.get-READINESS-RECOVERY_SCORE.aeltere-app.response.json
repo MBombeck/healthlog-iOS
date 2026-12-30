@@ -1,0 +1,228 @@
+{
+  "status": 200,
+  "body": {
+    "data": {
+      "metrics": {
+        "READINESS": {
+          "metric": "READINESS",
+          "status": "ok",
+          "value": {
+            "score": 76,
+            "band": "green",
+            "components": [
+              {
+                "key": "rhr",
+                "value": 100,
+                "weight": 0.24390243902439024,
+                "observed": {
+                  "value": 58,
+                  "unit": "bpm",
+                  "asOf": "2026-10-23T05:00:00.000Z"
+                },
+                "usual": {
+                  "value": 59
+                },
+                "measure": "RESTING_HEART_RATE",
+                "label": "Resting heart rate"
+              },
+              {
+                "key": "hrv",
+                "value": 83,
+                "weight": 0.3048780487804878,
+                "observed": {
+                  "value": 45,
+                  "unit": "ms",
+                  "asOf": "2026-10-23T04:30:00.000Z"
+                },
+                "usual": {
+                  "value": 48
+                },
+                "measure": "HEART_RATE_VARIABILITY",
+                "label": "HRV"
+              },
+              {
+                "key": "sleep",
+                "value": 91,
+                "weight": 0.24390243902439024,
+                "observed": {
+                  "value": 91,
+                  "unit": "score",
+                  "asOf": "2026-10-23"
+                },
+                "usual": {
+                  "value": 94
+                },
+                "label": "Sleep"
+              },
+              {
+                "key": "respiratory",
+                "value": null,
+                "weight": 0,
+                "observed": null,
+                "usual": null,
+                "label": "Respiratory rate"
+              },
+              {
+                "key": "mood",
+                "value": 6,
+                "weight": 0.12195121951219512,
+                "observed": {
+                  "value": 6,
+                  "unit": "score",
+                  "asOf": "2026-10-23"
+                },
+                "usual": null,
+                "label": "Mood stability"
+              }
+            ],
+            "asOfDay": "2026-10-23",
+            "fresh": true,
+            "series": [
+              71
+            ]
+          },
+          "coverage": {
+            "requiredInputs": 7,
+            "presentInputs": 5,
+            "historyDays": 30,
+            "missing": [
+              "respiratory"
+            ]
+          },
+          "confidence": {
+            "score": 71,
+            "band": "medium"
+          },
+          "provenance": {
+            "inputs": [
+              "RESTING_HEART_RATE",
+              "HEART_RATE_VARIABILITY",
+              "SLEEP_DURATION",
+              "MOOD"
+            ],
+            "source": "live",
+            "windowDays": 30,
+            "computedAt": "2026-10-23T12:00:00.000Z"
+          },
+          "reason": null,
+          "assessment": {
+            "text": "Today reads like a good day to take on a little more. Your readiness is 76 out of 100 today — in a good place. Carried mostly by your resting heart rate.",
+            "source": "deterministic",
+            "updatedAt": "2026-10-23T12:00:00.000Z"
+          },
+          "shortLabel": "Readiness"
+        },
+        "RECOVERY_SCORE": {
+          "metric": "RECOVERY_SCORE",
+          "status": "ok",
+          "value": {
+            "score": 71,
+            "band": "green",
+            "trendDelta": null,
+            "daysInWindow": 1,
+            "asOf": "2026-10-22T12:00:00.000Z",
+            "series": [
+              71
+            ],
+            "anchor": null,
+            "components": [
+              {
+                "key": "rhr",
+                "value": 100,
+                "weight": 0.24390243902439024,
+                "observed": {
+                  "value": 58,
+                  "unit": "bpm",
+                  "asOf": "2026-10-23T05:00:00.000Z"
+                },
+                "usual": {
+                  "value": 59
+                },
+                "measure": "RESTING_HEART_RATE",
+                "label": "Resting heart rate"
+              },
+              {
+                "key": "hrv",
+                "value": 83,
+                "weight": 0.3048780487804878,
+                "observed": {
+                  "value": 45,
+                  "unit": "ms",
+                  "asOf": "2026-10-23T04:30:00.000Z"
+                },
+                "usual": {
+                  "value": 48
+                },
+                "measure": "HEART_RATE_VARIABILITY",
+                "label": "HRV"
+              },
+              {
+                "key": "sleep",
+                "value": 91,
+                "weight": 0.24390243902439024,
+                "observed": {
+                  "value": 91,
+                  "unit": "score",
+                  "asOf": "2026-10-23"
+                },
+                "usual": {
+                  "value": 94
+                },
+                "label": "Sleep"
+              },
+              {
+                "key": "respiratory",
+                "value": null,
+                "weight": 0,
+                "observed": null,
+                "usual": null,
+                "label": "Respiratory rate"
+              },
+              {
+                "key": "mood",
+                "value": 6,
+                "weight": 0.12195121951219512,
+                "observed": {
+                  "value": 6,
+                  "unit": "score",
+                  "asOf": "2026-10-23"
+                },
+                "usual": null,
+                "label": "Mood stability"
+              }
+            ],
+            "device": null,
+            "origin": "computed",
+            "deviceSource": null
+          },
+          "coverage": {
+            "requiredInputs": 1,
+            "presentInputs": 1,
+            "historyDays": 1,
+            "missing": []
+          },
+          "confidence": {
+            "score": 90,
+            "band": "high"
+          },
+          "provenance": {
+            "inputs": [
+              "RECOVERY_SCORE"
+            ],
+            "source": "DAY",
+            "windowDays": 14,
+            "computedAt": "2026-10-23T12:00:00.000Z"
+          },
+          "reason": null,
+          "assessment": {
+            "text": "Your body reads recovered — room to give a little more today. Your recovery is 71 out of 100 today — in a good place. That is in line with your usual level.",
+            "source": "deterministic",
+            "updatedAt": "2026-10-23T12:00:00.000Z"
+          },
+          "shortLabel": "Recovery"
+        }
+      }
+    },
+    "error": null
+  }
+}

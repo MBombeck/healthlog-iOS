@@ -48,6 +48,7 @@ extension AvatarStore: LogoutClearable {}
 extension ChartsStore: LogoutClearable {}
 extension CoachCadenceSuggestionsStore: LogoutClearable {}
 extension CoachNudgeStore: LogoutClearable {}
+extension ConnectionStores: LogoutClearable {} // every ConnectionStore, answers on their way included
 extension CycleStore: LogoutClearable {}
 extension DailyBriefingStore: LogoutClearable {}
 extension DashboardLayoutStore: LogoutClearable {}
@@ -58,7 +59,6 @@ extension DisclaimerAckStore: LogoutClearable {}
 extension DocumentsStore: LogoutClearable {} // PHI — decrypted document vault snapshot
 extension DoctorReportStore: LogoutClearable {}
 extension FamilyHistoryStore: LogoutClearable {} // v1.25 PHI — decrypted note
-extension FitbitIntegrationStore: LogoutClearable {}
 extension HealthScoreStore: LogoutClearable {}
 extension HKReadinessStore: LogoutClearable {}
 extension IllnessStore: LogoutClearable {}
@@ -79,16 +79,12 @@ extension MfaEnrollmentGateStore: LogoutClearable {}
 extension MoodStore: LogoutClearable {}
 extension MoodTagCatalogStore: LogoutClearable {}
 extension MoodTagManagementStore: LogoutClearable {}
-extension NightscoutIntegrationStore: LogoutClearable {}
 extension OnboardingTourStore: LogoutClearable {}
-extension OuraIntegrationStore: LogoutClearable {}
 extension PasskeyManagementStore: LogoutClearable {}
-extension PolarIntegrationStore: LogoutClearable {}
+extension RetiredCuffQuestionStore: LogoutClearable {} // PHI, blood pressure values
 // The session inventory is per-user security state; leaving it
 // behind would show the previous account's devices to the next sign-in.
 extension SessionsStore: LogoutClearable {}
 extension SettingsStore: LogoutClearable {}
-extension StravaIntegrationStore: LogoutClearable {}
 extension WellnessCardVisibilityStore: LogoutClearable {} // local UI-pref — per-card Insights score-card hide
 extension WhoopIntegrationStore: LogoutClearable {}
-extension WithingsIntegrationStore: LogoutClearable {}

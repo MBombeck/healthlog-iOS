@@ -92,8 +92,8 @@ enum VisitsPresentation {
 
     /// The times the server takes: from 1900 to ten years ahead, an older or
     /// later one of the visit itself kept.
-    static func pickerRange(keeping current: Date, now: Date = .now, calendar: Calendar = .current) -> ClosedRange<Date> {
-        let first = calendar.date(from: DateComponents(year: 1900, month: 1, day: 2)) ?? .distantPast
+    static func pickerRange(keeping current: Date, now: Date = .now, calendar: Calendar = .person) -> ClosedRange<Date> {
+        let first = calendar.wireDays.date(from: DateComponents(year: 1900, month: 1, day: 2)) ?? .distantPast
         let last = calendar.date(byAdding: DateComponents(year: 10, day: -3), to: now) ?? now
         return min(first, current) ... max(last, current)
     }

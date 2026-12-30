@@ -57,6 +57,18 @@ import Synchronization
             defaults.withLock { $0.removeObject(forKey: key) }
         }
 
+        /// After a data reset: everything this importer noted as delivered goes,
+        /// the pulse of earlier workouts included.
+        func startOverAfterDataReset(ownerID: String, keys: [String]) {
+            defaults.withLock {
+                guard let reset = HealthDataResetResync.owed(by: .workoutImport, ownerID: ownerID, defaults: $0) else { return }
+                for key in keys + [WorkoutHRBackfillStore.key(for: ownerID)] {
+                    $0.removeObject(forKey: key)
+                }
+                reset.settle()
+            }
+        }
+
         /// The workout deletions to send now, from this importer's defaults:
         /// none while the route is closed (they are kept), otherwise the kept
         /// ones plus `ids`.

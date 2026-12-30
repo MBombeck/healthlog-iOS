@@ -32,7 +32,7 @@ public extension MedicalSourceCatalog {
         // swiftlint:enable literal_expression_end_indentation
         case .pulsePressureMAP: [.statpearlsPulsePressure, .statpearlsMap]
         case .bloodPressureClassification: [.esh2023Hypertension, .esc2024Bp, .accAha2017Bp]
-        case .homeBloodPressure: [.esh2021HomeBloodPressure, .esh2023Hypertension]
+        case .homeBloodPressure: [.esh2021HomeBloodPressure]
         case .bmi: [.who2000Bmi, .who2011Waist]
         case let .derivedScore(metric): derivedScoreSources(metric)
         case .healthStatus: []

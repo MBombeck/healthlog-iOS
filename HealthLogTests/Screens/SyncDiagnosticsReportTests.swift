@@ -216,7 +216,8 @@
         @Test("Hold reasons each have their own fixed words")
         func holdWordsAreDistinct() {
             let reasons: [OutboxHoldReason] = [
-                .serverRefused(status: 422), .moduleDisabled("x"), .unmappable, .refusalNotRecorded, .retryBudgetExhausted
+                .serverRefused(status: 422), .moduleDisabled("x"), .unmappable, .refusalNotRecorded, .retryBudgetExhausted,
+                .unconfirmedTooLong
             ]
             #expect(Set(reasons.map(SyncDiagnosticsReport.holdWord)).count == reasons.count)
         }

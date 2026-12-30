@@ -1,0 +1,151 @@
+{
+  "data": {
+    "entries": [
+      {
+        "id": "bodyMass",
+        "kind": "bodyMass",
+        "direction": "bidirectional",
+        "enabled": true
+      },
+      {
+        "id": "bp",
+        "kind": "bloodPressure",
+        "direction": "bidirectional",
+        "enabled": true
+      },
+      {
+        "id": "glucose",
+        "kind": "bloodGlucose",
+        "direction": "bidirectional",
+        "enabled": true
+      },
+      {
+        "id": "heartRate",
+        "kind": "heartRate",
+        "direction": "readOnly",
+        "enabled": true
+      },
+      {
+        "id": "stepCount",
+        "kind": "stepCount",
+        "direction": "readOnly",
+        "enabled": true
+      },
+      {
+        "id": "sleep",
+        "kind": "sleepAnalysis",
+        "direction": "readOnly",
+        "enabled": true
+      }
+    ],
+    "lastSyncedAt": null,
+    "lastSyncTrigger": null,
+    "lastBackgroundSyncAt": null,
+    "syncHealth": {
+      "verdict": "pending_first_sync",
+      "since": null
+    },
+    "metricFreshness": [],
+    "syncProgress": {
+      "recordsAccepted": 0,
+      "oldestMeasuredAt": null
+    },
+    "health": null,
+    "quietDevices": [],
+    "acceptedTypes": [
+      "HKCategoryTypeIdentifierAppleStandHour",
+      "HKCategoryTypeIdentifierAppleWalkingSteadinessEvent",
+      "HKCategoryTypeIdentifierBleedingAfterMenopause",
+      "HKCategoryTypeIdentifierEnvironmentalAudioExposureEvent",
+      "HKCategoryTypeIdentifierHeadphoneAudioExposureEvent",
+      "HKCategoryTypeIdentifierHighHeartRateEvent",
+      "HKCategoryTypeIdentifierHypertensionEvent",
+      "HKCategoryTypeIdentifierIrregularHeartRhythmEvent",
+      "HKCategoryTypeIdentifierLowCardioFitnessEvent",
+      "HKCategoryTypeIdentifierLowHeartRateEvent",
+      "HKCategoryTypeIdentifierMenopausalState",
+      "HKCategoryTypeIdentifierMindfulSession",
+      "HKCategoryTypeIdentifierSleepAnalysis",
+      "HKCategoryTypeIdentifierSleepApneaEvent",
+      "HKDataTypeIdentifierStateOfMind",
+      "HKQuantityTypeIdentifierActiveEnergyBurned",
+      "HKQuantityTypeIdentifierAppleExerciseTime",
+      "HKQuantityTypeIdentifierAppleSleepingBreathingDisturbances",
+      "HKQuantityTypeIdentifierAppleSleepingWristTemperature",
+      "HKQuantityTypeIdentifierAppleStandTime",
+      "HKQuantityTypeIdentifierAppleWalkingSteadiness",
+      "HKQuantityTypeIdentifierAtrialFibrillationBurden",
+      "HKQuantityTypeIdentifierBasalEnergyBurned",
+      "HKQuantityTypeIdentifierBloodGlucose",
+      "HKQuantityTypeIdentifierBloodPressureDiastolic",
+      "HKQuantityTypeIdentifierBloodPressureSystolic",
+      "HKQuantityTypeIdentifierBodyFatPercentage",
+      "HKQuantityTypeIdentifierBodyMass",
+      "HKQuantityTypeIdentifierBodyMassIndex",
+      "HKQuantityTypeIdentifierBodyTemperature",
+      "HKQuantityTypeIdentifierDistanceCycling",
+      "HKQuantityTypeIdentifierDistanceRowing",
+      "HKQuantityTypeIdentifierDistanceWalkingRunning",
+      "HKQuantityTypeIdentifierDistanceWheelchair",
+      "HKQuantityTypeIdentifierEnvironmentalAudioExposure",
+      "HKQuantityTypeIdentifierEstimatedWorkoutEffortScore",
+      "HKQuantityTypeIdentifierFlightsClimbed",
+      "HKQuantityTypeIdentifierForcedExpiratoryVolume1",
+      "HKQuantityTypeIdentifierForcedVitalCapacity",
+      "HKQuantityTypeIdentifierHeadphoneAudioExposure",
+      "HKQuantityTypeIdentifierHeartRate",
+      "HKQuantityTypeIdentifierHeartRateRecoveryOneMinute",
+      "HKQuantityTypeIdentifierHeartRateVariabilityRMSSD",
+      "HKQuantityTypeIdentifierHeartRateVariabilitySDNN",
+      "HKQuantityTypeIdentifierInhalerUsage",
+      "HKQuantityTypeIdentifierInsulinDelivery",
+      "HKQuantityTypeIdentifierLeanBodyMass",
+      "HKQuantityTypeIdentifierNumberOfTimesFallen",
+      "HKQuantityTypeIdentifierOxygenSaturation",
+      "HKQuantityTypeIdentifierPeakExpiratoryFlowRate",
+      "HKQuantityTypeIdentifierPhysicalEffort",
+      "HKQuantityTypeIdentifierPushCount",
+      "HKQuantityTypeIdentifierRespiratoryRate",
+      "HKQuantityTypeIdentifierRestingHeartRate",
+      "HKQuantityTypeIdentifierRowingSpeed",
+      "HKQuantityTypeIdentifierRunningGroundContactTime",
+      "HKQuantityTypeIdentifierRunningPower",
+      "HKQuantityTypeIdentifierRunningSpeed",
+      "HKQuantityTypeIdentifierRunningStrideLength",
+      "HKQuantityTypeIdentifierRunningVerticalOscillation",
+      "HKQuantityTypeIdentifierSixMinuteWalkTestDistance",
+      "HKQuantityTypeIdentifierStairAscentSpeed",
+      "HKQuantityTypeIdentifierStairDescentSpeed",
+      "HKQuantityTypeIdentifierStepCount",
+      "HKQuantityTypeIdentifierTimeInDaylight",
+      "HKQuantityTypeIdentifierVO2Max",
+      "HKQuantityTypeIdentifierWaistCircumference",
+      "HKQuantityTypeIdentifierWalkingAsymmetryPercentage",
+      "HKQuantityTypeIdentifierWalkingDoubleSupportPercentage",
+      "HKQuantityTypeIdentifierWalkingHeartRateAverage",
+      "HKQuantityTypeIdentifierWalkingSpeed",
+      "HKQuantityTypeIdentifierWalkingStepLength",
+      "HKQuantityTypeIdentifierWorkoutEffortScore",
+      "HKScoredAssessmentTypeIdentifierGAD7",
+      "HKScoredAssessmentTypeIdentifierPHQ9"
+    ],
+    "skipBundles": [
+      {
+        "bundleId": "com.ouraring.oura",
+        "types": [
+          "HKCategoryTypeIdentifierSleepAnalysis"
+        ],
+        "since": "2026-02-27T13:34:43.415Z",
+        "until": "2026-06-07T13:34:43.415Z"
+      },
+      {
+        "bundleId": "com.withings.wiScaleNG",
+        "types": [
+          "HKQuantityTypeIdentifierBodyMass"
+        ],
+        "since": "2026-09-15T13:34:43.415Z"
+      }
+    ]
+  },
+  "error": null
+}

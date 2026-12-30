@@ -136,6 +136,12 @@ public struct AuthMeServerPrefs: Decodable, Sendable, Equatable {
     /// stored one is unusable); `/api/user/profile` still returns the raw
     /// column, so day keys follow this field, not the profile's.
     public let timezone: String?
+    /// `false` when the profile holds no zone and ``timezone`` is the server's
+    /// stand-in (server 1.51.0); `nil` from a server that does not say.
+    public let timezoneSet: Bool?
+    /// Whether the session is in the person's own record. `/me` always speaks
+    /// of the person signed in, also while another record is open.
+    public let isOwnRecord: Bool
     /// Server-wide "coach unavailable" flag (default `false`).
     public let disableCoach: Bool?
     /// Server-**resolved** cycle-tracking flag (never `null` on the wire).
@@ -194,6 +200,8 @@ public struct AuthMeServerPrefs: Decodable, Sendable, Equatable {
         lastReportPracticeName: String? = nil,
         glucoseUnitPresent: Bool? = nil,
         timezone: String? = nil,
+        timezoneSet: Bool? = nil,
+        isOwnRecord: Bool = true,
         medicationReminderDelivery: MedicationReminderServerDelivery? = nil,
         weekStart: String? = nil,
         weekStartDay: Int? = nil
@@ -205,6 +213,8 @@ public struct AuthMeServerPrefs: Decodable, Sendable, Equatable {
         self.glucoseUnit = glucoseUnit
         self.glucoseUnitPresent = glucoseUnitPresent ?? (glucoseUnit != nil)
         self.timezone = timezone
+        self.timezoneSet = timezoneSet
+        self.isOwnRecord = isOwnRecord
         self.disableCoach = disableCoach
         self.cycleTrackingEnabled = cycleTrackingEnabled
         self.reportSelection = reportSelection
@@ -220,6 +230,10 @@ public struct AuthMeServerPrefs: Decodable, Sendable, Equatable {
         glucoseUnitPresent = c.contains(.glucoseUnit)
         // Tolerant: a malformed zone value must not take the settings load down.
         timezone = try? c.decodeIfPresent(String.self, forKey: .timezone)
+        timezoneSet = try? c.decodeIfPresent(Bool.self, forKey: .timezoneSet)
+        // A block this build cannot read may name another record.
+        isOwnRecord = !c.contains(.accountAccess)
+            || (try? c.decode(AccountAccess.self, forKey: .accountAccess)).map { $0.active == nil } ?? false
         disableCoach = try c.decodeIfPresent(Bool.self, forKey: .disableCoach)
         cycleTrackingEnabled = try c.decodeIfPresent(Bool.self, forKey: .cycleTrackingEnabled)
         reportSelection = try? c.decodeIfPresent(SavedReportProfile.self, forKey: .reportSelection)
@@ -239,7 +253,7 @@ public struct AuthMeServerPrefs: Decodable, Sendable, Equatable {
     private enum CodingKeys: String, CodingKey {
         case avatarUrl, unitPreference, glucoseUnit, disableCoach, cycleTrackingEnabled
         case reportSelection, lastReportPracticeName, timezone, notificationPrefs
-        case weekStart, weekStartDay
+        case weekStart, weekStartDay, timezoneSet, accountAccess
     }
 
     /// The two medication leaves of `/me`'s `notificationPrefs`; every other
@@ -338,6 +352,23 @@ public extension SettingsRepository {
         )
         return try await api.send(req).timezone
     }
+
+    /// The same route with `onlyIfUnset` (server 1.51.0): fills a profile that
+    /// holds no zone and never replaces one, also when two devices ask at once.
+    /// Answers the zone the profile has afterwards. Only for a server that said
+    /// `timezoneSet: false`; an older one would ignore the condition.
+    func fillAccountTimeZone(_ identifier: String) async throws -> String {
+        let req: APIRequest<AccountTimeZoneDTO> = try .put(
+            "/api/auth/me/timezone",
+            body: AccountTimeZoneFill(timezone: identifier)
+        )
+        return try await api.send(req).timezone
+    }
+}
+
+private struct AccountTimeZoneFill: Encodable {
+    let timezone: String
+    let onlyIfUnset = true
 }
 
 /// Wire shape for `PUT /api/auth/me/timezone`, request and answer alike.

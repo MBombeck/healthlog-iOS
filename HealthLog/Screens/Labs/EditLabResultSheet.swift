@@ -64,14 +64,14 @@ struct EditLabResultSheet: View {
         offersNoUnit = LabUnit.offersNoUnit(current: result.unit)
         // An absent / qualitative row prefills an EMPTY numeric field
         // instead of the old fabricated "0".
-        let seededValueText = Self.editableValueText(result.value)
+        let seededValueText = RecordedNumber.entryText(result.value)
         _valueText = State(initialValue: seededValueText)
         initialValueText = seededValueText
         let seededQualitative = result.valueText ?? ""
         _qualitativeText = State(initialValue: seededQualitative)
         initialQualitative = seededQualitative
-        _referenceLowText = State(initialValue: Self.editableValueText(result.referenceLow))
-        _referenceHighText = State(initialValue: Self.editableValueText(result.referenceHigh))
+        _referenceLowText = State(initialValue: RecordedNumber.entryText(result.referenceLow))
+        _referenceHighText = State(initialValue: RecordedNumber.entryText(result.referenceHigh))
         // The stored panel can be a key ("coagulation"); the field shows its label.
         _panel = State(initialValue: LabPanelName.display(result.panel) ?? "")
         let parsedTakenAt = LabsDateFormat.readingDate(result.takenAt) ?? .now
@@ -112,8 +112,8 @@ struct EditLabResultSheet: View {
             if analyte != result.analyte { return true }
             if (LabUnit.wire(typed: unit, noUnit: noUnit) ?? "") != result.unit { return true }
             if panel != (LabPanelName.display(result.panel) ?? "") { return true }
-            if referenceLowText != Self.editableValueText(result.referenceLow) { return true }
-            if referenceHighText != Self.editableValueText(result.referenceHigh) { return true }
+            if referenceLowText != RecordedNumber.entryText(result.referenceLow) { return true }
+            if referenceHighText != RecordedNumber.entryText(result.referenceHigh) { return true }
         }
         return false
     }
@@ -174,14 +174,14 @@ struct EditLabResultSheet: View {
             }
             if let lower = result.referenceLow {
                 LabeledContent {
-                    Text(verbatim: lower.formatted())
+                    Text(verbatim: RecordedNumber.limitText(lower))
                 } label: {
                     HLRowTitle("labs.add.referenceLow")
                 }
             }
             if let upper = result.referenceHigh {
                 LabeledContent {
-                    Text(verbatim: upper.formatted())
+                    Text(verbatim: RecordedNumber.limitText(upper))
                 } label: {
                     HLRowTitle("labs.add.referenceHigh")
                 }
@@ -257,10 +257,10 @@ struct EditLabResultSheet: View {
                     .accessibilityIdentifier("labs.form.qualitative.field")
                 LabQualitativeSuggestionChips(text: $qualitativeText)
             }
-            DatePicker(
+            HLDatePicker(
                 selection: $takenAt,
-                in: ...backdateBound,
-                displayedComponents: [.date, .hourAndMinute]
+                max: backdateBound,
+                kind: .moment(stored: initialTakenAt)
             ) {
                 HLRowTitle("labs.add.takenAt")
             }
@@ -272,41 +272,52 @@ struct EditLabResultSheet: View {
 
     private var noteSection: some View {
         Section("labs.add.note.section") {
+            // Open once the stored note is here, so its answer never replaces
+            // something typed. A read that failed says so and leaves the field
+            // open: what is written then takes the old note's place.
             TextField("labs.add.note", text: $note, axis: .vertical)
                 .lineLimit(2 ... 4)
                 .focused($focusedField, equals: .note)
+                .disabled(!loadedNote)
+            if noteLoadFailed {
+                HLBlockFailure("labs.edit.note.loadFailed", retryIdentifier: "labs.edit.note.retry") {
+                    Task { await loadNote() }
+                }
+            }
         }
     }
 
     /// Pull the decrypted note so an edit preserves it (the list row only flags
     /// `hasNote`; the body lives behind the single-resource GET).
     private func loadNote() async {
-        guard !loadedNote, result.hasNote else {
+        guard !loadedNote || noteLoadFailed, result.hasNote else {
             loadedNote = true
             return
         }
         if let detail = try? await store.fetchDetail(id: result.id) {
-            note = detail.note ?? ""
+            // Read again after a failure, over a note typed meanwhile: the
+            // typed one stays, only the comparison moves to the stored note.
+            if note == initialNote { note = detail.note ?? "" }
             // The loaded note is the dirty baseline, not "".
-            initialNote = note
+            initialNote = detail.note ?? ""
+            noteLoadFailed = false
         } else {
             // Build 3 / item 3.2 — the detail GET failed, so the field shows ""
             // for a row that DOES have a note. Now that an empty field means
             // "clear it", saving in this state would delete a note the operator
-            // never even saw. Latch the failure and send `.unchanged` instead.
+            // never even saw. Latch the failure, see ``noteToSend``.
             noteLoadFailed = true
         }
         loadedNote = true
     }
 
-    /// The stored value as the field shows it: every digit the server holds,
-    /// so a 0,0042 stays 0,0042 instead of reading as 0.
-    nonisolated static func editableValueText(_ value: Double?, locale: Locale = .current) -> String {
-        guard let value else { return "" }
-        // An edit field needs every significant digit the server holds; the
-        // display helpers round to a fixed number of fraction digits.
-        // swiftlint:disable:next hl_number_via_helper
-        return value.formatted(.number.precision(.significantDigits(1 ... 15)).grouping(.never).locale(locale))
+    /// The note the save sends. Until the stored one was read an empty field
+    /// means nothing, and only something typed goes out: dropping that too
+    /// closed the sheet as saved over a note the server never got.
+    nonisolated static func noteToSend(_ typed: String, isRead: Bool) -> RecordPatchField<String> {
+        let trimmed = typed.trimmingCharacters(in: .whitespaces)
+        if isRead { return .fromEditor(trimmed) }
+        return trimmed.isEmpty ? .unchanged : .set(trimmed)
     }
 
     /// The value the save sends: only one the person changed. An untouched
@@ -335,7 +346,6 @@ struct EditLabResultSheet: View {
         saveError = nil
 
         let iso = ISO8601DateFormatter()
-        let trimmedNote = note.trimmingCharacters(in: .whitespaces)
         // Build 3 / item 3.2 — the note is a CLEARABLE field. Emptying it now
         // sends an explicit `null`, which the server reads as "delete the
         // note". Before this it sent nothing at all (`encodeIfPresent` omits
@@ -348,7 +358,7 @@ struct EditLabResultSheet: View {
             // (noon or midnight UTC) stays date-only instead of becoming local noon.
             takenAt: takenAt == initialTakenAt ? result.takenAt : iso.string(from: takenAt),
             // A save before the note arrived must not clear it either.
-            note: noteLoadFailed || !loadedNote ? .unchanged : .fromEditor(trimmedNote)
+            note: Self.noteToSend(note, isRead: loadedNote && !noteLoadFailed)
         )
         if !isLinked {
             let trimmedAnalyte = analyte.trimmingCharacters(in: .whitespaces)

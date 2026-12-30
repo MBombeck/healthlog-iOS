@@ -312,9 +312,11 @@ public final class SeizuresStore {
     // MARK: - Events
 
     @discardableResult
-    public func create(_ write: SeizureEventWrite, idempotencyKey: IdempotencyKey) async -> SeizureEventDTO? {
+    func create(_ write: SeizureEventWrite, attempt: CreateAttempt<SeizureEventWrite>) async -> SeizureEventDTO? {
         onSeizureLogged?()
-        return await mutate { try await self.repository.createEvent(write, idempotencyKey: idempotencyKey) }
+        return await mutate {
+            try await attempt.send(write) { try await self.repository.createEvent($0, idempotencyKey: $1) }
+        }
     }
 
     @discardableResult
@@ -360,12 +362,16 @@ public final class SeizuresStore {
     // MARK: - Rescue doses
 
     @discardableResult
-    public func addRescueDose(
+    func addRescueDose(
         eventId: String,
         _ body: SeizureRescueDoseCreate,
-        idempotencyKey: IdempotencyKey
+        attempt: CreateAttempt<SeizureRescueDoseCreate>
     ) async -> SeizureRescueDoseDTO? {
-        await mutate { try await self.repository.addRescueDose(eventId: eventId, body, idempotencyKey: idempotencyKey) }
+        await mutate {
+            try await attempt.send(body) {
+                try await self.repository.addRescueDose(eventId: eventId, $0, idempotencyKey: $1)
+            }
+        }
     }
 
     @discardableResult
@@ -379,7 +385,14 @@ public final class SeizuresStore {
 
     @discardableResult
     public func deleteRescueDose(_ dose: SeizureRescueDoseDTO) async -> Bool {
-        await mutate { try await self.repository.deleteRescueDose(eventId: dose.eventId, doseId: dose.id) } != nil
+        await mutate { () async throws -> Bool in
+            do {
+                try await self.repository.deleteRescueDose(eventId: dose.eventId, doseId: dose.id)
+            } catch HLError.server(status: 404, code: _, message: _) {
+                // Gone already: an earlier delete whose answer was lost.
+            }
+            return true
+        } != nil
     }
 
     // MARK: - Types and rule

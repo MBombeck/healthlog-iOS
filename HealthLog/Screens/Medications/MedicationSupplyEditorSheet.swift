@@ -37,6 +37,7 @@ struct MedicationSupplyEditorSheet: View {
     /// The server's refusal of the last write; the sheet stays open with it.
     @State private var writeError: HLError?
     @State private var writeErrorTick = 0
+    @State private var closing = HLClosingAction()
 
     /// Baselines captured at init so a swipe-down only guards on a real
     /// change (register: the create defaults; correct: the item's values).
@@ -224,9 +225,9 @@ struct MedicationSupplyEditorSheet: View {
                 }
                 .tint(HLText.secondary)
                 if hasExpiry {
-                    DatePicker(
+                    HLDatePicker(
                         selection: $expiry,
-                        displayedComponents: .date
+                        kind: .day
                     ) {
                         HLRowTitle("med.inventory.editor.expiry.label")
                     }
@@ -279,14 +280,18 @@ struct MedicationSupplyEditorSheet: View {
                 .disabled(isBusy)
             }
         }
+        .hlClosingAction($closing)
     }
 
-    /// Runs one lifecycle patch with the sheet busy while it is out.
+    /// Runs one lifecycle patch with the sheet busy while it is out. The host
+    /// closes the sheet behind it, so unsaved input asks first.
     private func update(_ patch: MedicationInventoryPatch) {
-        Task {
-            isBusy = true
-            await report(onUpdate(patch))
-            isBusy = false
+        closing.run(isDirty: isDirty) {
+            Task {
+                isBusy = true
+                await report(onUpdate(patch))
+                isBusy = false
+            }
         }
     }
 

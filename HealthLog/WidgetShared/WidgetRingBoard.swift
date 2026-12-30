@@ -93,7 +93,7 @@ enum WidgetRingBoard {
         snapshot: WidgetSnapshot,
         words: WidgetRingWords,
         now: Date,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> WidgetRingItem {
         let glance = snapshot.rings.first { $0.kindRaw == kind.rawValue }
         switch kind {

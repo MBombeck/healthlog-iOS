@@ -18,9 +18,12 @@ extension HermeticFixtures {
         if path.hasPrefix("/api/withings/status") {
             return (200, Data(#"{"connected":false,"configured":true}"#.utf8))
         }
-        let providers = ["whoop", "oura", "polar", "fitbit", "strava", "nightscout"]
+        // An app of the server's own is there for the providers that have one,
+        // so their page shows the sign-in; Google Health asks for the
+        // person's own, Garmin and Dawarich show their form.
+        let providers = ["whoop"] + ConnectionProvider.allCases.map(\.rawValue)
         if providers.contains(where: { path.hasPrefix("/api/\($0)/status") }) {
-            return (200, Data(#"{"connected":false,"configured":false}"#.utf8))
+            return (200, Data(#"{"connected":false,"configured":false,"available":true}"#.utf8))
         }
         // The same class of gap on the Settings hub: `{}` is no
         // `AIProviderConfig` (its key flags are required), so every

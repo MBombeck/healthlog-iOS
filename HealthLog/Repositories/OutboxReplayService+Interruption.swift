@@ -50,29 +50,19 @@ extension OutboxReplayService {
         .uploadAppleHealthSymptoms, .deleteAppleHealthRecords
     ]
 
-    /// Kinds the server knows by their instant: a second reading or mood of the
-    /// same minute, kind and source is refused (`409 …duplicate_timestamp`), never
-    /// filed twice. The window does not hold them back. Up to 1.7.3 every entry
-    /// made without a connection carried the "unconfirmed" note although it had
-    /// never left the phone, and one older than a day was set aside unsent.
-    static let instantKeyedKinds: Set<OutboxQueue.Operation.Kind> = [.createMeasurement, .logMood]
+    /// Kinds whose undo has to know whether the server may have the write. The
+    /// row says so before every send, so a crash or a suspend cannot lose it.
+    static let sendNotedKinds: Set<OutboxQueue.Operation.Kind> = OutboxQueue.takeKinds.union([.updateMedication, .deleteMedication])
 
     /// Edits and deletes that can be queued on a reading or mood before it lands.
     static let instantKeyedDependentKinds: Set<OutboxQueue.Operation.Kind> = [
         .updateMeasurement, .deleteMeasurement, .updateMood, .deleteMood
     ]
 
-    /// Such a row while its entry has not landed. 1.7.3 could send it past the
-    /// waiting create, to a `local-` id no server knows: an "unconfirmed" note
-    /// from then says nothing about the entry.
-    static func precedesItsEntry(_ op: OutboxQueue.Operation) -> Bool {
-        instantKeyedDependentKinds.contains(op.kind) && remapKey(of: op) != nil
-    }
-
     /// Kinds that carry nothing a refusal could lose: the record is either gone
     /// already or still on the server.
     static let deleteKinds: Set<OutboxQueue.Operation.Kind> = [
-        .deleteMeasurement, .bulkDeleteMeasurements, .deleteMood, .deleteMedication, .deleteIntake,
+        .deleteMeasurement, .bulkDeleteMeasurements, .deleteMood, .deleteMedication, .deleteIntake, .undoUnansweredIntake,
         .deleteMedicationSideEffect, .deleteMedicationInventory, .deleteCycleDayLog, .deleteLab,
         .deleteBiomarker, .deleteIllnessEpisode, .deleteAllergy, .deleteFamilyHistory,
         .deleteCustomMetric, .deleteCustomMetricEntry, .deleteHealthKitSamples, .deleteAppleHealthRecords
@@ -132,7 +122,9 @@ extension OutboxReplayService {
     /// The pre-send gate of the pass. A delivered row only owes its local
     /// delete (audit B-2) and is finished here. A row whose unconfirmed window
     /// has run out is dead-lettered here, before it could go out a second time
-    /// as a new record. Everything else defers to ``isOnHoldThisPass(_:now:)``.
+    /// as a new record. A kind the server folds or that changes an existing
+    /// record (a dose, an edit, a delete) is never held to it: a dose that
+    /// timed out for a day would otherwise stand as not taken. Everything else defers to ``isOnHoldThisPass(_:now:)``.
     func holdsThisPass(_ op: OutboxQueue.Operation, now: Date) async -> Bool {
         // A row whose first send is still running belongs to that send, and a
         // row that has gone since the snapshot was taken is nobody's.
@@ -141,8 +133,7 @@ extension OutboxReplayService {
             await completeDelivery(op)
             return true
         }
-        if !Self.externalIdDedupedKinds.contains(op.kind), !Self.instantKeyedKinds.contains(op.kind),
-           !Self.precedesItsEntry(op),
+        if !OutboxQueue.resendSafeAtAnyAge.contains(op.kind),
            let since = Self.unconfirmedSince(op.lastError),
            now.timeIntervalSince(since) >= Self.unconfirmedResendWindow
         {
@@ -161,6 +152,13 @@ extension OutboxReplayService {
         HLLog.outbox.warning("Op \(op.kind.rawValue, privacy: .public) sent, unconfirmed — kept for a re-send under its key")
     }
 
+    /// Before the send of a ``sendNotedKinds`` row. A send that surely never
+    /// left the device writes its own reason over it.
+    func noteSend(_ op: OutboxQueue.Operation, now: Date) async {
+        guard Self.sendNotedKinds.contains(op.kind), Self.unconfirmedSince(op.lastError) == nil else { return }
+        await outbox.setLastError(Self.unconfirmedMarker(op, now: now), id: op.id)
+    }
+
     /// The marker of an unconfirmed row: the first unconfirmed answer it got,
     /// or `now` when this is the first.
     static func unconfirmedMarker(_ op: OutboxQueue.Operation, now: Date) -> String {
@@ -175,6 +173,9 @@ extension OutboxReplayService {
     /// the window (see ``holdsThisPass(_:now:)``) and keep their plain retry.
     static func mayHaveLanded(_ error: HLError, kind: OutboxQueue.Operation.Kind) -> Bool {
         guard !externalIdDedupedKinds.contains(kind) else { return false }
+        // The server commits an intake or a changed medication first and does
+        // the rest of its work after; a 502 comes from the proxy in between.
+        if sendNotedKinds.contains(kind), case let .server(status, _, _) = error, (500 ... 599).contains(status) { return true }
         return error == .network(.timeout) || error == .network(.connectionLost)
     }
 
@@ -192,6 +193,10 @@ extension OutboxReplayService {
     /// already written into the skip register.
     static func refusalLosesNothing(_ op: OutboxQueue.Operation, error: Error) -> Bool {
         if deleteKinds.contains(op.kind) { return true }
+        // The dose says something newer, and no repeat of this key changes that.
+        if doseKinds.contains(op.kind), let err = error as? HLError, IntakeUndoPrecondition.isChangedSinceSeen(err) { return true }
+        // The question is gone or its visit is over: nothing to tick any more.
+        if op.kind == .tickVisitQuestion, case .server = error as? HLError { return true }
         if op.kind == .syncHealthKitSample, case .refused = HealthKitBatchRejection.classify(error) { return true }
         return false
     }
@@ -215,6 +220,7 @@ extension OutboxReplayService {
             HLLog.outbox.error("Outbox dead-letter mark failed: \(LogSanitizer.redact(String(describing: error)))")
         }
         await settleOwnDose(op, landed: false)
+        await tellDoseUnsaved(op)
         await publishDiscard(.init(kind: op.kind.rawValue, reason: reason))
     }
 }

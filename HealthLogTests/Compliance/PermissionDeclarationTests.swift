@@ -57,24 +57,31 @@ struct PermissionDeclarationTests {
         #expect(offenders.isEmpty, "an in-process photo API appeared — restore NSPhotoLibraryUsageDescription: \(offenders)")
     }
 
-    /// 1.0.3 / audit row 26 — the Bluetooth purpose string may promise only the
-    /// device families the app actually registers a discovery profile for.
-    @Test("the Bluetooth purpose string promises only what is registered")
-    func bluetoothPurposeMatchesRegisteredProfiles() throws {
-        let delegate = try text("HealthLog/Services/HealthKit/HealthLogSpeziDelegate.swift")
-        #expect(delegate.contains("OmronBloodPressureCuff.self"))
-        #expect(!delegate.contains("WeightScale"), "a scale profile appeared — widen the Bluetooth purpose string")
-        #expect(!delegate.contains("GlucoseMeter"), "a glucose profile appeared — widen the Bluetooth purpose string")
-
-        let german = try text("HealthLog/Resources/de.lproj/InfoPlist.strings")
-        let english = try text("HealthLog/Resources/en.lproj/InfoPlist.strings")
-        #expect(german.contains("Omron"))
-        #expect(english.contains("Omron"))
-        #expect(!german.contains("Glukose-Sensoren und Waagen"))
-        #expect(!english.contains("glucose sensors, and scales"))
+    /// #316 — the Bluetooth pairing is gone, and with it every reason to
+    /// ask for Bluetooth: no purpose string, no framework, no package that
+    /// brings one.
+    @Test("nothing asks for Bluetooth")
+    func bluetoothIsNotDeclaredOrLinked() throws {
+        #expect(try !text("project.yml").contains("NSBluetooth"))
         for language in CatalogLanguages.listed {
-            #expect(try text("HealthLog/Resources/\(language).lproj/InfoPlist.strings").contains("Omron"), "\(language) omits Omron")
+            #expect(try !text("HealthLog/Resources/\(language).lproj/InfoPlist.strings").contains("NSBluetooth"), "\(language)")
         }
+        let resolved = try text("HealthLog.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved").lowercased()
+        for package in ["spezidevices", "spezibluetooth"] {
+            #expect(!resolved.contains(package), "\(package) is resolved again")
+        }
+        let sources = try #require(FileManager.default.enumerator(
+            at: Self.root.appendingPathComponent("HealthLog"),
+            includingPropertiesForKeys: nil
+        ))
+        var offenders: [String] = []
+        for case let url as URL in sources where url.pathExtension == "swift" {
+            let body = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+            if body.contains("import CoreBluetooth") || body.contains("import AccessorySetupKit") {
+                offenders.append(url.lastPathComponent)
+            }
+        }
+        #expect(offenders.isEmpty, "Bluetooth is used again, declare its purpose: \(offenders)")
     }
 
     /// A language in `CFBundleLocalizations` without its own

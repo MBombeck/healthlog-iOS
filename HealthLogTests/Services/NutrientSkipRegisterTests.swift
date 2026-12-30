@@ -65,7 +65,8 @@ struct NutrientSkipRegisterTests {
             keychain: keychain,
             isModuleEnabled: { true },
             clock: { Self.fixedNow },
-            defaultsProvider: defaults
+            defaultsProvider: defaults,
+            dayTotals: .onDevice()
         )
     }
 

@@ -51,7 +51,7 @@ PACKAGES = {
     "C2": ["Medications", "GLP1", "Measure", "Measurements", "Capture",
            "Notifications", "Records", "CustomMetrics"],
     "C3": ["Insights", "Dashboard", "Charts", "Coach", "PersonalRecords",
-           "Achievements", "Workouts", "Environment", "Nutrition", "Shared",
+           "Achievements", "Workouts", "Environment", "Nutrition", "Shared", "Search",
            "Onboarding", "LifeCircumstances", "Timeline"],
     "C4": ["Mood", "Cycle", "Illness", "Seizures", "Labs", "Imaging", "Visits", "Vaccinations", "Documents", "MentalHealth",
            "Sharing", "DoctorReport"],

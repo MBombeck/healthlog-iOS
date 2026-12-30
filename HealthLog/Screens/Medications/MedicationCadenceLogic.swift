@@ -15,11 +15,7 @@ enum MedicationCadenceLogic {
     /// Map a `(kind, subControls)` pair to a `CadenceValue`. Pure; the picker
     /// calls this on every interaction. Mirrors the web `encodeCadence`
     /// switch verbatim, with the cyclic / PRN extensions appended.
-    static func encode(
-        _ kind: CadenceKind,
-        _ sub: CadenceSubControls,
-        calendar: Calendar = .current
-    ) -> CadenceValue {
+    static func encode(_ kind: CadenceKind, _ sub: CadenceSubControls) -> CadenceValue {
         switch kind {
         case .daily:
             return value(kind, rrule: "FREQ=DAILY")
@@ -38,7 +34,7 @@ enum MedicationCadenceLogic {
             let d = clamp(sub.dayOfMonth, 1, 31)
             return value(kind, rrule: "FREQ=MONTHLY;INTERVAL=\(n);BYMONTHDAY=\(d)")
         case .yearly:
-            let comps = calendar.dateComponents([.month, .day], from: sub.yearlyDate)
+            let comps = ProfileDay.utcCalendar.dateComponents([.month, .day], from: sub.yearlyDay.anchor)
             let month = comps.month ?? 1
             let day = comps.day ?? 1
             return value(kind, rrule: "FREQ=YEARLY;BYMONTH=\(month);BYMONTHDAY=\(day)")
@@ -67,7 +63,7 @@ enum MedicationCadenceLogic {
     static func infer(
         from medication: Medication,
         now: Date = .now,
-        calendar: Calendar = .current
+        calendar: Calendar = .person
     ) -> (kind: CadenceKind, sub: CadenceSubControls) {
         let sub = CadenceSubControls.makeDefault(now: now)
         // One-shot is medication-level and wins regardless of the schedule row.
@@ -115,7 +111,7 @@ enum MedicationCadenceLogic {
             sub.dayOfMonth = clamp(day, 1, 31)
             return (.everyNMonths, sub)
         case let .yearly(month, day):
-            sub.yearlyDate = dateFrom(month: month, day: day, now: now, calendar: calendar)
+            sub.yearlyDay = yearlyDay(month: month, day: day, now: now, calendar: calendar)
             return (.yearly, sub)
         case let .rolling(intervalDays):
             sub.rollingDays = clamp(intervalDays, 1, 365)
@@ -380,7 +376,7 @@ enum MedicationCadenceLogic {
         value: CadenceValue,
         times: [TimeOfDay],
         graceMinutes: Int?,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         existingDoseWindows: [MedicationDoseWindowDTO]? = nil,
         slotUnitsPerDose: [String: Double] = [:],
         slotEchoes: [String: MedicationScheduleRows.SlotEcho] = [:]
@@ -455,14 +451,8 @@ enum MedicationCadenceLogic {
         isoDay(anchor, calendar: ProfileDay.utcCalendar)
     }
 
-    static func isoDay(_ date: Date, calendar: Calendar = .current) -> String {
-        let comps = calendar.dateComponents([.year, .month, .day], from: date)
-        let y = comps.year ?? 2000
-        let m = comps.month ?? 1
-        let d = comps.day ?? 1
-        // The server's "YYYY-MM-DD" day, never shown to anyone.
-        // swiftlint:disable:next hl_number_via_helper
-        return String(format: "%04d-%02d-%02d", y, m, d)
+    static func isoDay(_ date: Date, calendar: Calendar = .person) -> String {
+        CalendarDate.key(forPicked: date, calendar: calendar)
     }
 
     // MARK: - Internal helpers
@@ -498,16 +488,13 @@ enum MedicationCadenceLogic {
             .joined(separator: ",")
     }
 
-    private static func dateFrom(
-        month: Int,
-        day: Int,
-        now: Date,
-        calendar: Calendar
-    ) -> Date {
-        var comps = calendar.dateComponents([.year], from: now)
-        comps.month = max(1, min(12, month))
-        comps.day = max(1, min(31, day))
-        return calendar.date(from: comps) ?? now
+    /// The plan's month and day in this year, for 29 February in the last leap
+    /// year; rolled over to 1 March, an untouched plan moved.
+    private static func yearlyDay(month: Int, day: Int, now: Date, calendar: Calendar) -> CalendarDay {
+        let year = calendar.wireDays.component(.year, from: now)
+        return (0 ... 8).lazy
+            .compactMap { CalendarDay(year: year - $0, month: clamp(month, 1, 12), day: clamp(day, 1, 31)) }.first
+            ?? CalendarDay(of: now, calendar: calendar)
     }
 
     private static func clamp(_ n: Int, _ lo: Int, _ hi: Int) -> Int {
@@ -542,7 +529,7 @@ extension MedicationCadenceLogic {
         value: CadenceValue,
         times: [TimeOfDay],
         graceMinutes: Int?,
-        calendar: Calendar = .current,
+        calendar: Calendar = .person,
         existingDoseWindows: [MedicationDoseWindowDTO]? = nil,
         slotUnitsPerDose: [String: Double] = [:],
         slotEchoes: [String: MedicationScheduleRows.SlotEcho] = [:]

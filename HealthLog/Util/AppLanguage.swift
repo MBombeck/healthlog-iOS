@@ -141,6 +141,21 @@ public enum AppLanguage: String, Sendable, CaseIterable, Equatable {
         }
     }
 
+    /// Whether the on-device prompt builders have copy written in this
+    /// language. `false` keeps ``OnDeviceLanguageGate`` closed for it even once
+    /// its safety rows exist, so the model is never asked with another
+    /// language's prompt under this interface.
+    ///
+    /// `zh-Hans` is `false` until the Chinese prompt copy lands at the 53
+    /// `pick(...)` sites; the change that writes it removes this flag and the
+    /// default on `pick(zh:)` together.
+    var onDevicePromptCopyReady: Bool {
+        switch self {
+        case .de, .en, .nl, .ko, .es, .ru: true
+        case .zhHans: false
+        }
+    }
+
     /// The `Accept-Language` every API request carries (#176): the interface
     /// language alone, so a server that ships it answers in it and one that
     /// does not falls back to the account language.

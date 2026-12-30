@@ -7,6 +7,11 @@ import Foundation
 /// (`requireRecordAuth("guardian", "documents")`); an adult's delegate never
 /// reaches them. The source integrations, the layout save and the purge are
 /// the owner's alone. Pure, so the table is pinned by tests.
+///
+/// The archives behind `/api/documents/sources` (Paperless-ngx, Papra) answer
+/// a browser session only: the server refuses every bearer token with 403
+/// `documents.sources.browserOnly` (`admitDocumentSourceCaller`, unchanged in
+/// v1.51.0), so the app offers no search or import there (#291).
 public enum DocumentRouteAccess {
     public enum Need: Equatable, Sendable {
         /// A READ grant covering `documents`.
@@ -76,5 +81,14 @@ public extension AccountAccessEntry {
     /// level, then the managed marker, then the section.
     func allowsGuardian(section: AccountAccessSection) -> Bool {
         isGuardianOfManagedProfile && sections.contains(section)
+    }
+}
+
+public extension AccountAccess {
+    /// Whether the viewer may read and confirm what a document states: on
+    /// their own record, or as the guardian of a managed profile. An adult's
+    /// share confirms nothing at any level.
+    var reviewsDocumentFacts: Bool {
+        active.map { $0.allowsGuardian(section: .documents) } ?? true
     }
 }

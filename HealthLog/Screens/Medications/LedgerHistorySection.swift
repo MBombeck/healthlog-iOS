@@ -90,6 +90,7 @@ struct LedgerHistorySection: View {
         let shown = visibleRows
         Group {
             HLSectionHeader("History", rank: .area)
+            HLZoneNote()
             if shown.isEmpty {
                 HLCard { HLEmptyNote(Text(emptyLabel)) }
             } else {

@@ -179,7 +179,7 @@ extension BugHunt3ContractTests {
             // 2026-11-25 08:00 CET = 07:00Z; noon UTC would be five hours ahead.
             let now = try #require(ISO8601DateFormatter.plain.date(from: "2026-11-25T07:00:00Z"))
             let sent = try #require(Self.parse(
-                RecordsDateFormat.onsetInstant(forDay: now, calendar: Self.berlin, now: now)
+                RecordsDateFormat.onsetInstant(for: CalendarDay(of: now, calendar: Self.berlin), now: now)
             ))
             #expect(sent <= now.addingTimeInterval(5 * 60), "the server refuses more than five minutes ahead")
             #expect(Self.berlin.isDate(sent, inSameDayAs: now))
@@ -188,8 +188,8 @@ extension BugHunt3ContractTests {
         @Test("An earlier day keeps the noon-UTC anchor")
         func earlierDayKeepsNoon() throws {
             let now = try #require(ISO8601DateFormatter.plain.date(from: "2026-11-25T07:00:00Z"))
-            let day = try #require(ISO8601DateFormatter.plain.date(from: "2026-11-20T10:00:00Z"))
-            let sent = RecordsDateFormat.onsetInstant(forDay: day, calendar: Self.berlin, now: now)
+            let day = try #require(CalendarDay("2026-11-20"))
+            let sent = RecordsDateFormat.onsetInstant(for: day, now: now)
             #expect(Self.parse(sent) == ISO8601DateFormatter.plain.date(from: "2026-11-20T12:00:00Z"))
         }
     }

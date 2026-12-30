@@ -11,7 +11,8 @@ import Foundation
 ///   person's own credentials, what the server does not offer, and a key
 ///   this build does not know;
 /// - `GET /api/settings/email`: an instance with SMTP and a saved address,
-///   so Notifications shows the email card.
+///   so Notifications shows the email card;
+/// - the status of four connections, for their pages.
 ///
 /// `-uitest-s150-no-healthkit` beside it makes the device one that cannot
 /// connect Apple Health (an iPad without Health), whatever it runs on.
@@ -35,9 +36,22 @@ enum Server150PackFixtures {
         case "/api/integrations/overview":
             return envelope(#"{"items":[\#(rows.joined(separator: ","))]}"#)
         default:
-            return nil
+            return connectionAnswers[path].map(envelope)
         }
     }
+
+    /// The pages behind three of the rows (#286): a Dawarich with places
+    /// to choose the home place from, a Withings whose sign-in ran out, and a
+    /// Google Health that asks for the person's own app. Garmin answers "not
+    /// connected" like the rest of the fixture server and shows its form.
+    private static let connectionAnswers: [String: String] = [
+        "/api/dawarich/status": #"{"connected":true,"configured":true,"homePlaceSet":true,"#
+            + #""health":{"state":"ok","reason":"first_sync_pending","since":null,"action":null,"unavailable":[]}}"#,
+        "/api/dawarich/places": #"{"places":[{"id":1,"name":"Office"},{"id":2,"name":"Garden"}]}"#,
+        "/api/google-health/status": #"{"connected":false,"configured":false}"#,
+        "/api/withings/status": #"{"connected":true,"configured":true,"#
+            + #""health":{"state":"action_required","reason":"reauth_required","since":null,"action":"reconnect","unavailable":[]}}"#
+    ]
 
     private static func envelope(_ data: String) -> (Int, Data) {
         (200, Data(#"{"data":\#(data),"error":null}"#.utf8))
@@ -49,7 +63,7 @@ enum Server150PackFixtures {
             row("withings", "source", status: "error", reason: "reauth_required", hoursAgo: 78),
             row("whoop", "source", status: "off", reason: "paused", hoursAgo: 400),
             row("google-health", "source"),
-            row("garmin", "source", offered: false),
+            row("garmin", "source"),
             row("oura", "source", note: "own_credentials"),
             row("polar", "source"),
             row("strava", "source", status: "active", reason: "data_arriving", hoursAgo: 26),

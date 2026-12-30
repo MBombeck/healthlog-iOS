@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Actor repository for the user-defined custom-metric store (server v1.25.5 —
 /// `/api/custom-metrics`, `/{id}`, `/{id}/entries`, `/{id}/entries/{entryId}`).
@@ -74,8 +75,34 @@ public actor CustomMetricsRepository {
     /// each row enriched with its latest logged value + total entry count.
     /// SWR cache-first for offline readability.
     public func customMetrics() async throws -> ListCustomMetricsResponse {
+        try await customMetricsAnswer().list
+    }
+
+    /// ``customMetrics()``, and whether the server was asked for it now. A
+    /// cached list, or one another reader had under way, may be older than
+    /// the values the caller holds.
+    public func customMetricsAnswer() async throws -> (list: ListCustomMetricsResponse, isFresh: Bool) {
+        let asked = AskedFlag()
+        let list = try await readCustomMetrics(asked)
+        return (list, asked.isSet)
+    }
+
+    private final class AskedFlag: Sendable {
+        private let flag = Mutex(false)
+
+        var isSet: Bool {
+            flag.withLock { $0 }
+        }
+
+        func set() {
+            flag.withLock { $0 = true }
+        }
+    }
+
+    private func readCustomMetrics(_ asked: AskedFlag) async throws -> ListCustomMetricsResponse {
         let api = api
         @Sendable func networkFetch() async throws -> ListCustomMetricsResponse {
+            asked.set()
             let req: APIRequest<ListCustomMetricsResponse> = .get("/api/custom-metrics")
             return try await api.send(req)
         }
@@ -133,13 +160,17 @@ public actor CustomMetricsRepository {
     /// (``isDuplicateName(_:)`` discriminates it); a name matching a
     /// SOFT-DELETED metric REVIVES that row instead, which is why the returned
     /// definition may already carry history.
+    ///
+    /// `clientEntityId`: the id the store shows until the server answers
+    /// (``OutboxQueue/makeProvisionalEntityID()``). Required, so a value logged on
+    /// a metric defined offline finds it.
     @discardableResult
-    public func createMetric(_ body: CustomMetricCreate) async throws -> CustomMetricDTO {
+    public func createMetric(_ body: CustomMetricCreate, clientEntityId: String) async throws -> CustomMetricDTO {
         let key = IdempotencyKey()
         return try await writeAhead(
             .createCustomMetric,
             payload: OutboxQueue.Payloads.CreateCustomMetric(body: body),
-            key: key
+            key: key, clientEntityId: clientEntityId
         ) { [self] in
             let req: APIRequest<CustomMetricDTO> = try .post(
                 "/api/custom-metrics", body: body, idempotencyKey: key
@@ -223,12 +254,16 @@ public actor CustomMetricsRepository {
     /// snapshots the metric's CURRENT unit onto the row; the client never sends
     /// one.
     @discardableResult
-    public func createEntry(metricID: String, _ body: CustomMetricEntryCreate) async throws -> CustomMetricEntryDTO {
+    public func createEntry(
+        metricID: String,
+        _ body: CustomMetricEntryCreate,
+        clientEntityId: String
+    ) async throws -> CustomMetricEntryDTO {
         let key = IdempotencyKey()
         return try await writeAhead(
             .createCustomMetricEntry,
             payload: OutboxQueue.Payloads.CreateCustomMetricEntry(metricID: metricID, body: body),
-            key: key, clientEntityId: metricID
+            key: key, clientEntityId: clientEntityId
         ) { [self] in
             let req: APIRequest<CustomMetricEntryDTO> = try .post(
                 "/api/custom-metrics/\(metricID)/entries", body: body, idempotencyKey: key
@@ -241,17 +276,17 @@ public actor CustomMetricsRepository {
 
     /// Replay drain for `createCustomMetricEntry`. The metric id is resolved by
     /// the replay service before this is called, so an entry queued against an
-    /// optimistic metric id lands on the real one.
+    /// optimistic metric id lands on the real one. Returns the value's server id.
     public func replayCreateEntry(
         metricID: String,
         _ body: CustomMetricEntryCreate,
         idempotencyKey: String
-    ) async throws {
+    ) async throws -> String {
         let req: APIRequest<CustomMetricEntryDTO> = try .post(
             "/api/custom-metrics/\(metricID)/entries",
             body: body, idempotencyKey: IdempotencyKey(raw: idempotencyKey)
         )
-        _ = try await api.send(req)
+        return try await api.send(req).id
     }
 
     /// `PATCH /api/custom-metrics/{id}/entries/{entryId}` partial edit.

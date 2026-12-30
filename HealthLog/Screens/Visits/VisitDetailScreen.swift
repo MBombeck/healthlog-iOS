@@ -21,7 +21,7 @@ struct VisitDetailScreen: View {
 
     @State private var editing: VisitSheetTarget?
     /// What reading the visit on its own came to; `nil` until it answered.
-    @State private var answer: VisitsStore.RefreshResult?
+    @State private var answer: RecordRefreshResult?
 
     private var visit: Visit? {
         store.visit(id: visitID)
@@ -38,23 +38,26 @@ struct VisitDetailScreen: View {
                     HLColumnHeader(verbatim: VisitsPresentation.title(visit), titleIdentifier: "visits.detail.title")
                 }
                 VisitDetailContent(visit: visit)
-                if VisitQuestionsCard.isShown(for: visit, canEdit: permissions.canManage) {
+                if VisitQuestionsCard.isShown(
+                    for: visit,
+                    canEdit: permissions.canManage,
+                    hasUnsaved: !store.refusedQuestions(for: visitID).isEmpty,
+                    isOpen: ServerFeatureKeys.isOpen(VisitQuestionsContract.featureKey, in: ServerFeatureKeys.observed.value)
+                ) {
                     VisitQuestionsCard(store: store, visit: visit, canEdit: permissions.canManage)
                 }
                 RelatedRecordsSection(links: VisitsPresentation.related(visit))
                 if let error = store.lastError {
                     HLFormErrorText(error)
                 }
-            } else if answer == nil {
-                HLInlineProgress()
-                    .hlStateFreeArea()
-            } else if answer == .failed {
-                HLErrorState { await read() }
-                    .hlStateFreeArea()
             } else {
-                HLEmptyState(icon: VisitsPresentation.symbol, title: "visits.notFound")
-                    .hlStateFreeArea()
-                    .accessibilityIdentifier("visits.detail.notFound")
+                RecordUnreadState(
+                    answer: answer,
+                    icon: VisitsPresentation.symbol,
+                    goneTitle: "visits.notFound",
+                    goneIdentifier: "visits.detail.notFound",
+                    retry: read
+                )
             }
         }
         .navigationTitle(Text(verbatim: isEmbedded ? "" : visit.map(VisitsPresentation.title) ?? String(localized: "visits.title")))

@@ -18,10 +18,18 @@ import SwiftUI
 /// A metric without an entry here has no short form, so ``shortTitle`` is its
 /// title; a rejected proposal never gets one.
 public extension MetricKindDescriptor {
-    /// The shared short form, or ``title`` where the metric has none.
+    /// The shared short form, or ``title`` where the metric has none or keeps
+    /// its full name (``keepsFullName``).
     var shortTitle: LocalizedStringResource {
-        Self.shortTitles[kind] ?? title
+        if Self.keepsFullName.contains(kind) { return title }
+        return Self.shortTitles[kind] ?? title
     }
+
+    /// The exception: these metrics stand under their full name everywhere,
+    /// although the glossary has a short form. The names were written out
+    /// before it came and fit their lines, and "BP" over the blood pressure
+    /// page says less than its name.
+    internal static let keepsFullName: Set<MetricKind> = [.bloodPressure, .strainScore, .stressScore]
 
     /// The short form as a text that VoiceOver reads as the full name.
     var shortTitleText: Text {
@@ -51,6 +59,7 @@ public extension MetricKindDescriptor {
             "measurements.shortTypeAverageHeartRate",
             comment: "Short metric name, Average heart rate"
         ),
+        .bloodPressure: LocalizedStringResource("measurements.shortTypeBloodPressure", comment: "Short metric name, Blood pressure"),
         .bodyTemperatureDeviation: LocalizedStringResource(
             "measurements.shortTypeBodyTemperatureDeviation",
             comment: "Short metric name, Body temperature deviation"
@@ -123,6 +132,8 @@ public extension MetricKindDescriptor {
             "measurements.shortTypeStairAscentSpeed",
             comment: "Short metric name, Stair ascent speed"
         ),
+        .strainScore: LocalizedStringResource("measurements.shortTypeStrainScore", comment: "Short metric name, Strain score"),
+        .stressScore: LocalizedStringResource("measurements.shortTypeStressScore", comment: "Short metric name, Stress score"),
         .timeInDaylight: LocalizedStringResource("measurements.shortTypeTimeInDaylight", comment: "Short metric name, Time in daylight"),
         .waistCircumference: LocalizedStringResource(
             "measurements.shortTypeWaistCircumference",

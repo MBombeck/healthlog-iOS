@@ -54,13 +54,15 @@ public actor MedicationsRepository {
         outbox: OutboxQueue,
         encoder: JSONEncoder = .hlDefault,
         swr: SWRCoordinator? = nil,
-        ownDoseLedger: ResolvedDoseLedger = ResolvedDoseLedger()
+        ownDoseLedger: ResolvedDoseLedger = ResolvedDoseLedger(),
+        capabilitySuite: String? = nil
     ) {
         self.api = api
         self.outbox = outbox
         self.encoder = encoder
         self.swr = swr
         self.ownDoseLedger = ownDoseLedger
+        if let capabilitySuite { capabilityDefaults = UserDefaults(suiteName: capabilitySuite) }
     }
 
     /// SWR keys an intake-status replay invalidates. Uses the
@@ -163,10 +165,13 @@ public actor MedicationsRepository {
     /// servable window; the server additionally floors at the medication's
     /// `createdAt`. Throws against ≤ v1.15.17 servers (route absent → 404)
     /// — callers treat any throw as "ledger unavailable" and keep the local per-slot derivation as fallback.
+    /// `earlierSlots` also asks for the open slots from before the medication
+    /// was added (``ServerFeatureKey/doseHistoryEarlierSlots``).
     public func doseHistory(
         medicationID: String,
         from: Date? = nil,
         to: Date? = nil,
+        earlierSlots: Bool = false,
         now: Date = .now
     ) async throws -> MedicationDoseHistoryEnvelope {
         let resolvedTo = to ?? now
@@ -178,7 +183,7 @@ public actor MedicationsRepository {
             query: [
                 ("from", ISO8601DateFormatter.plain.string(from: resolvedFrom)),
                 ("to", ISO8601DateFormatter.plain.string(from: resolvedTo))
-            ]
+            ] + (earlierSlots ? [("earlierSlots", "true")] : [])
         )
         return try await api.send(req)
     }
@@ -195,13 +200,19 @@ public actor MedicationsRepository {
     /// am `(userId, key, method, path)`-Tupel und unterdrückt Doppelschreibungen.
     ///
     /// `replacesTake` belongs to a skip of a dose the person saw as taken;
-    /// any other skip asks first (`MedicationsRepository+LateSkip.swift`).
+    /// any other skip asks first (`MedicationsRepository+LateSkip.swift`), and
+    /// `dose` says which dose the row is, however long the skip waits.
+    /// `snoozedUntil` is set by an undo; a "later" of its own takes the
+    /// account's span.
     public func record(
         intake id: String,
         status: IntakeStatus,
         takenAt: Date = .now,
         injectionSite: InjectionSite? = nil,
         replacesTake: Bool = false,
+        seen: SeenIntake? = nil,
+        dose: IntakeUpdate.RowDose? = nil,
+        snoozedUntil: Date? = nil,
         idempotencyKey: IdempotencyKey = IdempotencyKey()
     ) async throws -> MedicationIntake {
         // v1.8.5 — the site is meaningful only on a TAKEN write; never attach
@@ -212,15 +223,21 @@ public actor MedicationsRepository {
             status: status.writableRawValue,
             takenAt: takenAt,
             injectionSite: site,
-            snoozedUntil: status == .snoozed ? takenAt.addingTimeInterval(MedicationSnooze.interval) : nil
+            snoozedUntil: status == .snoozed ? (snoozedUntil ?? takenAt.addingTimeInterval(MedicationSnooze.interval)) : nil
         )
         var kept = body
-        if status == .skipped, replacesTake { kept.replacesTake = true }
+        if status == .skipped, replacesTake {
+            kept.replacesTake = true
+            kept.seen = seen
+        }
+        kept.dose = dose
+        kept.keyIsOnRow = serverKeepsStatusKeys ? true : nil
+        let late = kept
         let payload = try encoder.encode(kept)
         let op = OutboxQueue.Operation(kind: .takeMedication, payload: payload, idempotencyKey: idempotencyKey.raw)
         return try await outbox.writeAhead(op) { [self] in
-            if status == .skipped, !replacesTake { try await requireNoTake(row: id, writeKey: idempotencyKey.raw) }
-            return try await postIntake(body, idempotencyKey: idempotencyKey)
+            if status == .skipped, !replacesTake { try await requireNoTake(of: late, writeKey: idempotencyKey.raw) }
+            return try await postStatus(late, idempotencyKey: idempotencyKey)
         }
     }
 
@@ -228,14 +245,10 @@ public actor MedicationsRepository {
     /// `queuedAt` is when the write was tapped.
     public func replay(_ body: IntakeUpdate, idempotencyKey: String, queuedAt: Date? = nil) async throws -> MedicationIntake {
         do {
-            if body.status == IntakeStatus.skipped.rawValue {
-                try await requireNoTake(
-                    row: body.intakeId, writeKey: idempotencyKey, after: body.replacesTake == true ? queuedAt : nil
-                )
+            if body.status == IntakeStatus.skipped.rawValue, !namesSeenTake(body) {
+                try await requireNoTake(of: body, writeKey: idempotencyKey, after: body.replacesTake == true ? queuedAt : nil)
             }
-            var wire = body
-            wire.replacesTake = nil
-            let intake = try await postIntake(wire, idempotencyKey: IdempotencyKey(raw: idempotencyKey))
+            let intake = try await postStatus(body, idempotencyKey: IdempotencyKey(raw: idempotencyKey))
             await invalidateAfterIntakeReplay() // audit-v0162 M-5
             return intake
         } catch let already as MedicationAlreadyTaken {
@@ -245,7 +258,7 @@ public actor MedicationsRepository {
         }
     }
 
-    private func postIntake(_ body: IntakeUpdate, idempotencyKey: IdempotencyKey) async throws -> MedicationIntake {
+    func postIntake(_ body: IntakeUpdate, idempotencyKey: IdempotencyKey) async throws -> MedicationIntake {
         // POST returns the raw Prisma row (scheduledFor not scheduledAt, no
         // synthesised status). Map client-side. A4-Audit row 4.
         let req: APIRequest<MedicationIntakeWireDTO> = try .post(
@@ -344,28 +357,31 @@ public actor MedicationsRepository {
     /// Patch an existing intake event. Server route:
     /// `PUT /api/medications/[medicationId]/intake/[eventId]`. Used by the
     /// "fix wrong takenAt" + "mis-marked skipped → taken" UIs.
-    /// `replacesTake` as on ``record(intake:status:takenAt:injectionSite:replacesTake:idempotencyKey:)``.
+    /// `replacesTake` as on ``record(intake:status:takenAt:injectionSite:replacesTake:dose:idempotencyKey:)``.
+    /// `slotAt` is the dose the entry stood on, for an edit that has to wait.
+    /// `seen` is the take a skip changes on purpose, as the person saw it.
     public func updateIntake(
         medicationId: String,
         eventId: String,
         patch: IntakePatch,
         replacesTake: Bool = false,
+        slotAt: Date? = nil,
+        seen: SeenIntake? = nil,
         idempotencyKey: IdempotencyKey = IdempotencyKey()
     ) async throws -> MedicationIntake {
         let payload = try encoder.encode(OutboxQueue.Payloads.UpdateIntake(
             medicationId: medicationId,
             eventId: eventId,
             patch: patch,
-            replacesTake: patch.skipped == true && replacesTake ? true : nil
+            replacesTake: patch.skipped == true && replacesTake ? true : nil,
+            slotAt: slotAt,
+            seen: seen
         ))
         let op = OutboxQueue.Operation(kind: .updateIntake, payload: payload, idempotencyKey: idempotencyKey.raw)
         return try await outbox.writeAhead(op) { [self] in
             if patch.skipped == true, !replacesTake { try await requireNoTake(medicationId: medicationId, eventId: eventId) }
-            return try await putIntake(
-                medicationId: medicationId,
-                eventId: eventId,
-                patch: patch,
-                idempotencyKey: idempotencyKey
+            return try await putEdit(
+                patch, medicationId: medicationId, eventId: eventId, seen: seen, idempotencyKey: idempotencyKey
             )
         }
     }
@@ -375,71 +391,32 @@ public actor MedicationsRepository {
         eventId: String,
         patch: IntakePatch,
         replacesTake: Bool = false,
+        slotAt: Date? = nil,
+        seen: SeenIntake? = nil,
         queuedAt: Date? = nil,
         idempotencyKey: String
-    ) async throws -> MedicationIntake {
-        if patch.skipped == true {
-            do {
+    ) async throws -> MedicationIntake? {
+        let intake: MedicationIntake
+        do {
+            if patch.skipped == true, seen == nil || !serverChecksEdits {
                 try await requireNoTake(medicationId: medicationId, eventId: eventId, after: replacesTake ? queuedAt : nil)
-            } catch let already as MedicationAlreadyTaken {
-                await noteTakeHeld(already, writeKey: idempotencyKey)
-                await invalidateAfterIntakeReplay()
-                throw already
             }
-        }
-        let intake = try await putIntake(
-            medicationId: medicationId,
-            eventId: eventId,
-            patch: patch,
-            idempotencyKey: IdempotencyKey(raw: idempotencyKey)
-        )
-        await invalidateAfterIntakeReplay() // audit-v0162 M-5
-        return intake
-    }
-
-    /// Delete a phantom intake event. Server route:
-    /// `DELETE /api/medications/[medicationId]/intake/[eventId]` returns 204.
-    ///
-    /// `expected` (#191) is the version of the row the person saw; the server
-    /// answers `409 medications.intake.changedSinceSeen` when the row changed
-    /// since, so an undo never removes someone else's take. It travels with
-    /// the outbox entry, so a replay keeps the same precondition.
-    public func deleteIntake(
-        medicationId: String,
-        eventId: String,
-        expected: IntakeUndoPrecondition? = nil
-    ) async throws {
-        let idempotencyKey = IdempotencyKey()
-        let payload = try encoder.encode(OutboxQueue.Payloads.DeleteIntake(
-            medicationId: medicationId,
-            eventId: eventId,
-            expectedSyncVersion: expected?.syncVersion,
-            expectedIdempotencyKey: expected?.idempotencyKey
-        ))
-        let op = OutboxQueue.Operation(kind: .deleteIntake, payload: payload, idempotencyKey: idempotencyKey.raw)
-        try await outbox.writeAhead(op) { [self] in
-            try await deleteIntakeRequest(
-                medicationId: medicationId,
-                eventId: eventId,
-                expected: expected,
-                idempotencyKey: idempotencyKey
+            intake = try await putEdit(
+                patch, medicationId: medicationId, eventId: eventId, seen: seen, idempotencyKey: IdempotencyKey(raw: idempotencyKey)
             )
+        } catch let already as MedicationAlreadyTaken {
+            await noteTakeHeld(already, writeKey: idempotencyKey)
+            await invalidateAfterIntakeReplay()
+            throw already
+        } catch let err as HLError where seen == nil && IntakeUndoPrecondition.isChangedSinceSeen(err) {
+            // An undo that waited: somebody else's state stands.
+            await invalidateAfterIntakeReplay()
+            return nil
         }
-    }
-
-    public func replayDeleteIntake(
-        medicationId: String,
-        eventId: String,
-        expected: IntakeUndoPrecondition? = nil,
-        idempotencyKey: String
-    ) async throws {
-        try await deleteIntakeRequest(
-            medicationId: medicationId,
-            eventId: eventId,
-            expected: expected,
-            idempotencyKey: IdempotencyKey(raw: idempotencyKey)
-        )
         await invalidateAfterIntakeReplay() // audit-v0162 M-5
+        // #388: an edit that marks nothing can have moved the take.
+        if patch.skipped == nil { await OwnDoseWrite.onEdited?(eventId, intake, slotAt) }
+        return intake
     }
 
     // MARK: - Private network primitives
@@ -468,7 +445,7 @@ public actor MedicationsRepository {
         return wire.toDomain()
     }
 
-    private func putIntake(
+    func putIntake(
         medicationId: String,
         eventId: String,
         patch: IntakePatch,
@@ -481,20 +458,5 @@ public actor MedicationsRepository {
         )
         let wire = try await api.send(req)
         return wire.toDomain()
-    }
-
-    private func deleteIntakeRequest(
-        medicationId: String,
-        eventId: String,
-        expected: IntakeUndoPrecondition? = nil,
-        idempotencyKey: IdempotencyKey
-    ) async throws {
-        let req = APIRequest<EmptyResponse>(
-            method: .delete,
-            path: "/api/medications/\(medicationId)/intake/\(eventId)",
-            query: expected?.queryItems(capabilities: capabilityDefaults) ?? [],
-            idempotencyKey: idempotencyKey
-        )
-        _ = try await api.send(req)
     }
 }

@@ -159,35 +159,31 @@ extension LabScanStore {
     /// in the future. `YYYY-MM-DD` or a full ISO instant.
     ///
     /// A stated day (a bare key, or an instant on a UTC midnight or noon
-    /// anchor) becomes noon of that day in `calendar` (``CalendarDate``), so
-    /// the day-only picker shows it, and ``takenAtWire(_:dateOnly:calendar:)``
-    /// sends it, as the report names it in every zone. Read as an instant, the
-    /// UTC midnight of a bare key was the evening before west of UTC. Today's
-    /// report is clamped to `bound`, never refused for its noon.
-    static func reportDate(_ raw: String?, notAfter bound: Date, calendar: Calendar = .current) -> Date? {
+    /// anchor) is that day in every zone; another instant is the day it fell
+    /// on for the person.
+    static func reportDate(_ raw: String?, notAfter bound: Date, calendar: Calendar = .person) -> CalendarDay? {
         guard let raw, !raw.isEmpty else { return nil }
-        let full = ISO8601DateFormatter()
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let date: Date
-        if let instant = full.date(from: raw) ?? fractional.date(from: raw) {
-            date = CalendarDate.isAnchor(instant) ? CalendarDate.localDay(ofStored: instant, calendar: calendar) : instant
-        } else if let day = CalendarDate.localDay(String(raw.prefix(10)), calendar: calendar) {
-            date = day
+        let day: CalendarDay? = if let instant = WireDate.instant(raw), !CalendarDate.isAnchor(instant) {
+            CalendarDay(of: instant, calendar: calendar)
         } else {
-            return nil
+            CalendarDay(raw) ?? CalendarDay(String(raw.prefix(10)))
         }
-        guard calendar.startOfDay(for: date) <= bound else { return nil }
-        return min(date, bound)
+        guard let day, day <= CalendarDay(of: bound, calendar: calendar) else { return nil }
+        return day
     }
 
     /// The sample day of the batch as it goes on the wire, for `POST
     /// /api/labs` and the OCR commit rows. With `records.date-only-input`
     /// (server 1.50.0) the picked day's `YYYY-MM-DD`: the picker shows a day
     /// only, and the server allows today in the profile's zone. Without the
-    /// key the picked instant as before.
-    static func takenAtWire(_ takenAt: Date, dateOnly: Bool = DateOnlyInput.isOpen(), calendar: Calendar = .current) -> String {
-        dateOnly ? CalendarDate.key(forPicked: takenAt, calendar: calendar) : ISO8601DateFormatter().string(from: takenAt)
+    /// key an instant on that day, never one ahead of `now`.
+    static func takenAtWire(
+        _ day: CalendarDay,
+        dateOnly: Bool = DateOnlyInput.isOpen(),
+        calendar: Calendar = .person,
+        now: Date = .now
+    ) -> String {
+        dateOnly ? day.key : ISO8601DateFormatter().string(from: day.moment(at: now, calendar: calendar))
     }
 
     /// The commit requests for a batch, at most 400 rows each.

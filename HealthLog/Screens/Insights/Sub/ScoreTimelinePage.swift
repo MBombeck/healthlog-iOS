@@ -239,7 +239,8 @@ private struct ScoreTimelineFactorRow: View {
 /// The day bars of the card: the picked day in the series ink, every other
 /// day in the low-emphasis ink of the same series (``HLChartTints``), the
 /// app's axes (``HLChartAxis``) at the bands' floors 50 and 70 and the top
-/// of the scale. Sliding over the bars reads them like every other chart, a
+/// of the scale. The bars start at 0: a bar's length reads as an amount, and
+/// from 40 on a day of 88 stood four times as tall as one of 52. Sliding over the bars reads them like every other chart, a
 /// tap on a bar picks its day.
 struct ScoreTimelineBars: View {
     let bars: [ScoreTimelineModel.Bar]
@@ -252,11 +253,8 @@ struct ScoreTimelineBars: View {
     /// The value ticks: the bands' floors and the top (mockup C).
     nonisolated static let ticks: [Double] = [50, 70, 100]
 
-    /// Where the bars start: 40, or the next ten below the lowest bar.
-    nonisolated static func floor(_ values: [Double]) -> Double {
-        let lowest = values.min() ?? 40
-        return min(40, (lowest / 10).rounded(.down) * 10)
-    }
+    /// The whole scale of a score.
+    nonisolated static let domain: ClosedRange<Double> = 0 ... 100
 
     /// The stored day nearest to `date`, for a tap between two bars.
     nonisolated static func day(nearest date: Date, in bars: [ScoreTimelineModel.Bar]) -> String? {
@@ -264,13 +262,11 @@ struct ScoreTimelineBars: View {
     }
 
     var body: some View {
-        let floor = Self.floor(bars.map(\.value))
         Chart {
             ForEach(bars) { bar in
                 BarMark(
-                    x: .value(String(localized: "Date"), bar.date, unit: .day),
-                    yStart: .value(String(localized: "Value"), floor),
-                    yEnd: .value(String(localized: "Value"), max(bar.value, floor))
+                    x: .value(String(localized: "Date"), bar.date, unit: .day, calendar: .person),
+                    y: .value(String(localized: "Value"), bar.value)
                 )
                 .foregroundStyle(bar.day == selectedDay ? HLChartTints.series : HLChartTints.seriesLow)
                 .cornerRadius(2)
@@ -279,8 +275,8 @@ struct ScoreTimelineBars: View {
                 HLScrubCallout(title: HLDateFormat.dayMonth(bar.date), value: Self.valueText(bar.value))
             }
         }
-        .chartYScale(domain: floor ... 100)
-        .hlChartAxes(dates: bars.map(\.date), unit: "", ticks: Self.ticks.filter { $0 >= floor })
+        .chartYScale(domain: Self.domain)
+        .hlChartAxes(dates: bars.map(\.date), unit: "", ticks: Self.ticks)
         .hlChartScrub($selectedDate) { date in
             HLChartScrubber.nearest(to: date, in: bars, date: \.midday).map {
                 HLScrubCallout.spokenText(

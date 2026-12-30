@@ -203,6 +203,31 @@
             #expect(try WidgetRingGlance.home(digest: digest, morning: Fx.morning(), heroRings: true).isEmpty)
         }
 
+        @Test("the ring widgets keep the usual order: the time of day moves the rings of Home alone (#361)")
+        func ringWidgetsIgnoreTheMorning() throws {
+            let usual = #""HEALTH_SCORE", "SLEEP_SCORE", "READINESS""#
+            let morning = try Fx.morning(Self.morningJSON
+                .replacingOccurrences(
+                    of: #""CYCLE", "HEALTH_SCORE", "MED_COMPLIANCE", "READINESS", "RECOVERY_SCORE", "SLEEP_SCORE""#, with: usual
+                )
+                .replacingOccurrences(
+                    of: #""CYCLE", "HEALTH_SCORE", "MED_COMPLIANCE", "READINESS", "RECOVERY_SCORE""#, with: usual
+                ))
+            let digest = try Fx.digest(asks: nil)
+            let tiles = TodayScoreRowPresentation.tiles(digest: digest, morning: morning, heroRings: true)
+            var opening = TodayTimeOfDay.Opening()
+            opening.drawn(lead: TodayTimeOfDay.lead(isMorning: true, fromToday: Set(tiles.map(\.id.ring))))
+            #expect(opening.order(tiles, follows: true, ring: \.id.ring).map(\.id) == [.sleep, .readiness, .health])
+            let seven = try #require(Calendar.current.date(bySettingHour: 7, minute: 0, second: 0, of: .now))
+            let rings = WidgetRingGlance.home(digest: digest, morning: morning, heroRings: true, now: seven)
+            #expect(rings.prefix(3).map(\.kindRaw) == ["HEALTH_SCORE", "SLEEP_SCORE", "READINESS"])
+        }
+
+        @Test("every ring's tile answers to that ring")
+        func tileRingRoundTrip() {
+            #expect(HeroRingID.allCases.allSatisfy { TodayScoreTile.Score($0).ring == $0 })
+        }
+
         @Test("a ring's link opens that score, an unknown one goes nowhere (#379)")
         func ringLinks() throws {
             for kind in WidgetRingKind.allCases {

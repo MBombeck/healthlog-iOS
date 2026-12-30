@@ -77,7 +77,7 @@ enum TreatmentSeriesWording {
 
     /// A `YYYY-MM-DD` key in the user's date style.
     static func day(_ key: String) -> String? {
-        TreatmentSeriesDraft.date(key).map { HLDateFormat.date($0, style: .abbreviated) }
+        CalendarDay(key).map { HLDateFormat.date($0.noon(), style: .abbreviated) }
     }
 
     static func visitStatus(_ raw: String?) -> String? {

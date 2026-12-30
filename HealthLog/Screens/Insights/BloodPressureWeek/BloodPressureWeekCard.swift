@@ -18,7 +18,7 @@ struct BloodPressureWeekCard: View {
                 BloodPressureWeekResult(week: week)
             } else {
                 VStack(alignment: .leading, spacing: HLSpace.md) {
-                    BloodPressureWeekDots(days: week.days, today: week.dayIndexToday)
+                    BloodPressureWeekDots(days: week.days, today: week.currentDay)
                     if let onCapture, week.dueStep(at: .now) != nil {
                         secondReading(onCapture)
                     }
@@ -183,6 +183,12 @@ struct BloodPressureWeekResult: View {
         week.summary
     }
 
+    /// Twelve counted readings are not enough when eight of them are from the
+    /// mornings, so the sentence names what each half of the day needs.
+    private var tooFew: Text {
+        summary.minPartReadings.map { Text("bpWeek.tooFew.parts \($0)") } ?? Text("bpWeek.tooFew \(summary.minReadings)")
+    }
+
     /// The value for readings at home with its sources. Beside a mean only:
     /// alone it would be a limit without a value.
     private var reference: BloodPressureWeekWording.CitedReference? {
@@ -205,7 +211,7 @@ struct BloodPressureWeekResult: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityIdentifier("bpWeek.result.mean")
             } else {
-                Text("bpWeek.tooFew \(summary.minReadings)")
+                tooFew
                     .hlText(.prose)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("bpWeek.result.tooFew")

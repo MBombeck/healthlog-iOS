@@ -105,6 +105,20 @@ struct WatchKnownDataTests {
         #expect(tomorrow.healthScore?.score == 82, "the score stays, with the day it is from")
     }
 
+    @Test("hiding the medication name takes the fast lane to the face")
+    func hiddenNameReachesTheFace() {
+        let named = Self.snapshot(doses: [Self.dose()])
+        let hidden = Self.snapshot(doses: [Self.dose()], extras: WatchSnapshotExtras(hidesMedicationNames: true))
+        let link = RecordingWatchLink(before: named)
+        let coordinator = WatchSessionCoordinator()
+        coordinator.link = link
+        coordinator.push(named)
+        #expect(link.faceUpdates.isEmpty)
+        coordinator.push(hidden)
+        #expect(link.faceUpdates.map(\.hidesMedicationNames) == [true])
+        #expect(!hidden.saysTheSame(as: named))
+    }
+
     @Test("a coordinator in a fresh process sends the known score, not an empty one")
     func coordinatorKeepsKnown() throws {
         let link = RecordingWatchLink(before: Self.full)
@@ -409,6 +423,9 @@ struct WatchRingTests {
         #expect(doses.band == "yellow")
         #expect(doses.day == "2026-11-27")
         #expect(rings.first { $0.id == "RECOVERY_SCORE" }?.band == nil)
+        // #370: what Home shows is told apart from what a widget may add.
+        #expect(rings.filter { $0.isOnHome == true }.map(\.id) == ["CYCLE", "MED_COMPLIANCE", "READINESS", "RECOVERY_SCORE"])
+        #expect(rings.allSatisfy { $0.readDay == "2026-11-27" && $0.isOnHome != nil })
 
         let withoutCycle = try HomeDFixtures.morning(HeroRingsTests.morningJSON.replacingOccurrences(
             of: #""shown": ["CYCLE", "#, with: #""shown": ["#

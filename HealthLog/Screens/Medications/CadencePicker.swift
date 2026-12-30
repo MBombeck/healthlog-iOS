@@ -71,10 +71,7 @@ struct CadencePicker: View {
                 unitKey: nil
             )
         case .yearly:
-            DatePicker(
-                selection: $sub.yearlyDate,
-                displayedComponents: [.date]
-            ) {
+            HLDatePicker(day: $sub.yearlyDay) {
                 HLRowTitle("med.schedule.cadence.yearly.date.label")
             }
         case .rolling:

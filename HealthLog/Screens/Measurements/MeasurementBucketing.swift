@@ -140,7 +140,7 @@ enum MeasurementBucketing {
 
     // MARK: - Labels
 
-    static func dayLabel(date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func dayLabel(date: Date, now: Date = .now, calendar: Calendar = .person) -> String {
         if calendar.isDateInToday(date) { return String(localized: "Today") }
         if calendar.isDateInYesterday(date) { return String(localized: "Yesterday") }
         if let days = calendar.dateComponents([.day], from: date, to: now).day, days < 7 {
@@ -179,11 +179,11 @@ enum MeasurementBucketing {
         return rangeLabel(start: start, end: endDate)
     }
 
-    static func monthHeader(start: Date, calendar _: Calendar = .current) -> String {
+    static func monthHeader(start: Date, calendar _: Calendar = .person) -> String {
         HLDateFormat.monthYear(start)
     }
 
-    static func monthLabel(start: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func monthLabel(start: Date, now: Date = .now, calendar: Calendar = .person) -> String {
         if let interval = calendar.dateInterval(of: .month, for: now), interval.start == start {
             return String(localized: "This month")
         }

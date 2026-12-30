@@ -32,7 +32,7 @@ struct ShareLinkTokenPanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: HLSpace.lg) {
+        VStack(alignment: .leading, spacing: HLLayout.cardGap) {
             header
 
             if let url = shareURL {
@@ -78,8 +78,7 @@ struct ShareLinkTokenPanel: View {
                         .foregroundStyle(HLText.primary)
                 }
                 Text("share.passphrase.subtitle")
-                    .font(.hlFootnote)
-                    .foregroundStyle(HLText.secondary)
+                    .hlText(.note)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -106,8 +105,7 @@ struct ShareLinkTokenPanel: View {
                     QRCodeImage(payload: qrUrl, side: 200)
                         .accessibilityIdentifier("shareLink.qr.image")
                     Text("share.qr.caption")
-                        .font(.hlFootnote)
-                        .foregroundStyle(HLText.secondary)
+                        .hlText(.note)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -157,8 +155,7 @@ struct ShareLinkTokenPanel: View {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(HLColor.statusWarn)
                 Text("This link is shown only once. We can't show it again — copy or share it now. You can always revoke it later.")
-                    .font(.hlFootnote)
-                    .foregroundStyle(HLText.secondary)
+                    .hlText(.note)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

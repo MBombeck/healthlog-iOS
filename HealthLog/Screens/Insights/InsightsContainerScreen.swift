@@ -299,7 +299,7 @@ struct InsightsContainerScreen: View {
         // v0.12 W0-1/W0-3 — inbound `.insights(metric:)` deep link. The router parks
         // the requested slug + bumps `insightsMetricRequestCount`; we map the slug
         // onto `selection` and let `.onChange(of: selection)` mirror the scroll.
-        .onChange(of: router.insightsMetricRequestCount) { _, _ in
+        .onChange(of: router.edge(router.insightsMetricRequestCount)) { _, _ in
             stageDeepLink()
         }
         // Cold-start-from-tap: the parked slug may already be set by the time this

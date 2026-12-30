@@ -25,7 +25,7 @@ struct VisitDraft: Equatable {
     /// A new visit, in a series when it is added from one.
     init(newIn seriesId: String? = nil, kind: String? = nil, at date: Date = .now) {
         // The picker sets minutes; the seconds of "now" mean nothing.
-        occurredAt = Calendar.current.dateInterval(of: .minute, for: date)?.start ?? date
+        occurredAt = Calendar.person.dateInterval(of: .minute, for: date)?.start ?? date
         status = "DONE"
         self.kind = kind ?? "OTHER"
         practitionerId = nil

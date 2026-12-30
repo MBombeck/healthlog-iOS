@@ -277,7 +277,7 @@ struct InsightsMoodPage: View {
 
     /// Pure span (in days) between the earliest and latest entry. `0` for an
     /// empty / single-day history. Exposed for the unit test.
-    nonisolated static func spanDays(of entries: [MoodEntry], calendar: Calendar = .current) -> Int {
+    nonisolated static func spanDays(of entries: [MoodEntry], calendar: Calendar = .person) -> Int {
         let days = entries.map { calendar.startOfDay(for: $0.recordedAt) }
         guard let earliest = days.min(), let latest = days.max() else { return 0 }
         return calendar.dateComponents([.day], from: earliest, to: latest).day ?? 0

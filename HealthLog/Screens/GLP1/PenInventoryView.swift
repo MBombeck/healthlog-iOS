@@ -223,7 +223,7 @@ struct PenInventoryEditSheet: View {
     private var isDirty: Bool {
         manufacturer != (prefill?.manufacturer ?? "")
             || doseStrength != (prefill?.doseStrength ?? "")
-            || !Calendar.current.isDate(dispensedAt, inSameDayAs: openedAt)
+            || !Calendar.person.isDate(dispensedAt, inSameDayAs: openedAt)
             || markActiveNow
             || !notes.isEmpty
     }
@@ -244,9 +244,9 @@ struct PenInventoryEditSheet: View {
                 }
                 .hlFormRowSurface()
                 Section {
-                    DatePicker(
+                    HLDatePicker(
                         selection: $dispensedAt,
-                        displayedComponents: [.date]
+                        kind: .day
                     ) {
                         HLRowTitle("Date")
                     }
