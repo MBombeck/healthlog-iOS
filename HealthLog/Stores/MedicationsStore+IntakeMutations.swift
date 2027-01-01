@@ -35,7 +35,8 @@ public extension MedicationsStore {
     func updateIntake(
         medicationId: String,
         eventId: String,
-        patch: MedicationsRepository.IntakePatch
+        patch: MedicationsRepository.IntakePatch,
+        replacesTake: Bool = false
     ) async -> WriteOutcome {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return .failed(.canceled) }
         // Say locally what the patch says, BEFORE the round-trip,
@@ -48,7 +49,8 @@ public extension MedicationsStore {
             let updated = try await repo.updateIntake(
                 medicationId: medicationId,
                 eventId: eventId,
-                patch: patch
+                patch: patch,
+                replacesTake: replacesTake
             )
             try sessionLease.requireCurrent()
             // If today's list happens to carry this intake, refresh the row
@@ -125,6 +127,7 @@ public extension MedicationsStore {
         eventId: String,
         status: IntakeStatus,
         scheduledAt: Date,
+        wasTaken: Bool = false,
         now: Date = .now
     ) async -> WriteOutcome {
         // The server's update schema is `{takenAt, skipped,
@@ -165,7 +168,7 @@ public extension MedicationsStore {
             patch = .init(status: status.rawValue)
         case .missed, .unknown: return rejectReadOnlyIntakeMutation()
         }
-        return await updateIntake(medicationId: medicationId, eventId: eventId, patch: patch)
+        return await updateIntake(medicationId: medicationId, eventId: eventId, patch: patch, replacesTake: wasTaken)
     }
 
     // MARK: - Slot pin / unpin
@@ -342,6 +345,7 @@ public extension MedicationsStore {
             IntakeMarkUndo(
                 kind: .realIntake(snapshot: preSnapshot),
                 medicationId: preSnapshot.medicationId,
+                idempotencyKey: receipt.keyIsOnRow ? writeKey : nil,
                 syncVersion: receipt.saved?.syncVersion,
                 ownWriteKey: writeKey,
                 serverRowID: receipt.saved?.id
@@ -376,7 +380,7 @@ public extension MedicationsStore {
                 todayIntakes[idx] = snapshot
                 onIntakesDidChange?()
             }
-            let outcome = await markIntakeQuick(intakeId: snapshot.id, status: snapshot.status)
+            let outcome = await markRealIntake(intakeId: snapshot.id, status: snapshot.status, replacesTake: true).outcome
             guard authenticatedEffectIsCurrent(sessionLease) else { return }
             await finishReopenedRow(snapshot, outcome: outcome, writeKey: token.ownWriteKey, sessionLease: sessionLease)
 

@@ -90,6 +90,7 @@ struct ActiveMedicationsSection: View {
         case .cards:
             HLSectionHeader("medications.section.active.title")
             let marked = markedIDs
+            let settled = settledSlots
             LazyVStack(spacing: HLLayout.cardGap) {
                 ForEach(medications, id: \.id) { med in
                     MedicationCard(
@@ -102,6 +103,8 @@ struct ActiveMedicationsSection: View {
                         // "unknown" when the fetch failed.
                         compliance: store.cardComplianceSnapshot(for: med),
                         lastTakenAt: Self.lastTakenAt(medication: med, todayIntakes: todayIntakes),
+                        settledSlots: settled[med.id] ?? [],
+                        openSlots: Self.openSlots(medicationId: med.id, todayIntakes: todayIntakes),
                         onHistory: { onHistory(med) },
                         onComplianceTap: { onComplianceTap(med) },
                         onEdit: { onEdit(med) },
@@ -189,6 +192,24 @@ struct ActiveMedicationsSection: View {
             .compactMap(\.takenAt)
             .max()
         return MedicationHeroSection.lastTaken(medication.lastTakenAt, latestHistoryTake: latestTodayTake)
+    }
+
+    /// Per medication the slots taken or skipped, here or elsewhere, and those
+    /// still waiting in the queue.
+    private var settledSlots: [String: [Date]] {
+        let known = store.plannerResolvedSlots.map { ($0.medicationId, $0.scheduledAt) }
+        let waiting = store.resolvedDoseLedger.read().filter(\.isAwaitingUpload).map { ($0.medicationId, $0.slotAt) }
+        return Dictionary(grouping: known + waiting, by: \.0).mapValues { $0.map(\.1) }
+    }
+
+    /// Today's doses the server's list holds open; a placeholder of the app is
+    /// the plan's word only.
+    nonisolated static func openSlots(medicationId: String, todayIntakes: [MedicationIntake]) -> [Date] {
+        todayIntakes
+            .filter {
+                $0.medicationId == medicationId && !$0.isSynthesizedPlaceholder && ($0.status == .pending || $0.status == .snoozed)
+            }
+            .map { $0.doseState?.slotInstant ?? $0.scheduledAt }
     }
 
     /// #191 — the snooze holding one of today's doses of the medication,

@@ -27,7 +27,7 @@ public extension MeasurementsRepository {
         }
         if let entity {
             // A delete or edit queued while this request was out follows it.
-            _ = try? await outbox.applyEntityRemap(from: entity, to: saved.id)
+            _ = try? await outbox.applyEntityRemap(from: entity, to: saved.id, peerID: saved.bloodPressureDiastolicId)
         }
         return saved
     }

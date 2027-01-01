@@ -368,6 +368,8 @@ struct HealthLogApp: App {
                 // exists once the user opens the export/import surface, which
                 // is exactly the user whose crashed import left the residue.
                 async let sweptImportTemps = AppContainer.sweepAppleHealthImportTemps()
+                // The process may have started before the first unlock.
+                await container.resolveSealedEnvironment()
                 await container.authStore.bootstrap()
                 _ = await sweptImportTemps
                 // Once auth state is resolved, warm the SWR

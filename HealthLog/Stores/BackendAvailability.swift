@@ -32,7 +32,9 @@ public final class BackendAvailability {
 
     /// **Ist überhaupt eine Serveradresse hinterlegt?**
     ///
-    /// Beobachtbare Spiegelung von ``AppEnvironment/isServerConfigured``. Die
+    /// Beobachtbare Spiegelung von ``AppEnvironment/lacksServerAddress``:
+    /// `false` erst, wenn feststeht, dass keine hinterlegt ist, nie weil der
+    /// Schlüsselbund vor dem ersten Entsperren noch zu war. Die
     /// zwei Signale oben beantworten „darf/kann diese Installation mit einem
     /// Server reden"; dieses hier beantwortet die Frage davor: *kennt sie
     /// überhaupt eine Adresse*. Ohne sie wirft jeder Request
@@ -42,7 +44,7 @@ public final class BackendAvailability {
     /// dem sie weiß, dass es scheitern wird).
     ///
     /// Wird beim Aufbau des Containers gesetzt und von
-    /// ``AppContainer/reloadEnvironment()`` nachgezogen — den beiden einzigen
+    /// ``AppContainer/adopt(_:)`` nachgezogen — den beiden einzigen
     /// Stellen, an denen sich die aufgelöste Adresse ändern kann.
     public private(set) var hasServerAddress: Bool
 

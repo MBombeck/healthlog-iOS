@@ -24,6 +24,18 @@ public struct AppEnvironment: Sendable {
     public let bundleID: String
     public let appVersion: String
     public let buildNumber: String
+    /// The Keychain could not be read when this was resolved: iOS started the
+    /// app before the first unlock after a restart. ``baseURL`` then says
+    /// nothing about whether an address is stored. Resolved again as soon as
+    /// the Keychain opens (`AppContainer.resolveSealedEnvironment()`).
+    public let isAddressSealed: Bool
+
+    /// Whether the app has to ask for an address: none is stored. "Not
+    /// readable yet" is not "none", and asking then would offer to replace
+    /// an address that is there.
+    public var lacksServerAddress: Bool {
+        baseURL == nil && !isAddressSealed
+    }
 
     /// `true`, sobald eine Serveradresse hinterlegt ist. Lesbarer Name für
     /// `baseURL != nil` an den Stellen, die nur die Ja/Nein-Frage stellen.
@@ -38,9 +50,11 @@ public struct AppEnvironment: Sendable {
         accessHeaders: [ServerAccessHeader] = [],
         bundleID: String,
         appVersion: String,
-        buildNumber: String
+        buildNumber: String,
+        isAddressSealed: Bool = false
     ) {
         self.baseURL = baseURL
+        self.isAddressSealed = isAddressSealed
         self.cfAccessClientID = cfAccessClientID?.nilIfEmpty
         self.cfAccessClientToken = cfAccessClientToken?.nilIfEmpty
         self.accessHeaders = Self.mergedAccessHeaders(
@@ -69,7 +83,8 @@ public struct AppEnvironment: Sendable {
             accessHeaders: stored,
             bundleID: bundleID,
             appVersion: appVersion,
-            buildNumber: buildNumber
+            buildNumber: buildNumber,
+            isAddressSealed: isAddressSealed
         )
     }
 
@@ -149,6 +164,8 @@ public extension AppEnvironment {
         retiredServerHostFingerprints: Set<String> = Self.retiredServerHostFingerprints
     ) -> AppEnvironment {
         let bundled = loadFromBundle(bundle)
+        let stored = keychain.readData(forKey: KeychainKey.serverURL)
+        let isSealed = if case .unavailable = stored { true } else { false }
         // Proxy headers apply with or without a stored address:
         // a build that ships `HLBaseURL` still needs them.
         let bundleEnv = AppEnvironment(
@@ -158,9 +175,11 @@ public extension AppEnvironment {
             accessHeaders: ServerAccessHeaders.load(keychain: keychain),
             bundleID: bundled.bundleID,
             appVersion: bundled.appVersion,
-            buildNumber: bundled.buildNumber
+            buildNumber: bundled.buildNumber,
+            isAddressSealed: isSealed
         )
-        guard let overrideString = keychain.getString(forKey: KeychainKey.serverURL),
+        guard case let .found(data) = stored,
+              let overrideString = String(data: data, encoding: .utf8),
               let trimmed = overrideString.nilIfEmpty,
               let overrideURL = URL(string: trimmed),
               overrideURL.host?.isEmpty == false else

@@ -13,6 +13,13 @@ struct MedicationContractState {
     /// 1.7: raised while a wake reconciles from a dose state nobody
     /// confirmed (``MedicationsStore/topUpRemindersFromCache()``).
     var wakeRemovesOnly = false
+    /// ``MedicationsStore/medications`` holds only what was changed here beside
+    /// a list nobody has read. It is shown, and is not the plan.
+    var listIsPartial = false
+    /// A wake put the stored list in memory; an empty one counts as read.
+    var hasStoredList = false
+    /// The read of the list after a change beside an unread one.
+    var listRead: Task<Void, Never>?
     /// Server 1.49.0: `HealthLog-As-Of` of the today read the rows on screen
     /// came from, the instant a dose push's `asOf` is held against. `nil`
     /// when the rows are from disk, from an older server or not loaded.

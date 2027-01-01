@@ -174,6 +174,14 @@ public actor OutboxQueue {
             /// applied only to the optimistic Domain row, not the wire.
             public let glucoseContext: GlucoseContext?
 
+            /// The same edit, naming the diastolic row it learned of since.
+            func withDiastolicId(_ diastolicId: String) -> UpdateMeasurement {
+                UpdateMeasurement(
+                    id: id, patch: patch, kind: kind,
+                    diastolicId: self.diastolicId ?? diastolicId, diastolicValue: diastolicValue, glucoseContext: glucoseContext
+                )
+            }
+
             public init(
                 id: String,
                 patch: MeasurementPatch,
@@ -262,10 +270,18 @@ public actor OutboxQueue {
             public let medicationId: String
             public let eventId: String
             public let patch: MedicationsRepository.IntakePatch
-            public init(medicationId: String, eventId: String, patch: MedicationsRepository.IntakePatch) {
+            /// See ``MedicationsRepository/IntakeUpdate/replacesTake``.
+            public var replacesTake: Bool?
+            public init(
+                medicationId: String,
+                eventId: String,
+                patch: MedicationsRepository.IntakePatch,
+                replacesTake: Bool? = nil
+            ) {
                 self.medicationId = medicationId
                 self.eventId = eventId
                 self.patch = patch
+                self.replacesTake = replacesTake
             }
         }
 
@@ -763,6 +779,9 @@ public actor OutboxQueue {
     /// landed under in this process (`OutboxQueue+PendingEntity.swift`).
     var replaySendIDs: Set<UUID> = []
     var landedEntityIDs: [String: String] = [:]
+    /// The diastolic row of a blood pressure that landed in this process, by
+    /// the server id of the pair.
+    var landedPeerIDs: [String: String] = [:]
 
     /// Counts `broadcast()` calls, so a write that came and went without an
     /// announcement can tell whether an observer saw it in between.
@@ -1059,15 +1078,17 @@ public actor OutboxQueue {
 
     /// Remap an optimistic entity id to the server id on every
     /// sibling row once the create lands. Returns the number of rows rewritten.
+    /// `peerID`: the diastolic row of a blood pressure.
     @discardableResult
-    public func applyEntityRemap(from optimisticId: String, to serverId: String) async throws -> Int {
+    public func applyEntityRemap(from optimisticId: String, to serverId: String, peerID: String? = nil) async throws -> Int {
         if injectedFaults.contains(.entityRemap) {
             throw HLError.unknown("injected outbox remap fault")
         }
         // A dependent queued later in this process is retargeted from here.
         landedEntityIDs[optimisticId] = serverId
+        if let peerID { landedPeerIDs[serverId] = peerID }
         let n = try await mutateStore(named: "outbox.applyEntityRemap") {
-            try await $0.applyEntityRemap(from: optimisticId, to: serverId)
+            try await $0.applyEntityRemap(from: optimisticId, to: serverId, peerID: peerID)
         }
         if n > 0 { await broadcast() }
         return n

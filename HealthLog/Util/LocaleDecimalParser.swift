@@ -41,6 +41,18 @@ enum LocaleDecimalParser {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return nil }
 
+        // 0. "0.125" and ",5": a group of thousands never starts with nothing or
+        //    zeros, so the first mark is the decimal one in every locale. The
+        //    formatter below would read "0.125" as 125 wherever the dot groups.
+        let unsigned = trimmed.drop { "+-−".contains($0) }
+        if let mark = unsigned.firstIndex(where: { $0 == "." || $0 == "," }),
+           unsigned[..<mark].allSatisfy({ $0 == "0" })
+        {
+            return Double(
+                trimmed.replacingOccurrences(of: ",", with: ".").replacingOccurrences(of: "−", with: "-")
+            )
+        }
+
         // 1. Locale-native parse (de-DE "72,4" / grouped "1.234,5").
         if let number = formatter(for: locale).number(from: trimmed) {
             return number.doubleValue

@@ -30,10 +30,14 @@ public struct ExternalTakeLog: Sendable {
     public struct Binding: Sendable, Equatable {
         public let rowID: String?
         public let idempotencyKey: String?
+        /// The version the server's answer gave the row, for a write by row:
+        /// that one keeps no key on the row.
+        public let syncVersion: Int?
 
-        public init(rowID: String?, idempotencyKey: String?) {
+        public init(rowID: String?, idempotencyKey: String?, syncVersion: Int? = nil) {
             self.rowID = rowID?.isEmpty == false ? rowID : nil
             self.idempotencyKey = idempotencyKey?.isEmpty == false ? idempotencyKey : nil
+            self.syncVersion = syncVersion
         }
 
         /// Whether there is anything to find the row by.
@@ -72,6 +76,8 @@ public struct ExternalTakeLog: Sendable {
         public let rowID: String?
         /// The idempotency key the take went out under.
         public let idempotencyKey: String?
+        /// See ``Binding/syncVersion``; `nil` on entries up to 1.7.3.
+        public let syncVersion: Int?
 
         public init(
             medicationId: String,
@@ -79,7 +85,8 @@ public struct ExternalTakeLog: Sendable {
             source: Source,
             at: Date,
             rowID: String? = nil,
-            idempotencyKey: String? = nil
+            idempotencyKey: String? = nil,
+            syncVersion: Int? = nil
         ) {
             self.medicationId = medicationId
             self.scheduledFor = scheduledFor
@@ -87,10 +94,11 @@ public struct ExternalTakeLog: Sendable {
             self.at = at
             self.rowID = rowID
             self.idempotencyKey = idempotencyKey
+            self.syncVersion = syncVersion
         }
 
         public var binding: Binding {
-            Binding(rowID: rowID, idempotencyKey: idempotencyKey)
+            Binding(rowID: rowID, idempotencyKey: idempotencyKey, syncVersion: syncVersion)
         }
     }
 
@@ -134,7 +142,8 @@ public struct ExternalTakeLog: Sendable {
             source: source,
             at: now,
             rowID: binding.rowID,
-            idempotencyKey: binding.idempotencyKey
+            idempotencyKey: binding.idempotencyKey,
+            syncVersion: binding.syncVersion
         ))
         write(Array(entries.suffix(Self.capacity)))
     }

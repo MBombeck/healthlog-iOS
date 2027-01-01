@@ -457,6 +457,7 @@ extension AppContainer {
         let reach = reachability
         let replay = outboxReplay
         let syncState = serverStatsStores.syncState
+        let medicationsStore = medicationsStore
         return Self.startOutboxReplayBootstrap(
             reachability: reach,
             replay: replay,
@@ -469,6 +470,7 @@ extension AppContainer {
             // dead-letter lane; without this it reached nothing at all.
             onDiscarded: { notices in
                 await syncState.noteDiscarded(notices)
+                await medicationsStore.readTodayAfterRefusedDelete(notices)
             },
             ownerIsAlive: { [weak self] in self != nil }
         )

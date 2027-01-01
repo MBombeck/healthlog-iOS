@@ -152,6 +152,8 @@ import UserNotifications
                 previous?()
                 guard let medicationsStore, let relay, let service else { return }
                 let mode = RelayFollowUps.mode(relayOn: relay.isOn, delivery: service.medicationDeliveryReport)
+                // Without the list nothing is known about what is planned.
+                guard mode == .none || medicationsStore.mayReplacePlans else { return }
                 let planned = Set(medicationsStore.medications
                     .filter(MedicationReminderDeliveryPolicy.plansLocalReminder(for:)).map(\.id))
                 let open = Self.relayOpenDoses(in: medicationsStore.derivedTodayIntakes, planned: planned.contains)
