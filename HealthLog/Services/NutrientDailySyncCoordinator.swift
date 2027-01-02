@@ -18,6 +18,12 @@ public protocol NutrientDailySyncing: AnyObject, Sendable {
 /// real ``APIClient`` + `MockURLProtocol`). ``HealthKitStatisticsService``
 /// conforms via its `dailyRows(forNutrientIdentifier:wireUnit:from:to:)` method.
 public protocol NutrientDailyRowsProviding: Sendable {
+    /// The calendar this reader cuts its days on. The sweep takes every day key
+    /// it compares with a read from here: worked out in another zone, the
+    /// window and the rows disagree on where a day ends, and a finished day the
+    /// read never covered looks deleted.
+    func dayCalendar() async -> Calendar
+
     func dailyRows(
         forNutrientIdentifier identifier: String,
         wireUnit: String,
@@ -98,7 +104,6 @@ public actor NutrientDailySyncCoordinator {
     /// Injected as a closure so the actor stays free of the `@MainActor`
     /// `ModuleGate` reference while still honouring the live toggle.
     private let isModuleEnabled: @Sendable () async -> Bool
-    private let calendar: Calendar
     private let clock: @Sendable () -> Date
     /// `UserDefaults` is not `Sendable` — injected behind a provider closure
     /// (same pattern as ``HealthKitHRBucketSyncCoordinator``) so the actor's
@@ -156,7 +161,6 @@ public actor NutrientDailySyncCoordinator {
         api: APIClientProtocol,
         keychain: KeychainStoring,
         isModuleEnabled: @escaping @Sendable () async -> Bool,
-        calendar: Calendar = .current,
         clock: @escaping @Sendable () -> Date = { Date() },
         defaultsProvider: @escaping @Sendable () -> UserDefaults = { .standard }
     ) {
@@ -164,7 +168,6 @@ public actor NutrientDailySyncCoordinator {
         self.api = api
         self.keychain = keychain
         self.isModuleEnabled = isModuleEnabled
-        self.calendar = calendar
         self.clock = clock
         self.defaultsProvider = defaultsProvider
     }
@@ -190,24 +193,33 @@ public actor NutrientDailySyncCoordinator {
         let partition = HealthKitBackfillWindowStore.partitionToken(for: userID)
         await NutrientRefusalRegister(defaultsProvider: defaultsProvider, userID: userID).migrate(userID: userID)
         let backfillKey = Self.backfillDoneKeyPrefix + partition
-        let firstEnable = !defaults.bool(forKey: backfillKey)
-        let lookback = firstEnable ? Self.backfillLookbackDays : Self.incrementalLookbackDays
+        // An update never re-arms the wide sweep. The server replaces a day with
+        // whatever is posted last, and a phone set up from a backup may still
+        // show part of an older day.
+        let wide = !defaults.bool(forKey: backfillKey)
 
         let now = clock()
+        let calendar = await statisticsService.dayCalendar()
         let lastSweepKey = Self.lastSweepEndKeyPrefix + partition
-        let from = Self.sweepWindowStart(
-            now: now,
-            lookbackDays: lookback,
-            lastCompletedSweepEnd: defaults.object(forKey: lastSweepKey) as? Date,
-            calendar: calendar
-        )
+        let lastSweepEnd = defaults.object(forKey: lastSweepKey) as? Date
+        let windowStart = { (days: Int) in
+            Self.sweepWindowStart(now: now, lookbackDays: days, lastCompletedSweepEnd: lastSweepEnd, calendar: calendar)
+        }
+        // A wide sweep brings totals back, it never takes one away. On a phone
+        // set up from a backup Apple Health fills up day by day: a day it does
+        // not show yet is not an emptied one.
+        let from = windowStart(wide ? Self.backfillLookbackDays : Self.incrementalLookbackDays)
+        let correctionsFrom = windowStart(Self.incrementalLookbackDays)
 
         let (read, queryFailed) = await collectEntries(from: from, to: now)
         let ledger = NutrientMacroDayLedger(defaults: defaults, partition: partition)
         var entries = read
-        if !queryFailed {
+        // The account zone changed under the read: its rows and this window name
+        // different days, so nothing is called deleted in this sweep.
+        let zoneHeld = await statisticsService.dayCalendar().timeZone == calendar.timeZone
+        if !queryFailed, zoneHeld {
             let floors = await readFloors(from: from)
-            entries = ledger.correcting(read, from: from, to: now, calendar: calendar, readFrom: floors)
+            entries = ledger.correcting(read, from: correctionsFrom, to: now, calendar: calendar, readFrom: floors)
         }
         guard !entries.isEmpty else {
             // No dietary day-rows in the window. HealthKit does NOT tell us

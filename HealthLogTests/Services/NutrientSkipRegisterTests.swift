@@ -64,7 +64,6 @@ struct NutrientSkipRegisterTests {
             api: api,
             keychain: keychain,
             isModuleEnabled: { true },
-            calendar: .current,
             clock: { Self.fixedNow },
             defaultsProvider: defaults
         )
@@ -122,6 +121,10 @@ struct NutrientSkipRegisterTests {
 private struct OneNutrientDay: NutrientDailyRowsProviding {
     let identifier: String
     let amount: Double
+
+    func dayCalendar() async -> Calendar {
+        .current
+    }
 
     func dailyRows(
         forNutrientIdentifier identifier: String,

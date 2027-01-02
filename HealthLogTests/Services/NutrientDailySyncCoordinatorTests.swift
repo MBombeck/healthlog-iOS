@@ -52,7 +52,6 @@ struct NutrientDailySyncCoordinatorTests {
             api: api,
             keychain: keychain,
             isModuleEnabled: { moduleEnabled },
-            calendar: .current,
             clock: { Self.fixedNow },
             defaultsProvider: defaultsProvider ?? isolatedDefaults()
         )
@@ -472,6 +471,10 @@ private final class FakeNutrientRows: NutrientDailyRowsProviding, @unchecked Sen
     init(byIdentifier: [String: [HealthKitDailyStatRow]], failing: Set<String> = []) {
         self.byIdentifier = byIdentifier
         self.failing = failing
+    }
+
+    func dayCalendar() async -> Calendar {
+        .current
     }
 
     func dailyRows(

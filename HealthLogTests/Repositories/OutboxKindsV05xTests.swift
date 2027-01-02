@@ -378,7 +378,8 @@ struct OutboxKindsV05xTests {
 
     // MARK: - deleteMedication
 
-    @Test("deleteMedication round-trip DELETEs /api/medications/[id]")
+    /// Only builds up to 1.7.3 queued this kind, and always to archive.
+    @Test("deleteMedication replays as a switch-off, it never deletes the history")
     func deleteMedicationRoundTrip() async throws {
         let api = makeAPI()
         let outbox = try OutboxQueue(inMemory: true)
@@ -393,13 +394,14 @@ struct OutboxKindsV05xTests {
             pathRecorder.record(method: req.httpMethod ?? "", path: req.url?.path ?? "")
             return (
                 HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
-                Data("{}".utf8)
+                Data(#"{"data":{"id":"srv-med-1","name":"M","dose":"1 mg","active":false},"error":null}"#.utf8)
             )
         }
         let replay = makeReplay(api: api, outbox: outbox)
         await replay.runOnce()
         #expect(await (outbox.snapshot).isEmpty)
-        #expect(pathRecorder.entries.contains(where: { $0.method == "DELETE" && $0.path == "/api/medications/srv-med-1" }))
+        #expect(pathRecorder.entries.contains(where: { $0.method == "PUT" && $0.path == "/api/medications/srv-med-1" }))
+        #expect(!pathRecorder.entries.contains(where: { $0.method == "DELETE" }))
     }
 
     @Test("deleteMedication non-retryable 404 drops")

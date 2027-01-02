@@ -412,6 +412,7 @@ public actor APIClient: APIClientProtocol {
     /// T1 (1.4), test seam: the clock `execute` reads a rate-limit reset
     /// against and sleeps its retry delays on. Production is `.live`.
     private let retryClock: APIRetryClock
+    private let timing: APITransportTiming
 
     public init(
         environment: AppEnvironment,
@@ -429,6 +430,36 @@ public actor APIClient: APIClientProtocol {
         retryClock: APIRetryClock = .live,
         moduleRoutes: ModuleRouteGate = ModuleRouteGate()
     ) {
+        self.init(
+            environment: environment,
+            keychain: keychain,
+            pinner: pinner,
+            sessionConfiguration: sessionConfiguration,
+            coachStreamPolicy: coachStreamPolicy,
+            onUnauthorized: onUnauthorized,
+            refreshHandler: refreshHandler,
+            failureLog: failureLog,
+            retryClock: retryClock,
+            moduleRoutes: moduleRoutes,
+            timing: .live
+        )
+    }
+
+    /// The designated form; `timing` is a test seam (``APITransportTiming``).
+    init(
+        environment: AppEnvironment,
+        keychain: KeychainStoring,
+        pinner: CertificatePinner = CertificatePinner(),
+        sessionConfiguration: URLSessionConfiguration = .default,
+        coachStreamPolicy: CoachStreamTimeoutPolicy = .coachStream,
+        onUnauthorized: (@Sendable () async -> Void)? = nil,
+        refreshHandler: (@Sendable () async -> RefreshOutcome)? = nil,
+        failureLog: RecentFailureLog = .shared,
+        retryClock: APIRetryClock = .live,
+        moduleRoutes: ModuleRouteGate = ModuleRouteGate(),
+        timing: APITransportTiming
+    ) {
+        self.timing = timing
         self.moduleRoutes = moduleRoutes
         self.failureLog = failureLog
         self.retryClock = retryClock
@@ -441,8 +472,8 @@ public actor APIClient: APIClientProtocol {
         // No request reaches the network while the demonstration runs.
         let config = DemoMode.guarded(sessionConfiguration)
         Self.disableCookies(config)
-        config.timeoutIntervalForRequest = 20
-        config.timeoutIntervalForResource = 60
+        config.timeoutIntervalForRequest = timing.request
+        config.timeoutIntervalForResource = timing.resource
         config.waitsForConnectivity = true
         config.httpAdditionalHeaders = [
             "User-Agent": "HealthLog-iOS/\(environment.appVersion) (\(environment.bundleID))",
@@ -868,10 +899,18 @@ public actor APIClient: APIClientProtocol {
         // here instead of in the server's line (`BulkUploadGate`).
         let gatesBulk = BulkUploadGate.covers(method: request.method, path: request.path)
 
+        // Whether any attempt may have reached the server. Once one did, a
+        // later attempt without a connection must not call the write unsent.
+        var leftTheDevice = false
+
         while true {
             attempt += 1
+            let trace = AttemptTrace(writeGrace: isQueueableWrite(request) && request.body != nil ? timing.writeGrace : nil)
             do {
-                let (data, response) = try await bulkGated(gatesBulk) { try await transport.data(for: urlRequest) }
+                let (data, response) = try await bulkGated(gatesBulk) {
+                    try await transport.data(for: urlRequest, delegate: trace)
+                }
+                leftTheDevice = true
                 guard let http = response as? HTTPURLResponse else {
                     throw HLError.network(.other("non-HTTP response"))
                 }
@@ -973,8 +1012,12 @@ public actor APIClient: APIClientProtocol {
 
                 return (data, http)
             } catch let urlError as URLError {
-                let mapped = mapURLError(urlError, sending: request)
-                if mapped.isRetriable, attempt <= maxRetries {
+                let mapped = mapURLError(urlError, sending: request, trace: trace, sentBefore: leftTheDevice)
+                leftTheDevice = leftTheDevice || trace.mayHaveLeftTheDevice
+                // The session has already waited for a connection. Asking again
+                // three times only keeps the person in front of a spinner.
+                let waitedInVain = transport.configuration.waitsForConnectivity && !trace.mayHaveLeftTheDevice
+                if mapped.isRetriable, attempt <= maxRetries, !waitedInVain {
                     try await retryClock.sleep(backoffDelay(attempt: attempt))
                     continue
                 }
@@ -1708,9 +1751,30 @@ public actor APIClient: APIClientProtocol {
     /// cancelled task, a read, a login and a coach stream keep `.canceled`.
     func mapURLError(_ err: URLError, sending request: APIRequest<some Any>) -> HLError {
         let mapped = mapURLError(err)
-        guard mapped == .canceled, !Task.isCancelled, request.method != .get,
-              !request.failFast, !request.streaming else { return mapped }
+        guard mapped == .canceled, !Task.isCancelled, isQueueableWrite(request) else { return mapped }
         return .network(.writeCancelled)
+    }
+
+    /// ``mapURLError(_:sending:)`` with what the attempt showed. A write that
+    /// found no connection was never sent (`.offline`): the outbox keeps it as an
+    /// ordinary queued row, at any age. When an earlier attempt of the same
+    /// request may have landed, the answer is the one that says so (`.timeout`).
+    /// Reads and sign-in keep their wording, nothing about them is queued.
+    private func mapURLError(
+        _ err: URLError,
+        sending request: APIRequest<some Any>,
+        trace: AttemptTrace,
+        sentBefore: Bool
+    ) -> HLError {
+        let mapped = mapURLError(err, sending: request)
+        guard isQueueableWrite(request), !trace.mayHaveLeftTheDevice,
+              AttemptTrace.isConnectionFailure(err.code) || (trace.stoppedWaiting && !Task.isCancelled) else { return mapped }
+        return sentBefore ? .network(.timeout) : .offline
+    }
+
+    /// Any write that is neither an interactive auth leg nor a stream.
+    private func isQueueableWrite(_ request: APIRequest<some Any>) -> Bool {
+        request.method != .get && !request.failFast && !request.streaming
     }
 
     /// Swaps only the access headers, signed in or not.

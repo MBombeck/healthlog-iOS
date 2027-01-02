@@ -2,6 +2,22 @@
 
 > This changelog resumes at v0.6.2; earlier detailed release notes are not included in this repository.
 
+## 1.7.4 (369) - 2026-12-31
+
+HealthLog Companion App 1.7.4 is available on the [App Store](https://apps.apple.com/app/id6769501341). This source release corresponds to the published build 369. It only carries fixes, most of them against losing an entry or a reminder.
+
+Fixed:
+
+- Archiving a medication keeps its history. It deleted the medication on the server together with every recorded dose, although the question before it promised otherwise. A medication lost that way can come back from a backup of your server. An archiving that 1.7.3 left waiting now archives as well.
+- Reminders and critical alarms stay in place when the medication list cannot be loaded after the app starts.
+- A late "Skip" no longer removes a dose you took in the meantime (server 1.49 or later refuses it; for an older server the app asks first).
+- Undo of a dose takes back the one you recorded and no other, and when the server refuses the undo, the dose stays shown as taken.
+- The medication card no longer names a dose as the next one when it is already taken or skipped.
+- Entries made without a connection are sent even after more than a day. A correction goes out together with the entry it corrects, and a corrected blood pressure keeps both values.
+- A number like 0.125 is read correctly in every region. On a German phone it was stored as 125.
+- Nutrient totals and meals are no longer set to 0 or removed when Apple Health has nothing to show yet or the time zones differ. The last 30 days are read once more.
+- After a restart of the iPhone the app no longer asks for the server address while the phone is still locked.
+
 ## 1.7.3 (359) - 2026-12-23
 
 HealthLog Companion App 1.7.3 is available on the [App Store](https://apps.apple.com/app/id6769501341). This source release corresponds to the published build 359. It is mostly about fixes. The source here jumps from build 356 to 359, so the entry also lists what 1.7.2 already had in the App Store as build 358: the crash fix below, more Chinese, and the parts for server 1.51. Those parts are marked; on an older server the app keeps what it had.

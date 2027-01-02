@@ -13,14 +13,19 @@ extension MedicationsStore {
         var writeKey: String?
         /// The server's answer to a landed mark.
         var saved: MedicationIntake?
+        /// The row carries `writeKey` (a write by the slot, not by the row).
+        var keyIsOnRow = false
     }
 
     /// The real-row part of ``markIntakeQuick(intakeId:status:now:injectionSite:)``.
+    /// `replacesTake`: a skip may change a take. By default only when the row
+    /// shows one, so the person sees what they change.
     func markRealIntake(
         intakeId: String,
         status: IntakeStatus,
         now: Date = .now,
-        injectionSite: InjectionSite? = nil
+        injectionSite: InjectionSite? = nil,
+        replacesTake: Bool? = nil
     ) async -> RealIntakeMarkReceipt {
         guard let sessionLease = captureAuthenticatedSessionLease() else { return RealIntakeMarkReceipt(outcome: .failed(.canceled)) }
         // Coalesce a rapid second tap on the same real
@@ -51,14 +56,17 @@ extension MedicationsStore {
         // canonical value (server is the only painted source).
 
         let writeKey = IdempotencyKey()
+        let replacesTake = replacesTake ?? (original.status == .taken)
+        let skippedSlot = status == .skipped && !replacesTake ? slotOfGuardedSkip(original) : nil
         do {
-            let saved = try await repo.record(
-                intake: intakeId,
-                status: status,
-                takenAt: resolvedTakenAt,
-                injectionSite: injectionSite,
-                idempotencyKey: writeKey
-            )
+            let saved = if let skippedSlot {
+                try await recordSkip(of: original, slotAt: skippedSlot, writeKey: writeKey)
+            } else {
+                try await repo.record(
+                    intake: intakeId, status: status, takenAt: resolvedTakenAt, injectionSite: injectionSite,
+                    replacesTake: replacesTake, idempotencyKey: writeKey
+                )
+            }
             try sessionLease.requireCurrent()
             noteOwnMark(original, status: status, takenAt: resolvedTakenAt, writeKey: writeKey.raw, awaitsUpload: false)
             if let idx = todayIntakes.firstIndex(where: { $0.id == intakeId }) {
@@ -77,7 +85,7 @@ extension MedicationsStore {
             // Detached so the success return isn't blocked on the
             // compliance round-trip.
             scheduleComplianceRefresh(for: original.medicationId, sessionLease: sessionLease)
-            return RealIntakeMarkReceipt(outcome: .success, writeKey: writeKey.raw, saved: saved)
+            return RealIntakeMarkReceipt(outcome: .success, writeKey: writeKey.raw, saved: saved, keyIsOnRow: skippedSlot != nil)
         } catch let err as HLError {
             guard authenticatedEffectIsCurrent(sessionLease) else { return RealIntakeMarkReceipt(outcome: .failed(.canceled)) }
             error = err
@@ -114,6 +122,31 @@ extension MedicationsStore {
 }
 
 extension MedicationsStore {
+    /// The slot a skip of `row` goes out under, where the server refuses it on
+    /// a take by itself. Only a slot the server named: one it does not know
+    /// it would move to the next dose. `nil` writes to the row.
+    private func slotOfGuardedSkip(_ row: MedicationIntake) -> Date? {
+        bulkAnswersAlreadyTaken ? row.doseState?.slotInstant : nil
+    }
+
+    /// The skip of an open row, written by its slot.
+    private func recordSkip(of row: MedicationIntake, slotAt: Date, writeKey: IdempotencyKey) async throws -> MedicationIntake {
+        let receipt = try await repo.recordFromReminderReturningReceipt(
+            medicationId: row.medicationId, scheduledFor: slotAt, status: .skipped, idempotencyKey: writeKey
+        )
+        return MedicationIntake(
+            id: receipt?.rowID ?? row.id,
+            medicationId: row.medicationId,
+            scheduledAt: row.scheduledAt,
+            status: .skipped,
+            syncVersion: receipt?.syncVersion,
+            idempotencyKey: writeKey.raw,
+            doseState: row.doseState.map {
+                ServerDoseState(state: "skipped", dueAt: $0.dueAt, slotInstant: $0.slotInstant, missedAfter: $0.missedAfter)
+            }
+        )
+    }
+
     /// `takenAt` of a quick mark on a real row: the moment of the tap, or
     /// for a past open slot on an older server its slot
     /// (``MedicationTakeInstant``, bughunt #14).
@@ -168,7 +201,9 @@ extension MedicationsStore {
     /// row it wrote is deleted, which opens the slot again (the route the
     /// undo of an external take uses). The precondition is the row's
     /// `syncVersion` from the write's answer: the server keeps no key on a
-    /// row it updated in place. A refusal puts the mark back on screen.
+    /// row it updated in place, except for a skip written by its slot. Without
+    /// an answer the mark's own key goes along, so the server refuses where it
+    /// cannot tell the row is ours. A refusal puts the mark back on screen.
     func undoMarkOnOpenRow(
         _ snapshot: MedicationIntake,
         token: IntakeMarkUndo,
@@ -197,11 +232,12 @@ extension MedicationsStore {
             return
         }
         guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        let ownKey = token.idempotencyKey ?? (token.syncVersion == nil ? token.ownWriteKey : nil)
         do {
             try await repo.deleteIntake(
                 medicationId: snapshot.medicationId,
                 eventId: rowID,
-                expected: undoPrecondition(syncVersion: token.syncVersion, idempotencyKey: nil)
+                expected: undoPrecondition(syncVersion: token.syncVersion, idempotencyKey: ownKey)
             )
             try sessionLease.requireCurrent()
             await finishReopenedRow(snapshot, outcome: .success, writeKey: token.ownWriteKey, sessionLease: sessionLease)
@@ -215,6 +251,7 @@ extension MedicationsStore {
             if let marked { replaceTodayRow(id: snapshot.id, with: marked) }
             error = err
             await explainIfChangedSinceSeen(err)
+            if IntakeUndoPrecondition.isChangedSinceSeen(err) { await readTodayKeepingNotice(sessionLease) }
         } catch {
             guard authenticatedEffectIsCurrent(sessionLease) else { return }
             if let marked { replaceTodayRow(id: snapshot.id, with: marked) }

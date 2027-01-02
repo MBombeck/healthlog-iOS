@@ -21,23 +21,33 @@
 
     extension NotificationService {
         /// Pushes the supplied badge count to the system icon. Idempotent
-        /// — iOS coalesces identical values. Failures route through a
-        /// do/catch and surface via `HLLog.notifications.warning`; we do
-        /// not re-throw because a setBadgeCount failure is "best effort"
-        /// — the badge catches up on the next mutation event (foreground,
-        /// mark, willPresent, BG refresh).
+        /// — iOS coalesces identical values. A failure is logged only; the
+        /// badge catches up on the next mutation event (foreground, mark,
+        /// willPresent, BG refresh).
+        ///
+        /// Never waits for iOS: it sometimes leaves the call unanswered, and
+        /// the sign-out, the foreground pass and a reminder's banner stand
+        /// behind it. The counts still leave in call order, because each is
+        /// handed to iOS before this returns; a `Task` here would lose that.
         ///
         /// The MainActor isolation matches the rest of
         /// `NotificationService` so callers don't need a hop, and so the
         /// next dispatch (from scenePhase, mark, willPresent) can chain
         /// the setter directly.
         @MainActor
-        func setBadgeCount(_ count: Int) async {
+        func setBadgeCount(_ count: Int) {
             let clamped = max(0, count)
-            do {
-                try await UNUserNotificationCenter.current().setBadgeCount(clamped)
-                HLLog.notifications.debug("Badge set to \(clamped)")
-            } catch {
+            sendBadgeCount(clamped, Self.badgeAnswer(clamped))
+        }
+
+        /// Built outside the main actor: iOS answers on a queue of its own,
+        /// where a closure written in a main actor method would trap.
+        private nonisolated static func badgeAnswer(_ count: Int) -> @Sendable (Error?) -> Void {
+            { error in
+                guard let error else {
+                    HLLog.notifications.debug("Badge set to \(count)")
+                    return
+                }
                 HLLog.notifications.warning(
                     "setBadgeCount failed: \(LogSanitizer.redact(String(describing: error)), privacy: .public)"
                 )
@@ -54,7 +64,7 @@
         /// reading `dueOrMissedCount` requires that hop already.
         @MainActor
         func refreshBadge(from store: MedicationsStore) async {
-            await setBadgeCount(store.dueOrMissedCount())
+            setBadgeCount(store.dueOrMissedCount())
         }
 
         /// Purge every notification surface on sign-out so PHI
@@ -77,7 +87,7 @@
             let center = UNUserNotificationCenter.current()
             center.removeAllDeliveredNotifications()
             center.removeAllPendingNotificationRequests()
-            await setBadgeCount(0)
+            setBadgeCount(0)
             HLLog.notifications.debug("Cleared delivered + pending notifications and badge on logout")
         }
 

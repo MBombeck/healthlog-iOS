@@ -125,7 +125,7 @@
     },
     {
       "file": "HealthLog/Repositories/OutboxReplayService+Pass.swift",
-      "line": 112,
+      "line": 113,
       "character": 17,
       "rule_id": "hllog_public_privacy_interpolation",
       "reason": "M-7: review whether this HLLog interpolation should be .private / .sensitive instead of .public. The sanitizer redacts tokens / emails / UUIDs as defence-in-depth, but the OS-level privacy boundary controls how the message surfaces in sysdiagnose on non-developer-signed devices. Use .public only for operator-grade values (counts, status codes, enum cases, sanitized paths).",
@@ -133,7 +133,7 @@
     },
     {
       "file": "HealthLog/Repositories/OutboxReplayService.swift",
-      "line": 279,
+      "line": 282,
       "character": 5,
       "rule_id": "cyclomatic_complexity",
       "reason": "Function should have complexity 12 or less; currently complexity is 16",
@@ -141,7 +141,7 @@
     },
     {
       "file": "HealthLog/Repositories/OutboxReplayService.swift",
-      "line": 279,
+      "line": 282,
       "character": 5,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 75 lines",
@@ -909,10 +909,10 @@
     },
     {
       "file": "HealthLog/Services/APIClient.swift",
-      "line": 841,
+      "line": 872,
       "character": 5,
       "rule_id": "function_body_length",
-      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 86 lines",
+      "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 93 lines",
       "severity": "warning"
     },
     {
@@ -1173,7 +1173,7 @@
     },
     {
       "file": "HealthLog/Stores/MedicationsStore+CRUD.swift",
-      "line": 131,
+      "line": 134,
       "character": 5,
       "rule_id": "cyclomatic_complexity",
       "reason": "Function should have complexity 12 or less; currently complexity is 15",
@@ -1181,7 +1181,7 @@
     },
     {
       "file": "HealthLog/Stores/MedicationsStore+CRUD.swift",
-      "line": 429,
+      "line": 450,
       "character": 14,
       "rule_id": "function_body_length",
       "reason": "Function body should span 60 lines or less excluding comments and whitespace: currently spans 89 lines",
@@ -1192,7 +1192,7 @@
       "line": 17,
       "character": 14,
       "rule_id": "type_body_length",
-      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 445 lines",
+      "reason": "Class body should span 350 lines or less excluding comments and whitespace: currently spans 449 lines",
       "severity": "warning"
     },
     {

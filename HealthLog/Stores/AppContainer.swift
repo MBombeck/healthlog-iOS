@@ -483,7 +483,7 @@ public final class AppContainer {
             // Die Adressfrage wird ab hier beobachtbar beantwortet, damit
             // eine Installation ohne hinterlegte Adresse zum Adress-Schritt
             // geführt wird statt in ein Anmeldeformular, das scheitern muss.
-            hasServerAddress: environment.isServerConfigured
+            hasServerAddress: !environment.lacksServerAddress
         )
         availability.start(reachability: reachability)
         backendAvailability = availability

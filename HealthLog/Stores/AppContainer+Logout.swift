@@ -649,9 +649,14 @@ public extension AppContainer {
     /// runs exactly ``switchServer(to:)``. The same origin, or a first setup
     /// with nothing stored, keeps the plain write: re-confirming the address
     /// must not cost the outbox writes waiting for the next sign-in.
+    ///
+    /// **Without a known address the session itself says whose it is.** "No
+    /// address" used to count as another one, so an installation that had
+    /// lost only its address (a restore, or a start before the first unlock)
+    /// was signed out and its outbox emptied by typing the very address back
+    /// in.
     func adoptServerAddressFromSignIn(_ url: URL) async throws {
-        let changesOrigin = CredentialHostBinding.origin(of: environment.baseURL)
-            != CredentialHostBinding.origin(of: url)
+        let changesOrigin = !isServerOfStoredState(url)
         let holdsAccountState = environment.baseURL != nil
             || keychain.getString(forKey: KeychainKey.authToken) != nil
             || keychain.getString(forKey: KeychainKey.refreshToken) != nil
@@ -668,6 +673,17 @@ public extension AppContainer {
         guard CredentialHostBinding.origin(of: environment.baseURL) == CredentialHostBinding.origin(of: url) else {
             throw HLError.unknown("server switch deferred")
         }
+    }
+
+    /// Whether what this device holds belongs to the server at `url`: by the
+    /// address in use, else by the stored one, else by the origin that issued
+    /// the credentials. With none of the three it is not known to.
+    private func isServerOfStoredState(_ url: URL) -> Bool {
+        if let known = environment.baseURL ?? AppEnvironment.currentBaseURL(keychain: keychain) {
+            return CredentialHostBinding.origin(of: known) == CredentialHostBinding.origin(of: url)
+        }
+        guard let issuer = keychain.getString(forKey: KeychainKey.credentialHostFingerprint) else { return false }
+        return issuer == CredentialHostBinding.fingerprint(of: url)
     }
 
     /// **v0.5.7 G.5** — Coach chat transcript hygiene on logout /

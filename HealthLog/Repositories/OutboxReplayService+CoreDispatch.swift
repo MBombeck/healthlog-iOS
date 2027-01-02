@@ -60,7 +60,7 @@ extension OutboxReplayService {
         if let serverId = createdServerId, let optimisticId = Self.remapKey(of: op) {
             idRemap[optimisticId] = serverId
             do {
-                _ = try await outbox.applyEntityRemap(from: optimisticId, to: serverId)
+                _ = try await outbox.applyEntityRemap(from: optimisticId, to: serverId, peerID: peerRemap[serverId])
             } catch {
                 // Retriable protocol uncertainty, not a verdict: the write
                 // landed, but the queue is not yet consistent with it. Same
