@@ -153,9 +153,16 @@ struct CadenceWeekdayChips: View {
 
     static let order: [Weekday] = [.mon, .tue, .wed, .thu, .fri, .sat, .sun]
 
+    /// The chips in week order: Monday first as always, or from server 1.51
+    /// the account's first day of the week (``HLWeekStart``). Only the order
+    /// on screen moves; the days chosen and the schedule stay as they are.
+    static func order(firstWeekday: Int) -> [Weekday] {
+        HLWeekStart.weekdayOrder(first: firstWeekday).compactMap { Weekday(rawValue: $0 - 1) }
+    }
+
     var body: some View {
         HLChipRow {
-            ForEach(Self.order, id: \.rawValue) { day in
+            ForEach(Self.order(firstWeekday: HLWeekStart.observedDisplayFirstWeekday(fallback: 2)), id: \.rawValue) { day in
                 HLChip(
                     Self.shortKey(day),
                     spokenTitle: Self.longKey(day),

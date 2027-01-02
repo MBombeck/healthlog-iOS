@@ -225,6 +225,11 @@ import Foundation
         /// headless tests.
         var medicationFreshnessCheck: (@MainActor () async -> Void)?
 
+        /// Hands a badge count to iOS. Replaced in tests.
+        var sendBadgeCount: @MainActor (Int, @escaping @Sendable (Error?) -> Void) -> Void = { count, answer in
+            UNUserNotificationCenter.current().setBadgeCount(count, withCompletionHandler: answer)
+        }
+
         /// Operator-facing diagnostic of the last
         /// `POST /api/devices` attempt. Mirrored to UserDefaults so a
         /// crashed/restarted app still surfaces the most recent state in

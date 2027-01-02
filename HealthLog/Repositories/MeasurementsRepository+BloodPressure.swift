@@ -50,11 +50,11 @@ extension MeasurementsRepository {
             let wires = try await sys.measurements + dia.measurements
             return MeasurementAggregator.mergeBloodPressure(wires)
         }
-        var cacheType = "BLOOD_PRESSURE_PAIR"
+        var cacheType = MeasurementRecentLimits.bloodPressurePairType
         if let sourceEq { cacheType += ":src:\(sourceEq.wire.rawValue)" }
         let rows: [Measurement]
         do {
-            if let swr {
+            if let swr, MeasurementRecentLimits.isCached(limit) {
                 rows = try await swr.fetchCachingFirst(
                     .measurementsRecentKind(type: cacheType, limit: limit),
                     decoding: [Measurement].self,

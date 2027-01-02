@@ -111,7 +111,7 @@ CI-Pipeline `.github/workflows/ci.yml` macht das automatisch bei Push.
 
 ## Server-Aenderungen deployen
 
-Siehe [`docs/server-changes.md`](server-changes.md). Zusammenfassung:
+Zusammenfassung:
 
 ```bash
 cd HealthLog   # das Server-Repo

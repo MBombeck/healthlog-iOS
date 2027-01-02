@@ -224,6 +224,8 @@ struct EditMoodSheet: View {
             HStack(spacing: HLSpace.sm) {
                 HLCardLabel("Suggestions")
                 Spacer()
+                // Clears a field inline (size .inline).
+                // swiftlint:disable:next hl_no_raw_dismiss
                 HLIconButton(systemImage: "xmark", label: "Hide suggestions", size: .inline) {
                     suggestions = []
                 }

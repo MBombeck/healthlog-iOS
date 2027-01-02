@@ -40,7 +40,7 @@ struct WhoopIntegrationScreen: View {
         .navigationBarTitleDisplayMode(.inline)
         .hlConfirmBar(saveCredentialsAction, identifier: "settings.whoop.saveCredentialsButton")
         .task { await store.loadStatus() }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await store.loadStatus()
             refreshTick &+= 1
         }

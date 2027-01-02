@@ -114,7 +114,7 @@ struct MedicationsStoreComplianceInvalidateTests {
             medT3Domain(id: "srv-1", name: "Ozempic", dose: "1.0 mg")
         ])
 
-        await api.setHandler { _ in EmptyResponse() }
+        await api.setHandler { _ in medT3Wire(id: "srv-1", name: "Ozempic", dose: "1.0 mg", active: false) }
         let outcome = await store.archive(id: "srv-1")
 
         #expect(outcome == .success)

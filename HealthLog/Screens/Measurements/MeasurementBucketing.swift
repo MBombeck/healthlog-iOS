@@ -46,7 +46,7 @@ enum MeasurementBucketing {
     static func sections(
         for items: [Measurement],
         now: Date = .now,
-        calendar: Calendar = .current
+        calendar: Calendar = HLWeekStart.bucketCalendar()
     ) -> [MeasurementSection] {
         let sorted = items.sorted { $0.recordedAt > $1.recordedAt }
         guard !sorted.isEmpty else { return [] }
@@ -160,13 +160,13 @@ enum MeasurementBucketing {
     /// or "Week 41". It used to add "(5 bis 11 Okt)": a hand-built
     /// German range (no day points, and "KW" in English too) that repeated
     /// the dates the card below already names.
-    static func weekHeader(start: Date, calendar: Calendar = .current) -> String {
+    static func weekHeader(start: Date, calendar: Calendar = HLWeekStart.bucketCalendar()) -> String {
         let weekOfYear = calendar.component(.weekOfYear, from: start)
         return String(localized: "measurements.weekHeader \(weekOfYear)")
     }
 
     /// Label inside the summary card — humane "Diese Woche" / explicit week.
-    static func weekLabel(start: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func weekLabel(start: Date, now: Date = .now, calendar: Calendar = HLWeekStart.bucketCalendar()) -> String {
         if let interval = calendar.dateInterval(of: .weekOfYear, for: now), interval.start == start {
             return String(localized: "This week")
         }
@@ -281,7 +281,7 @@ struct MeasurementListGroup: Identifiable, Equatable {
 extension MeasurementBucketing {
     /// The cards for `sections` (newest first, as ``sections(for:now:calendar:)``
     /// returns them): neighbours with the same header merge into one card.
-    static func groups(_ sections: [MeasurementSection], calendar: Calendar = .current) -> [MeasurementListGroup] {
+    static func groups(_ sections: [MeasurementSection], calendar: Calendar = HLWeekStart.bucketCalendar()) -> [MeasurementListGroup] {
         var result: [MeasurementListGroup] = []
         for section in sections {
             let header = header(for: section, calendar: calendar)
@@ -308,7 +308,11 @@ extension MeasurementBucketing {
     }
 
     /// The words over a card.
-    static func title(of header: MeasurementListGroup.Header, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func title(
+        of header: MeasurementListGroup.Header,
+        now: Date = .now,
+        calendar: Calendar = HLWeekStart.bucketCalendar()
+    ) -> String {
         switch header {
         case let .week(start): weekLabel(start: start, now: now, calendar: calendar)
         case let .month(start): monthHeader(start: start, calendar: calendar)
@@ -318,12 +322,16 @@ extension MeasurementBucketing {
 
     /// The title of a reading's row in a week card: the day and the time,
     /// "Heute, 07:30", "Donnerstag, 07:30", "Mo., 2. Nov., 07:30".
-    static func rowTitle(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
+    static func rowTitle(_ date: Date, now: Date = .now, calendar: Calendar = HLWeekStart.bucketCalendar()) -> String {
         HLRowDetail.joined([dayLabel(date: date, now: now, calendar: calendar), HLTimeFormat.time(date)]) ?? ""
     }
 
     /// The title of a summary row: the calendar week ("KW 45") or the month.
-    static func summaryTitle(of section: MeasurementSection, now: Date = .now, calendar: Calendar = .current) -> String? {
+    static func summaryTitle(
+        of section: MeasurementSection,
+        now: Date = .now,
+        calendar: Calendar = HLWeekStart.bucketCalendar()
+    ) -> String? {
         switch section {
         case .day: nil
         case let .weeklySummary(start, _): weekHeader(start: start, calendar: calendar)

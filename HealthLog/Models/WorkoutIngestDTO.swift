@@ -138,7 +138,8 @@ public struct WorkoutBatchPayload: Encodable, Sendable, Equatable {
 /// Per-entry + aggregate response of `POST /api/workouts/batch`. Mirrors
 /// the measurements-batch response so the importer can advance its
 /// sync cursor identically. `inserted | duplicate | enriched` are accepted
-/// terminal outcomes. `skipped`, unknown statuses, or incomplete index
+/// terminal outcomes, and so is `skipped` with `deleted_in_healthlog`
+/// (server 1.51.0). Any other `skipped`, unknown statuses, or incomplete index
 /// coverage are rejected by ``WorkoutBatchAcceptance`` so a caller never
 /// checkpoints work the server did not durably accept.
 ///
@@ -256,6 +257,26 @@ public struct WorkoutBatchAcceptanceError: Error, Sendable, Equatable, CustomStr
 /// history enrichment. Entries are keyed by their posted index rather than
 /// trusted by array order.
 public enum WorkoutBatchAcceptance {
+    /// Server 1.51.0 (#217): the person deleted this workout in HealthLog,
+    /// and the server remembers it by `(source, externalId)`. Every re-post
+    /// gets the same answer and nothing is written, so the entry is final:
+    /// it settles the batch and leaves the outbox, like the same reason on
+    /// measurements. A 1.50 server never sends it for workouts.
+    public static let deletedInHealthLogReason = MeasurementBatchAcceptance.Reason.deletedInHealthLog
+
+    /// `true` for an entry the server finished with: stored, already there,
+    /// enriched, or refused for good because it was deleted in HealthLog.
+    public static func isSettled(_ entry: WorkoutBatchResponseDTO.Entry) -> Bool {
+        switch entry.status {
+        case .inserted, .duplicate, .enriched:
+            true
+        case .skipped:
+            entry.reason == deletedInHealthLogReason
+        default:
+            false
+        }
+    }
+
     public static func validate(
         postedCount: Int,
         response: WorkoutBatchResponseDTO
@@ -276,10 +297,9 @@ public enum WorkoutBatchAcceptance {
                 duplicateIndexCount += 1
                 continue
             }
-            switch entry.status {
-            case .inserted, .duplicate, .enriched:
+            if isSettled(entry) {
                 acceptedCount += 1
-            default:
+            } else {
                 rejectedCount += 1
             }
         }

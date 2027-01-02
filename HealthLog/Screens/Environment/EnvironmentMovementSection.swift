@@ -51,6 +51,29 @@ struct EnvironmentMovementSection: View {
             } header: {
                 header
             }
+            weatherSection
+        }
+    }
+
+    /// The selected day's stored weather below "Unterwegs" (server 1.51,
+    /// #246), as the web's day view shows it: values as sent, a `null`
+    /// left out, the server's flags as plain text. No block, no section.
+    @ViewBuilder
+    private var weatherSection: some View {
+        if let weather = store.weather, weather.hasContent {
+            Section {
+                ForEach(Self.weatherRows(weather)) { row in
+                    HLSettingsStatRow(label: Text(row.label), value: row.value)
+                        .accessibilityIdentifier("environment.weather.row.\(row.id)")
+                }
+                let flags = Self.weatherFlags(weather)
+                if !flags.isEmpty {
+                    HLEmptyNote(Text(verbatim: flags.joined(separator: "\n")))
+                        .accessibilityIdentifier("environment.weather.flags")
+                }
+            } header: {
+                HLSectionHeader("environment.weather.section")
+            }
         }
     }
 
@@ -167,6 +190,61 @@ extension EnvironmentMovementSection {
             rows.append(Row(id: "travel", label: "environment.movement.travelDay", value: Self.country(travel.countryCode, locale: locale)))
         }
         return rows
+    }
+
+    /// The weather rows of one day, in the web's order; every `nil` is left out.
+    nonisolated static func weatherRows(
+        _ weather: DayWeather,
+        locale: Locale = AppLanguage.current.formattingLocale
+    ) -> [Row] {
+        let degrees = weather.temperatureUnit == "fahrenheit" ? "°F" : "°C"
+        let rainUnit = weather.precipitationUnit == "in" ? "in" : "mm"
+        let figure = { (value: Double, digits: Int, unit: String) in
+            HLNumberFormat.decimal(value, fractionDigits: digits, locale: locale) + "\u{00A0}" + unit
+        }
+        var rows: [Row] = []
+        if let low = weather.low {
+            rows.append(Row(id: "low", label: "environment.weather.low", value: figure(low, 1, degrees)))
+        }
+        if let high = weather.high {
+            rows.append(Row(id: "high", label: "environment.weather.high", value: figure(high, 1, degrees)))
+        }
+        if let rain = weather.precipitation {
+            rows.append(Row(
+                id: "precip",
+                label: "environment.weather.precipitation",
+                value: figure(rain, rainUnit == "in" ? 2 : 1, rainUnit)
+            ))
+        }
+        if let swing = weather.pressureSwingHpa {
+            rows.append(Row(id: "pressure", label: "environment.weather.pressureSwing", value: figure(swing, 1, "hPa")))
+        }
+        return rows
+    }
+
+    /// The server's flags as plain lines, in the web's order. A pollen kind
+    /// this build does not name is shown as sent.
+    nonisolated static func weatherFlags(_ weather: DayWeather) -> [String] {
+        var lines: [String] = []
+        if weather.flags.hotNight { lines.append(String(localized: "environment.weather.flag.hotNight")) }
+        if !weather.flags.highPollen.isEmpty {
+            let kinds = weather.flags.highPollen.map(pollenName).joined(separator: ", ")
+            lines.append(String(localized: "environment.weather.flag.highPollen \(kinds)"))
+        }
+        if weather.flags.veryPoorAir { lines.append(String(localized: "environment.weather.flag.veryPoorAir")) }
+        return lines
+    }
+
+    nonisolated static func pollenName(_ kind: String) -> String {
+        switch kind {
+        case "alder": String(localized: "environment.weather.pollen.alder")
+        case "birch": String(localized: "environment.weather.pollen.birch")
+        case "grass": String(localized: "environment.weather.pollen.grass")
+        case "mugwort": String(localized: "environment.weather.pollen.mugwort")
+        case "olive": String(localized: "environment.weather.pollen.olive")
+        case "ragweed": String(localized: "environment.weather.pollen.ragweed")
+        default: kind
+        }
     }
 
     /// The server's figure to one decimal, as it was rounded, with its unit.

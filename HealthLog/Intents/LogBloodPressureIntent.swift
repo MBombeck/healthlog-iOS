@@ -8,6 +8,11 @@ import Foundation
 /// repo splits the pair into the two server wire-rows internally and
 /// shares one idempotency key, so an offline log replays exactly-once
 /// via the Outbox. No parallel write path.
+///
+/// **#318** — an optional pulse (the third number every cuff shows) is
+/// written beside the pair as a pulse measurement with the same timestamp,
+/// under a key derived from the pressure's (``BloodPressureIntentPulse``).
+/// Without a pulse the intent does exactly what it did before.
 struct LogBloodPressureIntent: AppIntent {
     static let title: LocalizedStringResource = "Log blood pressure"
 
@@ -31,8 +36,17 @@ struct LogBloodPressureIntent: AppIntent {
     )
     var diastolic: Double
 
+    @Parameter(
+        title: "Pulse (bpm)",
+        description: "Your pulse in beats per minute, if your monitor shows it.",
+        inclusiveRange: (30, 220)
+    )
+    var pulse: Double?
+
     static var parameterSummary: some ParameterSummary {
-        Summary("Log blood pressure \(\.$systolic) over \(\.$diastolic)")
+        Summary("Log blood pressure \(\.$systolic) over \(\.$diastolic)") {
+            \.$pulse
+        }
     }
 
     @MainActor
@@ -56,18 +70,30 @@ struct LogBloodPressureIntent: AppIntent {
             return .result(dialog: IntentDialog(IntentCopy.bpOrderInvalid))
         }
 
+        let recordedAt = Date()
+        let key = IdempotencyKey()
         let measurement = Measurement(
             id: UUID().uuidString,
             kind: .bloodPressure,
-            recordedAt: Date(),
+            recordedAt: recordedAt,
             value: .bloodPressure(systolic: systolic, diastolic: diastolic),
             source: .manual
         )
+        let sys = systolic.formatted(.number.precision(.fractionLength(0)))
+        let dia = diastolic.formatted(.number.precision(.fractionLength(0)))
 
+        var queuedBecause: HLError?
         do {
-            _ = try await deps.measurementsRepo.create(measurement)
-            let sys = systolic.formatted(.number.precision(.fractionLength(0)))
-            let dia = diastolic.formatted(.number.precision(.fractionLength(0)))
+            _ = try await deps.measurementsRepo.create(measurement, idempotencyKey: key)
+        } catch let error as HLError where error.shouldPersistToOutbox {
+            // Durably enqueued (incl. a transient-refresh 401) — saved, not lost.
+            queuedBecause = error
+        } catch {
+            return .result(dialog: IntentCopy.writeFailed)
+        }
+
+        guard let pulse else {
+            if let queuedBecause { return .result(dialog: IntentCopy.queued(after: queuedBecause)) }
             return .result(
                 dialog: IntentDialog(
                     LocalizedStringResource(
@@ -76,11 +102,38 @@ struct LogBloodPressureIntent: AppIntent {
                     )
                 )
             )
-        } catch let error as HLError where error.shouldPersistToOutbox {
-            // Durably enqueued (incl. a transient-refresh 401) — saved, not lost.
-            return .result(dialog: IntentCopy.queued(after: error))
-        } catch {
-            return .result(dialog: IntentCopy.writeFailed)
         }
+
+        do {
+            _ = try await deps.measurementsRepo.create(
+                BloodPressureIntentPulse.measurement(bpm: pulse, recordedAt: recordedAt),
+                idempotencyKey: BloodPressureIntentPulse.idempotencyKey(for: key)
+            )
+        } catch let error as HLError where error.shouldPersistToOutbox {
+            queuedBecause = queuedBecause ?? error
+        } catch {
+            return .result(dialog: IntentDialog(IntentCopy.bpPulseNotSaved(systolic: sys, diastolic: dia)))
+        }
+        if let queuedBecause { return .result(dialog: IntentCopy.queued(after: queuedBecause)) }
+        let bpm = pulse.formatted(.number.precision(.fractionLength(0)))
+        let time = recordedAt.formatted(date: .omitted, time: .shortened)
+        return .result(
+            dialog: IntentDialog(IntentCopy.bpLoggedWithPulse(systolic: sys, diastolic: dia, pulse: bpm, time: time))
+        )
+    }
+}
+
+/// **#318** — the pulse row of a Siri blood pressure log.
+enum BloodPressureIntentPulse {
+    /// Part 2 of the pressure's key: parts 0 and 1 are the systolic and the
+    /// diastolic POST (``IdempotencyKey/part(_:)``), so the pulse gets its
+    /// own replay cell, as stable across retries as the pair's.
+    static func idempotencyKey(for bloodPressureKey: IdempotencyKey) -> IdempotencyKey {
+        bloodPressureKey.part(2)
+    }
+
+    /// A manual pulse reading at the pressure's timestamp.
+    static func measurement(bpm: Double, recordedAt: Date, id: String = UUID().uuidString) -> Measurement {
+        Measurement(id: id, kind: .pulse, recordedAt: recordedAt, value: .scalar(bpm), source: .manual)
     }
 }

@@ -71,6 +71,12 @@ public actor BatchSyncThrottle {
         timestamps.append(after)
     }
 
+    /// Waits `interval` on the injected sleep, so a caller's fixed pause
+    /// (the uploader's in-flight wait) runs on the test clock too.
+    public func pause(_ interval: TimeInterval) async throws {
+        try await sleepProvider(interval)
+    }
+
     /// Anzahl Tokens die im aktuellen Sliding-Fenster registriert sind. Test-Hilfe.
     public var inFlightCount: Int {
         timestamps.count

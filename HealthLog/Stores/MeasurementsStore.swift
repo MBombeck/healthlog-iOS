@@ -71,6 +71,14 @@ public final class MeasurementsStore {
     /// Helpers: `MeasurementsStore+GenerationGuard.swift`. `@ObservationIgnored`.
     @ObservationIgnored var mutationGeneration: UInt64 = 0
 
+    /// Counts writes whose result the cache answers with now: a capture,
+    /// edit, delete or restore that reached the server (and invalidated the
+    /// cache), or a queued delete withdrawn before it went out. Bumped after
+    /// the round-trip, not with the optimistic change, so a page with its own
+    /// reads (the list of all measurements) reloads once there is something
+    /// new to read (bughunt #9).
+    public internal(set) var settledWrites: UInt64 = 0
+
     /// Session-owned work started by `load()`. These handles are retained so
     /// terminal teardown can cancel and await every measurement side effect.
     @ObservationIgnored var seriesHydrationTask: Task<Void, Never>?
@@ -443,6 +451,7 @@ public final class MeasurementsStore {
             )
             try lease.requireCurrent()
             replaceOwnHealthKitCopy(of: measurement, with: saved)
+            noteWriteSettled()
             if let i = recent.firstIndex(where: { $0.id == measurement.id }) {
                 // Preserve the diastolic peer id across the merge.
                 // The non-fanout PUT response (or a server that doesn't echo the
@@ -504,7 +513,8 @@ public final class MeasurementsStore {
 
     /// Compares the freshly-committed measurement against the existing
     /// max-per-kind bucket leader from the wired `PersonalRecordsStore`
-    /// snapshot. When the new value beats the leader (direction = MAX),
+    /// snapshot. When the new value beats the leader in the records'
+    /// direction (higher on MAX, lower on MIN),
     /// publishes a synthesised `PersonalRecord` event through the
     /// `CelebrationCoordinator` so the root view can overlay the
     /// celebration burst. No-op when:
@@ -551,12 +561,22 @@ public final class MeasurementsStore {
         // otherwise burst-confetti on every brand-new metric the user
         // tries, which dilutes the moment.
         let priorRecords = snapshot.filter { $0.base.metricType.uppercased() == metricType }
-        guard let priorLeader = priorRecords.max(by: { $0.base.value < $1.base.value }) else {
+        // The records' own direction decides what a best is (bughunt #18):
+        // on a MIN record (resting pulse, weight with a loss goal) the
+        // leader is the lowest value and only a lower one is celebrated.
+        // Rows that disagree, or an unknown direction, celebrate nothing.
+        let directions = Set(priorRecords.map(\.base.direction))
+        guard directions.count == 1, let direction = directions.first, direction != .unknown else {
             return nil
         }
-        // Strictly greater — equal values are not new records (defends
+        let priorLeader: PersonalRecord? = direction == .min
+            ? priorRecords.min(by: { $0.base.value < $1.base.value })
+            : priorRecords.max(by: { $0.base.value < $1.base.value })
+        guard let priorLeader else { return nil }
+        // Strictly better — equal values are not new records (defends
         // against floating-point ties + duplicate commits).
-        guard value > priorLeader.base.value else { return nil }
+        let beats = direction == .min ? value < priorLeader.base.value : value > priorLeader.base.value
+        guard beats else { return nil }
         // Synthesize a client-side DTO + enriched record. The id is
         // measurement-scoped so back-to-back commits at the same value
         // produce distinct slots (replace semantics already covered by
@@ -568,7 +588,7 @@ public final class MeasurementsStore {
             userId: priorLeader.base.userId,
             metricType: metricType,
             metricSlot: nil,
-            direction: .max,
+            direction: direction,
             value: value,
             unit: priorLeader.base.unit,
             achievedAt: measurement.recordedAt,

@@ -368,9 +368,13 @@ enum HRBucketSweepActivityBoard {
             progress: inout SweepProgress
         ) async {
             let defaults = defaults
+            // The per-sample path may have claimed the day since the sweep
+            // began. #20 (bughunt 12/2026) — from here until the day is booked
+            // it cannot: the claim holds the per-sample path off the day, so
+            // the server never gets raw rows and buckets for it.
+            guard HRBucketSyncLedgerStore.reserve(day: day, userId: userID, defaults: defaults, now: now) else { return }
+            defer { HRBucketSyncLedgerStore.release(day: day, userId: userID, defaults: defaults, now: now) }
             let ledger = HRBucketSyncLedgerStore.load(userId: userID, defaults: defaults)
-            // The per-sample path may have claimed the day since the sweep began.
-            guard !ledger.rawDays.contains(day) else { return }
             let known = ledger.accepted[day] ?? [:]
             let changed = rows.filter { known[HRBucketSyncLedger.slot(of: $0.bucketStartUTC)] != HRBucketSyncLedger.fingerprint($0) }
             if !changed.isEmpty {

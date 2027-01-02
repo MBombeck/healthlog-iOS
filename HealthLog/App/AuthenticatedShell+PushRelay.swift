@@ -10,29 +10,32 @@ import SwiftUI
 ///
 /// It never preempts a sheet that is up or still animating (the AI consent
 /// sheet or any shell sheet): those dismissals, a tab change and the store's
-/// own change re-evaluate it.
+/// own change re-evaluate it. Nor does it preempt a presentation the shell
+/// does not drive (`ShellQuestionStage`, the 355 crash): it waits for it.
 extension AuthenticatedShell {
     func evaluateRelayQuestion() {
         #if canImport(UserNotifications) && canImport(UIKit)
             guard !showsRelayQuestion, let relay = container?.pushRelay else { return }
-            if !relayQuestionDeferred, RelayQuestionGate.asks(
+            let relayDue = !relayQuestionDeferred && RelayQuestionGate.asks(
                 relayAsks: relay.asksRelayQuestion && relay.asksInSignInFlow,
                 aiConsentUp: pendingConsentProvider != nil,
                 shellSheetsIdle: sheetGate.isIdle
-            ) {
-                relayQuestionIsLiveActivity = false
-                showsRelayQuestion = true
-                return
-            }
+            )
             // The Live Activity question follows the same order. Its answer
             // is stored, so it needs no per-launch flag.
-            if RelayQuestionGate.asks(
+            let liveActivityDue = !relayDue && RelayQuestionGate.asks(
                 relayAsks: liveActivityQuestionDue,
                 aiConsentUp: pendingConsentProvider != nil,
                 shellSheetsIdle: sheetGate.isIdle
-            ) {
-                relayQuestionIsLiveActivity = true
+            )
+            switch ShellQuestionStage.decide(due: relayDue || liveActivityDue, stage: ShellPresentationStage.current()) {
+            case .ask:
+                relayQuestionIsLiveActivity = liveActivityDue
                 showsRelayQuestion = true
+            case .wait:
+                waitForClearStage()
+            case .none:
+                break
             }
         #endif
     }

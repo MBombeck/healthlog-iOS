@@ -60,7 +60,7 @@ extension OutboxReplayService {
         if let serverId = createdServerId, let optimisticId = Self.remapKey(of: op) {
             idRemap[optimisticId] = serverId
             do {
-                _ = try await outbox.applyEntityRemap(from: optimisticId, to: serverId)
+                _ = try await outbox.applyEntityRemap(from: optimisticId, to: serverId, peerID: peerRemap[serverId])
             } catch {
                 // Retriable protocol uncertainty, not a verdict: the write
                 // landed, but the queue is not yet consistent with it. Same
@@ -208,7 +208,9 @@ extension OutboxReplayService {
         // repeat the same. Final and nobody's failure: the row goes, without
         // a dead-letter and without a discard notice. Up to build 321 it was
         // kept as a dead-letter and counted as a write that did not make it.
-        if (error as? HLError)?.isDeletedInHealthLog == true {
+        // Server 1.51.0 (#218): `410` `measurement.excluded` (kept out of
+        // the sync by the person) is final in the same way.
+        if (error as? HLError)?.isFinalSyncRefusal == true {
             // Kind is a finite operator-grade enum; no id, no payload.
             // swiftlint:disable:next hllog_public_privacy_interpolation
             HLLog.outbox.info("Op \(op.kind.rawValue, privacy: .public) deleted in HealthLog — row dropped")

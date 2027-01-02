@@ -78,7 +78,7 @@ struct IllnessInsightsScreen: View {
         .navigationTitle(Text("illness.insights.title"))
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
-        .refreshable { await load() }
+        .hlRefresh(in: .scrollView) { await load() }
     }
 
     private func load() async {

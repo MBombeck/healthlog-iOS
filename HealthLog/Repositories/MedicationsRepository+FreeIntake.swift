@@ -161,6 +161,7 @@ public extension MedicationsRepository {
         body: MedicationIdIntakeBody,
         idempotencyKey: String
     ) async throws -> MedicationIntake {
+        if body.skipped { try await requireNoTakeUnlessServerDoes(medicationId: medicationId, slotAt: body.scheduledFor) }
         let written = try await postIdIntake(
             medicationId: medicationId,
             body: body,

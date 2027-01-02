@@ -3,7 +3,8 @@ import Foundation
 
 public extension MeasurementsRepository {
     func recent(limit: Int = 50) async throws -> [Measurement] {
-        if let swr {
+        // Only a size a write invalidates is cached (`MeasurementRecentLimits`).
+        if let swr, MeasurementRecentLimits.isCached(limit) {
             return try await swr.fetchCachingFirst(
                 .measurementsRecent(limit: limit),
                 decoding: [Measurement].self,
@@ -154,7 +155,7 @@ public extension MeasurementsRepository {
         if let sourceEq { cacheType += ":src:\(sourceEq.wire.rawValue)" }
         let rows: [Measurement]
         do {
-            if let swr {
+            if let swr, MeasurementRecentLimits.isCached(limit) {
                 rows = try await swr.fetchCachingFirst(
                     .measurementsRecentKind(type: cacheType, limit: limit),
                     decoding: [Measurement].self,
@@ -512,6 +513,8 @@ private extension MetricKind {
         case .runningGroundContactTime: "runningGroundContactTime"
         case .cyclingDistance: "cyclingDistance"
         case .rowingDistance: "rowingDistance"
+        case .wheelchairPushes: "wheelchairPushes"
+        case .wheelchairDistance: "wheelchairDistance"
         case .rowingSpeed: "rowingSpeed"
         case .physicalEffort: "physicalEffort"
         case .workoutEffortScore: "workoutEffortScore"

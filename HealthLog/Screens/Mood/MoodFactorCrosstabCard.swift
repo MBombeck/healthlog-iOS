@@ -84,14 +84,14 @@ struct MoodFactorCrosstabRowView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: HLSpace.sm) {
-            Image(systemName: resolvedSymbol)
-                .hlText(.factLabel)
-                .frame(width: 22, alignment: .center)
+            // #270 — the shared glyph column grows with the text size.
+            HLRowGlyph(symbol: resolvedSymbol)
 
             VStack(alignment: .leading, spacing: HLSpace.hair) {
                 Text(resolvedLabel)
                     .hlText(.prose)
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.85)
                 Text(Self.associationSentence(for: row))
                     .hlText(.footnote)
                     .fixedSize(horizontal: false, vertical: true)

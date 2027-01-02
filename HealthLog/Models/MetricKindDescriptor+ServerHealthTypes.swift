@@ -155,6 +155,30 @@ extension MetricKindDescriptor {
             emptyStateCopy: LocalizedStringResource("No data yet", comment: "Empty state — no readings of this type")
         ),
         .init(
+            kind: .wheelchairPushes,
+            sfSymbol: "figure.roll",
+            tint: HLSurface.secondary,
+            title: LocalizedStringResource("Wheelchair pushes", comment: "Metric title — server type WHEELCHAIR_PUSHES"),
+            unitLabel: LocalizedStringResource("", comment: "Unit — none shown"),
+            trendPolarity: .neutral,
+            renderHint: .scalar,
+            supportsDrillDown: true,
+            formatStyle: .groupedInteger,
+            emptyStateCopy: LocalizedStringResource("No data yet", comment: "Empty state — no readings of this type")
+        ),
+        .init(
+            kind: .wheelchairDistance,
+            sfSymbol: "figure.roll",
+            tint: HLSurface.secondary,
+            title: LocalizedStringResource("Wheelchair distance", comment: "Metric title — server type WHEELCHAIR_DISTANCE"),
+            unitLabel: LocalizedStringResource("m", comment: "Unit for Wheelchair distance"),
+            trendPolarity: .neutral,
+            renderHint: .scalar,
+            supportsDrillDown: true,
+            formatStyle: .groupedInteger,
+            emptyStateCopy: LocalizedStringResource("No data yet", comment: "Empty state — no readings of this type")
+        ),
+        .init(
             kind: .rowingSpeed,
             sfSymbol: "figure.rower",
             tint: HLSurface.secondary,

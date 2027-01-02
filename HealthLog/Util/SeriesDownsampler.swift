@@ -53,7 +53,7 @@ public enum SeriesDownsampler {
     public static func aggregate(
         _ points: [SeriesPoint],
         by bucket: Bucket,
-        calendar: Calendar = .current
+        calendar: Calendar = HLWeekStart.bucketCalendar()
     ) -> [SeriesPoint] {
         guard !points.isEmpty else { return [] }
 
@@ -89,7 +89,7 @@ public enum SeriesDownsampler {
     public static func downsampleIfNeeded(
         _ points: [SeriesPoint],
         rangeDays: Int,
-        calendar: Calendar = .current
+        calendar: Calendar = HLWeekStart.bucketCalendar()
     ) -> [SeriesPoint] {
         guard let bucket = recommendedBucket(forRangeDays: rangeDays, pointCount: points.count) else {
             return points
@@ -106,7 +106,9 @@ public enum SeriesDownsampler {
         case .week:
             // ISO-week-ish: use the calendar's first weekday (locale-aware) so DE
             // (Monday) and EN (Sunday) bucket correctly; `dateInterval(of:.weekOfYear, ...)`
-            // returns the canonical week-start for the current calendar.
+            // returns the canonical week-start for the current calendar. From
+            // server 1.51 the default calendar folds on the server's
+            // `weekStartDay` (``HLWeekStart/bucketCalendar(_:defaults:)``).
             calendar.dateInterval(of: .weekOfYear, for: date)?.start
                 ?? calendar.startOfDay(for: date)
         }

@@ -65,7 +65,10 @@ enum HealthSampleReplayFloor {
         "HKDataTypeStateOfMind": "STATE_OF_MIND_VALENCE",
         "HKQuantityTypeIdentifierAtrialFibrillationBurden": "AFIB_BURDEN",
         // Server v1.47.1.
-        "HKQuantityTypeIdentifierBasalEnergyBurned": "BASAL_ENERGY_BURNED"
+        "HKQuantityTypeIdentifierBasalEnergyBurned": "BASAL_ENERGY_BURNED",
+        // Server 1.51.0 (#219).
+        "HKQuantityTypeIdentifierPushCount": "WHEELCHAIR_PUSHES",
+        "HKQuantityTypeIdentifierDistanceWheelchair": "WHEELCHAIR_DISTANCE"
     ].merging(AppleHealthIngestQuantityTypes.serverTypeByIdentifier) { current, _ in current }
 
     /// The replay floor for one type from the server's freshness list, or

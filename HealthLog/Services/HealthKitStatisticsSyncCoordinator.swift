@@ -311,7 +311,9 @@ public extension HealthKitDailyStatsSyncing {
             // the cache, so the batch that goes out is exactly the set of days
             // this account has not already converged.
             var pending: [(action: HealthKitDailyStatsCacheAction, row: HealthKitDailyStatRow)] = []
-            for row in rows {
+            // Pushes go out as a whole number, and a wheelchair day outside
+            // the server's band is not sent at all (#219).
+            for row in rows.compactMap(HealthKitWheelchairTypes.wireRow) {
                 let action = await cache().plan(ownerUserID: lease.ownerID, for: row)
                 if case .skip = action {
                     summary = summary.tallying(action)

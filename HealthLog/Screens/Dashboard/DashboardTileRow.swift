@@ -93,6 +93,20 @@ enum DashboardTileRow {
             .map(\.element)
     }
 
+    /// Whether the tile menu offers "Always in the row" for a grid of
+    /// `shape`: only the row of server 1.50. From server 1.51
+    /// (`dashboard.saved-tile-order`) the pin is gone; the switch would
+    /// spring back on every tap (bughunt #15).
+    static func offersRowPin(shape: Shape, savedTileOrder: Bool) -> Bool {
+        shape != .everyTile && !savedTileOrder
+    }
+
+    /// The pins the row honours: none from server 1.51, where the server
+    /// keeps only the saved order.
+    static func livePinnedIds(_ pinnedIds: Set<String>, savedTileOrder: Bool) -> Set<String> {
+        savedTileOrder ? [] : pinnedIds
+    }
+
     private static func key(
         _ id: String?,
         rank: [String: Int],

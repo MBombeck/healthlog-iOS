@@ -30,7 +30,18 @@ struct CollapsedMedicationsSection: View {
                 .accessibilityLabel(countAccessibilityLabel)
         }
 
-        DisclosureGroup(isExpanded: $isExpanded) {
+        // The section identity is the header above; the row only says what
+        // the tap does, with the app's turning chevron.
+        HLRowButton {
+            withHLAnimation(.default) { isExpanded.toggle() }
+        } label: {
+            HLRow(
+                title: Text(isExpanded ? "medications.section.list.collapse" : "medications.section.list.expand"),
+                accessory: .expand(isExpanded)
+            )
+        }
+
+        if isExpanded {
             VStack(alignment: .leading, spacing: HLLayout.rowGap) {
                 ForEach(medications, id: \.id) { med in
                     row(med)
@@ -42,14 +53,6 @@ struct CollapsedMedicationsSection: View {
                         .padding(.top, HLSpace.xxs)
                 }
             }
-        } label: {
-            // The section identity is the header above; the label only says
-            // what the tap does.
-            Text(isExpanded ? "medications.section.list.collapse" : "medications.section.list.expand")
-                .hlText(.prose)
-                // At the largest sizes the label wraps; it stays flush left.
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

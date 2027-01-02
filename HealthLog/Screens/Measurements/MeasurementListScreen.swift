@@ -25,6 +25,7 @@ struct MeasurementListScreen: View {
     /// Routes the empty-state CTA to the capture sheet prefilled
     /// to this metric kind, so the empty list has a next step.
     @Environment(AppRouter.self) private var router
+    @Environment(\.deviceProfile) private var deviceProfile
     /// A11Y — gates the edit-mode toggle animations below so
     /// selection mode snaps instead of sliding when Reduce Motion is on.
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -180,11 +181,16 @@ struct MeasurementListScreen: View {
             }
             if measurements.isEmpty, !isLoading {
                 // The button names the next step; no sentence repeats it.
-                HLEmptyState(icon: "tray", title: "No measurements yet") {
+                HLEmptyState(icon: "tray", title: "No measurements yet", message: vendorMonitorHint) {
                     HLButton("Log a measurement", systemImage: "plus", variant: .secondary) {
                         router.requestMeasure(prefill: kind)
                     }
                     .accessibilityIdentifier("measurements.list.empty.log")
+                    if vendorMonitorHint != nil {
+                        // #317: the same link as the devices screen's page.
+                        HLTextLink("devices.vendorApp.healthLink") { router.requestAppleHealthSettings() }
+                            .accessibilityIdentifier("measurements.list.empty.vendorApp")
+                    }
                 }
                 .accessibilityIdentifier("measurements.list.empty")
                 .listRowBackground(Color.clear)
@@ -224,7 +230,7 @@ struct MeasurementListScreen: View {
         // (note + source label + date label). Old "Notiz suchen" prompt
         // misled the user into thinking only notes are searchable.
         .searchable(text: $searchText, prompt: Text("Search measurement"))
-        .refreshable { await load() }
+        .hlRefresh(in: .list) { await load() }
         .task { await loadIfStale() }
         // Re-fetch the server-filtered page whenever the source
         // chip changes (and clear it when the filter is lifted).
@@ -285,11 +291,12 @@ struct MeasurementListScreen: View {
         // The question of the bar's bulk delete hangs on the screen, around
         // the bar, so the button in the bar reaches its runner.
         .hlDeleteConfirmation()
-        // Re-sync the local list whenever the store's measurement
-        // set changes. `MeasurementsStore.delete` (and its undo-restore)
-        // mutate `store.recent`; reloading from `repo.recent(kind:)` reflects
-        // the server truth so a restored row re-appears on this drill-down.
-        .onChange(of: container?.measurementsStore.recent.count) { _, _ in
+        // Re-sync the local list once a write of the store settled: a delete
+        // (also this screen's own), its undo-restore, a capture or an edit.
+        // Not on the store's optimistic change: that fired before the request
+        // and read the cache from before it, so a deleted row came back
+        // (bughunt #9). The write invalidated the cache, so this reads anew.
+        .onChange(of: container?.measurementsStore.settledWrites) { _, _ in
             Task { await load() }
         }
     }
@@ -309,15 +316,15 @@ struct MeasurementListScreen: View {
         // optimistic remove + the `Rückgängig` undo-toast enqueue + the
         // server-restore-on-undo (re-POST the deleted row) + the HK-mirror
         // teardown. We mirror the optimistic remove into this screen's local
-        // `measurements` for immediate feedback; the `store.recent`-count
-        // observer below re-syncs the list when the store mutates (delete OR
-        // undo-restore), so a restored row re-appears here too.
+        // `measurements` for immediate feedback; the `settledWrites`
+        // observer below re-syncs the list once the delete (OR its
+        // undo-restore) landed, so a restored row re-appears here too.
         let snapshot = measurements
         let filteredSnapshot = sourceFilteredRows
         // M4 — out of the chip's server page too, as the bulk delete does.
         updateRows { $0.remove(ids: [measurement.id]) }
         let ok = await container.measurementsStore.delete(measurement)
-        if !ok {
+        if !ok, Self.storeRolledBack(container.measurementsStore.error) {
             // Non-retriable failure already rolled the store back + dismissed
             // the toast; restore the local lists to match.
             measurements = snapshot
@@ -337,8 +344,8 @@ struct MeasurementListScreen: View {
     /// ids against the loaded rows (server-filtered page first, then the
     /// base page), removes them optimistically from this screen, and routes
     /// the write through `MeasurementsStore.bulkDelete` (chunked POST +
-    /// outbox enrollment). The `store.recent`-count observer re-syncs the
-    /// list against server truth afterwards either way.
+    /// outbox enrollment). The `settledWrites` observer re-syncs the list
+    /// against server truth once the delete landed.
     private func performBulkDelete() async {
         guard let container, !selection.isEmpty else { return }
         let pool = (sourceFilteredRows ?? []) + measurements
@@ -352,14 +359,21 @@ struct MeasurementListScreen: View {
         selection = []
         withAnimation(reduceMotion ? nil : .default) { editMode = .inactive }
         let ok = await container.measurementsStore.bulkDelete(targets)
-        if !ok {
+        if !ok, Self.storeRolledBack(container.measurementsStore.error) {
             // Mirrors `performDelete`: a genuinely-dropped bulk delete rolled
-            // the store back — restore the local lists to match. (A queued
-            // offline delete returns false too; the store keeps its removal
-            // and the count observer re-syncs this screen right after.)
+            // the store back — restore the local lists to match.
             measurements = snapshot
             sourceFilteredRows = filteredSnapshot
         }
+    }
+
+    /// Whether a delete that answered `false` was rolled back by the store.
+    /// A delete queued on the outbox answers `false` too, but the store keeps
+    /// its removal and replays it later; the rows stay gone here as well. The
+    /// cache was not invalidated for it, so a reload would only bring them
+    /// back until the replay (bughunt #9).
+    static func storeRolledBack(_ error: HLError?) -> Bool {
+        error?.shouldPersistToOutbox != true
     }
 
     // MARK: - Loading
@@ -410,6 +424,14 @@ struct MeasurementListScreen: View {
     ///
     /// Lives in the screen file (not the `+Fallbacks` sibling) because it reads
     /// file-private `@State`.
+    /// #317 — blood pressure only: any cuff whose own app writes to
+    /// Apple Health reaches this list; `nil` elsewhere and on the iPad.
+    private var vendorMonitorHint: LocalizedStringKey? {
+        let readsAppleHealth = HealthKitAvailabilityPolicy(idiom: deviceProfile.idiom).offersAuthorization
+        return VendorMonitorPath.showsEmptyStateHint(kind: kind, readsAppleHealth: readsAppleHealth)
+            ? "measurements.empty.bp.vendorHint" : nil
+    }
+
     private var canLoadMore: Bool {
         !reachedEnd
             && !isLoading
@@ -418,9 +440,9 @@ struct MeasurementListScreen: View {
             && pageLimit < Self.maxPageLimit
     }
 
-    /// Widen the window by one page and re-read. The repository is SWR-cached
-    /// per `(kind, limit)`, so the wider key is a genuine new fetch rather than
-    /// a cache hit returning the same rows.
+    /// Widen the window by one page and re-read. A wider page is not cached
+    /// (`MeasurementRecentLimits`: no write could drop it), so it is a genuine
+    /// new fetch rather than a cache hit returning the same rows.
     ///
     /// If the wider read does NOT return more rows than we already had, the
     /// server has no further history for this kind — latch `reachedEnd` so the

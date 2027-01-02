@@ -294,7 +294,9 @@ custom_rules:
   # dem Primitive; `presents: .push` malt ihn und kapselt den NavigationLink.
   hl_no_handmade_chevron:
     name: "UI-Standard R8 — kein handgebauter Disclosure-Chevron"
-    regex: '\bHLDisclosureChevron\('
+    # Der Aufklapp-Chevron `HLDisclosureChevron(expanded:)` bleibt erlaubt
+    # (#248): Zeilen, die Inhalt darunter öffnen, zeigen dasselbe Glyph.
+    regex: '\bHLDisclosureChevron\((?!expanded:)'
     excluded:
       - "HealthLog/DesignSystem/.*"
       - "HealthLogTests/.*"
@@ -681,6 +683,20 @@ custom_rules:
     message: "Links ohne Unterstrich: `HLTextLink` im Fließtext, `HLLinkButton` als leise Aktion."
     severity: warning
 
+  # #325 — tertiary ink sits under 4.5:1 on the light surfaces. It is
+  # for decorative text only; a Text that shows a value or a caption built
+  # at run time takes HLText.secondary. Literal keys are left to review.
+  hl_tertiary_dynamic_text:
+    name: "Dynamischer Text nicht in HLText.tertiary"
+    regex: '\bText\((?!")(?!verbatim: ")(?!String\(localized: ")[^\n]*\)\n(?:[ \t]*\.(?!foregroundStyle)[^\n]*\n){0,4}[ \t]*\.foregroundStyle\(HLText\.tertiary\)'
+    included:
+      - "HealthLog/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Text mit Inhalt (Wert, Bildunterschrift) liest in HLText.secondary; HLText.tertiary nur für Schmuck."
+    severity: error
+
   # F4/Z27 — „Mehr anzeigen“ und „Mehr laden“ haben je einen Baustein.
   hl_no_literal_more_toggle:
     name: "E3 F4 Mehr-Schalter von Hand"
@@ -844,6 +860,48 @@ custom_rules:
       - doccomment
     message: "Eine Karte ist HLCard (Rubrik) oder HLCard(object:) (ein Ding). hlCardSurface() bleibt Diagrammen bis an den Rand."
     severity: warning
+
+  # #268 — ein Pull-to-Refresh: App-Glyphe auf ScrollView, System auf
+  # List/Form, in beiden Fällen Cmd-R. Bestand ist null, daher Fehler.
+  hl_no_raw_refreshable:
+    name: "Pull-to-Refresh nur über hlRefresh"
+    regex: '\.refreshable\b'
+    included:
+      - "HealthLog/Screens/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Pull-to-Refresh ist `.hlRefresh(in: .scrollView)` (HLPage, ScrollView) oder `.hlRefresh(in: .list)` (List, Form); beide tragen Cmd-R."
+    severity: error
+
+  # #248 — Aufklappen hat eine Form: `HLRow(accessory: .expand(…))`,
+  # `HLDisclosureChevron(expanded:)` oder `HLLinkButton(isExpanded:)`.
+  hl_no_raw_disclosure:
+    name: "Aufklappen nur über die App-Bausteine"
+    regex: '\bDisclosureGroup\b|\? "chevron\.(?:up|down)" : "chevron\.(?:up|down)"'
+    included:
+      - "HealthLog/Screens/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Eine Zeile, die Inhalt öffnet, ist `HLRowButton { HLRow(..., accessory: .expand(isOpen)) }` oder trägt `HLDisclosureChevron(expanded:)`; eine Erweitert-Zeile ist `HLLinkButton(..., isExpanded:)`. Kein DisclosureGroup, kein eigenes Auf/Ab-Glyph."
+    severity: error
+
+  # #249 — ein Kreuz für jede Karte, die sich weglegen lässt.
+  # Ausnahmen (Auswahl leeren, Feld leeren, Sheet schließen) tragen
+  # `swiftlint:disable:next` mit Grund.
+  hl_no_raw_dismiss:
+    name: "Karten schließen nur über HLDismissButton"
+    regex: 'Image\(systemName: "xmark"\)|HLIconButton\(systemImage: "xmark"'
+    included:
+      - "HealthLog/.*"
+    excluded:
+      - "HealthLog/DesignSystem/.*"
+    excluded_match_kinds:
+      - comment
+      - doccomment
+    message: "Eine Karte oder ein Hinweis schließt mit `HLDismissButton(label:action:)`: 44 pt, ein Kreuz, eigener gesprochener Name."
+    severity: error
 
   # i18n boundary (v0.8.0 W5): the German-leak guard is enforced by
   # `scripts/i18n-guard.py` (wired into the CI lint step), NOT a SwiftLint

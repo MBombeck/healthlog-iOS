@@ -177,7 +177,7 @@ struct RecordCard: View {
             // Trend arrows point straight up or down; the diagonal is the
             // sign for a link that leaves the app. No change has no arrow
             // and no colour: "+0 %" in green read like a gain.
-            let style = Self.deltaStyle(delta: delta)
+            let style = Self.deltaStyle(delta: delta, direction: record.base.direction)
             HLBadge(Self.deltaLabel(delta: delta), icon: style.symbol, tone: style.tone)
         } else {
             // `HLBadge` takes a display string; the literal was
@@ -222,12 +222,25 @@ struct RecordCard: View {
         record.base.achievedAt.formatted(.relative(presentation: .named, unitsStyle: .abbreviated))
     }
 
-    /// Arrow and tone of the change chip: up and green for a gain, down and
-    /// amber for a loss, neither for a change that rounds to nothing.
-    static func deltaStyle(delta: PersonalRecord.Delta) -> (symbol: String?, tone: HLBadge.Tone) {
+    /// Arrow and tone of the change chip: the arrow follows the value, the
+    /// tone the record's direction. A higher value is green on a MAX record,
+    /// a lower one on a MIN record (a resting pulse of 52 after 55 is a best,
+    /// not a loss; bughunt #17). An unknown direction claims neither. A change
+    /// that rounds to nothing has no arrow and no colour.
+    static func deltaStyle(
+        delta: PersonalRecord.Delta,
+        direction: PersonalRecordDTO.Direction = .max
+    ) -> (symbol: String?, tone: HLBadge.Tone) {
         let shown = delta.percent.map { ($0 * 100).rounded() } ?? delta.absolute
         if shown == 0 { return (nil, .neutral) }
-        return shown > 0 ? ("arrow.up", .success) : ("arrow.down", .warning)
+        let symbol = shown > 0 ? "arrow.up" : "arrow.down"
+        let better: Bool? = switch direction {
+        case .max: shown > 0
+        case .min: shown < 0
+        case .unknown: nil
+        }
+        guard let better else { return (symbol, .neutral) }
+        return (symbol, better ? .success : .warning)
     }
 
     static func deltaLabel(delta: PersonalRecord.Delta) -> String {

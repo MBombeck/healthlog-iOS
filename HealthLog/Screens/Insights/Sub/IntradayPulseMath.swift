@@ -116,6 +116,12 @@ enum IntradayPulseMath {
         formatter(for: zone).string(from: date)
     }
 
+    /// The start of the day a `yyyy-MM-dd` key names in `zone`, or `nil`
+    /// for an unparsable key. For the navigator's label only.
+    static func date(forDayKey dayKey: String, in zone: TimeZone) -> Date? {
+        formatter(for: zone).date(from: dayKey)
+    }
+
     /// Shifts a day key by whole days in the profile-timezone calendar.
     ///
     /// Calendar arithmetic (not `± 86_400`), so a DST boundary shifts by ONE

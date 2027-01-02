@@ -13,4 +13,16 @@ public enum WatchMeasureFormat {
             ? value.formatted(.number.precision(.fractionLength(1)).locale(locale))
             : value.rounded().formatted(.number.precision(.fractionLength(0)).grouping(.never).locale(locale))
     }
+
+    /// #305 — one VoiceOver swipe on the crown readout: `value` moved by
+    /// one `step` up or down, kept inside `range` and snapped to the step grid
+    /// (ten swipes of 0.1 from 70 land on 71.0, not 70.99999).
+    public static func adjusted(
+        _ value: Double, step: Double, increment: Bool, in range: ClosedRange<Double>
+    ) -> Double {
+        guard step > 0 else { return min(max(value, range.lowerBound), range.upperBound) }
+        let moved = value + (increment ? step : -step)
+        let snapped = (moved / step).rounded() * step
+        return min(max(snapped, range.lowerBound), range.upperBound)
+    }
 }

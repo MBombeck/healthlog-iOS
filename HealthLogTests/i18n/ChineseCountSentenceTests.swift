@@ -65,6 +65,54 @@ struct ChineseCountSentenceTests {
             key: "labs.ocr.savedSkipped.%lld.%lld",
             args: [8, 3],
             expected: "已保存 8 条读数。3 条未保存，因为它们已存在，或单位与化验值不符。它们已切换关闭并留在列表中。"
+        ),
+        Case(
+            table: .app,
+            key: "%@, %lld entries",
+            args: ["3月4日", 11],
+            expected: "3月4日，11 条记录"
+        ),
+        Case(
+            table: .app,
+            key: "%@: Last measurement %lld days ago",
+            args: ["体重", 14],
+            expected: "体重：最近一次测量在 14 天前"
+        ),
+        Case(
+            table: .app,
+            key: "med.lowstock.push.body",
+            args: ["二甲双胍", 5],
+            expected: "二甲双胍 还可维持约 5 天。该补货了。"
+        ),
+        Case(
+            table: .app,
+            key: "sleep.average.learning %lld %lld",
+            args: [3, 4],
+            expected: "还在了解你的睡眠：目前 3 晚，还需 4 晚才能得到可靠平均。"
+        ),
+        Case(
+            table: .app,
+            key: "sleep.debt.learning %lld %lld",
+            args: [2, 5],
+            expected: "还在了解你的睡眠：目前 2 晚，还需 5 晚才能得出可靠余额。"
+        ),
+        Case(
+            table: .app,
+            key: "records.streak.slot %@ %lld",
+            args: ["10,000 步", 21],
+            expected: "最长连续 ≥ 10,000 步（21 天）"
+        ),
+        Case(
+            table: .app,
+            key: "measurements.bucket.a11y %@ %@ %@ %lld %@ %@",
+            args: ["第 12 周", "72.4", "公斤", 6, "71.8", "73.1"],
+            expected: "第 12 周，平均 72.4 公斤，共 6 条记录，最小 71.8，最大 73.1"
+        ),
+        Case(
+            table: .app,
+            key: "correlations.chip %@ %lld",
+            args: ["睡眠与心率", 90],
+            expected: "睡眠与心率，90 天"
         )
     ])
     func formats(_ sample: Case) throws {

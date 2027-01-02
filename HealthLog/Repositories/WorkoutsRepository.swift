@@ -303,6 +303,29 @@ public actor WorkoutsRepository: WorkoutBatchUploading {
         return try await api.send(req).workouts
     }
 
+    /// `DELETE /api/workouts/{id}`. From server 1.51.0 (#217) this deletes
+    /// a workout of any source and the server remembers it, so a later sync
+    /// does not bring it back; an older server refuses a synced one with
+    /// `409 workout.delete.synced_source` (``isSyncedSourceRefusal(_:)``).
+    /// A `404` means the workout is gone already and counts as deleted. The
+    /// caches go either way, so the list and the page read the server again.
+    public func deleteWorkout(id: String) async throws {
+        let req: APIRequest<EmptyResponse> = .delete("/api/workouts/\(id)")
+        do {
+            _ = try await api.send(req)
+        } catch let HLError.server(status, _, _) where status == 404 {
+            // Already gone: the outcome the person asked for.
+        }
+        listCache.removeAll()
+        detailCache[id] = nil
+    }
+
+    /// The refusal a server before 1.51 gives for a synced workout.
+    public nonisolated static func isSyncedSourceRefusal(_ error: Error) -> Bool {
+        guard case let HLError.server(status, code, _) = error, status == 409 else { return false }
+        return code == "workout.delete.synced_source"
+    }
+
     /// Test hook: drop all cached entries so the next read goes to the wire.
     public func invalidateCache() {
         listCache.removeAll()

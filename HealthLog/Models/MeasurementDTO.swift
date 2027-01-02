@@ -393,6 +393,9 @@ public enum ServerMeasurementType: String, Codable, Sendable, CaseIterable {
     case runningGroundContactTime = "RUNNING_GROUND_CONTACT_TIME"
     case cyclingDistance = "CYCLING_DISTANCE"
     case rowingDistance = "ROWING_DISTANCE"
+    // Server 1.51.0 (#219): wheelchair day totals from Apple Health.
+    case wheelchairPushes = "WHEELCHAIR_PUSHES"
+    case wheelchairDistance = "WHEELCHAIR_DISTANCE"
     case rowingSpeed = "ROWING_SPEED"
     case physicalEffort = "PHYSICAL_EFFORT"
     case workoutEffortScore = "WORKOUT_EFFORT_SCORE"
@@ -559,6 +562,8 @@ public extension ServerMeasurementType {
         case .runningGroundContactTime: .runningGroundContactTime
         case .cyclingDistance: .cyclingDistance
         case .rowingDistance: .rowingDistance
+        case .wheelchairPushes: .wheelchairPushes
+        case .wheelchairDistance: .wheelchairDistance
         case .rowingSpeed: .rowingSpeed
         case .physicalEffort: .physicalEffort
         case .workoutEffortScore: .workoutEffortScore

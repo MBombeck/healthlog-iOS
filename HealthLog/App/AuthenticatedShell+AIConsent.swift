@@ -31,12 +31,36 @@ extension AuthenticatedShell {
         // `.onChange(of: config)` re-runs this once it arrives. The decision
         // itself is `AIConsentRequest.pending(config:consent:honourDecline:standing:)`
         // (J1 — pure, so the relaunch round trip is testable).
-        pendingConsentProvider = AIConsentRequest.pending(
+        let request = AIConsentRequest.pending(
             config: container.aiProviderStore.config,
             consent: container.aiConsentStore,
             honourDecline: true,
             standing: container.aiCapabilityGate.standingConsent
         )
+        // Nor over a presentation the shell does not drive (the 355 crash).
+        switch ShellQuestionStage.decide(due: request != nil, stage: ShellPresentationStage.current()) {
+        case .ask: pendingConsentProvider = request
+        case .wait: waitForClearStage()
+        case .none: break
+        }
+    }
+
+    /// A question the shell raises on its own fell due while a presentation
+    /// it does not drive is up: an (i) or coach sheet, the Insights chart
+    /// cover. Raising it now would make SwiftUI preempt that presentation with
+    /// an animated dismiss, which for a zoom presentation aborts inside UIKit
+    /// (`ShellQuestionStage`). Look again once a second until the stage is
+    /// clear, one loop at a time, then let the gates decide afresh.
+    func waitForClearStage() {
+        guard stageWait == nil else { return }
+        stageWait = Task { @MainActor in
+            while !Task.isCancelled, ShellPresentationStage.current() != .clear {
+                try? await Task.sleep(for: .seconds(1))
+            }
+            stageWait = nil
+            evaluateConsentGate()
+            evaluateRelayQuestion()
+        }
     }
 
     /// The shell mount and every change of the server's
@@ -76,13 +100,18 @@ extension AuthenticatedShell {
     /// path cannot recurse.
     func presentExplicitConsentIfNeeded() {
         guard let container,
-              pendingConsentProvider == nil else { return }
-        pendingConsentProvider = AIConsentRequest.pending(
-            config: container.aiProviderStore.config,
-            consent: container.aiConsentStore,
-            honourDecline: false,
-            standing: container.aiCapabilityGate.standingConsent
-        )
+              pendingConsentProvider == nil,
+              let request = AIConsentRequest.pending(
+                  config: container.aiProviderStore.config,
+                  consent: container.aiConsentStore,
+                  honourDecline: false,
+                  standing: container.aiCapabilityGate.standingConsent
+              ) else { return }
+        // Asked for, so it comes now, but through the stage like every shell
+        // sheet: over a presentation still up it preempts without animation.
+        onStage {
+            if pendingConsentProvider == nil { pendingConsentProvider = request }
+        }
     }
 }
 

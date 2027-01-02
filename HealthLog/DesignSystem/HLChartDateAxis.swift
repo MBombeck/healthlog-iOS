@@ -75,7 +75,7 @@ enum HLChartDateAxis {
 
     /// The ticks for a chart showing `first ... last`: on calendar boundaries
     /// of the step, none in the outer eighth of the span.
-    static func ticks(from first: Date, to last: Date, calendar: Calendar = .current) -> [Date] {
+    static func ticks(from first: Date, to last: Date, calendar: Calendar = HLWeekStart.bucketCalendar()) -> [Date] {
         let span = last.timeIntervalSince(first)
         guard span > 0 else { return [] }
         let step = step(forSpan: span)

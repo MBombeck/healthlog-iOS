@@ -100,7 +100,7 @@ struct LifeCircumstancesScreen: View {
                 LifeScreeningHintsCard(hints: payload.derived.screeningHints)
             }
         }
-        .refreshable { await store.load() }
+        .hlRefresh(in: .scrollView) { await store.load() }
     }
 
     /// One line about the page, with its one action (retry or dismiss).

@@ -30,7 +30,10 @@ public final class MedicationsStore {
     /// day-anchored local view over a stale server count). Stays an empty-array
     /// `medications == []` is ambiguous (a user can genuinely have zero meds), so
     /// a dedicated flag is required.
-    public private(set) var hasLoadedMedications: Bool = false
+    public private(set) var hasLoadedMedications: Bool = false {
+        didSet { (contract.listIsPartial, contract.hasStoredList) = (false, false) }
+    }
+
     public internal(set) var todayIntakes: [MedicationIntake] = []
     public private(set) var compliance: [ComplianceDay] = []
     /// **M2 (AUDIT-PARITY-v11612) — per-account list layout.** The saved view
@@ -517,7 +520,7 @@ public final class MedicationsStore {
             ),
             sessionLease: sessionLease
         )
-        async let layoutFetch: () = fetchListLayout(sessionLease: sessionLease)
+        async let layoutFetch: () = fetchListLayoutAndThresholds(sessionLease: sessionLease)
         _ = await (medsStream, intakesStream, complianceStream, layoutFetch)
         guard authenticatedEffectIsCurrent(sessionLease) else {
             // The same silence as the lease-nil above, one emission later.
@@ -674,7 +677,8 @@ public final class MedicationsStore {
     /// No-op when Spezi is not linked into the build configuration —
     /// the `#if canImport(SpeziScheduler)` gate keeps tests + macOS
     /// builds untouched.
-    func reconcileSpeziSchedulerIfAvailable() {
+    func reconcileSpeziSchedulerIfAvailable(isSignOut: Bool = false) {
+        guard isSignOut || mayReplacePlans else { return }
         // Fold the per-medication v1.7.0 delivery booleans
         // into the DeliveryPreferences server-default cache BEFORE the reconcile
         // reads the gating predicates, so a Live Activity / critical alarm only
@@ -682,7 +686,7 @@ public final class MedicationsStore {
         onMedicationsDidChange?(medications)
         // Critical-med AlarmKit reconcile runs FIRST and returns
         // the subset that stays on the UN/Spezi path (coexistence = REPLACE).
-        let schedulerMeds = reconcileCriticalAlarms()
+        let schedulerMeds = reconcileCriticalAlarms(isSignOut: isSignOut)
         #if canImport(SpeziScheduler)
             // 1.7: the resolved slots go along, so the refresh this starts
             // does not bring a resolved dose's reminder back.
@@ -703,7 +707,8 @@ public final class MedicationsStore {
     /// a dose resolved anywhere keeps its alarm silent today; the intake-change
     /// wiring calls this on every `onIntakesDidChange`.
     @discardableResult
-    func reconcileCriticalAlarms() -> [Medication] {
+    func reconcileCriticalAlarms(isSignOut: Bool = false) -> [Medication] {
+        guard isSignOut || mayReplacePlans else { return plannedMedications }
         // M1: the slots of other days the last process knew count from the start.
         adoptStoredResolvedSlots()
         let alarmEnabled: @Sendable (String) -> Bool = if let provider = criticalAlarmEnabledProvider {
@@ -948,7 +953,7 @@ public final class MedicationsStore {
         // SpeziScheduler module purges every `med-*` task because none
         // are in the desired-id set. Prevents the next user from
         // seeing the previous user's reminders.
-        reconcileSpeziSchedulerIfAvailable()
+        reconcileSpeziSchedulerIfAvailable(isSignOut: true)
     }
 
     #if DEBUG

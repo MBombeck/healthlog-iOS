@@ -52,7 +52,9 @@ extension MeasurementsRepository {
             return try decoder.decode(Measurement.self, from: payload)
         case .absent:
             if let serverID = await outbox.landedServerID(forEntity: localID) {
-                return try await update(id: serverID, patch: patch, kind: kind)
+                return try await update(
+                    id: serverID, patch: patch, kind: kind, diastolicId: outbox.landedPeerID(forServerID: serverID)
+                )
             }
             // Nothing waits and nothing landed here: the edit has nowhere to go.
             throw HLError.server(status: 404, code: "measurement.notFound", message: "Not a stored measurement")
@@ -61,6 +63,7 @@ extension MeasurementsRepository {
                 id: localID,
                 patch: patch,
                 kind: kind,
+                // Filled in when the create lands (`applyEntityRemap`).
                 diastolicId: nil,
                 diastolicValue: patch.diastolic,
                 glucoseContext: patch.glucoseContext

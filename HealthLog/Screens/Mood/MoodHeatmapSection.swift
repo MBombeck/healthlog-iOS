@@ -80,16 +80,27 @@ struct MoodHeatmapSection: View {
     static let weekColumnMaxWidth: CGFloat = 28
     private static let cellSpacing: CGFloat = HLSpace.xxs
 
-    /// Locale-aware Mon-first weekday labels (ported from compliance).
-    private nonisolated static let weekdayLabels: [String] = {
+    /// Locale-aware weekday labels, Sunday first (`Calendar` order); the
+    /// grid rotates them to its first row (ported from compliance).
+    private nonisolated static let calendarWeekdayLabels: [String] = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.locale = .autoupdatingCurrent
         let veryShort = calendar.veryShortWeekdaySymbols
         let short = calendar.shortWeekdaySymbols
         let raw: [String] = veryShort.count == 7 ? veryShort : short
         guard raw.count == 7 else { return Array(repeating: "", count: 7) }
-        return [raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[0]]
+        return raw
     }()
+
+    /// The weekday of the top row: Monday as always, or from server 1.51 the
+    /// account's first day of the week (``HLWeekStart``).
+    private var firstWeekday: Int {
+        HLWeekStart.observedDisplayFirstWeekday(fallback: 2)
+    }
+
+    private var weekdayLabels: [String] {
+        HLWeekStart.rotated(Self.calendarWeekdayLabels, first: firstWeekday)
+    }
 
     /// Fast `startOfDay → bucket` lookup built once per render.
     private var bucketByDay: [Date: Int] {
@@ -207,7 +218,9 @@ struct MoodHeatmapSection: View {
     /// size, so the label is held at that size up to the largest standard text
     /// size; from the accessibility sizes on, the column is hidden as before.
     private func weekdayLabel(_ row: Int, height: CGFloat, visible: Bool = true) -> some View {
-        Text(visible ? Self.weekdayLabels[row] : "")
+        // Decorative, not content: weekday letters beside the grid.
+        // swiftlint:disable:next hl_tertiary_dynamic_text
+        Text(visible ? weekdayLabels[row] : "")
             .font(.hlCaption2.weight(.medium))
             .dynamicTypeSize(...DynamicTypeSize.large)
             .foregroundStyle(HLText.tertiary)
@@ -226,7 +239,7 @@ struct MoodHeatmapSection: View {
         HStack(spacing: HLSpace.sm) {
             Text(MoodCopy.scoreLabel(1))
                 .font(.hlCaption2)
-                .foregroundStyle(HLText.tertiary)
+                .foregroundStyle(HLText.secondary)
             HStack(spacing: HLSpace.xs) {
                 ForEach(1 ... 5, id: \.self) { bucket in
                     Circle()
@@ -237,7 +250,7 @@ struct MoodHeatmapSection: View {
             .accessibilityHidden(true)
             Text(MoodCopy.scoreLabel(5))
                 .font(.hlCaption2)
-                .foregroundStyle(HLText.tertiary)
+                .foregroundStyle(HLText.secondary)
             Spacer(minLength: 0)
         }
         .padding(.top, HLSpace.xxs)
@@ -290,9 +303,9 @@ struct MoodHeatmapSection: View {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let weekday = calendar.component(.weekday, from: today)
-        let mondayIndex = ((weekday - 2) + 7) % 7
+        let todayRow = HLWeekStart.rowIndex(of: weekday, first: firstWeekday)
         let weeksBack = compactWeeks - 1 - column
-        let dayDelta = mondayIndex - row
+        let dayDelta = todayRow - row
         let totalDaysBack = weeksBack * Self.daysPerWeek + dayDelta
         guard totalDaysBack >= 0,
               let cellDate = calendar.date(byAdding: .day, value: -totalDaysBack, to: today) else { return nil }
@@ -303,9 +316,9 @@ struct MoodHeatmapSection: View {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: .now)
         let weekday = calendar.component(.weekday, from: today)
-        let mondayIndex = ((weekday - 2) + 7) % 7
+        let todayRow = HLWeekStart.rowIndex(of: weekday, first: firstWeekday)
         let weeksBack = columns - 1 - column
-        let dayDelta = mondayIndex - row
+        let dayDelta = todayRow - row
         let totalDaysBack = weeksBack * Self.daysPerWeek + dayDelta
         guard totalDaysBack >= 0,
               let cellDate = calendar.date(byAdding: .day, value: -totalDaysBack, to: today) else { return nil }

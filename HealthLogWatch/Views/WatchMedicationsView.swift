@@ -128,12 +128,15 @@ private struct DoseRow: View {
     /// rule allows: the row names the time the state is from.
     var untrustedAsOf: Date?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         HStack(spacing: WatchMetrics.rowSpacing) {
             Image(systemName: takenStyle ? "checkmark.circle.fill" : (dose.isInjection ? "syringe" : "pills"))
                 .font(.body)
                 .foregroundStyle(takenStyle ? LAColor.success : LAColor.text)
                 .frame(width: WatchMetrics.rowIconSide, height: WatchMetrics.rowIconSide)
+                .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: HLSpace.xxs) {
                 Text(dose.medicationName)
                     .font(.hlBody)
@@ -155,8 +158,21 @@ private struct DoseRow: View {
             .privacySensitive()
             Spacer(minLength: 0)
             statusGlyph
+                .accessibilityHidden(true)
         }
         .opacity(takenStyle ? 0.6 : 1)
+        // #305 — one VoiceOver element per dose: name, dose and time from
+        // the texts, the state the glyphs show spoken as the value.
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(spokenState)
+    }
+
+    /// The state the glyphs paint, as words. Waiting to sync and not saved
+    /// already read from the caption line, so they add nothing here.
+    private var spokenState: Text {
+        if actionState == .pending { return Text("Sending…") }
+        if takenStyle { return Text("Taken") }
+        return Text(verbatim: "")
     }
 
     @ViewBuilder
@@ -178,7 +194,7 @@ private struct DoseRow: View {
             Image(systemName: "arrow.triangle.2.circlepath")
                 .font(.caption)
                 .foregroundStyle(LAColor.textSecondary)
-                .symbolEffect(.pulse, isActive: true)
+                .symbolEffect(.pulse, isActive: !reduceMotion)
         case .queued:
             Image(systemName: "clock.badge.checkmark")
                 .font(.caption)

@@ -22,12 +22,73 @@ permissions:
 # an older run. Every Xcode invocation below goes through
 # scripts/run-serialized-xcode-gate.sh, which takes the same machine lock as
 # the release producer, so CI can never race a freeze.
+# A push to the public main gets a group of its own: its runs are hosted and
+# share no machine, and a documentation push must not cancel the app build of
+# the push before it.
 concurrency:
-  group: healthlog-mini-${{ github.ref }}
+  group: healthlog-mini-${{ github.event_name == 'push' && !github.event.repository.private && github.sha || github.ref }}
   cancel-in-progress: true
 
+# Three jobs. `changes` decides from the changed paths whether the app has to be
+# built, `app` builds and tests it, and `build-test` is the verdict a pull
+# request shows: it runs the documentation checks every time and is green only
+# if the app job succeeded or documentation was all that changed. On a hosted
+# macOS runner the app job takes hours, so a README edit goes without it.
 jobs:
-  build-test:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.paths.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The commits of the change are compared and their messages read.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # Self-test first. Anything but a clear "documentation only" builds the
+      # app; a run started by hand always does.
+      - name: Documentation only?
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          bash scripts/ci-docs-only.sh --self-test
+          case "$EVENT" in
+            pull_request) docs_only="$(bash scripts/ci-docs-only.sh "$PR_BASE" "$PR_HEAD")" ;;
+            push) docs_only="$(bash scripts/ci-docs-only.sh "$PUSH_BEFORE" "$HEAD_SHA")" ;;
+            *) docs_only=false ;;
+          esac
+          echo "docs_only=$docs_only"
+          echo "docs_only=$docs_only" >>"$GITHUB_OUTPUT"
+
+      # Project policy: no assistant or tooling reference in commit messages
+      # (the same rule the commit-msg hook under scripts/git-hooks enforces
+      # locally). Checked for every commit this push brought; hygiene.yml
+      # checks the commits of a pull request.
+      - name: Verify commit messages carry no tooling reference
+        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
+        env:
+          PUSH_BEFORE: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          bad=0
+          for sha in $(git rev-list "$PUSH_BEFORE..$HEAD_SHA" 2>/dev/null); do
+            if git log -1 --format=%B "$sha" | grep -qiE '^(Co-Authored-By:.*(claude|anthropic|openai|gpt|gemini|copilot|codex|fable)|Claude-Session:|.*Generated with (Claude|Codex|Copilot|ChatGPT))'; then
+              echo "::error::commit $sha carries an assistant or tooling reference in its message"; bad=1
+            fi
+          done
+          exit $bad
+
+  app:
+    needs: changes
+    if: needs.changes.outputs.docs_only != 'true'
     # 1.5 CI-FORK: pull requests from forks never run on the Mac mini. They
     # get a GitHub-hosted macOS runner (free for public repos), which installs
     # the pinned Xcode and tools itself (the "hosted runner" steps below).
@@ -181,21 +242,6 @@ jobs:
       - name: Verify CI release gate contract
         run: scripts/test-ci-workflow-contract.sh
 
-      # Project policy: no assistant or tooling reference in commit messages
-      # (the same rule the commit-msg hook under scripts/git-hooks enforces
-      # locally). Checked for every commit this push brought.
-      - name: Verify commit messages carry no tooling reference
-        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
-        run: |
-          git fetch --quiet --deepen=50 origin "${{ github.event.before }}" || true
-          bad=0
-          for sha in $(git rev-list "${{ github.event.before }}..${{ github.sha }}" 2>/dev/null); do
-            if git log -1 --format=%B "$sha" | grep -qiE '^(Co-Authored-By:.*(claude|anthropic|openai|gpt|gemini|copilot|codex|fable)|Claude-Session:|.*Generated with (Claude|Codex|Copilot|ChatGPT))'; then
-              echo "::error::commit $sha carries an assistant or tooling reference in its message"; bad=1
-            fi
-          done
-          exit $bad
-
       - name: Lint
         run: |
           swiftformat --lint .
@@ -334,8 +380,18 @@ jobs:
       # producer does it; the two test steps below run from these products and
       # compile nothing. Coverage is a build setting, so it is asked for here;
       # the hosted runner builds and tests without it (see the unit parts).
+      #
+      # The hosted runner (3 cores, 7 GB) runs two build jobs at a time instead
+      # of three, here and for Release below: it has gone away in the middle
+      # of a run more than once, with no failing test. The Mac mini keeps
+      # Xcode's own choice. `ci-runner-stats.sh` writes load, memory, swap and
+      # disk into the log of each long hosted step, so the next loss leaves a
+      # trace.
       - name: Build for testing (iOS Simulator)
-        run: scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" -- build-for-testing -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -enableCodeCoverage ${{ env.HEALTHLOG_RUNNER == 'hosted' && 'NO' || 'YES' }}
+        run: |
+          [[ "$HEALTHLOG_RUNNER" != hosted ]] || bash scripts/ci-runner-stats.sh &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" -- build-for-testing -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -enableCodeCoverage ${{ env.HEALTHLOG_RUNNER == 'hosted' && 'NO' || 'YES' }} ${{ env.HEALTHLOG_RUNNER == 'hosted' && '-jobs 2' || '' }}
 
       # The same two test gates the release producer runs (ship-to-testflight
       # "unit-tests" and "ui-tests"): the whole unit target, and the three
@@ -422,14 +478,13 @@ jobs:
           PY
 
       # Each part: every simulator shut down first, so the part starts in a
-      # fresh one and the previous test host's memory is gone; memory and disk
-      # every five minutes, so a lost runner leaves a trace in the log.
+      # fresh one and the previous test host's memory is gone.
       - name: Test — unit, part 1 of 2 (hosted runner)
         if: env.HEALTHLOG_RUNNER == 'hosted'
         timeout-minutes: 100
         run: |
           xcrun simctl shutdown all || true
-          (while sleep 300; do echo "runner: $(memory_pressure -Q | tail -1), disk free $(df -h / | awk 'NR==2 {print $4}')"; done) &
+          bash scripts/ci-runner-stats.sh &
           trap 'kill $! 2>/dev/null || true' EXIT
           # shellcheck disable=SC2046 # one selector per line, identifiers only
           scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label unit-1 -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -enableCodeCoverage NO -only-testing:HealthLogTests $(cat "$RUNNER_TEMP/unit-part1-skips")
@@ -439,7 +494,7 @@ jobs:
         timeout-minutes: 100
         run: |
           xcrun simctl shutdown all || true
-          (while sleep 300; do echo "runner: $(memory_pressure -Q | tail -1), disk free $(df -h / | awk 'NR==2 {print $4}')"; done) &
+          bash scripts/ci-runner-stats.sh &
           trap 'kill $! 2>/dev/null || true' EXIT
           # shellcheck disable=SC2046 # one selector per line, identifiers only
           scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" --result-label unit-2 -- test-without-building -configuration Debug -skipMacroValidation CODE_SIGN_IDENTITY=- -testLanguage de -testRegion DE -enableCodeCoverage NO -only-testing:HealthLogTests $(cat "$RUNNER_TEMP/unit-part2-skips")
@@ -478,7 +533,9 @@ jobs:
       - name: Release links (no strong iOS 26 symbols)
         run: |
           bash scripts/verify-no-strong-ios26-symbols.sh --self-test
-          scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" -- build -configuration Release -skipMacroValidation CODE_SIGN_IDENTITY=-
+          [[ "$HEALTHLOG_RUNNER" != hosted ]] || bash scripts/ci-runner-stats.sh &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          scripts/run-serialized-xcode-gate.sh "ci-${{ github.run_id }}" -- build -configuration Release -skipMacroValidation CODE_SIGN_IDENTITY=- ${{ env.HEALTHLOG_RUNNER == 'hosted' && '-jobs 2' || '' }}
           bash scripts/verify-no-strong-ios26-symbols.sh "/tmp/dd-hl-ci-${{ github.run_id }}/Build/Products/Release-iphonesimulator/HealthLog.app/HealthLog"
 
       - name: Free the gate caches
@@ -521,6 +578,40 @@ jobs:
         run: |
           bash scripts/verify-spm-core-build.sh --self-test
           bash scripts/verify-spm-core-build.sh
+
+  # The verdict. It runs whatever happened above (`always()`: a skipped job
+  # would count as passed), checks the documentation for real, and then fails
+  # unless the app job succeeded or was rightly left out.
+  build-test:
+    needs: [changes, app]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Documentation (links, headings, media)
+        run: |
+          python3 scripts/check-docs.py --self-test
+          python3 scripts/check-docs.py
+
+      - name: Scan tracked secrets
+        run: bash scripts/scan-tracked-secrets.sh
+
+      - name: Verdict
+        if: always()
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          APP: ${{ needs.app.result }}
+        run: |
+          case "$CHANGES/$DOCS_ONLY/$APP" in
+            success/false/success) echo "App built and tested." ;;
+            success/true/skipped) echo "Documentation only: the app was not built, the documentation checks above decide." | tee -a "$GITHUB_STEP_SUMMARY" ;;
+            *) echo "::error::changes: $CHANGES, documentation only: ${DOCS_ONLY:-unknown}, app: $APP" >&2; exit 1 ;;
+          esac
 
   # #168: fills the Actions cache with the Apple-signed Xcode archive the
   # hosted fork runs install. Runs only when the workflow is started by hand,

@@ -99,6 +99,10 @@ struct LabsOCRRow: Decodable, Sendable, Equatable {
     let biomarkerId: String?
     /// The unit the matched marker is tracked in.
     let markerUnit: String?
+    /// Server 1.51 (#221): the further units the matched marker takes,
+    /// each with its factor into ``markerUnit``; empty for a new marker,
+    /// absent before 1.51.
+    let markerUnits: [BiomarkerUnitFactor]?
     /// A live reading this row repeats.
     let duplicateOf: String?
 
@@ -114,6 +118,7 @@ struct LabsOCRRow: Decodable, Sendable, Equatable {
         confidence: LabsOCRConfidence? = nil,
         biomarkerId: String? = nil,
         markerUnit: String? = nil,
+        markerUnits: [BiomarkerUnitFactor]? = nil,
         duplicateOf: String? = nil
     ) {
         self.analyte = analyte
@@ -127,6 +132,7 @@ struct LabsOCRRow: Decodable, Sendable, Equatable {
         self.confidence = confidence
         self.biomarkerId = biomarkerId
         self.markerUnit = markerUnit
+        self.markerUnits = markerUnits
         self.duplicateOf = duplicateOf
     }
 
@@ -143,6 +149,7 @@ struct LabsOCRRow: Decodable, Sendable, Equatable {
         confidence = try? c.decodeIfPresent(LabsOCRConfidence.self, forKey: .confidence)
         biomarkerId = Self.text(c, .biomarkerId)
         markerUnit = Self.text(c, .markerUnit)
+        markerUnits = try? c.decodeIfPresent([BiomarkerUnitFactor].self, forKey: .markerUnits)
         duplicateOf = Self.text(c, .duplicateOf)
     }
 
@@ -154,7 +161,7 @@ struct LabsOCRRow: Decodable, Sendable, Equatable {
 
     private enum CodingKeys: String, CodingKey {
         case analyte, value, valueText, unit, referenceLow, referenceHigh, referenceText
-        case takenAt, confidence, biomarkerId, markerUnit, duplicateOf
+        case takenAt, confidence, biomarkerId, markerUnit, markerUnits, duplicateOf
     }
 }
 

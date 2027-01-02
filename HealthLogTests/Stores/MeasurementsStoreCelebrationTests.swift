@@ -156,12 +156,47 @@ struct MeasurementsStoreCelebrationTests {
         #expect(event != nil)
     }
 
+    @Test("MIN records: a higher weight is no record, a new low is (bughunt #18)")
+    func minRecordsCelebrateTheLow() {
+        let snapshot = [85.0, 82, 80].enumerated().map { index, value in
+            Self.makeEnriched(id: "w\(index)", metricType: "WEIGHT", value: value, direction: .min, now: now)
+        }
+        let gain = MeasurementsStore.makeCelebrationEvent(
+            for: Self.makeMeasurement(id: "local-1", kind: .weight, value: 86, now: now),
+            value: 86,
+            snapshot: snapshot,
+            now: now
+        )
+        #expect(gain == nil)
+        let low = MeasurementsStore.makeCelebrationEvent(
+            for: Self.makeMeasurement(id: "local-2", kind: .weight, value: 79, now: now),
+            value: 79,
+            snapshot: snapshot,
+            now: now
+        )
+        #expect(low?.previousValue == 80)
+        #expect(low?.base.direction == .min)
+    }
+
+    @Test("an unknown direction celebrates nothing")
+    func unknownDirectionSilent() {
+        let prior = Self.makeEnriched(id: "p1", metricType: "WEIGHT", value: 80, direction: .unknown, now: now)
+        let event = MeasurementsStore.makeCelebrationEvent(
+            for: Self.makeMeasurement(id: "local-1", kind: .weight, value: 90, now: now),
+            value: 90,
+            snapshot: [prior],
+            now: now
+        )
+        #expect(event == nil)
+    }
+
     // MARK: - Fixtures
 
     private static func makeEnriched(
         id: String,
         metricType: String,
         value: Double,
+        direction: PersonalRecordDTO.Direction = .max,
         now: Date
     ) -> PersonalRecord {
         let dto = PersonalRecordDTO(
@@ -169,7 +204,7 @@ struct MeasurementsStoreCelebrationTests {
             userId: "u1",
             metricType: metricType,
             metricSlot: nil,
-            direction: .max,
+            direction: direction,
             value: value,
             unit: "",
             achievedAt: now,

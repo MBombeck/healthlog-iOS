@@ -50,7 +50,9 @@ struct NutrientMacroDayLedger {
         macrosOpen: Bool = true
     ) -> [NutrientIntakeEntryDTO] {
         let present = Set(entries.map { $0.nutrient.rawValue + "|" + $0.day })
-        let readCodes = Set(entries.map(\.nutrient.rawValue))
+        // The read may reach further back than the corrections (a wide sweep);
+        // a sample from before says nothing about these days.
+        let readCodes = Set(entries.filter { $0.day >= fromDay }.map(\.nutrient.rawValue))
         let macroCodes = Set(NutrientCatalog.macros.map(\.code.rawValue))
         var unreadable = false
         let units = Self.units(macrosOpen: macrosOpen)

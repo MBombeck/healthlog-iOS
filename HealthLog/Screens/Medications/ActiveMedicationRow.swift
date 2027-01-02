@@ -47,6 +47,10 @@ struct MedicationCard: View {
     /// a local interim value that would jump on server arrival.
     let compliance: MedicationsStore.ComplianceCardSnapshot?
     let lastTakenAt: Date?
+    /// The slots of this medication that are taken or skipped, sent or not,
+    /// and the ones today's list holds open.
+    var settledSlots: [Date] = []
+    var openSlots: [Date] = []
     /// Tap on `clock.arrow.circlepath` icon in the header. Caller pushes
     /// the detail screen pre-scrolled to the Verlauf section.
     let onHistory: () -> Void
@@ -386,6 +390,8 @@ struct MedicationCard: View {
     private var windowStatus: MedicationWindowStatus? {
         if doseStateUnconfirmed || doseStateAsOfLabel != nil { return nil }
         if let serverWindowStatus { return serverWindowStatus }
+        // The overdue flag is about a dose that is done by now.
+        if medication.hasOpenOverdueDose, let due = medication.nextDueAt, Self.isSettled(due, by: settledSlots) { return nil }
         return Self.resolveWindowStatus(medication: medication, timeZone: profileTimeZone, now: now)
     }
 
@@ -421,56 +427,12 @@ struct MedicationCard: View {
     var nextDoseDate: Date? {
         Self.computeNextDose(
             medication: medication,
+            settledSlots: settledSlots,
+            openSlots: openSlots,
+            lastTakenAt: lastTakenAt,
             timeZone: profileTimeZone,
             now: now
         )
-    }
-
-    /// Soonest occurrence strictly after `now` across every schedule entry,
-    /// resolved by `MedicationRecurrenceEngine`. Pure + `nonisolated` so the
-    /// contract tests can exercise it off the MainActor. Returns `nil` for PRN
-    /// / terminated schedules (engine emits nothing) — the card then falls back
-    /// to the `scheduleSummary` text.
-    nonisolated static func computeNextDose(
-        medication: Medication,
-        timeZone: TimeZone,
-        now: Date
-    ) -> Date? {
-        // v1.16.4 — server-flagged OPEN overdue slot: the
-        // authoritative next-due instant lies in the PAST while the dose is
-        // still takeable (catch-up band open, unresolved). Show THAT instant
-        // instead of suppressing it / jumping to a locally-projected future
-        // slot — the row pairs it with the "Überfällig" pill via
-        // `MedicationWindowStatus.serverOverdueFallback`. The `due <= now`
-        // guard routes a (clock-skewed) future instant through the normal
-        // forward projection below.
-        if medication.hasOpenOverdueDose, let due = medication.nextDueAt, due <= now {
-            return due
-        }
-        let context = MedicationRecurrenceEngine.Context(
-            medication: medication,
-            timeZone: timeZone,
-            now: now
-        )
-        let entries = medication.schedule.entries
-        guard !entries.isEmpty else {
-            // No structured entries — fall back to the server-authoritative
-            // next instant if the wire carried one.
-            return medication.nextDueAt.flatMap { $0 > now ? $0 : nil }
-        }
-        let soonest = entries
-            .compactMap { entry in
-                MedicationRecurrenceEngine.nextOccurrence(
-                    after: now,
-                    entry: entry,
-                    context: context
-                )?.at
-            }
-            .min()
-        // Last-resort fallback: if the engine projected nothing (e.g. a wire
-        // shape it can't model) but the server told us a future next instant,
-        // trust the server value.
-        return soonest ?? medication.nextDueAt.flatMap { $0 > now ? $0 : nil }
     }
 
     // MARK: - Compliance block
@@ -1017,6 +979,63 @@ struct MedicationCardSchedule: Equatable {
                 : scheduleSummary
         }
         return MedicationCard.relativeDateTime(next, now: now)
+    }
+}
+
+// MARK: - Next dose
+
+extension MedicationCard {
+    /// The next dose: the server's (`nextDueAt`, overdue or still ahead)
+    /// unless that slot is taken or skipped, else the plan's first one after
+    /// `now` that is not. The list keeps the server's date as it was read, so
+    /// a dose taken early, or still in the queue, is checked here.
+    ///
+    /// `openSlots`: one still ahead that lies before the server's date was
+    /// taken back after the list was read. `lastTakenAt` is as fresh as
+    /// today's rows; a rolling plan counts on from it, after a skip from the
+    /// slot. `nil` for as-needed or ended schedules; the card then shows the
+    /// `scheduleSummary` text.
+    nonisolated static func computeNextDose(
+        medication: Medication,
+        settledSlots: [Date] = [],
+        openSlots: [Date] = [],
+        lastTakenAt: Date? = nil,
+        timeZone: TimeZone,
+        now: Date
+    ) -> Date? {
+        let due = medication.nextDueAt
+        let dueIsSettled = due.map { isSettled($0, by: settledSlots) } ?? false
+        if let due, !dueIsSettled {
+            if due > now { return (openSlots.filter { $0 > now && !isSettled($0, by: settledSlots) } + [due]).min() }
+            if medication.hasOpenOverdueDose { return due }
+        }
+        let listTake = medication.lastTakenAt ?? .distantPast
+        let take = lastTakenAt.map { max($0, listTake) } ?? medication.lastTakenAt
+        return medication.schedule.entries.compactMap { entry -> Date? in
+            var isRolling = false
+            if case .rolling = entry.cadence { isRolling = true }
+            let isNewTake = take.map { $0 > listTake } ?? false
+            var anchor = isRolling && dueIsSettled && !isNewTake ? due : take
+            var after = now
+            for _ in 0 ..< 64 {
+                let context = MedicationRecurrenceEngine.Context(
+                    startsOn: medication.startsOn, endsOn: medication.endsOn, oneShot: medication.oneShot,
+                    createdAt: medication.createdAt ?? now, lastIntakeAt: anchor, timeZone: timeZone
+                )
+                guard let slot = MedicationRecurrenceEngine.nextOccurrence(after: after, entry: entry, context: context)?.at else { return nil }
+                guard isSettled(slot, by: settledSlots) else { return slot }
+                if isRolling { anchor = slot }
+                after = slot
+            }
+            return nil
+        }
+        .min()
+    }
+
+    /// By the minute: two doses can lie minutes apart, and an extra dose
+    /// shortly before a slot does not settle it.
+    nonisolated static func isSettled(_ slot: Date, by settled: [Date]) -> Bool {
+        settled.contains { abs($0.timeIntervalSince(slot)) < 60 }
     }
 }
 

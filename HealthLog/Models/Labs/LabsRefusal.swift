@@ -25,6 +25,13 @@ public enum LabsRefusal {
     /// a reading for a marker without a unit that already holds numbers. The
     /// person sets the marker's unit, then saves the reading again.
     public static let unitUnset = "labs.unit.unset"
+    /// Server 1.51 (#221) — `422` on `PUT /api/biomarkers/{id}` with
+    /// `units`: the marker has no unit for a factor to point into.
+    public static let unitsMarkerUnitUnset = "biomarkers.units.marker_unit_unset"
+    /// `422`: a listed unit is the marker's own (`meta.unit` names it).
+    public static let unitsSameAsMarker = "biomarkers.units.same_as_marker_unit"
+    /// `422`: a unit is listed twice, spelling aside (`meta.unit` names it).
+    public static let unitsDuplicate = "biomarkers.units.duplicate"
 
     /// The sentence for a lab refusal, or `nil` for anything else (the caller
     /// keeps its generic copy then).
@@ -46,7 +53,26 @@ public enum LabsRefusal {
         case let .server(_, code?, _) where code == unitUnset:
             return String(localized: "labs.refusal.unitUnset")
         default:
-            return nil
+            return unitsSentence(for: error)
+        }
+    }
+
+    /// Server 1.51 (#221) — the sentence for a refused set of further
+    /// units, naming the unit where `meta.unit` does; `nil` for anything else.
+    static func unitsSentence(for error: HLError) -> String? {
+        switch error {
+        case let .refusedWithReason(code, unit) where code == unitsSameAsMarker:
+            String(localized: "labs.units.sameAsMarker \(LabUnit.display(unit))")
+        case let .refusedWithReason(code, unit) where code == unitsDuplicate:
+            String(localized: "labs.units.duplicate \(LabUnit.display(unit))")
+        case let .server(_, code?, _) where code == unitsSameAsMarker:
+            String(localized: "labs.units.sameAsMarker.unnamed")
+        case let .server(_, code?, _) where code == unitsDuplicate:
+            String(localized: "labs.units.duplicate.unnamed")
+        case let .server(_, code?, _) where code == unitsMarkerUnitUnset:
+            String(localized: "labs.units.markerUnitUnset")
+        default:
+            nil
         }
     }
 

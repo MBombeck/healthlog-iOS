@@ -57,7 +57,7 @@ struct BiomarkerCatalogScreen: View {
                 }
                 .listStyle(.insetGrouped)
                 .hlPageMargins()
-                .refreshable { await store.reloadBiomarkers() }
+                .hlRefresh(in: .list) { await store.reloadBiomarkers() }
             }
         }
         .navigationTitle(Text("biomarker.catalog.title"))
@@ -105,7 +105,7 @@ struct BiomarkerCatalogScreen: View {
                     .accessibilityIdentifier("biomarker.empty.add")
             }
         }
-        .refreshable { await store.reloadBiomarkers() }
+        .hlRefresh(in: .scrollView) { await store.reloadBiomarkers() }
     }
 }
 

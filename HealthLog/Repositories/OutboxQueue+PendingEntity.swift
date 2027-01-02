@@ -110,9 +110,14 @@ public extension OutboxQueue {
     }
 
     /// The server id a provisional entity landed under in this process, if
-    /// one did (recorded by ``applyEntityRemap(from:to:)``).
+    /// one did (recorded by ``applyEntityRemap(from:to:peerID:)``).
     func landedServerID(forEntity entity: String) -> String? {
         landedEntityIDs[entity]
+    }
+
+    /// The diastolic row of a blood pressure that landed in this process.
+    func landedPeerID(forServerID serverID: String) -> String? {
+        landedPeerIDs[serverID]
     }
 
     /// Queues a write that depends on a create which is going out right now,
@@ -123,7 +128,7 @@ public extension OutboxQueue {
         row.clientEntityId = entity
         try await enqueue(row)
         if let serverID = landedEntityIDs[entity] {
-            _ = try? await applyEntityRemap(from: entity, to: serverID)
+            _ = try? await applyEntityRemap(from: entity, to: serverID, peerID: landedPeerIDs[serverID])
         }
     }
 

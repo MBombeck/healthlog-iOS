@@ -86,18 +86,21 @@ struct UnifiedSharingSelectionSection: View {
 
         bulkControls()
 
-        DisclosureGroup(isExpanded: $isSelectionExpanded) {
+        HLRowButton {
+            withHLAnimation(.default) { isSelectionExpanded.toggle() }
+        } label: {
+            HLRow("sharing.unified.disclose", accessory: .expand(isSelectionExpanded))
+        }
+        .accessibilityValue(isSelectionExpanded ? Text("Expanded") : Text("Collapsed"))
+        .accessibilityIdentifier("sharing.unified.disclose")
+
+        if isSelectionExpanded {
             VStack(alignment: .leading, spacing: HLSpace.xs) {
                 ForEach(store.offeredLeaves, id: \.self) { leaf in
                     leafRow(leaf)
                 }
             }
-            .padding(.top, HLSpace.xs)
-        } label: {
-            Text("sharing.unified.disclose")
-                .font(.hlSubhead.weight(.semibold))
         }
-        .accessibilityIdentifier("sharing.unified.disclose")
     }
 
     /// **E1.2's pair.** Widening is an act with a stated consequence; narrowing

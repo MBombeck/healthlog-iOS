@@ -38,6 +38,10 @@ public struct HealthScorePillarReport: Decodable, Sendable, Equatable {
         /// `band` on the snapshot's row. `nil` for a pillar that did not
         /// count and on a server that sends none; the ring is then neutral.
         public let band: String?
+        /// The activity pillar's steps and exercise parts (server 1.51, dev
+        /// #228, `value.activityParts`); `nil` on every other pillar, on an
+        /// older server and on a snapshot row.
+        public let activityParts: HealthScoreActivityParts?
 
         public init(
             id: HealthScorePillar,
@@ -46,7 +50,8 @@ public struct HealthScorePillarReport: Decodable, Sendable, Equatable {
             label: String? = nil,
             reasonText: String? = nil,
             weight: Double? = nil,
-            band: String? = nil
+            band: String? = nil,
+            activityParts: HealthScoreActivityParts? = nil
         ) {
             self.id = id
             self.score = score
@@ -55,11 +60,12 @@ public struct HealthScorePillarReport: Decodable, Sendable, Equatable {
             self.reasonText = reasonText
             self.weight = weight
             self.band = band
+            self.activityParts = activityParts
         }
 
         private enum CodingKeys: String, CodingKey { case id, result }
         private enum ResultKeys: String, CodingKey { case status, value, reason }
-        private enum ValueKeys: String, CodingKey { case score, band }
+        private enum ValueKeys: String, CodingKey { case score, band, activityParts }
 
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -71,10 +77,13 @@ public struct HealthScorePillarReport: Decodable, Sendable, Equatable {
                 score = try value?.decodeIfPresent(Double.self, forKey: .score)
                 // A band of another shape is no band, never a lost row.
                 band = try? value?.decodeIfPresent(String.self, forKey: .band)
+                // Parts this build cannot read are none, never a lost row.
+                activityParts = try? value?.decodeIfPresent(HealthScoreActivityParts.self, forKey: .activityParts)
                 reason = nil
             } else {
                 score = nil
                 band = nil
+                activityParts = nil
                 reason = try result.decodeIfPresent(String.self, forKey: .reason)
             }
             label = nil

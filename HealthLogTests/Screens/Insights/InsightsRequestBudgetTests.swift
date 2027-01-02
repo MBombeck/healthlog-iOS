@@ -28,10 +28,11 @@
         /// pressure, #204; the targets are read once per opening, not
         /// once per page).
         static let firstVisitBudget = 14
-        /// The most the first opening of the tab may ask for, cold: 27 reads
-        /// of the screen, and the container's reachability probe
+        /// The most the first opening of the tab may ask for, cold: 28 reads
+        /// of the screen (since #303 the medications store also reads the
+        /// reminder thresholds once), and the container's reachability probe
         /// (`/api/health`) when it lands inside the window.
-        static let openBudget = 28
+        static let openBudget = 29
 
         @Test("opening, paging, returning and foregrounding stay inside their request budgets")
         func requestBudgetPerEvent() async throws {

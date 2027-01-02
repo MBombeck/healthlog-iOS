@@ -274,3 +274,56 @@ struct ComplianceStatusPaletteTests {
         #expect(ComplianceStatusPalette.status(for: d) == .taken)
     }
 }
+
+/// **#275 — taken and missed differ without colour.** Every adherence
+/// surface (heatmap cells, its legend, the history track and its legend) reads
+/// its shape from `ComplianceStatusPalette.symbol(for:showsShape:)`, so a
+/// legend can no longer show filled dots for all three states while the track
+/// draws three shapes.
+@Suite("Adherence glyphs — one shape source (#275)")
+struct AdherenceGlyphSourceTests {
+    @Test("taken is filled, partly dashed, missed a cross")
+    func shapesDiffer() {
+        #expect(ComplianceStatusPalette.symbol(for: .taken) == "circle.fill")
+        #expect(ComplianceStatusPalette.symbol(for: .partial) == "circle.dashed")
+        #expect(ComplianceStatusPalette.symbol(for: .missed) == "xmark.circle.fill")
+        let shapes = ComplianceStatusPalette.legendStatuses.map { ComplianceStatusPalette.symbol(for: $0) }
+        #expect(Set(shapes).count == shapes.count)
+    }
+
+    @Test("the quiet heatmap default is a plain dot for every state")
+    func quietDefaultIsADot() {
+        for status in ComplianceStatusPalette.legendStatuses {
+            #expect(ComplianceStatusPalette.symbol(for: status, showsShape: false) == "circle.fill")
+        }
+    }
+
+    @Test("the history track's glyphs map onto the same three states")
+    func historyGlyphsShareTheSource() {
+        #expect(ComplianceStatusPalette.status(for: .onTime) == .taken)
+        #expect(ComplianceStatusPalette.status(for: .late) == .partial)
+        #expect(ComplianceStatusPalette.status(for: .missed) == .missed)
+        #expect(ComplianceStatusPalette.status(for: .noSchedule) == .none)
+    }
+
+    @Test("a heatmap day and the matching history glyph draw the same shape")
+    func heatmapAndHistoryAgree() {
+        let day = Date(timeIntervalSince1970: 1_715_990_400)
+        let pairs: [(ComplianceDay, MedicationDetailStore.VerlaufGlyph)] = [
+            (ComplianceDay(date: day, scheduled: 2, taken: 2), .onTime),
+            (ComplianceDay(date: day, scheduled: 2, taken: 1), .late),
+            (ComplianceDay(date: day, scheduled: 2, taken: 0), .missed)
+        ]
+        for (heatmapDay, glyph) in pairs {
+            #expect(
+                ComplianceStatusPalette.symbol(for: ComplianceStatusPalette.status(for: heatmapDay))
+                    == ComplianceStatusPalette.symbol(for: ComplianceStatusPalette.status(for: glyph))
+            )
+        }
+    }
+
+    @Test("the heatmap legend names taken, partly and missed in that order")
+    func legendOrder() {
+        #expect(ComplianceStatusPalette.legendStatuses == [.taken, .partial, .missed])
+    }
+}

@@ -161,10 +161,7 @@ struct ComplianceKPISection: View {
             }
             Spacer(minLength: HLSpace.sm)
             if isTappable, let expanded = isHistoryExpanded {
-                Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                    .font(.hlIcon(HLIconSize.sm))
-                    .foregroundStyle(HLText.tertiary)
-                    .accessibilityHidden(true)
+                HLDisclosureChevron(expanded: expanded)
             }
         }
         .contentShape(Rectangle())
@@ -400,9 +397,11 @@ struct VerlaufGlyphTrack: View {
             // same green/yellow/red status tokens as the per-day circles so
             // the key reads in the same hue the operator now sees on the
             // dots, not the prior monochrome graphite.
-            LegendEntry(systemName: "circle.fill", color: HLColor.statusOK, label: String(localized: "med.verlauf.legend.on_time"))
-            LegendEntry(systemName: "circle.fill", color: HLColor.statusWarn, label: String(localized: "med.verlauf.legend.late"))
-            LegendEntry(systemName: "circle.fill", color: HLColor.statusBad, label: String(localized: "med.verlauf.legend.missed"))
+            // #275 — the legend shows the shapes the track draws, from
+            // the one adherence glyph source.
+            LegendEntry(glyph: .onTime, label: String(localized: "med.verlauf.legend.on_time"))
+            LegendEntry(glyph: .late, label: String(localized: "med.verlauf.legend.late"))
+            LegendEntry(glyph: .missed, label: String(localized: "med.verlauf.legend.missed"))
             Spacer()
         }
         .accessibilityHidden(true)
@@ -449,14 +448,10 @@ private struct GlyphDot: View {
             .frame(height: 18)
     }
 
+    /// #188 (8): missed is the same sign as the dashboard sheet's missed
+    /// row. #275: the shapes come from the one adherence glyph source.
     private var symbolName: String {
-        switch glyph {
-        case .onTime: "circle.fill"
-        case .late: "circle.dashed"
-        // #188 (8): the same sign as the dashboard sheet's missed row.
-        case .missed: "xmark.circle.fill"
-        case .noSchedule: "minus"
-        }
+        ComplianceStatusPalette.symbol(for: ComplianceStatusPalette.status(for: glyph))
     }
 
     /// Status-semantic fill (green / yellow / red). No-schedule days stay a
@@ -469,15 +464,14 @@ private struct GlyphDot: View {
 }
 
 private struct LegendEntry: View {
-    let systemName: String
-    let color: Color
+    let glyph: MedicationDetailStore.VerlaufGlyph
     let label: String
 
     var body: some View {
         HStack(spacing: HLSpace.xs) {
-            Image(systemName: systemName)
+            Image(systemName: ComplianceStatusPalette.symbol(for: ComplianceStatusPalette.status(for: glyph)))
                 .font(.hlIcon(HLIconSize.xs, weight: .regular))
-                .foregroundStyle(color)
+                .foregroundStyle(VerlaufGlyphTrack.statusColor(for: glyph))
             Text(label)
                 .hlText(.footnote)
         }

@@ -52,6 +52,21 @@ struct MedicationReminderCompletionTests {
         #expect(picks == [0])
     }
 
+    @Test("a banner action on the 08:00 dose leaves the 08:30 reminder of the same medication (bughunt #13)")
+    func bannerActionSilencesOnlyItsDose() {
+        let events = [
+            MedicationReminderCompletion.ReminderEvent(index: 0, medicationId: "m", start: date(berlin, 11, 8)),
+            MedicationReminderCompletion.ReminderEvent(index: 1, medicationId: "m", start: date(berlin, 11, 8, 30))
+        ]
+        let picks = MedicationReminderCompletion.eventsToComplete(
+            events: events,
+            slots: MedicationReminderCompletion.bannerSlots(medicationId: "m", scheduledFor: date(berlin, 11, 8)),
+            deviceTimeZone: berlin,
+            accountTimeZone: berlin
+        )
+        #expect(picks == [0])
+    }
+
     @Test("another medication's reminder at the same time stays")
     func otherMedicationStays() {
         let events = [

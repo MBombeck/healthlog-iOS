@@ -98,7 +98,7 @@ struct PasskeyManagementScreen: View {
         // Sub-screen canon is `.inline` (vgl. SettingsExportScreen).
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load() }
-        .refreshable {
+        .hlRefresh(in: .list) {
             await store.load()
             refreshTick &+= 1
         }

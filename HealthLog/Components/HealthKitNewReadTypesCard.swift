@@ -152,15 +152,7 @@ struct HealthKitNewReadTypesCardContent: View {
     }
 
     private var notNowButton: some View {
-        Button(action: onNotNow) {
-            Image(systemName: "xmark")
-                .font(.hlIcon(HLIconSize.sm, weight: .semibold))
-                .foregroundStyle(HLText.tertiary)
-                .frame(minWidth: 44, minHeight: 44, alignment: .topTrailing)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("healthkit.newTypes.notNow"))
-        .accessibilityIdentifier(HealthKitNewReadTypesCard.notNowButtonIdentifier)
+        HLDismissButton(label: "healthkit.newTypes.notNow", action: onNotNow)
+            .accessibilityIdentifier(HealthKitNewReadTypesCard.notNowButtonIdentifier)
     }
 }

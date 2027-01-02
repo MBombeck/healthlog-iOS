@@ -23,10 +23,10 @@ import Foundation
 /// the next *future* slot. The overdue state is a separate, parallel
 /// computation over the current window + intake state.
 ///
-/// - Note: Thresholds are the web defaults (`lateMinutes = 120`,
-///   `missedMinutes = 240`). iOS has no `/api/settings/reminder-thresholds`
-///   client yet — making these server-driven is a tracked follow-up
-///   (see `.planning/v0100-marathon/WALKTHROUGH-1-B11-fix-report.md`).
+/// - Note: Thresholds are the operator's (`/api/settings/reminder-thresholds`,
+///   #303), kept in ``MedicationReminderThresholds``; the web defaults
+///   (`lateMinutes = 120`, `missedMinutes = 240`) apply until the server
+///   answered or when it is older.
 public enum MedicationWindowStatus: Equatable, Sendable {
     /// `now ∈ [windowStart, windowEnd]` — "Jetzt fällig".
     case inWindow
@@ -36,11 +36,10 @@ public enum MedicationWindowStatus: Equatable, Sendable {
     /// "Stark überfällig".
     case veryLate
 
-    /// Web reminder-threshold defaults (`medication-card.tsx:211-212`).
-    /// FOLLOW-UP: thread the server's `/api/settings/reminder-thresholds`
-    /// once an iOS client exists, instead of these constants.
-    public static let defaultLateMinutes = 120
-    public static let defaultMissedMinutes = 240
+    /// Web reminder-threshold defaults (`medication-card.tsx:211-212`), the
+    /// fallback while the server's values are unknown (#303).
+    public static let defaultLateMinutes = MedicationReminderThresholds.standard.lateMinutes
+    public static let defaultMissedMinutes = MedicationReminderThresholds.standard.missedMinutes
     static let defaultOnTimeHalfWidthMinutes = 60
     static let defaultEarlyGraceMinutes = 60
 
@@ -70,13 +69,32 @@ public enum MedicationWindowStatus: Equatable, Sendable {
     ///     Defaults to `.current` to match the card's existing surfaces
     ///     (`computeNextDose`, compliance). FOLLOW-UP: thread the server
     ///     profile IANA TZ like the recurrence engine's `Context.timeZone`.
-    ///   - lateMinutes / missedMinutes: grace thresholds past window end.
+    ///   - thresholds: the operator's late / missed grace past the window
+    ///     end. Defaults to the stored server pair (#303), so the card, the
+    ///     Live Activity and the widget snapshot grade alike.
     public static func reduce(
         medication: Medication,
         now: Date = .now,
         timeZone: TimeZone = .current,
-        lateMinutes: Int = defaultLateMinutes,
-        missedMinutes: Int = defaultMissedMinutes
+        thresholds: MedicationReminderThresholds = .current
+    ) -> MedicationWindowStatus? {
+        reduce(
+            medication: medication,
+            now: now,
+            timeZone: timeZone,
+            lateMinutes: thresholds.lateMinutes,
+            missedMinutes: thresholds.missedMinutes
+        )
+    }
+
+    /// ``reduce(medication:now:timeZone:thresholds:)`` with the two
+    /// thresholds spelled out.
+    public static func reduce(
+        medication: Medication,
+        now: Date = .now,
+        timeZone: TimeZone = .current,
+        lateMinutes: Int,
+        missedMinutes: Int
     ) -> MedicationWindowStatus? {
         guard medication.countsAsActive else { return nil }
 

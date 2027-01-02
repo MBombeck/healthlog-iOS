@@ -65,7 +65,8 @@
             let ownRoutes: Set<String> = [HKObjectType.workoutType().identifier, HKObjectType.electrocardiogramType().identifier]
             // The 1.7 quantity types are mapped from 1.48.2 and 1.49.0, after
             // this fixture, and are collected only once the server says so.
-            let later = Set(AppleHealthIngestQuantityTypes.allIdentifiers)
+            // The wheelchair day totals follow with 1.51.0.
+            let later = Set(AppleHealthIngestQuantityTypes.allIdentifiers + HealthKitWheelchairTypes.identifiers)
             let unknown = try Self.askedWireNames.subtracting(ownRoutes).subtracting(later).subtracting(Self.serverNames())
             #expect(unknown.isEmpty, "sent under a name the server does not map: \(unknown.sorted())")
         }

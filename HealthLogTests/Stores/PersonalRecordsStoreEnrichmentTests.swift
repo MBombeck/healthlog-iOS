@@ -223,8 +223,8 @@ struct PersonalRecordsStoreEnrichmentTests {
         #expect(TimeBucket.allTime.includes(.allTime))
     }
 
-    @Test("previousValuesByType picks the runner-up by achievedAt")
-    func previousValuesPerType() {
+    @Test("each record compares with the next older record of its own series")
+    func previousValuesPerRecord() {
         let calendar = Calendar.current
         let recent = now
         let older = calendar.date(byAdding: .day, value: -30, to: now) ?? now
@@ -234,9 +234,35 @@ struct PersonalRecordsStoreEnrichmentTests {
             makeRecord(id: "w2", metricType: "WEIGHT", value: 80, achievedAt: older),
             makeRecord(id: "w3", metricType: "WEIGHT", value: 82, achievedAt: oldest)
         ]
-        let map = PersonalRecordsStore.previousValuesByType(records: records)
-        // Runner-up for WEIGHT bucket is the 2nd-newest = 80.
-        #expect(map["WEIGHT"] == 80)
+        let map = PersonalRecordsStore.previousValuesByRecord(records: records)
+        // Bughunt #11: before, every weight card read the one runner-up 80,
+        // so the second showed +0 and the oldest the wrong sign.
+        #expect(map["w1"] == 80)
+        #expect(map["w2"] == 82)
+        #expect(map["w3"] == nil)
+    }
+
+    @Test("workout slots under one metric type never compare across slots")
+    func previousValuesPerSlot() {
+        let older = now.addingTimeInterval(-30 * 86400)
+        let records: [PersonalRecordDTO] = [
+            makeRecord(
+                id: "5k.new", metricType: "WALKING_RUNNING_DISTANCE", metricSlot: "running_5km_time",
+                value: 1500, unit: "s", achievedAt: now
+            ),
+            makeRecord(
+                id: "longest", metricType: "WALKING_RUNNING_DISTANCE", metricSlot: "running_longest",
+                value: 21000, unit: "m", achievedAt: older
+            ),
+            makeRecord(
+                id: "5k.old", metricType: "WALKING_RUNNING_DISTANCE", metricSlot: "running_5km_time",
+                value: 1560, unit: "s", achievedAt: older.addingTimeInterval(-86400)
+            )
+        ]
+        let map = PersonalRecordsStore.previousValuesByRecord(records: records)
+        #expect(map["5k.new"] == 1560)
+        #expect(map["longest"] == nil)
+        #expect(map["5k.old"] == nil)
     }
 
     @Test("a new best under half a percent above the last says its size, never +0 %")
@@ -265,17 +291,19 @@ struct PersonalRecordsStoreEnrichmentTests {
     private func makeRecord(
         id: String,
         metricType: String,
+        metricSlot: String? = nil,
         value: Double,
+        unit: String = "",
         achievedAt: Date
     ) -> PersonalRecordDTO {
         PersonalRecordDTO(
             id: id,
             userId: "u1",
             metricType: metricType,
-            metricSlot: nil,
+            metricSlot: metricSlot,
             direction: .max,
             value: value,
-            unit: "",
+            unit: unit,
             achievedAt: achievedAt,
             sourceMeasurementId: nil,
             source: "TEST",

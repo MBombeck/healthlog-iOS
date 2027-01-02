@@ -26,7 +26,7 @@ Medical wording is held to a stricter rule. Texts about values, ranges, medicati
 4. Run the gates before you push. [TESTING.md](TESTING.md) lists them; the short version is the unit tests, `swiftformat --lint .`, `scripts/lint-strict-baseline.sh`, the string gates and `scripts/scan-tracked-secrets.sh`. Fix what they find in the code, not in the gate.
 5. Open the pull request against `main` and fill in the template.
 
-Pull requests from forks run a reduced CI on a GitHub-hosted runner (build, unit tests, Release link check). The UI gate runs on the maintainer's machine after review.
+Pull requests from forks run a reduced CI on a GitHub-hosted runner (build, unit tests, Release link check). A pull request that only changes documentation skips the build and gets the documentation checks (`scripts/check-docs.py`). The UI gate runs on the maintainer's machine after review.
 
 House rules that apply to every change:
 

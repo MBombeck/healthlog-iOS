@@ -60,7 +60,7 @@ public struct FeatureDisabledCard: View {
                     if let reason {
                         Text(reason)
                             .font(.hlSubhead)
-                            .foregroundStyle(HLText.tertiary)
+                            .foregroundStyle(HLText.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

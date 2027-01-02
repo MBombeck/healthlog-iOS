@@ -92,7 +92,8 @@ struct TreatmentSeriesCard: View {
                 if let performer = series.performer?.displayName {
                     Text(verbatim: performer)
                         .hlText(.rowTitle)
-                        .lineLimit(1)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.85)
                 }
                 if let meta = TreatmentSeriesWording.meta(series) {
                     Text(verbatim: meta)

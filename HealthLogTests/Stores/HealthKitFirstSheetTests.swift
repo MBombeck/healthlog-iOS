@@ -31,6 +31,11 @@
 
         private static let user = "usr_firstsheet"
 
+        /// The announced types a 1.47 server maps: all but the wheelchair day
+        /// totals (1.51.0).
+        private static let announcedAt147 = HealthKitBasalEnergy.announcedLateReadIdentifiers
+            .filter { !HealthKitWheelchairTypes.identifiers.contains($0) }
+
         /// A store on the defaults an installation has: `connected` is someone
         /// who went through the sheet before (the update path), otherwise a
         /// fresh installation. `status` is what iOS says about any type.
@@ -189,7 +194,8 @@
             let pending = await Set(h.store.pendingAnnouncedReadTypes())
             #expect(pending.isSuperset(of: Self.micronutrients))
             #expect(pending.isDisjoint(with: Self.macros), "server 1.47 does not take the macros yet")
-            #expect(pending.isSuperset(of: Set(HealthKitBasalEnergy.announcedLateReadIdentifiers)))
+            #expect(pending.isSuperset(of: Set(Self.announcedAt147)))
+            #expect(pending.isDisjoint(with: HealthKitWheelchairTypes.identifiers), "the wheelchair totals wait for 1.51.0")
 
             #expect(await h.store.requestAnnouncedReadAuthorization())
             #expect(h.service.requests.count == 1, "one sheet for everything that was open")
@@ -283,7 +289,7 @@
         @Test("without feature gates the store asks for the default sets alone")
         func noGatesNoExtras() async throws {
             let h = try Self.harness(connected: true, status: .shouldRequest)
-            #expect(await h.store.pendingAnnouncedReadTypes() == HealthKitBasalEnergy.announcedLateReadIdentifiers)
+            #expect(await h.store.pendingAnnouncedReadTypes() == Self.announcedAt147)
             await h.store.requestAuthorization()
             let request = try #require(h.service.requests.first)
             #expect(request.read.isEmpty)

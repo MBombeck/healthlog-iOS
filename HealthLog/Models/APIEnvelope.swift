@@ -127,6 +127,9 @@ public struct APIEnvelopeMeta: Decodable, Sendable, Equatable {
     /// Server 1.50 — `409` `reason: "duplicateExists"` on a document upload
     /// names the identical document already in the vault.
     public let existingId: String?
+    /// Server 1.51 (#221) — `422 biomarkers.units.same_as_marker_unit` /
+    /// `biomarkers.units.duplicate` name the unit that was refused.
+    public let unit: String?
 
     public init(
         errorCode: String? = nil,
@@ -143,7 +146,8 @@ public struct APIEnvelopeMeta: Decodable, Sendable, Equatable {
         alias: String? = nil,
         mergedInto: String? = nil,
         purgeAt: String? = nil,
-        existingId: String? = nil
+        existingId: String? = nil,
+        unit: String? = nil
     ) {
         self.errorCode = errorCode
         self.module = module
@@ -160,11 +164,12 @@ public struct APIEnvelopeMeta: Decodable, Sendable, Equatable {
         self.mergedInto = mergedInto
         self.purgeAt = purgeAt
         self.existingId = existingId
+        self.unit = unit
     }
 
     private enum CodingKeys: String, CodingKey {
         case errorCode, module, mfaRequired, mfaTicket, methods, reason, capability
-        case unknownLeaves, upstreamStatus, smtpCode, upstreamBody, alias, mergedInto, purgeAt, existingId
+        case unknownLeaves, upstreamStatus, smtpCode, upstreamBody, alias, mergedInto, purgeAt, existingId, unit
     }
 
     public init(from decoder: Decoder) throws {
@@ -186,6 +191,7 @@ public struct APIEnvelopeMeta: Decodable, Sendable, Equatable {
         mergedInto = try? c.decodeIfPresent(String.self, forKey: .mergedInto)
         purgeAt = try? c.decodeIfPresent(String.self, forKey: .purgeAt)
         existingId = try? c.decodeIfPresent(String.self, forKey: .existingId)
+        unit = try? c.decodeIfPresent(String.self, forKey: .unit)
     }
 }
 
@@ -203,7 +209,9 @@ public enum APIRefusal {
         HealthScoreConfigErrorCode.tooNarrow,
         LabsRefusal.unitMismatch,
         LabsRefusal.aliasTaken,
-        LabsRefusal.markerNotFound
+        LabsRefusal.markerNotFound,
+        LabsRefusal.unitsSameAsMarker,
+        LabsRefusal.unitsDuplicate
     ]
 
     /// Throw ``HLError/refusedWithReason(code:reason:)`` when `meta` carries an
@@ -234,6 +242,7 @@ public enum APIRefusal {
         let detail: String? = switch code {
         case LabsRefusal.aliasTaken: meta?.alias
         case LabsRefusal.markerNotFound: meta?.mergedInto
+        case LabsRefusal.unitsSameAsMarker, LabsRefusal.unitsDuplicate: meta?.unit
         default: meta?.reason
         }
         guard let detail, !detail.isEmpty else { return }

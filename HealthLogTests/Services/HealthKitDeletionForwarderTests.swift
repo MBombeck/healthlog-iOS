@@ -27,22 +27,51 @@
             .walkingHeartRateAverage, .stairAscentSpeed, .stairDescentSpeed
         ]
 
-        @Test("only hand-kept readings the server keeps raw are forwarded, and the app collects and sends each of them")
+        @Test("every collected type the server keeps raw is forwarded, none it sums or folds")
         func forwardedTypesAreRawOnTheServer() {
             let forwarded = HealthSampleDeletionForwarder.forwardedTypes
             #expect(forwarded.isDisjoint(with: Self.serverFoldedOrSummed))
             #expect(forwarded.isDisjoint(with: HealthKitCumulativeTypeConfig.cumulativeIdentifiers))
-            #expect(forwarded.isSubset(of: HealthLogSampleTypeRegistry.baseIdentifiers))
-            // Sleep is a category type: one row per stage sample under its
-            // UUID (`HealthKitWireConverter`), no quantity unit.
-            let sleep = HKCategoryTypeIdentifier.sleepAnalysis.rawValue
+            #expect(forwarded.isSubset(of: HealthLogSampleTypeRegistry.knownIdentifiers))
+            // #3 — derived from the registry, not counted: a type added there
+            // is forwarded unless the server sums or folds it.
             #expect(
-                forwarded.subtracting([sleep]).allSatisfy { HealthKitWireConverter.preferredUnit(for: $0) != nil },
-                "each is sent one row per sample"
+                forwarded == HealthLogSampleTypeRegistry.knownIdentifiers
+                    .subtracting(HealthKitCumulativeTypeConfig.cumulativeIdentifiers)
+                    .subtracting(Self.serverFoldedOrSummed)
             )
-            // Waist circumference (read since B5) is the ninth.
             #expect(forwarded.contains(HKQuantityTypeIdentifier.waistCircumference.rawValue))
-            #expect(forwarded.count == 13)
+            #expect(forwarded.contains(HKCategoryTypeIdentifier.sleepAnalysis.rawValue))
+            #expect(forwarded.isSuperset(of: AppleHealthIngestQuantityTypes.respiratoryIdentifiers))
+        }
+
+        @Test("#3: deletions of insulin, inhaler and spirometry readings are forwarded")
+        func insulinAndBreathingDeletionsAreForwarded() async throws {
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let lease = try CollectorFixture.makeLease(registry: registry)
+            let server = RecordingDeletionServer()
+            let forwarder = HealthSampleDeletionForwarder(server: server, queue: nil)
+            let types = AppleHealthIngestQuantityTypes.respiratoryIdentifiers
+
+            for type in types {
+                #expect(await forwarder.forward(["D-\(type)"], ofType: type, requiring: lease) == nil)
+            }
+
+            #expect(server.sent == types.map { ["D-\($0)"] })
+        }
+
+        @Test("#3: a summed or folded type is still not forwarded")
+        func summedAndFoldedDeletionsStayHome() async throws {
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let lease = try CollectorFixture.makeLease(registry: registry)
+            let server = RecordingDeletionServer()
+            let forwarder = HealthSampleDeletionForwarder(server: server, queue: nil)
+
+            for type in [HKQuantityTypeIdentifier.stepCount.rawValue, HKQuantityTypeIdentifier.heartRate.rawValue] {
+                #expect(await forwarder.forward(["D-\(type)"], ofType: type, requiring: lease) == nil)
+            }
+
+            #expect(server.sent.isEmpty)
         }
 
         @Test("N1: deletions of sleep, resting pulse, VO2max and wrist temperature are forwarded")

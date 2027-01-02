@@ -161,6 +161,11 @@ extension AppContainer {
                 return (.failed(.unknown("watch dose not found")), nil)
             }
         }
+        // A take stands: "later" or "skip" tapped on an older picture of the
+        // day never takes it back.
+        if status != .taken, let row = store.todayIntakes.first(where: { $0.id == intakeId }), row.status == .taken {
+            return (.failed(MedicationAlreadyTaken(takenAt: row.takenAt, source: row.takenVia).notice), nil)
+        }
         return await store.markIntakeQuickReturningUndo(intakeId: intakeId, status: status, now: min(at, Date()))
     }
 
@@ -260,11 +265,15 @@ extension AppContainer {
 
 extension AppContainer {
     /// R1 (1) — what ties a take from the wrist to its row: the real row it
-    /// marked, or the row (or key) the slot's first write created.
+    /// marked, with the version its own write gave it, or the row (or key)
+    /// the slot's first write created. A take that waited names no row: whose
+    /// take stands there by the next open is not known.
     nonisolated static func externalTakeBinding(for undo: MedicationsStore.IntakeMarkUndo) -> ExternalTakeLog.Binding? {
         let binding = switch undo.kind {
         case let .realIntake(snapshot):
-            ExternalTakeLog.Binding(rowID: snapshot.id, idempotencyKey: nil)
+            ExternalTakeLog.Binding(
+                rowID: undo.syncVersion == nil ? nil : snapshot.id, idempotencyKey: undo.ownWriteKey, syncVersion: undo.syncVersion
+            )
         case let .synthesized(_, _, _, serverEventID, _):
             ExternalTakeLog.Binding(rowID: serverEventID, idempotencyKey: undo.idempotencyKey)
         }
