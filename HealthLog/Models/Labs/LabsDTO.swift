@@ -372,6 +372,11 @@ public struct BiomarkerDTO: Codable, Sendable, Equatable, Identifiable, Hashable
     /// the marker's own name). Empty from a server that does not send them.
     /// Read-only here; editing aliases and merging are a later unit.
     public let aliases: [String]
+    /// Server 1.51 (#221) — further units a reading may arrive in, oldest
+    /// first, each with the factor into ``unit``. `nil` from an older server,
+    /// which neither sends nor stores them: the app then offers no unit editor
+    /// and no unit choice (``BiomarkerUnitFactor/editable(on:)``).
+    public let units: [BiomarkerUnitFactor]?
 
     public init(
         id: String,
@@ -385,7 +390,8 @@ public struct BiomarkerDTO: Codable, Sendable, Equatable, Identifiable, Hashable
         hidden: Bool = false,
         createdAt: String,
         updatedAt: String,
-        aliases: [String] = []
+        aliases: [String] = [],
+        units: [BiomarkerUnitFactor]? = nil
     ) {
         self.id = id
         self.name = name
@@ -399,6 +405,7 @@ public struct BiomarkerDTO: Codable, Sendable, Equatable, Identifiable, Hashable
         self.createdAt = createdAt
         self.updatedAt = updatedAt
         self.aliases = aliases
+        self.units = units
     }
 
     public init(from decoder: Decoder) throws {
@@ -416,6 +423,13 @@ public struct BiomarkerDTO: Codable, Sendable, Equatable, Identifiable, Hashable
         createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt) ?? ""
         updatedAt = try c.decodeIfPresent(String.self, forKey: .updatedAt) ?? ""
         aliases = (try? c.decodeIfPresent([String].self, forKey: .aliases)) ?? []
+        // Absent stays `nil` (an older server); a malformed list reads as
+        // none rather than costing the marker.
+        if c.contains(.units) {
+            units = (try? c.decode([BiomarkerUnitFactor].self, forKey: .units)) ?? []
+        } else {
+            units = nil
+        }
     }
 }
 

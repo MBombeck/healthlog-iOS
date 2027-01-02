@@ -92,16 +92,26 @@ See `.planning/ROADMAP.md` for phase breakdown. Current state:
 
 ## CI
 
-GitHub Actions runs the CI source-contract self-test, `swiftformat --lint`, the
+`.github/workflows/ci.yml` has three jobs. `changes` looks at the paths of a
+change (`scripts/ci-docs-only.sh`). `app` builds and tests the app, unless only
+documentation changed. `build-test` is the verdict: it always runs
+`scripts/check-docs.py` (links, headings, images, media size) and
+`scripts/scan-tracked-secrets.sh`, and it is green only if `app` succeeded or
+the change was documentation only.
+
+The `app` job runs the CI source-contract self-test, `swiftformat --lint`, the
 fail-closed exact SwiftLint warning-baseline self-test and live gate, the i18n
 and string-catalog gates, the string-reference gate, the function body ledger
-and `xcodegen` on every PR. Debug is then compiled once with
+and `xcodegen`. Debug is then compiled once with
 `xcodebuild build-for-testing`; the unit suite and the three release UI classes
 run from those products with `test-without-building`, so neither test step
 compiles again. A Release build for the symbol check and the HealthLogCore SPM
 build follow. The self-hosted Mac mini runner uses the exact Xcode 27.2
-release/archive toolchain pinned in `project.yml`. See
-`.github/workflows/ci.yml`.
+release/archive toolchain pinned in `project.yml`; a GitHub-hosted runner
+installs the same version, compiles with two jobs at a time and runs the unit
+suite in two parts without the UI classes. While it works,
+`scripts/ci-runner-stats.sh` logs load, memory, swap and disk every five
+minutes, so a lost runner leaves a trace.
 
 `.github/workflows/hygiene.yml` runs the checks that need no Xcode on a hosted
 Linux runner, for every push and pull request: the workflow supply-chain

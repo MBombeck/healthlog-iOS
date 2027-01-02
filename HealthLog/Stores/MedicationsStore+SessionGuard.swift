@@ -75,6 +75,7 @@ extension MedicationsStore {
         // A load may have published while the cache was read; it wins.
         if medications.isEmpty {
             medications = cached.value
+            contract.hasStoredList = true
         }
         await primeTodayIntakesFromCache(sessionLease)
         reconcileForWake()
@@ -239,6 +240,26 @@ extension MedicationsStore {
     /// its own lease.
     func readTodayAfterDelete() {
         _Concurrency.Task { @MainActor [weak self] in await self?.load(force: true) }
+    }
+
+    /// The outbox gave up a delete the server refused (`409`: changed since).
+    /// The dose had been shown open while the delete waited, and the take
+    /// stands: read it at once, or it could be taken twice.
+    func readTodayAfterRefusedDelete(_ notices: [OutboxDiscardNotice]) {
+        let kind = OutboxQueue.Operation.Kind.deleteIntake.rawValue
+        guard notices.contains(where: { $0.kind == kind && $0.reason == .serverRejected }) else { return }
+        readTodayAfterDelete()
+    }
+
+    /// The server refused to take a mark back: its row replaces the mark put
+    /// back on screen. A read that works clears the notice, so it is set again.
+    func readTodayKeepingNotice(_ sessionLease: AuthenticatedSessionLease) async {
+        guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        let notice = error
+        await load(force: true)
+        guard authenticatedEffectIsCurrent(sessionLease) else { return }
+        // Why nothing was undone matters more than a read that failed after it.
+        error = notice ?? error
     }
 
     /// **1.7 (R1 #8)** — a mark the server refused. Without a take there the

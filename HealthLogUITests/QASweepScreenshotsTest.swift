@@ -13,8 +13,8 @@ import XCTest
 /// Environment (forwarded by xcodebuild with the `TEST_RUNNER_` prefix):
 /// - `HL_SWEEP_OUT` — absolute host directory the PNGs land in (the simulator
 ///   shares the host filesystem, the same seam `MarketingScreenshotsTest` uses).
-/// - `HL_SWEEP_LANG` — `de`, `en`, `nl`, `ko`, `es` or `pseudo` (``UITestLanguage``,
-///   default `en`).
+/// - `HL_SWEEP_LANG` — `de`, `en`, `nl`, `ko`, `es`, `ru`, `zh-Hans` (or `zh`)
+///   or `pseudo` (``UITestLanguage``, default `en`).
 /// - `HL_SWEEP_XXL` — `1` launches at the accessibility text size AX-XXL.
 /// - `HL_SWEEP_XXL_SIZE` — with `HL_SWEEP_XXL=1`, the content size category
 ///   to launch at instead (for example

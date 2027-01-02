@@ -196,6 +196,43 @@ struct IntegrationOverviewTests {
         #expect(Presentation.addLine(item("dawarich")) == Presentation.addLine(item("garmin")))
     }
 
+    /// The overview keys of the server (`OVERVIEW_SOURCE_KEYS` and
+    /// `OVERVIEW_CHANNEL_KEYS`, `src/lib/integrations/overview.ts`, tag
+    /// v1.50.2). A key the server adds goes here, and the test below then
+    /// fails until the app knows it, instead of the list showing it raw.
+    static let serverKeys = [
+        "apple-health", "health-connect-app", "withings", "whoop", "google-health", "garmin", "oura", "polar",
+        "strava", "nightscout", "dawarich", "health-connect-remote", "document-sources",
+        "telegram", "ntfy", "web-push", "webhook", "email", "apns"
+    ]
+
+    @Test("every key of the server's overview is known: a name of its own, a symbol of its own")
+    func everyServerKeyKnown() {
+        for key in Self.serverKeys {
+            #expect(Presentation.isKnown(key), "\(key)")
+            // ntfy writes its name in lower case, the same as its key.
+            #expect(Presentation.name(key) != key || key == "ntfy", "\(key)")
+            #expect(!Presentation.name(key).hasPrefix("integration.overview"), "\(key)")
+            #expect(Presentation.icon(key) != "link", "\(key)")
+        }
+    }
+
+    @Test("the Android sync: the web's name, the Health Connect symbol, no way in, a line that names the Android app")
+    func healthConnectApp() {
+        let add = IntegrationOverviewItem(key: "health-connect-app", group: "source", setUp: false, offered: true)
+        #expect(Presentation.name(add.key) == "HealthLog Sync")
+        #expect(Presentation.icon(add.key) == "link.circle.fill")
+        #expect(Presentation.addRoute(add) == nil)
+        let line = Presentation.addLine(add)
+        #expect(!line.isEmpty && !line.hasPrefix("integration.overview"))
+        #expect(line != Presentation.addLine(IntegrationOverviewItem(key: "dawarich", group: "source", setUp: false)))
+        #expect(IntegrationOverview(items: [add]).addable.map(\.key) == ["health-connect-app"])
+        // A paired device is a set-up row the app only shows.
+        let paired = IntegrationOverviewItem(key: "health-connect-app", group: "source", setUp: true, status: "active")
+        #expect(Presentation.route(paired) == nil)
+        #expect(IntegrationOverview(items: [paired]).setUp(.source).map(\.key) == ["health-connect-app"])
+    }
+
     // MARK: - With and without the key
 
     @Test("with the key the model reads the route; without it nothing is asked and the old list stands")

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // Aus `APIClient.swift` herausgeloest (reine Verschiebung, kein
 // Verhaltenswechsel — PROJECT_GUIDE.md file_length-Disziplin). Die Datei stand seit
@@ -122,6 +123,85 @@ final class PinningDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendab
             original: task.originalRequest,
             proposed: request
         ))
+    }
+}
+
+// MARK: - Attempt trace
+
+/// How long the app's own sessions wait. Production is `.live`; a test hands in
+/// short ones to meet a real closed or silent port.
+struct APITransportTiming: Sendable {
+    var request: TimeInterval = 20
+    var resource: TimeInterval = 60
+    /// How long a write with a body waits for a connection before it goes to
+    /// the caller's queue.
+    var writeGrace: Duration = .seconds(5)
+
+    static let live = APITransportTiming()
+}
+
+/// Whether one attempt of a request left the device.
+///
+/// The patient session waits for connectivity, so "no server within reach"
+/// (airplane mode, a closed port, a home server away from home) and "the
+/// answer never came" both end in `URLError.timedOut`. For a write they are
+/// opposites: the first was never sent, the second may be on the server. The
+/// transaction metrics tell them apart, and only they do: a transaction whose
+/// request never started carried nothing.
+///
+/// It is the delegate of the single task; everything it does not implement
+/// (server trust, redirects) stays with the session's ``PinningDelegate``.
+final class AttemptTrace: NSObject, URLSessionTaskDelegate, Sendable {
+    private struct State {
+        /// `nil` until metrics arrived: unknown counts as sent.
+        var requestStarted: Bool?
+        var stoppedWaiting = false
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    /// Only a write waits a limited time; `nil` waits as long as the session.
+    private let writeGrace: Duration?
+
+    init(writeGrace: Duration? = nil) {
+        self.writeGrace = writeGrace
+    }
+
+    /// `false` only when it is certain that no byte of the request went out.
+    var mayHaveLeftTheDevice: Bool {
+        state.withLock { $0.requestStarted ?? true }
+    }
+
+    /// The task was ended here because no connection came up in time.
+    var stoppedWaiting: Bool {
+        state.withLock { $0.stoppedWaiting }
+    }
+
+    func urlSession(_: URLSession, task _: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        // Only a load from the network can say "never sent". Any other (a push,
+        // a protocol of its own) leaves it open, and open counts as sent.
+        guard !metrics.transactionMetrics.isEmpty,
+              metrics.transactionMetrics.allSatisfy({ $0.resourceFetchType == .networkLoad }) else { return }
+        let started = metrics.transactionMetrics.contains { $0.requestStartDate != nil }
+        state.withLock { $0.requestStarted = started }
+    }
+
+    func urlSession(_: URLSession, taskIsWaitingForConnectivity task: URLSessionTask) {
+        guard let writeGrace else { return }
+        Task { [weak task] in
+            try? await Task.sleep(for: writeGrace)
+            // A connection came up meanwhile and the body is on its way.
+            guard let task, task.state == .running, task.countOfBytesSent == 0 else { return }
+            self.state.withLock { $0.stoppedWaiting = true }
+            task.cancel()
+        }
+    }
+
+    /// The failures that say "no connection". Anything else keeps its own name.
+    static func isConnectionFailure(_ code: URLError.Code) -> Bool {
+        switch code {
+        case .timedOut, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed, .networkConnectionLost: true
+        default: false
+        }
     }
 }
 

@@ -477,7 +477,9 @@ public actor SWRCoordinator {
         inflight[hash] = task
         broadcastInflightCount()
         defer {
-            inflight[hash] = nil
+            // A write may have detached this flight and a newer one may sit
+            // under the hash by now (``detachInflight(_:)``); only clear our own.
+            if inflight[hash] == task { inflight[hash] = nil }
             broadcastInflightCount()
         }
         let value = try await task.value
@@ -583,6 +585,7 @@ public actor SWRCoordinator {
     /// cache-invalidator on mutation.
     public func writeThrough(_ key: CacheKey, value: some Codable & Sendable) async {
         bumpWriteGeneration(key)
+        detachInflight([key])
         await settlePendingWrites(for: [key])
         do {
             let payload = try JSONEncoder.hlDefault.encode(value)
@@ -668,12 +671,27 @@ public actor SWRCoordinator {
         for key in keys {
             bumpWriteGeneration(key)
         }
+        detachInflight(keys)
         await settlePendingWrites(for: keys)
         do {
             try await cache().invalidate(keys)
         } catch {
             HLLog.cache.warning("Cache invalidate failed")
         }
+    }
+
+    /// **A read after a write never attaches to a flight from before it.**
+    /// A GET that started before the write answers with the old state; a
+    /// reader that came after the write (even one that forced) used to attach
+    /// to it and got that answer. The flight is only taken out of the
+    /// registry, not cancelled: its own waiters still get their answer, and
+    /// the write generation keeps it off the disk.
+    private func detachInflight(_ keys: [CacheKey]) {
+        var detached = false
+        for key in keys where inflight.removeValue(forKey: key.persistentHash) != nil {
+            detached = true
+        }
+        if detached { broadcastInflightCount() }
     }
 
     /// Drop every row — called on logout + account-deletion + switch-server.

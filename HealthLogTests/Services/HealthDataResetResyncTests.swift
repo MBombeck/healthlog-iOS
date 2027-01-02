@@ -2,6 +2,7 @@
     import Foundation
     import HealthKit
     @testable import HealthLog
+    import os
     import Testing
 
     /// "Daten zurücksetzen" uploads Apple Health again (1.7, Alex's decision).
@@ -47,6 +48,52 @@
             #expect(await HealthDataResetResync
                 .apply(store: cursors, typeIdentifiers: [Self.type], requiring: lease, defaults: defaults) == 0)
             #expect(await cursors.anchor(for: key) != nil, "the next cursor stays")
+        }
+
+        @Test("#21: a history page read before a reset does not write its end into the new split")
+        func historyCommitAfterResetIsSuperseded() async throws {
+            let defaults = try #require(UserDefaults(suiteName: "test.data.reset.\(UUID().uuidString)"))
+            let registry = AuthenticatedSessionLeaseRegistry()
+            let lease = try CollectorFixture.makeLease(registry: registry)
+            let clock = OSAllocatedUnfairLock(initialState: SplitFixture.now)
+            let cursors = DurableHealthCursorStore(storage: CollectorCursorBacking().storage, clock: { clock.withLock { $0 } })
+            let key = try await SplitFixture.replayingKey(cursors, type: Self.type, lease: lease)
+            let first = try await cursors.establishSplit(for: key, cutoff: .distantPast, requiring: lease)
+
+            // The walk commits one page, then reads the next from this state.
+            #expect(await cursors.commitHistory(
+                page: ScriptedConsumer.accepted,
+                reachedBack: first.liveStart.addingTimeInterval(-86400),
+                inclusive: false,
+                readFrom: first,
+                for: key,
+                requiring: lease
+            ) == .commit)
+            let walking = try #require(await cursors.splitState(for: key))
+
+            // While its POST is out, the person resets the data and the next
+            // pass lays a new split.
+            HealthDataResetResync.arm(ownerID: lease.ownerID, defaults: defaults)
+            #expect(await HealthDataResetResync.apply(
+                store: cursors,
+                typeIdentifiers: [Self.type],
+                requiring: lease,
+                defaults: defaults
+            ) == 1)
+            clock.withLock { $0 = $0.addingTimeInterval(3600) }
+            let fresh = try await cursors.establishSplit(for: key, cutoff: .distantPast, requiring: lease)
+
+            let late = await cursors.commitHistory(
+                page: ScriptedConsumer.accepted,
+                reachedBack: walking.historyEnd.addingTimeInterval(-86400),
+                inclusive: false,
+                readFrom: walking,
+                for: key,
+                requiring: lease
+            )
+
+            #expect(late == .hold(reason: .superseded))
+            #expect(await cursors.splitState(for: key)?.historyEnd == fresh.historyEnd, "the new walk starts at its own liveStart")
         }
 
         @Test("a second reset arms again, and another account is not touched")

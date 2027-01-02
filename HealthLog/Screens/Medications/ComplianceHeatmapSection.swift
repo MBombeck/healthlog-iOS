@@ -71,6 +71,10 @@ struct ComplianceHeatmapSection: View {
     /// scale). Mirrors the Mood heatmap twin.
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    /// #275 — with Differentiate Without Color on, each cell carries the
+    /// shape of its state (filled, dashed, cross) on top of the hue.
+    @Environment(\.accessibilityDifferentiateWithoutColor) private var differentiateWithoutColor
+
     /// **Live window-length pref.** Optional so previews / render
     /// harnesses without the app environment fall back to the 12-week
     /// REG-4 default instead of crashing on a missing observable.
@@ -128,9 +132,17 @@ struct ComplianceHeatmapSection: View {
         let short = calendar.shortWeekdaySymbols
         let raw: [String] = veryShort.count == 7 ? veryShort : short
         guard raw.count == 7 else { return Array(repeating: "", count: 7) }
-        // Reorder Mon=0 … Sun=6 to match the grid's row indexing.
-        return [raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[0]]
+        // Sunday first, as `Calendar` has them; the grid rotates them to its
+        // first row (Monday unless the account pinned another day).
+        return raw
     }()
+
+    /// The weekday of the top row: Monday as always, or from server 1.51 the
+    /// account's first day of the week (``HLWeekStart``). Display only; the
+    /// schedules themselves never read it.
+    private var firstWeekday: Int {
+        HLWeekStart.observedDisplayFirstWeekday(fallback: 2)
+    }
 
     /// Not rendered on the main `MedicationsScreen`, where the per-card 7-
     /// and 30-day bars carry the headline number. The section (header and
@@ -184,7 +196,7 @@ struct ComplianceHeatmapSection: View {
                             if dynamicTypeSize < .accessibility1 {
                                 VStack(alignment: .trailing, spacing: Self.cellSpacing) {
                                     ForEach(0 ..< Self.daysPerWeek, id: \.self) { row in
-                                        Text(Self.weekdayLabels[row])
+                                        Text(HLWeekStart.rotated(Self.weekdayLabels, first: firstWeekday)[row])
                                             // Fixed sub-Dynamic-Type size required to
                                             // keep the weekday label row-height locked
                                             // to the heatmap cell grid (matches the Mood
@@ -231,6 +243,9 @@ struct ComplianceHeatmapSection: View {
                             .accessibilityElement(children: .contain)
                         }
                     }
+                }
+                if !isAllZero {
+                    legend
                 }
             }
         }
@@ -314,10 +329,12 @@ struct ComplianceHeatmapSection: View {
     @ViewBuilder
     private func cell(forRow row: Int, column: Int) -> some View {
         let day = day(forRow: row, column: column)
-        let circle = Circle()
-            .fill(ComplianceStatusPalette.color(for: day))
-            .frame(width: cellSize, height: cellSize)
-            .accessibilityLabel(accessibilityLabel(for: day))
+        let circle = ComplianceStatusMark(
+            status: ComplianceStatusPalette.status(for: day),
+            showsShape: differentiateWithoutColor,
+            side: cellSize
+        )
+        .accessibilityLabel(accessibilityLabel(for: day))
         // §H4 — only days WITH scheduled doses are tappable (a no-schedule /
         // out-of-window slot has nothing to open), mirroring the mood twin's
         // "entry-bearing cells only" rule so empty cells stay out of the
@@ -337,7 +354,15 @@ struct ComplianceHeatmapSection: View {
     /// whichever row matches today's weekday; column 0 is `weeks-1` weeks
     /// ago, column `weeks-1` is this week.
     private func day(forRow row: Int, column: Int) -> ComplianceDay? {
-        Self.day(forRow: row, column: column, weeks: weeks, in: days, now: .now, timeZone: ProfileDay.timeZone)
+        Self.day(
+            forRow: row,
+            column: column,
+            weeks: weeks,
+            in: days,
+            now: .now,
+            timeZone: ProfileDay.timeZone,
+            firstWeekday: firstWeekday
+        )
     }
 
     /// **The cell's day is a day in the ACCOUNT's zone, matched by
@@ -357,19 +382,21 @@ struct ComplianceHeatmapSection: View {
         weeks: Int,
         in days: [ComplianceDay],
         now: Date,
-        timeZone: TimeZone
+        timeZone: TimeZone,
+        firstWeekday: Int = 2
     ) -> ComplianceDay? {
         let calendar = ProfileDay.calendar(in: timeZone)
         let today = calendar.startOfDay(for: now)
-        // Weekday offset relative to "Monday = row 0". `Calendar.weekday` is
-        // 1=Sunday … 7=Saturday; we normalise to 0=Mon … 6=Sun.
+        // Weekday offset relative to "first weekday = row 0" (Monday unless
+        // the account pinned another day). `Calendar.weekday` is 1=Sunday …
+        // 7=Saturday.
         let weekday = calendar.component(.weekday, from: today)
-        let mondayIndex = ((weekday - 2) + 7) % 7
+        let todayRow = HLWeekStart.rowIndex(of: weekday, first: firstWeekday)
         // Total days back from today for cell (row, column):
         //   (weeks-1 - column) full weeks back, plus the difference
         //   between today's weekday-row and the requested row.
         let weeksBack = weeks - 1 - column
-        let dayDelta = mondayIndex - row
+        let dayDelta = todayRow - row
         let totalDaysBack = weeksBack * Self.daysPerWeek + dayDelta
         guard totalDaysBack >= 0,
               let cellDate = calendar.date(byAdding: .day, value: -totalDaysBack, to: today) else
@@ -406,6 +433,23 @@ struct ComplianceHeatmapSection: View {
             return String(localized: "med.heatmap.status.missed")
         }
         return String(localized: "med.heatmap.status.partial")
+    }
+
+    /// #275 — the three states the cells paint, in the history legend's
+    /// footnote role. The cells speak their own state to VoiceOver.
+    private var legend: some View {
+        HStack(spacing: HLSpace.md) {
+            ForEach(ComplianceStatusPalette.legendStatuses, id: \.self) { status in
+                HStack(spacing: HLSpace.xs) {
+                    ComplianceStatusMark(status: status, showsShape: differentiateWithoutColor, side: 8)
+                    Text(ComplianceStatusPalette.legendLabel(for: status))
+                        .hlText(.footnote)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.top, HLSpace.xxs)
+        .accessibilityHidden(true)
     }
 
     private var rateLabel: String {
@@ -481,7 +525,11 @@ enum ComplianceStatusPalette {
     /// inert neutral baseline so empty grid slots read as "no data," not
     /// as a false "all good" green.
     static func color(for day: ComplianceDay?) -> Color {
-        switch status(for: day) {
+        color(for: status(for: day))
+    }
+
+    static func color(for status: Status) -> Color {
+        switch status {
         case .none: neutral
         case .taken: HLColor.statusOK
         case .partial: HLColor.statusWarn

@@ -194,17 +194,19 @@ import Foundation
                     scale: 1
                 )
 
-            // count — Step Count + Flights Climbed
+            // count — Step Count, Flights Climbed, wheelchair pushes (1.51.0)
             case HKQuantityTypeIdentifier.stepCount.rawValue,
-                 HKQuantityTypeIdentifier.flightsClimbed.rawValue:
+                 HKQuantityTypeIdentifier.flightsClimbed.rawValue,
+                 HKQuantityTypeIdentifier.pushCount.rawValue:
                 return WireUnit(hkUnit: .count(), wireSymbol: "count", scale: 1)
 
             // kcal — Active and resting energy
             case HKQuantityTypeIdentifier.activeEnergyBurned.rawValue, HKQuantityTypeIdentifier.basalEnergyBurned.rawValue:
                 return WireUnit(hkUnit: .kilocalorie(), wireSymbol: "kcal", scale: 1)
 
-            // m — Distance Walking/Running
-            case HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue:
+            // m — Distance Walking/Running, wheelchair distance (1.51.0)
+            case HKQuantityTypeIdentifier.distanceWalkingRunning.rawValue,
+                 HKQuantityTypeIdentifier.distanceWheelchair.rawValue:
                 return WireUnit(hkUnit: .meter(), wireSymbol: "m", scale: 1)
 
             // mL/(kg·min) — VO2 Max

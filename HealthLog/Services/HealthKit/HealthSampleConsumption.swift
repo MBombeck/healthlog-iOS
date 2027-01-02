@@ -581,10 +581,12 @@
         /// the server answers a stored row `duplicate`. A 429 holds too: the
         /// server stored nothing, and parking the page would only add an outbox
         /// replay that ignores the client throttle to the load that caused it.
+        /// A `409` in flight (HealthLog#2174) is the same: the server is still
+        /// busy with this page, the uploader already waited for it.
         static func isUnreachable(_ error: Error) -> Bool {
             if error is BatchBackoffError { return true }
             switch error as? HLError {
-            case .offline?, .network(.connectionLost)?, .rateLimited?: return true
+            case .offline?, .network(.connectionLost)?, .rateLimited?, .idempotencyReplayInFlight?: return true
             default: return false
             }
         }

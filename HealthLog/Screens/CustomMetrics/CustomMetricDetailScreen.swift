@@ -80,7 +80,7 @@ struct CustomMetricDetailScreen: View {
         // The period bar of every detail page, floating at the bottom edge.
         .hlPeriodBar(selection: $range, label: "customMetric.detail.range.a11y")
         .task { await store.loadEntries(metricID: metricID) }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await store.load()
             await store.loadEntries(metricID: metricID)
         }

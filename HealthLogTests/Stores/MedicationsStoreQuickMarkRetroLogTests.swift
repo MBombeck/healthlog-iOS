@@ -96,6 +96,8 @@ struct MedicationsStoreQuickMarkRetroLogTests {
         let repo = MedicationsRepository(api: api, outbox: outbox)
         let store = MedicationsStore(repo: repo)
         store._testForceSet(todayIntakes: [pending()])
+        // An older server: the clamp to the slot (bughunt #14).
+        store.contract.capabilityDefaults = nil
 
         // Mark the 08:00 slot taken at 09:00 — the operator's late-log scenario.
         let outcome = await store.markIntakeQuick(intakeId: "intake-1", status: .taken, now: Self.lateNow)
@@ -114,6 +116,72 @@ struct MedicationsStoreQuickMarkRetroLogTests {
         // Optimistic row keeps its slot + reads taken with the scheduled stamp.
         #expect(store.todayIntakes.first?.scheduledAt == Self.scheduled)
         #expect(store.todayIntakes.first?.status == .taken)
+    }
+
+    // MARK: - bughunt #14: a 1.49 server keeps a late take on its slot
+
+    private static func capabilities(_ flags: Set<MedicationCapability>) throws -> UserDefaults {
+        let defaults = try #require(UserDefaults(suiteName: "bughunt-14-\(UUID().uuidString)"))
+        MedicationCapabilities.record(flags, defaults: defaults)
+        return defaults
+    }
+
+    @Test("On a 1.49 server a late quick mark sends the moment of the tap (bughunt #14)")
+    @MainActor
+    func lateQuickMarkSendsNowOnCurrentServer() async throws {
+        let api = makeAPI()
+        let outbox = try OutboxQueue(inMemory: true)
+        nonisolated(unsafe) var capturedBody: Data?
+        MockURLProtocol.install { req in
+            capturedBody = Self.bodyData(req)
+            return (Self.ok(req), Data(Self.takenResponseBody.utf8))
+        }
+        let store = MedicationsStore(repo: MedicationsRepository(api: api, outbox: outbox))
+        store._testForceSet(todayIntakes: [pending()])
+        store.contract.capabilityDefaults = try Self.capabilities([.alreadyTaken])
+
+        let outcome = await store.markIntakeQuick(intakeId: "intake-1", status: .taken, now: Self.lateNow)
+        #expect(outcome == .success)
+
+        let bodyString = try #require(capturedBody.flatMap { String(bytes: $0, encoding: .utf8) })
+        #expect(bodyString.contains(Self.lateNowWire), "The take records when it happened. Body: \(bodyString)")
+        #expect(bodyString.contains("\"intakeId\":\"intake-1\""), "The take stays on its own row")
+    }
+
+    @Test("On a 1.49 server a late mark of a synth slot sends the moment of the tap (bughunt #14)")
+    @MainActor
+    func lateSynthMarkSendsNowOnCurrentServer() async throws {
+        let api = makeAPI()
+        let outbox = try OutboxQueue(inMemory: true)
+        nonisolated(unsafe) var capturedBody: Data?
+        MockURLProtocol.install { req in
+            capturedBody = Self.bodyData(req)
+            let body = #"{"processed":1,"inserted":1,"duplicates":0,"entries":[{"index":0,"status":"inserted","id":"row-1","reason":null}]}"#
+            return (Self.ok(req), Data(body.utf8))
+        }
+        let store = MedicationsStore(repo: MedicationsRepository(api: api, outbox: outbox))
+        store.contract.capabilityDefaults = try Self.capabilities([.alreadyTaken])
+        let synthID = MedicationIntake.synthesizedPlaceholderID(medicationId: "med-1", scheduledAt: Self.scheduled)
+
+        let outcome = await store.markIntakeQuick(intakeId: synthID, status: .taken, now: Self.lateNow)
+        #expect(outcome == .success)
+
+        let bodyString = try #require(capturedBody.flatMap { String(bytes: $0, encoding: .utf8) })
+        #expect(bodyString.contains(Self.lateNowWire), "takenAt is the tap. Body: \(bodyString)")
+        #expect(bodyString.contains(Self.scheduledWire), "scheduledFor still names the slot. Body: \(bodyString)")
+    }
+
+    @Test("MedicationTakeInstant: the tap on a 1.49 server, the clamp otherwise")
+    func takeInstantRule() throws {
+        let current = try Self.capabilities([.alreadyTaken])
+        let older = try Self.capabilities([])
+        #expect(MedicationTakeInstant.takenAt(slot: Self.scheduled, now: Self.lateNow, defaults: current) == Self.lateNow)
+        #expect(MedicationTakeInstant.takenAt(slot: Self.scheduled, now: Self.lateNow, defaults: older) == Self.scheduled)
+        #expect(MedicationTakeInstant.takenAt(slot: Self.scheduled, now: Self.lateNow, defaults: nil) == Self.scheduled)
+        // Before the slot both send the tap.
+        let early = Self.scheduled.addingTimeInterval(-600)
+        #expect(MedicationTakeInstant.takenAt(slot: Self.scheduled, now: early, defaults: current) == early)
+        #expect(MedicationTakeInstant.takenAt(slot: Self.scheduled, now: early, defaults: older) == early)
     }
 
     // MARK: - On-time / current dose still uses now
@@ -137,6 +205,8 @@ struct MedicationsStoreQuickMarkRetroLogTests {
         let repo = MedicationsRepository(api: api, outbox: outbox)
         let store = MedicationsStore(repo: repo)
         store._testForceSet(todayIntakes: [pending()])
+        // An older server: the clamp to the slot (bughunt #14).
+        store.contract.capabilityDefaults = nil
 
         // now == scheduledAt: marking right on time. takenAt must be `now`
         // (which equals scheduledAt here) — the band-safe case is unchanged.
@@ -171,6 +241,8 @@ struct MedicationsStoreQuickMarkRetroLogTests {
         let repo = MedicationsRepository(api: api, outbox: outbox)
         let store = MedicationsStore(repo: repo)
         store._testForceSet(todayIntakes: [pending()])
+        // An older server: the clamp to the slot (bughunt #14).
+        store.contract.capabilityDefaults = nil
 
         // now is BEFORE the scheduled slot (07:00 vs 08:00) — future dose.
         let earlyNow = Self.scheduled.addingTimeInterval(-3600)

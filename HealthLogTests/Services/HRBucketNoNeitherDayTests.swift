@@ -1,6 +1,7 @@
 #if canImport(HealthKit)
     import Foundation
     @testable import HealthLog
+    import os
     import Testing
 
     /// No UTC day may end with neither raw heart-rate rows nor 10-minute
@@ -66,6 +67,8 @@
             private let lock = NSLock()
             private var _posted: [[HealthKitBatchEntryDTO]] = []
             var failure: Error?
+            /// Runs while a batch is on its way, before the server answers.
+            var onSend: (@Sendable () -> Void)?
 
             var posted: [[HealthKitBatchEntryDTO]] {
                 lock.withLock { _posted }
@@ -78,6 +81,7 @@
             func send<T: Decodable & Sendable>(_ request: APIRequest<T>) async throws -> T {
                 guard let body = request.body else { throw HLError.unknown("test stub: no body") }
                 if let failure = lock.withLock({ failure }) { throw failure }
+                lock.withLock { onSend }?()
                 let payload = try BatchUploadOutcomeTests.batchDecoder().decode(HealthKitBatchPayload.self, from: body)
                 lock.withLock { _posted.append(payload.entries) }
                 let response = HealthKitBatchResponseDTO(
@@ -210,6 +214,43 @@
             await h.coordinator.sync()
             #expect(h.rawGateDrops(Self.iso("2026-10-03T08:15:00.000Z")))
             #expect(h.ledger.rawDays.isEmpty)
+        }
+
+        @Test("#20: a sample that arrives while its day's buckets are on the way is not sent raw")
+        func sampleDuringBucketUploadStaysWithTheBuckets() async {
+            let h = harness(rows: [Self.row("2026-10-03T08:00:00.000Z")])
+            // Heart rate has waited for a sweep past the limit: the path is
+            // unhealthy, a sample on a day without buckets would go up raw.
+            HRBucketSyncLedgerStore.update(userId: Self.user, defaults: h.defaults, now: Self.now) { ledger in
+                ledger.owedSince = Self.now.addingTimeInterval(-(HRBucketSyncLedger.starvationLimit + 60))
+            }
+            let sample = Self.iso("2026-10-03T09:00:00.000Z")
+            let dropped = OSAllocatedUnfairLock<Bool?>(initialState: nil)
+            let suite = h.suite
+            let clock = h.clock
+            h.api.onSend = {
+                guard dropped.withLock({ $0 }) == nil, let defaults = UserDefaults(suiteName: suite) else { return }
+                let drop = HRBucketRawGate.shouldDrop(sampleDate: sample, userId: Self.user, now: clock.now, defaults: defaults)
+                dropped.withLock { $0 = drop }
+            }
+
+            await h.coordinator.sync()
+
+            let day = HRBucketSyncLedger.day(of: sample)
+            #expect(dropped.withLock { $0 } == true, "the sample went up raw while its day's buckets were posted")
+            #expect(h.ledger.bucketDays.contains(day))
+            #expect(!h.ledger.rawDays.contains(day), "the day holds raw rows and buckets")
+            #expect(h.ledger.reservedDays.isEmpty, "the sweep's claim outlived it")
+        }
+
+        @Test("#20: a sweep does not claim a day the per-sample path already made raw")
+        func rawDayCannotBeReserved() {
+            let h = harness()
+            let day = HRBucketSyncLedger.day(of: Self.now)
+            HRBucketSyncLedgerStore.update(userId: Self.user, defaults: h.defaults, now: Self.now) { $0.rawDays.insert(day) }
+
+            #expect(!HRBucketSyncLedgerStore.reserve(day: day, userId: Self.user, defaults: h.defaults, now: Self.now))
+            #expect(h.ledger.reservedDays.isEmpty)
         }
 
         @Test("a raw-fallback day is never bucketed, also after the path recovers")

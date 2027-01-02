@@ -200,11 +200,15 @@ struct DashboardMetricsHost: View {
     private var tiles: some View {
         if let summary = store.summary {
             let tileOrder = briefingStore.snapshotBriefing?.tileOrder
+            let savedTileOrder = ServerFeatureKeys.isOpen(.dashboardSavedTileOrder)
             let slots = DashboardTileRow.ordered(
                 orderedSlots(summary.metrics),
                 widgetId: { DashboardWidgetId.id(forMetricKind: $0.layoutKind) },
                 serverOrder: tileOrder,
-                pinnedIds: layoutStore.layout.rowPinnedIds
+                pinnedIds: DashboardTileRow.livePinnedIds(
+                    layoutStore.layout.rowPinnedIds,
+                    savedTileOrder: savedTileOrder
+                )
             )
             let visibleMetrics = slots.map(\.metric)
             // Server 1.50: one row, the rest under "All values". Without
@@ -240,7 +244,7 @@ struct DashboardMetricsHost: View {
                             shownCount: shownMetrics.count,
                             expanded: expanded
                         ),
-                        rowPinning: shape != .everyTile,
+                        rowPinning: DashboardTileRow.offersRowPin(shape: shape, savedTileOrder: savedTileOrder),
                         sharesKindsWithCharts: !chartSlots.isEmpty
                     )
                     .onGeometryChange(for: Int.self) { proxy in
@@ -257,7 +261,7 @@ struct DashboardMetricsHost: View {
                         chartSlots.map(\.metric),
                         layoutKinds: layoutKinds(chartSlots),
                         columns: nil,
-                        rowPinning: true,
+                        rowPinning: !savedTileOrder,
                         sharesKindsWithCharts: false
                     )
                     .accessibilityIdentifier("dashboard.charts")

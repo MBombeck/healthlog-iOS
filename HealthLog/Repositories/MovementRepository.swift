@@ -26,10 +26,16 @@ public actor MovementRepository {
     /// N17 (bughunt 6): a missing key throws ``MovementBlockAbsent``; a
     /// `null` block is a day without movement.
     public func movement(on day: String) async throws -> DayMovement? {
+        try await self.day(on: day).movement
+    }
+
+    /// The same read with the day's weather beside the movement (server
+    /// 1.51, #246). A missing movement key still throws.
+    public func day(on day: String) async throws -> DayRead {
         let req: APIRequest<DayMovementPayload> = .get("/api/day/\(day)")
         let payload = try await api.send(req)
         guard payload.blockPresent else { throw MovementBlockAbsent() }
-        return payload.movement
+        return DayRead(movement: payload.movement, weather: payload.weather)
     }
 
     /// The `dawarich` entry of `GET /api/integrations/status`, or `nil` when

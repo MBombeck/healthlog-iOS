@@ -164,6 +164,17 @@ public enum ServerFeatureKey: String, CaseIterable, Sendable {
     /// #239): `episodeIds` on its writes, `conditions` on every read. Without
     /// the key the form keeps the one condition (`episodeId`) as before.
     case treatmentSeriesConditions = "care.treatment-series-conditions"
+    /// `GET /api/insights/intraday?kind=spo2|hrv` (server 1.51.0, #215):
+    /// the day curve of SpO2 and HRV readings on those two metric pages, drawn
+    /// like the pulse day curve. Without the key the pages show no day curve
+    /// and ask for nothing.
+    case vitalIntraday = "insights.vital-intraday"
+    /// `tiles.order` is the saved order alone (server 1.51): no tile moves up
+    /// for attention, and `widgets[].pinned` is gone, dropped from a PUT and
+    /// never served. With the key the tile menu offers no "Always in the
+    /// row", the row ignores pins and a save sends none; without it (1.50)
+    /// the pin works as before.
+    case dashboardSavedTileOrder = "dashboard.saved-tile-order"
 }
 
 /// Where the app keeps the non-medication keys of the last `/api/version`

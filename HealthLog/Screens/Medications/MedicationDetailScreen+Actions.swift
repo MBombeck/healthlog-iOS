@@ -70,7 +70,8 @@ extension MedicationDetailScreen {
                 medicationId: medicationId,
                 eventId: event.id,
                 status: status,
-                scheduledAt: scheduledAt
+                scheduledAt: scheduledAt,
+                wasTaken: event.takenAt != nil
             )
             handleOutcome(outcome, rollback: {
                 store.rollbackOptimisticMark(eventId: event.id, original: original)
@@ -158,7 +159,8 @@ extension MedicationDetailScreen {
                 medicationId: medicationId,
                 eventId: eventId,
                 status: status,
-                scheduledAt: scheduledAt
+                scheduledAt: scheduledAt,
+                wasTaken: row.intake?.takenAt != nil
             )
             handleOutcome(outcome, rollback: {
                 if let original {

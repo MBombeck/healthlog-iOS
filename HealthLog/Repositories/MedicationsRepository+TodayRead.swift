@@ -113,6 +113,7 @@ extension MedicationsRepository {
     public func forgetTodayRead() {
         todayRead = TodayReadMemory()
         listLayoutHeld = nil
+        reminderThresholdsAskedAt = nil
     }
 
     static func asOf(of response: HTTPURLResponse) -> Date? {

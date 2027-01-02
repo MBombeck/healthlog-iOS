@@ -129,24 +129,29 @@ public struct DayMovement: Decodable, Sendable, Equatable {
 /// before v1.43, a delegate, the module off, no Dawarich connection).
 public struct DayMovementPayload: Decodable, Sendable, Equatable {
     public let movement: DayMovement?
+    /// Server 1.51 (#246): the day's stored weather; `nil` when absent
+    /// or malformed.
+    public let weather: DayWeather?
     /// N17 (bughunt 6): whether the key was there at all. `movement: null`
     /// means "connected, nothing that day"; a missing key means the server
     /// has no movement block. Both decoded to `nil` before.
     public let blockPresent: Bool
 
-    public init(movement: DayMovement?, blockPresent: Bool = true) {
+    public init(movement: DayMovement?, blockPresent: Bool = true, weather: DayWeather? = nil) {
         self.movement = movement
         self.blockPresent = blockPresent
+        self.weather = weather
     }
 
     private enum CodingKeys: String, CodingKey {
-        case movement
+        case movement, weather
     }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         movement = try? c.decodeIfPresent(DayMovement.self, forKey: .movement)
         blockPresent = c.contains(.movement)
+        weather = try? c.decodeIfPresent(DayWeather.self, forKey: .weather)
     }
 }
 

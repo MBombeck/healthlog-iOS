@@ -503,6 +503,10 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
     case rowingDistance
     /// `ROWING_SPEED`.
     case rowingSpeed
+    /// `WHEELCHAIR_PUSHES`, a day total (server 1.51.0, #219).
+    case wheelchairPushes
+    /// `WHEELCHAIR_DISTANCE`, a day total in metres (server 1.51.0, #219).
+    case wheelchairDistance
     /// `PHYSICAL_EFFORT`.
     case physicalEffort
     /// `WORKOUT_EFFORT_SCORE`.
@@ -715,6 +719,9 @@ public enum MetricKind: String, Codable, CaseIterable, Sendable, Identifiable {
         case .runningGroundContactTime: "ms"
         case .cyclingDistance: "m"
         case .rowingDistance: "m"
+        // The web shows a count without a unit word (`unit-label.ts`).
+        case .wheelchairPushes: ""
+        case .wheelchairDistance: "m"
         case .rowingSpeed: "m/s"
         case .physicalEffort: "kcal/kg/h"
         case .workoutEffortScore: ""

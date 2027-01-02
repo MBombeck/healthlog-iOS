@@ -169,6 +169,8 @@ struct WatchMeasureEntryView: View {
                 Text(fieldTitle)
                     .font(.hlCaption)
                     .foregroundStyle(LAColor.textSecondary)
+                    // The readout below names its field for VoiceOver.
+                    .accessibilityHidden(true)
 
                 Text(displayValue)
                     .privacySensitive()
@@ -186,10 +188,25 @@ struct WatchMeasureEntryView: View {
                         sensitivity: .medium,
                         isContinuous: false
                     )
+                    // #305 — with VoiceOver on, the crown moves between
+                    // elements, so the readout is one adjustable element:
+                    // field name, value with unit, and a swipe up or down
+                    // steps it within the crown's range.
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(fieldTitle))
+                    .accessibilityValue(Text("\(displayValue) \(Text(activeUnit))"))
+                    .accessibilityAdjustableAction { direction in
+                        switch direction {
+                        case .increment: adjust(increment: true)
+                        case .decrement: adjust(increment: false)
+                        @unknown default: break
+                        }
+                    }
 
                 Text(activeUnit)
                     .font(.hlCaption)
                     .foregroundStyle(LAColor.textSecondary)
+                    .accessibilityHidden(true)
 
                 primaryButton
                     .padding(.top, HLSpace.xs)
@@ -265,6 +282,13 @@ struct WatchMeasureEntryView: View {
     }
 
     // MARK: - Actions
+
+    /// One VoiceOver swipe on the readout: the same step the crown takes.
+    private func adjust(increment: Bool) {
+        activeBinding.wrappedValue = WatchMeasureFormat.adjusted(
+            activeValue, step: activeStep, increment: increment, in: activeRange
+        )
+    }
 
     @ViewBuilder
     private var primaryButton: some View {

@@ -47,7 +47,6 @@ public extension MutationKind {
                 // here so this cross-cutting contract matrix does not under-report
                 // the affected set (the dead-`moodEntryChange` lesson).
                 .measurementAvailability,
-                .measurementsRecentKind(type: kind.availabilitySummaryKey ?? kind.rawValue, limit: 400),
                 dashboardSummaryKey,
                 .healthScore,
                 .insightsComprehensive,
@@ -56,7 +55,7 @@ public extension MutationKind {
                 // One metric-insights row per interface language the app can
                 // fetch it in (``AppLanguage/serverCode``).
                 CacheKey.metricInsights(kind: kind, locale: $0.serverCode)
-            }
+            } + MeasurementRecentLimits.recentPageKeys + MeasurementRecentLimits.kindScopedKeys(for: kind)
         case .moodEntryChange:
             [
                 .moodEntries(days: 7),

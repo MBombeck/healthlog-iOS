@@ -14,7 +14,7 @@
     /// do today", and the emergency card's ask.
     @MainActor
     @Suite("Alex's feedback 28 Nov: Home without the ask card", .serialized, .mockURLSession)
-    struct MarcFeedbackHomeTests {
+    struct HomeFeedbackTests {
         private typealias Fx = HomeDFixtures
 
         private static let setterLine = "Blutdruck braucht Aufmerksamkeit"

@@ -64,7 +64,7 @@
             #expect(HealthKitService.defaultReadTypes.map(\.identifier).contains(id))
             #expect(!HealthKitService.defaultWriteTypes.map(\.identifier).contains(id))
             #expect(HealthAccessTypeNaming.localizationKey(for: id) != nil)
-            #expect(HealthKitBasalEnergy.announcedLateReadIdentifiers.last == id)
+            #expect(HealthKitBasalEnergy.announcedLateReadIdentifiers.contains(id))
             #expect(HealthKitServer144Types.readType(for: id) == HKQuantityType(.basalEnergyBurned))
             // Not woken for: it arrives in steady drips like active energy.
             #expect(!HealthKitBackgroundDeliveryPolicy.continuesInBackground(for: id))

@@ -42,6 +42,12 @@ struct MedicationsStoreUndoMarkTests {
         )
     }
 
+    private struct SeenRequest {
+        let method: String
+        let path: String
+        let query: String
+    }
+
     private static func ok(_ request: URLRequest) -> HTTPURLResponse {
         HTTPURLResponse(
             url: request.url!,
@@ -58,14 +64,25 @@ struct MedicationsStoreUndoMarkTests {
     func realIntakeUndoRestoresPending() async throws {
         let api = makeAPI()
         let outbox = try OutboxQueue(inMemory: true)
-        // Echo back whatever status the POST carried so the optimistic patch
-        // resolves: taken on the forward mark, pending on the undo re-mark.
+        nonisolated(unsafe) var requests: [SeenRequest] = []
+        // bughunt #1: the server writes only taken, skipped and snoozed. A
+        // second POST (the old `pending` re-mark) answers 422 as the real
+        // server does; the undo must delete the row the take wrote instead.
         MockURLProtocol.install { req in
-            let skipped = false
+            requests.append(SeenRequest(method: req.httpMethod ?? "", path: req.url?.path ?? "", query: req.url?.query ?? ""))
+            if req.httpMethod == "DELETE" {
+                return (Self.ok(req), Data(#"{"data":null,"error":null}"#.utf8))
+            }
+            if req.httpMethod == "POST", requests.filter({ $0.method == "POST" }).count > 1 {
+                return (
+                    HTTPURLResponse(url: req.url!, statusCode: 422, httpVersion: "HTTP/1.1", headerFields: nil)!,
+                    Data(#"{"error":"Invalid enum value"}"#.utf8)
+                )
+            }
             let body = """
             {"data":{"id":"intake-1","medicationId":"med-1",\
-            "scheduledFor":"2026-05-01T08:00:00Z","takenAt":null,\
-            "skipped":\(skipped),"snoozedUntil":null}}
+            "scheduledFor":"2026-05-01T08:00:00Z","takenAt":"2026-05-01T09:00:00Z",\
+            "skipped":false,"snoozedUntil":null,"syncVersion":2}}
             """
             return (Self.ok(req), Data(body.utf8))
         }
@@ -87,13 +104,47 @@ struct MedicationsStoreUndoMarkTests {
         } else {
             Issue.record("Expected .realIntake token, got \(token.kind)")
         }
+        #expect(token.serverRowID == "intake-1")
+        #expect(token.ownWriteKey != nil)
 
-        // Undo → the row returns to pending.
+        // Undo → the row returns to pending, on the server by a delete.
         await store.undoIntakeMark(token)
         #expect(
             store.todayIntakes.first?.status == .pending,
             "Undo must reverse the mark back to .pending"
         )
+        #expect(requests.filter { $0.method == "POST" }.count == 1, "An open row is never posted back")
+        let delete = try #require(requests.first { $0.method == "DELETE" }, "The undo must delete the take")
+        #expect(delete.path == "/api/medications/med-1/intake/intake-1")
+        // The server keeps no key on a row it updated in place.
+        #expect(!delete.query.contains("expectedIdempotencyKey"))
+    }
+
+    @Test("Real-intake undo of a queued take withdraws it from the outbox (bughunt #1)")
+    @MainActor
+    func queuedRealIntakeUndoWithdrawsTake() async throws {
+        let api = makeAPI()
+        let outbox = try OutboxQueue(inMemory: true)
+        nonisolated(unsafe) var requests: [(method: String, path: String)] = []
+        MockURLProtocol.install { request in
+            requests.append((request.httpMethod ?? "", request.url?.path ?? ""))
+            throw URLError(.notConnectedToInternet)
+        }
+        let repo = MedicationsRepository(api: api, outbox: outbox)
+        let store = MedicationsStore(repo: repo)
+        store._testForceSet(todayIntakes: [pending()])
+
+        let (outcome, undo) = await store.markIntakeQuickReturningUndo(
+            intakeId: "intake-1", status: .taken, now: Self.now
+        )
+        #expect(outcome == .queued)
+        #expect(await outbox.snapshot.count == 1)
+
+        try await store.undoIntakeMark(#require(undo))
+
+        #expect(await outbox.snapshot.isEmpty, "The queued take must never replay")
+        #expect(store.todayIntakes.first?.status == .pending)
+        #expect(requests.allSatisfy { $0.method != "DELETE" })
     }
 
     // MARK: - Synth placeholder: skipped → undo deletes the disposition

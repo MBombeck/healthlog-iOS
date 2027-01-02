@@ -317,18 +317,18 @@ import Foundation
             let scheduledFor = payload.scheduledFor ?? .now
             do {
                 // A reminder fires at the slot time but the user can tap
-                // "Genommen" hours later (lock screen next morning). Record the
-                // administration instant clamped to `min(scheduledFor, now)` —
-                // the same canonical clamp the in-app retro path uses — so a
-                // far-future-of-slot `takenAt` can't mis-band on-time/late
-                // compliance.
+                // "Genommen" hours later (lock screen next morning). bughunt
+                // #14: the tap's moment goes out where the server keeps a late
+                // take on the named slot (1.49.0); an older server gets the
+                // clamp to the slot, which it cannot mis-band
+                // (`MedicationTakeInstant`).
                 let idempotencyKey = IdempotencyKey()
                 // D3 #6: a pinned take keeps its own moment; the pin names the slot.
                 let receipt = try await repo.recordFromReminderReturningReceipt(
                     medicationId: medicationId,
                     scheduledFor: scheduledFor,
                     status: .taken,
-                    takenAt: slotPin == nil ? min(scheduledFor, .now) : .now,
+                    takenAt: slotPin == nil ? MedicationTakeInstant.takenAt(slot: scheduledFor, now: .now) : .now,
                     forceSlotInstant: slotPin,
                     idempotencyKey: idempotencyKey
                 )

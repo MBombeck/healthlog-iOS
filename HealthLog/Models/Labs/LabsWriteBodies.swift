@@ -264,6 +264,9 @@ public struct BiomarkerPatch: Codable, Sendable, Equatable {
     /// #130 (v1.43) — replaces the manual and merge aliases (0 to 50). `nil`
     /// omits the key, which leaves them alone (the server's contract).
     public var aliases: [String]?
+    /// Server 1.51 (#221) — replaces the marker's further units (0 to 10).
+    /// `nil` omits the key and leaves them; an older server strips it.
+    public var units: [BiomarkerUnitFactor]?
 
     public init(
         name: String? = nil,
@@ -273,7 +276,8 @@ public struct BiomarkerPatch: Codable, Sendable, Equatable {
         context: RecordPatchField<String> = .unchanged,
         panel: RecordPatchField<String> = .unchanged,
         hidden: Bool? = nil,
-        aliases: [String]? = nil
+        aliases: [String]? = nil,
+        units: [BiomarkerUnitFactor]? = nil
     ) {
         self.name = name
         self.unit = unit
@@ -283,6 +287,7 @@ public struct BiomarkerPatch: Codable, Sendable, Equatable {
         self.panel = panel
         self.hidden = hidden
         self.aliases = aliases
+        self.units = units
     }
 
     public init(from decoder: Decoder) throws {
@@ -295,6 +300,7 @@ public struct BiomarkerPatch: Codable, Sendable, Equatable {
         panel = try RecordPatchField.decode(from: c, forKey: .panel)
         hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden)
         aliases = try c.decodeIfPresent([String].self, forKey: .aliases)
+        units = try c.decodeIfPresent([BiomarkerUnitFactor].self, forKey: .units)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -307,10 +313,11 @@ public struct BiomarkerPatch: Codable, Sendable, Equatable {
         try panel.encode(into: &c, forKey: .panel)
         try c.encodeIfPresent(hidden, forKey: .hidden)
         try c.encodeIfPresent(aliases, forKey: .aliases)
+        try c.encodeIfPresent(units, forKey: .units)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, unit, lowerBound, upperBound, context, panel, hidden, aliases
+        case name, unit, lowerBound, upperBound, context, panel, hidden, aliases, units
     }
 }
 

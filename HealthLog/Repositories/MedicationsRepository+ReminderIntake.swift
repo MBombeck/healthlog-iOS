@@ -358,12 +358,21 @@ public extension MedicationsRepository {
         idempotencyKey: String
     ) async throws {
         do {
+            if entry.skipped {
+                try await requireNoTakeUnlessServerDoes(medicationId: entry.medicationId, slotAt: entry.scheduledFor)
+            }
             let receipt = try await postBulkIntakeInternal(
                 entries: [entry],
                 idempotencyKey: IdempotencyKey(raw: idempotencyKey)
             )
             correctQueuedOwnDose(entry, answered: receipt?.slot ?? .unstated, writeKey: idempotencyKey)
-        } catch is MedicationAlreadyTaken {
+        } catch let already as MedicationAlreadyTaken {
+            // A skip that waited too long: the take stands, and the person
+            // hears of it (``OutboxReplayService/onAlreadyTaken(_:_:)``).
+            if entry.skipped {
+                await noteTakeHeld(already, writeKey: idempotencyKey)
+                throw already
+            }
             // The slot was taken elsewhere while the write waited. Nothing is
             // left to deliver, and nothing was lost: the row is done, not a
             // non-retriable refusal that reports a discarded write.

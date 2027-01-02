@@ -39,6 +39,9 @@ struct LabScanRow: Identifiable {
     var referenceText: String?
     /// The unit the matched marker is tracked in (server read).
     var markerUnit: String?
+    /// The marker's further units with their factors (server read, 1.51);
+    /// `nil` when the server sent none. See ``unitReading``.
+    var markerUnits: [BiomarkerUnitFactor]?
     /// A server commit needs a unit on every numeric reading.
     var requiresUnit = false
     /// Set when the analyte resolved to a marker in the user's catalog — then
@@ -301,6 +304,9 @@ final class LabScanStore {
             let local = Self.match(analyte: proposed.analyte, in: labsStore.biomarkers)
             var row = LabScanRow(server: proposed, biomarkerId: proposed.biomarkerId ?? local.biomarkerId)
             if row.biomarkerId == nil, let canonical = local.canonicalName { row.analyte = canonical }
+            if row.markerUnits == nil, proposed.markerUnit != nil, let id = row.biomarkerId {
+                row.markerUnits = marker(id: id)?.units
+            }
             return row
         }
         flagDuplicates()
@@ -308,6 +314,28 @@ final class LabScanStore {
         readLimits = LabsOCRLimitLine.lines(for: result)
         failure = nil
         step = .review
+    }
+
+    // MARK: - Further units (server 1.51, #221)
+
+    /// The store the units sheet saves through.
+    var labs: LabsStore {
+        labsStore
+    }
+
+    /// The catalog marker a row is linked to.
+    func marker(id: String) -> BiomarkerDTO? {
+        labsStore.biomarkers.first { $0.id == id }
+    }
+
+    /// After the units sheet saved: every row of a server read takes its
+    /// marker's units as the catalog now holds them, so a unit just added
+    /// converts on every row of that marker in that unit.
+    func refreshMarkerUnits() {
+        for index in rows.indices where rows[index].markerUnits != nil {
+            guard let id = rows[index].biomarkerId, let units = marker(id: id)?.units else { continue }
+            rows[index].markerUnits = units
+        }
     }
 
     /// Abandon the parsed batch and go back to the source chooser.

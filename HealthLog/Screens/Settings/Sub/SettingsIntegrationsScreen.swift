@@ -114,7 +114,7 @@ struct SettingsIntegrationsScreen: View {
             sheetAnswered = await hkReadiness.authorizationSheetAnswered()
             if !overviewIsOpen { await loadServerStatuses() }
         }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await hkReadiness.refresh()
             sheetAnswered = await hkReadiness.authorizationSheetAnswered()
             await loadServerStatuses()

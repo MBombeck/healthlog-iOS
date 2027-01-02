@@ -155,7 +155,13 @@ enum ShellPresentationStage: Equatable {
         /// scene teardown) reads as `.clear`, i.e. the pre-T1 behaviour.
         @MainActor
         static func current() -> ShellPresentationStage {
-            guard let root = SceneAnchorProvider.shared.resolveWindow()?.rootViewController else { return .clear }
+            current(root: SceneAnchorProvider.shared.resolveWindow()?.rootViewController)
+        }
+
+        /// The stage of the presentation chain above `root`.
+        @MainActor
+        static func current(root: UIViewController?) -> ShellPresentationStage {
+            guard let root else { return .clear }
             var transitioning = root.transitionCoordinator != nil
             var presented = root.presentedViewController
             let hasPresented = presented != nil
@@ -168,4 +174,34 @@ enum ShellPresentationStage: Equatable {
             return classify(hasPresented: hasPresented, isTransitioning: transitioning)
         }
     #endif
+}
+
+/// When a question the shell raises on its own (the AI consent sheet, the
+/// relay and the Live Activity question) may take the stage.
+///
+/// TestFlight 1.7.2 (355) aborted in the same place as 286:
+/// `SheetBridge.present` preempted a presentation with an animated
+/// `dismissIfNeeded(animated:)`, `_UIZoomTransitionController` ran the zoom
+/// back and `-[UIView _morphPreviewFromCurrentState:…]` asserted "Cannot morph
+/// from a view that is not in the hierarchy". The shell's own sheets go through
+/// ``ShellSheetGate`` and ``ShellPresentationStage``; these questions checked
+/// only the shell's own sheets, so one that fell due while an (i) or coach
+/// sheet or the Insights chart cover was up (all zoom presentations) threw
+/// that presentation away mid-reading. A question asks only on a clear stage
+/// and otherwise waits; nobody asked for it, so it never closes what the
+/// person has open.
+enum ShellQuestionStage {
+    enum Decision: Equatable {
+        /// Raise the question now.
+        case ask
+        /// Due, but a presentation is up or moving: ask once it is gone.
+        case wait
+        /// Not due.
+        case none
+    }
+
+    static func decide(due: Bool, stage: ShellPresentationStage) -> Decision {
+        guard due else { return .none }
+        return stage == .clear ? .ask : .wait
+    }
 }

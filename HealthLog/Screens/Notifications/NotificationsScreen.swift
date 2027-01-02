@@ -114,7 +114,7 @@ struct NotificationsScreen: View {
         .hlPageActions([.info(info, identifier: "notifications.info")])
         .task { await initializeStore() }
         .task { await container?.reminderPlanning.refresh(force: true) }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await store?.load()
             await servicesStore?.load()
             await emailStore?.load()

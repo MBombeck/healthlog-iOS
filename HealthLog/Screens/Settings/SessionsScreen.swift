@@ -33,7 +33,7 @@ struct SessionsScreen: View {
         // Sub-screen canon is `.inline`.
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.load() }
-        .refreshable {
+        .hlRefresh(in: .list) {
             await store.load()
             refreshTick &+= 1
         }

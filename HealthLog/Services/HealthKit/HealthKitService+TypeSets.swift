@@ -54,8 +54,9 @@ import Foundation
             // form and rowing. Same rule as resting energy: in the first sheet,
             // nothing sent before the server maps the type, and a returning
             // install is asked after the "new data types" card, never at launch.
-            for identifier in AppleHealthIngestQuantityTypes.allIdentifiers {
-                if let type = AppleHealthIngestQuantityTypes.sampleType(for: identifier) {
+            // The wheelchair day totals (server 1.51.0) follow the same rule.
+            for identifier in AppleHealthIngestQuantityTypes.allIdentifiers + HealthKitWheelchairTypes.identifiers {
+                if let type = HKObjectType.quantityType(forIdentifier: HKQuantityTypeIdentifier(rawValue: identifier)) {
                     set.insert(type)
                 }
             }

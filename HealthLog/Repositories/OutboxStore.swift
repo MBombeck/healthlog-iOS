@@ -228,8 +228,12 @@ public actor OutboxStore {
     /// instead of 404-ing on the stale optimistic id. Returns the number of rows
     /// rewritten. Persisted, so the remap survives across replay passes / app
     /// restarts even if the dependent op has not yet drained.
+    ///
+    /// `peerID`: a blood pressure is two rows on the server, and an edit queued
+    /// before they existed names only the pair. It gets the diastolic row's id
+    /// here, or its lower value would go nowhere.
     @discardableResult
-    public func applyEntityRemap(from optimisticId: String, to serverId: String) throws -> Int {
+    public func applyEntityRemap(from optimisticId: String, to serverId: String, peerID: String? = nil) throws -> Int {
         let descriptor = FetchDescriptor<OutboxOperation>(
             predicate: #Predicate { $0.clientEntityId == optimisticId }
         )
@@ -237,9 +241,28 @@ public actor OutboxStore {
         guard !rows.isEmpty else { return 0 }
         for row in rows {
             row.clientEntityId = serverId
+            if !row.deadLettered, let kind = OutboxQueue.Operation.Kind(rawValue: row.kindRaw),
+               OutboxReplayService.instantKeyedDependentKinds.contains(kind)
+            {
+                // Whatever an earlier try met, it was not this entry.
+                row.attempts = 0
+                row.lastAttemptAt = nil
+                row.lastError = nil
+            }
+            if let peerID, row.kindRaw == OutboxQueue.Operation.Kind.updateMeasurement.rawValue {
+                try addPeer(peerID, to: row)
+            }
         }
         try modelContext.save()
         return rows.count
+    }
+
+    /// A row this build cannot open or read keeps what it has.
+    private func addPeer(_ peerID: String, to row: OutboxOperation) throws {
+        guard let plain = try? cipher.decrypt(row.payload),
+              let edit = try? JSONDecoder.hlDefault.decode(OutboxQueue.Payloads.UpdateMeasurement.self, from: plain),
+              edit.kind == .bloodPressure, edit.diastolicId == nil else { return }
+        row.payload = try cipher.encrypt(JSONEncoder.hlDefault.encode(edit.withDiastolicId(peerID)))
     }
 
     /// Drops every row in the outbox. Used by the account-deletion cascade so

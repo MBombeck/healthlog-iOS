@@ -24,6 +24,16 @@ struct LabScanReviewList: View {
     @Bindable var scan: LabScanStore
     /// The "No unit" switch per row, from server 1.46.6 on.
     @State private var offersNoUnit = LabUnit.offersNoUnit()
+    /// The marker and printed unit the units sheet opens on (#221).
+    @State private var unitsTarget: UnitsTarget?
+
+    private struct UnitsTarget: Identifiable {
+        let marker: BiomarkerDTO
+        let unit: String
+        var id: String {
+            marker.id + "|" + unit
+        }
+    }
 
     var body: some View {
         Form {
@@ -33,6 +43,9 @@ struct LabScanReviewList: View {
             }
         }
         .hlPageMargins()
+        .sheet(item: $unitsTarget, onDismiss: scan.refreshMarkerUnits) { target in
+            BiomarkerUnitsSheet(store: scan.labs, marker: target.marker, proposedUnit: target.unit)
+        }
     }
 
     // MARK: - Header
@@ -87,6 +100,7 @@ struct LabScanReviewList: View {
                 analyteField(row: row)
                 LabResultTypePicker(resultType: row.resultType)
                 resultField(row: row)
+                unitReading(row: row.wrappedValue)
                 if !row.wrappedValue.isLinked {
                     unitField(row: row)
                     referenceFields(row: row)
@@ -146,6 +160,38 @@ struct LabScanReviewList: View {
         }
         if offersNoUnit {
             LabNoUnitToggle(isOn: row.noUnit)
+        }
+    }
+
+    /// A linked row printed in another unit than its marker's (server 1.51,
+    /// #221): with the person's factor the printed unit and the value Save
+    /// will store; without one, the offer to add the unit to the marker.
+    @ViewBuilder
+    private func unitReading(row: LabScanRow) -> some View {
+        if let markerUnit = row.markerUnit, let reading = row.unitReading {
+            switch reading {
+            case let .converts(factor, stored):
+                VStack(alignment: .leading, spacing: HLSpace.xxs) {
+                    Text(verbatim: factor.line(markerUnit: markerUnit))
+                    if let stored {
+                        Text("labs.scan.review.storedAs \(LabScanRow.storedText(stored, unit: markerUnit))")
+                    }
+                }
+                .hlText(.footnote)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("labs.scan.review.unitConverts")
+            case let .notTaken(printed):
+                if let id = row.biomarkerId, let marker = scan.marker(id: id), BiomarkerUnitFactor.editable(on: marker) {
+                    HLLinkButton(
+                        Text("labs.scan.review.addUnit \(LabUnit.display(printed)) \(marker.name)"),
+                        systemImage: "plus",
+                        alignment: .leading
+                    ) {
+                        unitsTarget = UnitsTarget(marker: marker, unit: printed)
+                    }
+                    .accessibilityIdentifier("labs.scan.review.addUnit")
+                }
+            }
         }
     }
 

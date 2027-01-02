@@ -177,6 +177,12 @@ public struct AuthMeServerPrefs: Decodable, Sendable, Equatable {
     /// to write `clientManaged` costs no extra request. `nil` when the block or
     /// the boolean is missing (older server): the app then never writes it.
     public let medicationReminderDelivery: MedicationReminderServerDelivery?
+    /// `AUTO | MONDAY | SATURDAY | SUNDAY` (server 1.51.0, #216); `nil`
+    /// from an older server (``HLWeekStart``).
+    public let weekStart: String?
+    /// The ISO weekday (1 = Monday … 7 = Sunday) every week the server builds
+    /// starts on (server 1.51.0); `nil` from an older server.
+    public let weekStartDay: Int?
 
     public init(
         avatarUrl: String?,
@@ -188,8 +194,12 @@ public struct AuthMeServerPrefs: Decodable, Sendable, Equatable {
         lastReportPracticeName: String? = nil,
         glucoseUnitPresent: Bool? = nil,
         timezone: String? = nil,
-        medicationReminderDelivery: MedicationReminderServerDelivery? = nil
+        medicationReminderDelivery: MedicationReminderServerDelivery? = nil,
+        weekStart: String? = nil,
+        weekStartDay: Int? = nil
     ) {
+        self.weekStart = weekStart
+        self.weekStartDay = weekStartDay
         self.avatarUrl = avatarUrl
         self.unitPreference = unitPreference
         self.glucoseUnit = glucoseUnit
@@ -221,11 +231,15 @@ public struct AuthMeServerPrefs: Decodable, Sendable, Equatable {
         // Tolerant: a drifted prefs block must not take the settings load down.
         medicationReminderDelivery = (try? c.decodeIfPresent(NotificationPrefsProjection.self, forKey: .notificationPrefs))?
             .medicationReminderDelivery
+        // Tolerant: a value this build cannot read is no statement.
+        weekStart = try? c.decodeIfPresent(String.self, forKey: .weekStart)
+        weekStartDay = try? c.decodeIfPresent(Int.self, forKey: .weekStartDay)
     }
 
     private enum CodingKeys: String, CodingKey {
         case avatarUrl, unitPreference, glucoseUnit, disableCoach, cycleTrackingEnabled
         case reportSelection, lastReportPracticeName, timezone, notificationPrefs
+        case weekStart, weekStartDay
     }
 
     /// The two medication leaves of `/me`'s `notificationPrefs`; every other
@@ -275,5 +289,62 @@ public struct UnitPreferenceWrite: Encodable, Sendable {
 
     public init(unitPreference: String) {
         self.unitPreference = unitPreference
+    }
+}
+
+public extension SettingsRepository {
+    // MARK: - week start (server 1.51.0, #216)
+
+    /// `PATCH /api/user/profile` with `{ "weekStart": … }`. Returns the stored
+    /// choice the server echoes, or the one sent when the echo lacks it.
+    @discardableResult
+    func setWeekStart(_ value: String) async throws -> String {
+        let req: APIRequest<WeekStartEcho> = try .patch("/api/user/profile", body: WeekStartEcho(weekStart: value))
+        return try await api.send(req).weekStart ?? value
+    }
+}
+
+/// `{ "weekStart": … }`, the PATCH body and the one field read from its answer.
+public struct WeekStartEcho: Codable, Sendable, Equatable {
+    public let weekStart: String?
+
+    public init(weekStart: String?) {
+        self.weekStart = weekStart
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        weekStart = try? c.decodeIfPresent(String.self, forKey: .weekStart)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case weekStart
+    }
+}
+
+public extension SettingsRepository {
+    // MARK: - account time zone
+
+    /// `PUT /api/auth/me/timezone` with `{ "timezone": "Europe/Berlin" }`
+    /// (server v1.4.25, `src/app/api/auth/me/timezone/route.ts`): the zone the
+    /// server cuts this account's days, reminders and reports in. The route
+    /// answers with the zone it stored; a name the server's runtime does not
+    /// know is a 422.
+    @discardableResult
+    func setAccountTimeZone(_ identifier: String) async throws -> String {
+        let req: APIRequest<AccountTimeZoneDTO> = try .put(
+            "/api/auth/me/timezone",
+            body: AccountTimeZoneDTO(timezone: identifier)
+        )
+        return try await api.send(req).timezone
+    }
+}
+
+/// Wire shape for `PUT /api/auth/me/timezone`, request and answer alike.
+public struct AccountTimeZoneDTO: Codable, Sendable, Equatable {
+    public let timezone: String
+
+    public init(timezone: String) {
+        self.timezone = timezone
     }
 }

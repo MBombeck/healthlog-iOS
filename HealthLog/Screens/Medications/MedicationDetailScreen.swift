@@ -446,7 +446,7 @@ public struct MedicationDetailScreen: View {
             await loadGLP1Journals()
         }
         .task(id: store.medication.id) { await loadRelated() }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await store.load()
             await loadGLP1Journals()
             await related.reload()

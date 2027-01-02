@@ -119,12 +119,12 @@ struct ConnectionHealthSection: View {
                     if let since = presentation.sinceLine {
                         Text(verbatim: since)
                             .font(.hlCaption2)
-                            .foregroundStyle(HLText.tertiary)
+                            .foregroundStyle(HLText.secondary)
                     }
                     if let unavailable = presentation.unavailableLine {
                         Text(verbatim: unavailable)
                             .font(.hlCaption2)
-                            .foregroundStyle(HLText.tertiary)
+                            .foregroundStyle(HLText.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

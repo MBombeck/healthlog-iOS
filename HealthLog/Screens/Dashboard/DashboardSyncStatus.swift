@@ -125,7 +125,7 @@ struct DashboardSyncStatusPanel: View {
     }
 
     private var closeButton: some View {
-        HLIconButton(systemImage: "xmark", label: HLControlWord.close.key, action: onClose)
+        HLDismissButton(action: onClose)
             .accessibilityIdentifier("sync.panel.close")
     }
 

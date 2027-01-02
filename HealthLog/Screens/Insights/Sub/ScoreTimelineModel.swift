@@ -324,7 +324,12 @@ extension ScoreTimelineModel {
     /// The name of a part, or of an input in "Berechnung": a pillar's, a
     /// readiness or sleep part's, the inputs of stress and strain.
     nonisolated static func partName(metric: String, key: String) -> String {
-        if metric == "HEALTH_SCORE" { return HealthScorePresentation.label(for: HealthScorePillar(rawValue: key)) }
+        if metric == "HEALTH_SCORE" {
+            // The activity pillar's two parts in "Berechnung" (server 1.51,
+            // #228), named as their measurements are, as on the web.
+            if let part = activityPartName(key) { return part }
+            return HealthScorePresentation.label(for: HealthScorePillar(rawValue: key))
+        }
         switch key {
         case "resting_hr": return contributor("rhr").label
         case "workouts": return String(localized: "Workouts")
@@ -365,6 +370,10 @@ extension ScoreTimelineModel {
     private nonisolated static func observedText(metric: String, key: String, value: Double, unit: String) -> String {
         if metric == "HEALTH_SCORE" {
             switch key {
+            // Server 1.51 (#228): decided by the exercise part, the
+            // reading is its weekly minutes, never steps.
+            case "ACTIVITY" where unit == "min/week":
+                return self.value(value, unit: unit)
             case "ACTIVITY":
                 return String(localized: "insights.scoreDetail.stepsPerDay \(HLValueFormat.number(value, fractionDigits: 0 ... 0))")
             case "SLEEP":
@@ -394,6 +403,8 @@ extension ScoreTimelineModel {
         switch unit {
         case "min":
             return HLTimeFormat.duration(value * 60)
+        case "min/week":
+            return String(localized: "insights.scoreDetail.perWeek \(HLTimeFormat.duration(value * 60))")
         case "clock":
             let minutes = ((Int(value.rounded()) % 1440) + 1440) % 1440
             return HLTimeFormat.clock(minutesAfterMidnight: minutes)

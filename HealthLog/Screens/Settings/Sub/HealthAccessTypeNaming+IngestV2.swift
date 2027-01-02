@@ -28,6 +28,9 @@ extension HealthAccessTypeNaming {
         "HKQuantityTypeIdentifierRunningStrideLength": "health.permissions.type.runningStrideLength",
         "HKQuantityTypeIdentifierDistanceRowing": "health.permissions.type.distanceRowing",
         "HKQuantityTypeIdentifierRowingSpeed": "health.permissions.type.rowingSpeed",
+        // Server 1.51.0 (#219).
+        "HKQuantityTypeIdentifierPushCount": "health.permissions.type.pushCount",
+        "HKQuantityTypeIdentifierDistanceWheelchair": "health.permissions.type.distanceWheelchair",
         "HKQuantityTypeIdentifierBasalBodyTemperature": "health.permissions.type.basalBodyTemperature",
         "HKCategoryTypeIdentifierBladderIncontinence": "health.permissions.type.symptom.bladderIncontinence",
         "HKCategoryTypeIdentifierChestTightnessOrPain": "health.permissions.type.symptom.chestTightnessOrPain",

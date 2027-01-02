@@ -89,6 +89,8 @@ struct MedicationsStoreMarkIntakeClampTests {
         let repo = MedicationsRepository(api: api, outbox: outbox)
         let store = MedicationsStore(repo: repo)
         store._testForceSet(todayIntakes: [pending()])
+        // An older server: the clamp to the slot (bughunt #14).
+        store.contract.capabilityDefaults = nil
 
         await store.mark(intake: "intake-1", status: .taken)
         #expect(store.error == nil)
@@ -137,6 +139,8 @@ struct MedicationsStoreMarkIntakeClampTests {
         let repo = MedicationsRepository(api: api, outbox: outbox)
         let store = MedicationsStore(repo: repo)
         store._testForceSet(todayIntakes: [pending()])
+        // An older server: the clamp to the slot (bughunt #14).
+        store.contract.capabilityDefaults = nil
 
         await store.mark(intake: "intake-1", status: .taken)
 
@@ -170,6 +174,8 @@ struct MedicationsStoreMarkIntakeClampTests {
             api: makeAPI(), outbox: voidOutbox
         ))
         voidStore._testForceSet(todayIntakes: [pending()])
+        // An older server: the clamp to the slot (bughunt #14).
+        voidStore.contract.capabilityDefaults = nil
         await voidStore.mark(intake: "intake-1", status: .taken)
         let viaVoid = try #require(voidStore.todayIntakes.first)
 
@@ -179,6 +185,8 @@ struct MedicationsStoreMarkIntakeClampTests {
             api: makeAPI(), outbox: quickOutbox
         ))
         quickStore._testForceSet(todayIntakes: [pending()])
+        // An older server: the clamp to the slot (bughunt #14).
+        quickStore.contract.capabilityDefaults = nil
         let outcome = await quickStore.markIntakeQuick(intakeId: "intake-1", status: .taken)
         #expect(outcome == .success)
         let viaQuick = try #require(quickStore.todayIntakes.first)

@@ -137,6 +137,50 @@ struct MedicationLiveActivityPlanTests {
         #expect(dose?.medicationId == "sooner")
     }
 
+    // MARK: - bughunt #12: several times in one schedule entry
+
+    @Test("A later time of the same entry surfaces once the earlier dose is taken (bughunt #12)")
+    func laterSlotOfSameEntrySurfacesAfterTake() throws {
+        // One entry with 07:45 and 09:00 (the iOS editor's normal shape).
+        let medication = med(times: [TimeOfDay(hour: 7, minute: 45), TimeOfDay(hour: 9, minute: 0)])
+        let early = try #require(Calendar.current.date(bySettingHour: 7, minute: 45, second: 0, of: now))
+        let late = try #require(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: now))
+        let taken = MedicationIntake(
+            id: "i1", medicationId: "med-1", scheduledAt: early, takenAt: early, status: .taken
+        )
+        let dose = MedicationLiveActivityPlan.doseToSurface(
+            medications: [medication],
+            intakes: [taken],
+            now: now
+        )
+        #expect(dose?.scheduledFireDate == late)
+    }
+
+    @Test("A later time of the same entry surfaces once the earlier dose is past its grace (bughunt #12)")
+    func laterSlotOfSameEntrySurfacesAfterGrace() throws {
+        // 06:00 (60 min grace, over at 07:00) and 09:00, viewed at 08:00.
+        let medication = med(times: [TimeOfDay(hour: 6, minute: 0), TimeOfDay(hour: 9, minute: 0)])
+        let late = try #require(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: now))
+        let dose = MedicationLiveActivityPlan.doseToSurface(
+            medications: [medication],
+            intakes: [],
+            now: now
+        )
+        #expect(dose?.scheduledFireDate == late)
+    }
+
+    @Test("The earlier open dose of an entry still wins over its later one")
+    func earlierOpenSlotOfSameEntryWins() throws {
+        let medication = med(times: [TimeOfDay(hour: 7, minute: 45), TimeOfDay(hour: 9, minute: 0)])
+        let early = try #require(Calendar.current.date(bySettingHour: 7, minute: 45, second: 0, of: now))
+        let dose = MedicationLiveActivityPlan.doseToSurface(
+            medications: [medication],
+            intakes: [],
+            now: now
+        )
+        #expect(dose?.scheduledFireDate == early)
+    }
+
     // MARK: - Per-medication Live-Activity gate
 
     @Test("Does not surface a due dose when its per-med Live-Activity toggle is OFF")

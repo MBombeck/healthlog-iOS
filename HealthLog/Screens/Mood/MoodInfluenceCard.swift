@@ -108,13 +108,13 @@ struct MoodInfluenceRowView: View {
 
     var body: some View {
         HStack(spacing: HLSpace.sm) {
-            Image(systemName: resolvedSymbol)
-                .hlText(.factLabel)
-                .frame(width: 22, alignment: .center)
+            // #270 — the shared glyph column grows with the text size.
+            HLRowGlyph(symbol: resolvedSymbol)
 
             Text(resolvedLabel)
                 .hlText(.prose)
-                .lineLimit(1)
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
 
             Spacer(minLength: HLSpace.sm)
 

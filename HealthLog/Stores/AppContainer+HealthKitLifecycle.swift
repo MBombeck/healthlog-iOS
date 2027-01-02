@@ -177,8 +177,14 @@ public extension AppContainer {
         // inside the throttle window is suppressed; a forced run (pull-to-
         // refresh) always runs and re-arms the window.
         guard dailyStatsForegroundThrottle.shouldRun(force: force) else { return }
+        // The pass runs detached; the invalidations of a pass a load asked for
+        // (the pre-load of a cumulative chart) still count as that load's own
+        // (`DataChangeEpoch.ownBumps`, bughunt #23).
+        let owner = DataChangeEpoch.ownBumps
         await Self.requestForegroundPass(runner: .shared, force: force) { [weak self] trigger, isExpired in
-            await self?.runForegroundHealthSync(trigger, isExpired: isExpired)
+            await DataChangeEpoch.$ownBumps.withValue(owner) {
+                await self?.runForegroundHealthSync(trigger, isExpired: isExpired)
+            }
         }
     }
 
@@ -233,11 +239,6 @@ public extension AppContainer {
     /// before any 401 fires, so v0.4.1 stays inside the safe window.
     func reloadEnvironment() async {
         let resolved = AppEnvironment.resolve(keychain: keychain)
-        environment = resolved
-        // Die beobachtbare Adressfrage mitziehen. Erst dadurch schließt
-        // sich das Adress-Gate in `RootView`, sobald der Nutzer seine Adresse
-        // eingetragen hat, und öffnet es sich wieder, wenn sie fehlt.
-        backendAvailability.setHasServerAddress(resolved.isServerConfigured)
         // The cached "server materialises dose slots" verdict
         // describes the PREVIOUS host and says nothing about this one. Drop it
         // so the next `/api/version` probe re-decides; until that answers, the
@@ -249,11 +250,44 @@ public extension AppContainer {
         // The 1.49.0 medication capabilities (#191) were the previous
         // host's; the next `/api/auth/me` load records this one's.
         MedicationCapabilities.forget()
+        // #303: the late / missed thresholds were the previous host's.
+        MedicationReminderThresholds.forget()
         ResolvedSlotsRoute.forget()
         ServerFeatureKeys.forget()
         TreatmentSeriesCapability.forget()
         // The next foreground or sign-in reads the new host's features.
         ServerCapabilityFreshness.shared.forget()
+        await adopt(resolved)
+    }
+
+    /// **The address the Keychain could not give when the process started.**
+    ///
+    /// iOS starts the app for a delivery or a background task also before the
+    /// first unlock after a restart, when the Keychain is still sealed. The
+    /// environment was resolved once and stayed without an address for the
+    /// life of that process: every background request failed, and whoever
+    /// opened the app was asked for the server address.
+    ///
+    /// The same server as before, only late, so nothing learned about it is
+    /// forgotten. A no-op for every ordinary start.
+    ///
+    /// - Returns: whether the environment is readable now.
+    @discardableResult
+    func resolveSealedEnvironment() async -> Bool {
+        guard environment.isAddressSealed else { return true }
+        let resolved = AppEnvironment.resolve(keychain: keychain)
+        guard !resolved.isAddressSealed else { return false }
+        await adopt(resolved)
+        return true
+    }
+
+    /// The resolved environment in the three places that hold it.
+    private func adopt(_ resolved: AppEnvironment) async {
+        environment = resolved
+        // Die beobachtbare Adressfrage mitziehen. Erst dadurch schließt
+        // sich das Adress-Gate in `RootView`, sobald der Nutzer seine Adresse
+        // eingetragen hat, und öffnet es sich wieder, wenn sie fehlt.
+        backendAvailability.setHasServerAddress(!resolved.lacksServerAddress)
         // APIClient is an actor; cross-actor hop required.
         if let apiClient = api as? APIClient {
             await apiClient.setEnvironment(resolved)

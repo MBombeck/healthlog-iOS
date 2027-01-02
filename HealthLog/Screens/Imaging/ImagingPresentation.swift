@@ -14,6 +14,11 @@ enum ImagingPresentation {
         HLDateFormat.calendarDate(exam.performedAt, calendar: calendar, defaults: defaults)
     }
 
+    /// A document's linked exam day, read the same way as the exam's own.
+    static func day(_ link: DocumentImagingLink, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String {
+        HLDateFormat.calendarDate(link.performedAt, calendar: calendar, defaults: defaults)
+    }
+
     /// The row's one meta line: the day and the clinic.
     static func detail(_ exam: ImagingExam, calendar: Calendar = .current, defaults: UserDefaults = .standard) -> String? {
         HLRowDetail.joined([day(exam, calendar: calendar, defaults: defaults), exam.facility])

@@ -71,7 +71,8 @@ struct HealthLogAppShortcuts: AppShortcutsProvider {
             phrases: [
                 "Log blood pressure in \(.applicationName)",
                 "Record my blood pressure in \(.applicationName)",
-                "Add a blood pressure reading to \(.applicationName)"
+                "Add a blood pressure reading to \(.applicationName)",
+                "Log blood pressure and pulse in \(.applicationName)"
             ],
             shortTitle: "Log blood pressure",
             systemImageName: "heart.fill"

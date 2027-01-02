@@ -33,6 +33,18 @@ public enum RecordedNumber {
         return rounded.formatted(.number.precision(.fractionLength(fractionDigits)).locale(locale))
     }
 
+    /// A figure computed from recorded numbers (a mean, a median): its usual
+    /// `fractionDigits` at most, and as many more as three significant digits
+    /// need, so the mean of TSH 0.004, 0.01 and 0.02 reads 0.0113, not 0.
+    public static func statisticText(_ value: Double, fractionDigits: Int, locale: Locale = .current) -> String {
+        var upper = max(0, fractionDigits)
+        if value.isFinite, value != 0 {
+            let exponent = Int(log10(abs(value)).rounded(.down))
+            upper = min(maxFractionDigits, max(upper, convertedMinSignificantDigits - 1 - exponent))
+        }
+        return value.formatted(.number.precision(.fractionLength(0 ... upper)).locale(locale))
+    }
+
     private static func rounding(_ value: Double, significantDigits: Int) -> Double {
         // `String(format:)` without a locale prints the C spelling `Double` parses.
         Double(String(format: "%.\(max(0, significantDigits - 1))e", value)) ?? value

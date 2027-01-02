@@ -133,20 +133,28 @@ struct AnamnesisFactCard: View {
 
     /// Der Verlauf dieser Art, eingeklappt; erst da, wenn es einen gibt.
     private var historyDisclosure: some View {
-        DisclosureGroup(isExpanded: $showHistory) {
-            AnamnesisFactHistoryList(revisions: history, kind: kind)
-                .padding(.top, HLSpace.xs)
-        } label: {
-            HStack(spacing: HLSpace.xs) {
-                Text("anamnesis.history.title")
-                    .hlText(.groupHeader)
-                if !history.isEmpty {
-                    Text(verbatim: "\(history.count)")
-                        .font(.hlCaption2.weight(.semibold))
-                        .foregroundStyle(HLText.secondary)
+        VStack(alignment: .leading, spacing: HLSpace.xs) {
+            HLRowButton {
+                withHLAnimation(.default) { showHistory.toggle() }
+            } label: {
+                HStack(spacing: HLSpace.xs) {
+                    Text("anamnesis.history.title")
+                        .hlText(.groupHeader)
+                    if !history.isEmpty {
+                        Text(verbatim: "\(history.count)")
+                            .font(.hlCaption2.weight(.semibold))
+                            .foregroundStyle(HLText.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    HLDisclosureChevron(expanded: showHistory)
                 }
+                .frame(minHeight: HLHitTarget.minimum)
+            }
+            .accessibilityValue(showHistory ? Text("Expanded") : Text("Collapsed"))
+            .accessibilityIdentifier("anamnesis.history.\(kind.rawValue)")
+            if showHistory {
+                AnamnesisFactHistoryList(revisions: history, kind: kind)
             }
         }
-        .accessibilityIdentifier("anamnesis.history.\(kind.rawValue)")
     }
 }

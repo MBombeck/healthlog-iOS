@@ -132,6 +132,25 @@ enum IntentCopy {
         )
     }
 
+    /// #318 — the pair and the pulse are saved: values, units, time.
+    /// No rating of the values.
+    static func bpLoggedWithPulse(systolic: String, diastolic: String, pulse: String, time: String) -> LocalizedStringResource {
+        LocalizedStringResource(
+            "intents.bp.loggedWithPulse",
+            defaultValue: "Logged \(systolic)/\(diastolic) mmHg blood pressure and a pulse of \(pulse) bpm at \(time).",
+            comment: "AppIntents — blood pressure and pulse logged; systolic, diastolic, pulse, time of the reading"
+        )
+    }
+
+    /// #318 — the pair is saved, the pulse beside it was refused.
+    static func bpPulseNotSaved(systolic: String, diastolic: String) -> LocalizedStringResource {
+        LocalizedStringResource(
+            "intents.bp.pulseNotSaved",
+            defaultValue: "Logged \(systolic)/\(diastolic) mmHg blood pressure. The pulse couldn't be saved, please add it in the app.",
+            comment: "AppIntents — blood pressure saved, the pulse write failed for good"
+        )
+    }
+
     /// The generic log-measurement intent received a value
     /// outside the kind's plausible range (a transposed / fat-fingered entry).
     static var measurementOutOfRange: LocalizedStringResource {

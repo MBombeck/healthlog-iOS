@@ -302,6 +302,8 @@ struct HealthLogApp: App {
             .environment(container.liveHealthKitTodayStore)
             .environment(container.appRouter)
             .environment(\.appContainer, container)
+            // Server 1.51: date pickers start the week on the account's day.
+            .modifier(WeekStartCalendarModifier())
             // Der medizinische Pauschaltext lebt nur am Ack-Sheet und in
             // Einstellungen → Über diese App; keine Fläche muss ihn situativ
             // unterdrücken, daher keine Environment-Injektion.
@@ -366,6 +368,8 @@ struct HealthLogApp: App {
                 // exists once the user opens the export/import surface, which
                 // is exactly the user whose crashed import left the residue.
                 async let sweptImportTemps = AppContainer.sweepAppleHealthImportTemps()
+                // The process may have started before the first unlock.
+                await container.resolveSealedEnvironment()
                 await container.authStore.bootstrap()
                 _ = await sweptImportTemps
                 // Once auth state is resolved, warm the SWR

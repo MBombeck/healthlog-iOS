@@ -61,6 +61,10 @@ public extension MedicationsRepository {
         /// ``MedicationSnooze/interval``. Optional, so queued payloads from an
         /// older build still replay.
         public let snoozedUntil: Date?
+        /// A skip that changes a take the person saw, on purpose. Kept in the
+        /// outbox only, never sent: a queued skip without it must find the
+        /// dose still untaken (`MedicationsRepository+LateSkip.swift`).
+        public var replacesTake: Bool?
 
         public init(
             intakeId: String,
@@ -797,5 +801,15 @@ public extension MedicationsRepository.MedicationPatch {
         try c.encodeIfPresent(trackIntake, forKey: .trackIntake)
         try c.encodeIfPresent(autoMarkTaken, forKey: .autoMarkTaken)
         try c.encodeIfPresent(note, forKey: .note)
+    }
+}
+
+extension MedicationsRepository.MedicationPatch {
+    /// Whether this patch only switches the medication off
+    /// (``MedicationsRepository/archive(id:)``).
+    var isArchive: Bool {
+        guard active == false, let data = try? JSONEncoder.hlDefault.encode(self),
+              let fields = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return fields.count == 1
     }
 }

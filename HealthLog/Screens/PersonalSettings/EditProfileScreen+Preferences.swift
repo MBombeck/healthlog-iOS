@@ -101,6 +101,18 @@ extension EditProfileScreen {
                 Text(format.label)
             }
             .accessibilityIdentifier("editProfile.dateFormatPicker")
+            // Server 1.51 (#216): only once the server has said which day
+            // the week starts on; an older server shows no row.
+            if let weekStart = HLWeekStart.stored(in: HLWeekStart.observed.value) {
+                HLFormPicker(
+                    "settings.week_start.title",
+                    selection: weekStartBinding(weekStart),
+                    options: HLWeekStart.allCases
+                ) { choice in
+                    Text(choice.label)
+                }
+                .accessibilityIdentifier("editProfile.weekStartPicker")
+            }
         } header: {
             HLSectionHeader("profile.formats.header")
         }
@@ -124,6 +136,15 @@ extension EditProfileScreen {
         Binding(
             get: { settings.dateFormat },
             set: { newValue in Task { await settings.setDateFormat(newValue) } }
+        )
+    }
+
+    /// The first day of the week: reads the mirrored choice, writes through
+    /// ``SettingsStore/setWeekStart(_:)`` (optimistic mirror + PATCH).
+    private func weekStartBinding(_ current: HLWeekStart) -> Binding<HLWeekStart> {
+        Binding(
+            get: { current },
+            set: { newValue in Task { await settings.setWeekStart(newValue) } }
         )
     }
 

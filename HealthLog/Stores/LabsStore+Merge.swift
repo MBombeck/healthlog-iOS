@@ -73,4 +73,14 @@ public extension LabsStore {
         }
         return Array(out.prefix(maxAliases))
     }
+
+    // MARK: - Further units
+
+    /// Server 1.51 (#221) — replaces the marker's further units
+    /// (`PUT /api/biomarkers/{id}` with `units`), at most ten. A refusal
+    /// (`biomarkers.units.*`) leaves its sentence in ``lastError``.
+    @discardableResult
+    func setUnits(_ units: [BiomarkerUnitFactor], for markerId: String) async -> Bool {
+        await updateBiomarker(id: markerId, BiomarkerPatch(units: Array(units.prefix(BiomarkerUnitFactor.limit))))
+    }
 }

@@ -138,9 +138,7 @@ struct CoachAnswerDisclosureToggle: View {
         } label: {
             HStack(spacing: HLSpace.xxs) {
                 Text("coach.trail.link")
-                Image(systemName: expanded ? "chevron.up" : "chevron.down")
-                    .font(.hlCaption2)
-                    .accessibilityHidden(true)
+                HLDisclosureChevron(expanded: expanded)
             }
             .font(.hlCaption)
             .foregroundStyle(HLText.secondary)

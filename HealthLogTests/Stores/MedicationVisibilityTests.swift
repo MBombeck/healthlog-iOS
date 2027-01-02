@@ -263,7 +263,7 @@ struct MedicationVisibilityListTests {
     @Test("Archivieren nimmt die ID aus der Auswahl")
     func archiveReleasesID() async throws {
         let api = StubAPIClient()
-        await api.setHandler { _ in EmptyResponse() }
+        await api.setHandler { _ in medT3Wire(id: "a", name: "A", dose: "1 mg", active: false) }
         let store = try Self.makeStore(api: api)
         store._testForceSet(medications: Self.meds)
         let fixture = VisibilityFixture()

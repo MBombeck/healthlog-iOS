@@ -417,12 +417,17 @@ import Foundation
                 try lease.requireCurrent()
                 // An answer ends a run of held rejections for this type.
                 defaults.removeObject(forKey: heldRejectionKey(entries))
+                // #16 (bughunt 12/2026) — a skip names its index in its own
+                // chunk; the page index is that plus the rows before it
+                // (`HealthSampleConsumption.PageVerdicts` does the same).
+                var offset = 0
                 for outcome in outcomes {
                     for skipped in outcome.skipped
                         where skipped.reason == HealthKitServerSupportConfig.reasonUnmappableIdentifier
                     {
-                        nonterminalIndexes.insert(skipped.index)
+                        nonterminalIndexes.insert(offset + skipped.index)
                     }
+                    offset += outcome.chunk.count
                 }
             } catch let refusal as HealthSyncLeaseRefusal {
                 return Self.refusedPage(refusal, postedCount: entries.count)

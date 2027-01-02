@@ -56,7 +56,7 @@ struct OAuthIntegrationScreen<Store: OAuthIntegrationStoreProtocol & Observable 
             await store.loadStatus()
             await store.loadCredentialsStatus()
         }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await store.loadStatus()
             await store.loadCredentialsStatus()
             refreshTick &+= 1

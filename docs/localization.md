@@ -63,7 +63,7 @@ To update: bump the tag in the script call and in `QuestionnaireWordingCatalog.s
 - `AppLanguageTests` and `AppLanguageRequestLocaleTests` pin the rules above, including a French device (resolved with the same algorithm iOS uses at launch) and the chat bodies against servers 1.46.1, 1.46.2 and an unknown one.
 - `AppLanguage.$pinned.withValue(.nl) { ... }` runs code under another interface language inside a unit test. The unit suite itself runs German (`-testLanguage de -testRegion DE`), because it checks German copy.
 - Catalog tests take their languages from `AppLanguage.allCases` and the gate status in `scripts/l10n/languages.json` (`HealthLogTests/Support/CatalogLanguages.swift`): `required` languages must be complete, `pending` ones are only checked for what is there.
-- UI tests launch a language through `UITestLanguage` (`HealthLogUITests/Support/UITestLanguage.swift`): `de`, `en`, `nl`, `ko`, `es`, `ru`, and `pseudoDouble`, the English interface with every string doubled (`-NSDoubleLocalizedStrings YES`) to find truncation before a longer language exists. The screenshot sweep takes `HL_SWEEP_LANG=de|en|nl|ko|es|pseudo`, the marketing rig `HL_MARKETING_LANG`.
+- UI tests launch a language through `UITestLanguage` (`HealthLogUITests/Support/UITestLanguage.swift`): `de`, `en`, `nl`, `ko`, `es`, `ru`, `zh-Hans`, and `pseudoDouble`, the English interface with every string doubled (`-NSDoubleLocalizedStrings YES`) to find truncation before a longer language exists. The screenshot sweep takes `HL_SWEEP_LANG=de|en|nl|ko|es|ru|zh-Hans|pseudo` (`zh` works too), the marketing rig `HL_MARKETING_LANG`.
 
 ## Medical text
 

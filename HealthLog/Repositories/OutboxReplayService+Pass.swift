@@ -65,6 +65,7 @@ extension OutboxReplayService {
         let degraded = await serverHealthDegraded?() ?? false
         let now = clock()
         idRemap.removeAll()
+        peerRemap.removeAll()
         // Entity ids whose earlier op failed retriably THIS
         // pass. A later update/delete on the same entity is SKIPPED (not
         // attempted → never 404-dropped) so a dependent write can never fire
@@ -124,7 +125,13 @@ extension OutboxReplayService {
             // back-off holds of `isOnHoldThisPass`.
             //
             // One gate call, so the loop stays inside its complexity budget.
-            if await holdsThisPass(op, now: now) { continue }
+            //
+            // A create that waits holds back what was queued on its `local-` id:
+            // sent first, an edit meets a 404 and is lost to the entry.
+            if await holdsThisPass(op, now: now) {
+                blockedEntities.formUnion([Self.remapKey(of: op)].compactMap(\.self))
+                continue
+            }
 
             // Dependent-op guard: an earlier op for this entity
             // failed retriably this pass, so skip its dependents entirely.

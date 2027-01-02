@@ -32,7 +32,7 @@ struct NightscoutIntegrationScreen: View {
         .navigationTitle("Nightscout")
         .navigationBarTitleDisplayMode(.inline)
         .task { await store.loadStatus() }
-        .refreshable {
+        .hlRefresh(in: .scrollView) {
             await store.loadStatus()
             refreshTick &+= 1
         }

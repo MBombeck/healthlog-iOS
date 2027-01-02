@@ -74,6 +74,28 @@ struct MetricDisplayCumulativeTests {
         #expect(sum == 8200)
     }
 
+    @Test("two sources writing today's total are not added up (bughunt #4)")
+    func sourcesAreNotAddedUp() {
+        let calendar = Calendar.current
+        let dayStart = calendar.startOfDay(for: Self.now)
+        func row(_ source: MeasurementSource, _ value: Double, hour: Double) -> HealthLog.Measurement {
+            HealthLog.Measurement(
+                id: UUID().uuidString,
+                kind: .activeEnergy,
+                recordedAt: dayStart.addingTimeInterval(hour * 3600),
+                value: .scalar(value),
+                source: source
+            )
+        }
+        // Apple Health and Oura each write the day's active energy.
+        let doubled = [row(.appleHealth, 300, hour: 1), row(.appleHealth, 220, hour: 9), row(.oura, 505, hour: 10)]
+        #expect(MetricDisplay.cumulativeTodaySum(samples: doubled, now: Self.now, calendar: calendar) == 520)
+        // A tie picks the same source every time.
+        let tie = [row(.garmin, 400, hour: 2), row(.appleHealth, 400, hour: 3)]
+        let first = MetricDisplay.cumulativeTodaySum(samples: tie, now: Self.now, calendar: calendar)
+        #expect(first == 400)
+    }
+
     @Test("cumulativeTodaySum ignores yesterday's samples")
     func ignoresYesterdaySamples() {
         let calendar = Calendar.current
