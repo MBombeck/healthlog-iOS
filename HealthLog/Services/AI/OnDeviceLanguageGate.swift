@@ -13,7 +13,11 @@ import Foundation
 ///    language and ``MiniCoachAskClassifier`` has its deny rows. Both answer
 ///    through exhaustive switches over ``AppLanguage``, so a new language does
 ///    not compile until it names them.
-/// 2. Apple's model supports it: `SystemLanguageModel.supportsLocale(_:)`.
+/// 2. The prompt builders have copy in it:
+///    ``AppLanguage/onDevicePromptCopyReady``. A language can carry its rows
+///    before its prompts are written; the gate then stays closed rather than
+///    running the model with another language's prompt.
+/// 3. Apple's model supports it: `SystemLanguageModel.supportsLocale(_:)`.
 ///
 /// Otherwise the feature is unavailable for that language. It never falls
 /// back to English output under a Dutch interface: a closed gate means the
@@ -41,7 +45,7 @@ enum OnDeviceLanguageGate {
     /// every branch. `modelSupports` is the model's answer, `nil` when it was
     /// not asked (switch off).
     static func allows(_ language: AppLanguage, modelSupports: Bool?) -> Bool {
-        guard safetyCovers(language) else { return false }
+        guard safetyCovers(language), language.onDevicePromptCopyReady else { return false }
         guard let modelSupports else { return ranOnDeviceBeforeTheGate(language) }
         return modelSupports
     }
